@@ -5,6 +5,8 @@ assets_for_3d/
 .env.local
 data/town_map.json.bak
 data/town_map.json.tmp*
+data/town.db*
+data/residents/
 data/uploads/*
 !data/uploads/.gitkeep
 *:Zone.Identifier

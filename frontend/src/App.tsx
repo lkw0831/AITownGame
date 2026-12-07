@@ -1,6 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createDefaultTownMap, type Building, type Portal, type TownMap } from '@aitown/shared';
-import { fetchTownMap, saveTownMap, uploadTextureFile } from './api.js';
+import { io, type Socket } from 'socket.io-client';
+import {
+  createDefaultTownMap,
+  type AccountProfile,
+  type Building,
+  type ChatChannel,
+  type ChatMessage,
+  type InteractionSlot,
+  type OutfitColorId,
+  type PlayerSnapshot,
+  type TownMap,
+} from '@aitown/shared';
+import {
+  AUTH_TOKEN_KEY,
+  fetchCurrentAccount,
+  fetchTownMap,
+  saveTownMap,
+  updateAccountProfile,
+  uploadTextureFile,
+} from './api.js';
+import { AuthGate } from './components/AuthGate.js';
+import { ChatPanel } from './components/ChatPanel.js';
 import { Minimap } from './components/Minimap.js';
 import { TopBar } from './components/TopBar.js';
 import { EditorSidebar } from './editor/EditorSidebar.js';
@@ -17,6 +37,7 @@ import {
   type AppMode,
   type AvatarState,
   type EditorTool,
+  type NearAction,
   type SelectionTarget,
 } from './engine/TownStage.js';
 
@@ -33,25 +54,37 @@ function isInputFocused(target: EventTarget | null): boolean {
 export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<TownStage | null>(null);
+  const socketRef = useRef<Socket | null>(null);
 
   const history = useUndoHistory<TownMap>(() => createDefaultTownMap());
   const [loaded, setLoaded] = useState(false);
+
+  // Auth state
+  const [authReady, setAuthReady] = useState(false);
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem(AUTH_TOKEN_KEY));
+  const [account, setAccount] = useState<AccountProfile | null>(null);
+  const [kickedReason, setKickedReason] = useState<string | null>(null);
+
+  // Stage & UI state
   const [mode, setMode] = useState<AppMode>('explore');
   const [tool, setTool] = useState<EditorTool>('select');
   const [editorFloor, setEditorFloor] = useState(1);
   const [draftCount, setDraftCount] = useState(0);
   const [isNight, setIsNight] = useState(false);
   const [cutawayAll, setCutawayAll] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(0.25);
   const [showGhost, setShowGhost] = useState(true);
   const [ghostSide, setGhostSide] = useState<'left' | 'right'>('right');
   const [selection, setSelection] = useState<SelectionTarget>(null);
   const [avatar, setAvatar] = useState<AvatarState>({
-    x: 2000,
-    y: 1710,
+    x: 1998,
+    y: 1649,
     floor: 1,
     facing: 'down',
   });
-  const [nearPortal, setNearPortal] = useState<Portal | null>(null);
+  const [nearAction, setNearAction] = useState<NearAction>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -60,6 +93,34 @@ export function App() {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  // Validate saved auth token on boot
+  useEffect(() => {
+    let active = true;
+    const savedToken = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!savedToken) {
+      setAuthReady(true);
+      return;
+    }
+    fetchCurrentAccount(savedToken)
+      .then((acc) => {
+        if (!active) return;
+        if (acc) {
+          setToken(savedToken);
+          setAccount(acc);
+        } else {
+          localStorage.removeItem(AUTH_TOKEN_KEY);
+          setToken(null);
+        }
+        setAuthReady(true);
+      })
+      .catch(() => {
+        if (active) setAuthReady(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Load persisted town_map.json on boot
@@ -81,24 +142,53 @@ export function App() {
     };
   }, [history.reset, showToast]);
 
-  // Mount PixiJS v8 stage once map is loaded
+  // Mount Three.js stage once map is loaded
   useEffect(() => {
     if (!loaded || !containerRef.current) return;
     let disposed = false;
 
     TownStage.create(containerRef.current, history.present, {
       onAvatarChange: (st) => setAvatar(st),
-      onNearPortalChange: (pt) => setNearPortal(pt),
+      onNearActionChange: (act) => setNearAction(act),
       onSelect: (sel) => setSelection(sel),
       onMapCommit: (nextMap) => history.commit(nextMap),
       onToast: showToast,
       onDraftCountChange: (c) => setDraftCount(c),
+      onLocalMove: (mv) => {
+        socketRef.current?.emit('player:move', mv);
+      },
+      onPortalUse: (portal) => {
+        socketRef.current?.emit('player:portal', { portalId: portal.id });
+      },
+      onSitRequest: (slotId) => {
+        const sock = socketRef.current;
+        if (!sock?.connected) return;
+        sock.emit(
+          'interact:sit',
+          { slotId },
+          (res: { ok: boolean; error?: string; slot?: InteractionSlot }) => {
+            if (!res.ok || !res.slot) {
+              showToast(res.error ?? '暂时无法坐下');
+              return;
+            }
+            stageRef.current?.confirmSeatedSlot(res.slot);
+          },
+        );
+      },
+      onStandRequest: () => {
+        socketRef.current?.emit('interact:stand');
+      },
     }).then((stage) => {
       if (disposed) {
         stage.destroy();
         return;
       }
       stageRef.current = stage;
+      stage.setAudioOptions(muted, volume);
+      if (account) {
+        stage.setSelfProfile(account.id, account.displayName, account.outfitColor);
+        stage.jumpTo(account.lastX, account.lastY, account.lastFloor, false);
+      }
     });
 
     return () => {
@@ -109,7 +199,77 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded]);
 
-  // Push map & UI toggle changes into PixiJS stage
+  // Connect Socket.io once authenticated and stage is ready
+  useEffect(() => {
+    if (!token || !account || !loaded) return;
+
+    stageRef.current?.setSelfProfile(account.id, account.displayName, account.outfitColor);
+
+    const sock = io({
+      auth: { token },
+      transports: ['websocket', 'polling'],
+    });
+    socketRef.current = sock;
+
+    sock.on(
+      'world:init',
+      (data: {
+        self: PlayerSnapshot;
+        players: PlayerSnapshot[];
+        occupiedSlots: Record<string, string>;
+        recentChat: ChatMessage[];
+      }) => {
+        setMessages(data.recentChat);
+        stageRef.current?.setSelfProfile(
+          data.self.accountId,
+          data.self.displayName,
+          data.self.outfitColor,
+        );
+        stageRef.current?.jumpTo(data.self.x, data.self.y, data.self.floor, false);
+        stageRef.current?.syncRemotePlayers(data.players, data.occupiedSlots);
+      },
+    );
+
+    sock.on(
+      'world:snapshot',
+      (data: { players: PlayerSnapshot[]; occupiedSlots: Record<string, string> }) => {
+        stageRef.current?.syncRemotePlayers(data.players, data.occupiedSlots);
+      },
+    );
+
+    sock.on('player:joined', (data: { player?: PlayerSnapshot }) => {
+      if (data.player) {
+        showToast(`${data.player.displayName} 走进了幸福巷`);
+      }
+    });
+
+    sock.on('player:left', (data: { accountId: string }) => {
+      stageRef.current?.removeRemotePlayer(data.accountId);
+    });
+
+    sock.on('player:teleported', (data: { x: number; y: number; floor: number }) => {
+      stageRef.current?.jumpTo(data.x, data.y, data.floor, false);
+    });
+
+    sock.on('chat:message', (msg: ChatMessage) => {
+      setMessages((prev) => [...prev.slice(-79), msg]);
+      stageRef.current?.showPlayerChatBubble(msg.accountId, msg.content);
+    });
+
+    sock.on('session:kicked', (data: { reason?: string }) => {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      setToken(null);
+      setAccount(null);
+      setKickedReason(data.reason ?? '账号已在别处登录');
+    });
+
+    return () => {
+      sock.disconnect();
+      socketRef.current = null;
+    };
+  }, [token, account?.id, loaded, showToast]);
+
+  // Push UI toggle changes into Three.js stage
   useEffect(() => {
     stageRef.current?.setMap(history.present, true);
   }, [history.present]);
@@ -140,10 +300,13 @@ export function App() {
   }, [cutawayAll]);
 
   useEffect(() => {
+    stageRef.current?.setAudioOptions(muted, volume);
+  }, [muted, volume]);
+
+  useEffect(() => {
     stageRef.current?.setGhostOptions(showGhost, ghostSide);
   }, [showGhost, ghostSide]);
 
-  // Warn before closing tab with unsaved editor changes
   useEffect(() => {
     if (!history.dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -154,7 +317,6 @@ export function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [history.dirty]);
 
-  // Global editor Undo / Redo / Save shortcuts (disabled when typing in inputs)
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
@@ -198,6 +360,47 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mode, history, handleSave, selection]);
+
+  const handleAuthenticated = (nextToken: string, nextAccount: AccountProfile) => {
+    localStorage.setItem(AUTH_TOKEN_KEY, nextToken);
+    setToken(nextToken);
+    setAccount(nextAccount);
+    setKickedReason(null);
+    showToast(`欢迎回到幸福巷，${nextAccount.displayName}`);
+  };
+
+  const handleLogout = () => {
+    socketRef.current?.disconnect();
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    setToken(null);
+    setAccount(null);
+    setMessages([]);
+  };
+
+  const handleChangeOutfit = async (outfitColor: OutfitColorId) => {
+    if (!token || !account) return;
+    try {
+      const updated = await updateAccountProfile(token, { outfitColor });
+      setAccount(updated);
+      stageRef.current?.setSelfProfile(updated.id, updated.displayName, updated.outfitColor);
+      socketRef.current?.emit('profile:sync', {
+        displayName: updated.displayName,
+        outfitColor: updated.outfitColor,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '换装失败');
+    }
+  };
+
+  const handleSendChat = (channel: ChatChannel, content: string) => {
+    socketRef.current?.emit(
+      'chat:send',
+      { channel, content },
+      (res: { ok: boolean; error?: string }) => {
+        if (!res.ok && res.error) showToast(res.error);
+      },
+    );
+  };
 
   const handleSpawnBuilding = (def: BuildingPresetDef) => {
     const b = createBuildingFromPreset(def, avatar.x, avatar.y);
@@ -271,12 +474,19 @@ export function App() {
       {/* Three.js Orthographic Isometric 3D/2.5D Hybrid Host */}
       <div ref={containerRef} className="w-full h-full" />
 
+      {authReady && !account && (
+        <AuthGate kickedReason={kickedReason} onAuthenticated={handleAuthenticated} />
+      )}
+
       <TopBar
         townName={history.present.meta.townName}
         mode={mode}
         isNight={isNight}
         cutawayAll={cutawayAll}
         avatar={avatar}
+        account={account}
+        muted={muted}
+        volume={volume}
         dirty={history.dirty}
         saving={saving}
         canUndo={history.canUndo}
@@ -284,6 +494,10 @@ export function App() {
         onToggleMode={() => setMode((m) => (m === 'explore' ? 'editor' : 'explore'))}
         onToggleNight={() => setIsNight((n) => !n)}
         onToggleCutawayAll={() => setCutawayAll((c) => !c)}
+        onToggleMute={() => setMuted((m) => !m)}
+        onVolumeChange={(v) => setVolume(v)}
+        onChangeOutfit={(c) => void handleChangeOutfit(c)}
+        onLogout={handleLogout}
         onUndo={history.undo}
         onRedo={history.redo}
         onSave={() => void handleSave()}
@@ -320,28 +534,33 @@ export function App() {
         </>
       )}
 
-      {/* Explore Mode HUD: Controls hint + Portal interactive pill */}
+      {mode === 'explore' && account && (
+        <ChatPanel messages={messages} selfAccountId={account.id} onSend={handleSendChat} />
+      )}
+
       {mode === 'explore' && (
-        <div className="absolute left-3 bottom-3 bg-slate-900/82 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-2 text-[11px] text-slate-300 space-y-0.5 z-20">
-          <div>
-            <span className="text-amber-300 font-semibold">WASD / 方向键</span> 行走（Shift 小跑） ·{' '}
-            <span className="text-sky-300 font-semibold">左键轻点</span> 寻路走动 ·{' '}
-            <span className="text-emerald-300 font-semibold">左键按住拖动</span> 自由浏览全景
-          </div>
-          <div className="text-slate-400">
-            滚轮缩放视野 · 按 Space 回到主角 · 走近建筑自动看室内切面 · 靠近楼梯按 E 切楼层
-          </div>
+        <div className="absolute left-3 bottom-3 bg-slate-900/82 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 z-20">
+          <span className="text-amber-300 font-semibold">WASD</span> 走动 ·{' '}
+          <span className="text-sky-300 font-semibold">左键点地/空椅</span> 寻路入座 ·{' '}
+          <span className="text-emerald-300 font-semibold">左键拖屏</span> 浏览全景 ·{' '}
+          <span className="text-amber-200 font-semibold">E</span> 互动/切楼层 ·{' '}
+          <span className="text-sky-200 font-semibold">Enter</span> 聊天
         </div>
       )}
 
-      {mode === 'explore' && nearPortal && (
+      {mode === 'explore' && nearAction && (
         <button
           type="button"
-          onClick={() => stageRef.current?.triggerNearPortal()}
-          className="absolute bottom-14 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-sky-600/95 hover:bg-sky-500 border border-sky-300 text-white text-xs font-semibold shadow-2xl z-30 transition"
+          onClick={() => stageRef.current?.triggerNearAction()}
+          className={`absolute bottom-14 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full border text-white text-xs font-semibold shadow-2xl z-30 transition ${
+            nearAction.kind === 'stand'
+              ? 'bg-amber-600/95 hover:bg-amber-500 border-amber-300'
+              : nearAction.kind === 'slot'
+                ? 'bg-emerald-600/95 hover:bg-emerald-500 border-emerald-300'
+                : 'bg-sky-600/95 hover:bg-sky-500 border-sky-300'
+          }`}
         >
-          按 <kbd className="px-1.5 py-0.5 mx-1 rounded bg-slate-900/70">E</kbd> 切换楼层 ·{' '}
-          {nearPortal.name}
+          按 <kbd className="px-1.5 py-0.5 mx-1 rounded bg-slate-900/70">E</kbd> {nearAction.label}
         </button>
       )}
 

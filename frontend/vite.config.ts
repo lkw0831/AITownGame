@@ -11,6 +11,10 @@ export default defineConfig({
     proxy: {
       '/api': apiTarget,
       '/uploads': apiTarget,
+      '/socket.io': {
+        target: apiTarget,
+        ws: true,
+      },
     },
   },
 });

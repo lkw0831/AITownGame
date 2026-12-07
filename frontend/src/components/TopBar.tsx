@@ -1,42 +1,82 @@
+import { useState } from 'react';
 import {
+  Clock,
   Eye,
   EyeOff,
   Footprints,
+  LogOut,
   Moon,
   Redo2,
   Save,
   Sun,
   Undo2,
+  Users,
+  Volume2,
+  VolumeX,
   Wrench,
 } from 'lucide-react';
+import {
+  OUTFIT_COLORS,
+  formatTownClock,
+  type AccountProfile,
+  type OutfitColorId,
+  type TownClockState,
+} from '@aitown/shared';
 import type { AppMode, AvatarState } from '../engine/TownStage.js';
+
+export type LightingMode = 'auto' | 'day' | 'night';
 
 interface TopBarProps {
   townName: string;
   mode: AppMode;
+  lightingMode: LightingMode;
   isNight: boolean;
+  clock: TownClockState | null;
+  showResidents: boolean;
+  residentCount: number;
   cutawayAll: boolean;
   avatar: AvatarState;
+  account: AccountProfile | null;
+  muted: boolean;
+  volume: number;
   dirty: boolean;
   saving: boolean;
   canUndo: boolean;
   canRedo: boolean;
   onToggleMode: () => void;
-  onToggleNight: () => void;
+  onCycleLighting: () => void;
+  onToggleResidents: () => void;
   onToggleCutawayAll: () => void;
+  onToggleMute: () => void;
+  onVolumeChange: (v: number) => void;
+  onChangeOutfit: (color: OutfitColorId) => void;
+  onLogout: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onSave: () => void;
 }
 
 export function TopBar(props: TopBarProps) {
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+
   return (
     <header className="absolute top-2.5 left-3 right-3 h-11 px-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl flex items-center justify-between gap-2 z-30 text-xs">
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2.5 min-w-0">
         <span className="font-bold text-sm text-amber-200 tracking-wide truncate">
           {props.townName}
         </span>
-        <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-mono text-[11px]">
+        {props.clock && (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-800/95 border border-slate-700 text-amber-100 text-[11px] shrink-0">
+            <Clock className="w-3 h-3 text-amber-300" />
+            <span>{formatTownClock(props.clock)}</span>
+            {props.clock.dormant && (
+              <span className="px-1 py-0.2 rounded bg-slate-700 text-slate-300 text-[9px]">
+                休眠省电
+              </span>
+            )}
+          </span>
+        )}
+        <span className="hidden xl:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-mono text-[11px]">
           <span>{props.avatar.floor}F</span>
           <span className="text-slate-500">|</span>
           <span>
@@ -46,18 +86,67 @@ export function TopBar(props: TopBarProps) {
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
-        {/* Day / Evening Toggle */}
+        {/* Quiet Ambient Sound Control */}
+        <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 border border-slate-700">
+          <button
+            type="button"
+            onClick={props.onToggleMute}
+            className="text-slate-300 hover:text-white"
+            title={props.muted ? '开启轻量环境声' : '静音'}
+          >
+            {props.muted ? <VolumeX className="w-3.5 h-3.5 text-slate-500" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-300" />}
+          </button>
+          {!props.muted && (
+            <input
+              type="range"
+              min={0.05}
+              max={0.6}
+              step={0.05}
+              value={props.volume}
+              onChange={(e) => props.onVolumeChange(Number(e.target.value))}
+              className="hidden md:block w-14 accent-emerald-400"
+              title="环境声音量"
+            />
+          )}
+        </div>
+
+        {/* Find AI Residents Directory Toggle */}
+        {props.mode === 'explore' && (
+          <button
+            type="button"
+            onClick={props.onToggleResidents}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
+              props.showResidents
+                ? 'bg-amber-600/90 border-amber-400 text-slate-950'
+                : 'bg-slate-800 border-slate-700 text-amber-200 hover:bg-slate-700'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>找街坊 ({props.residentCount})</span>
+          </button>
+        )}
+
+        {/* Clock-synced / Manual Day-Night Toggle */}
         <button
           type="button"
-          onClick={props.onToggleNight}
+          onClick={props.onCycleLighting}
           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
             props.isNight
               ? 'bg-indigo-950 border-indigo-400/70 text-amber-200'
               : 'bg-amber-500/20 border-amber-400/50 text-amber-100 hover:bg-amber-500/30'
           }`}
+          title="点击切换：跟随小镇时间 / 锁定白天 / 锁定夜晚"
         >
           {props.isNight ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
-          <span>{props.isNight ? '傍晚万家灯火' : '白天晴朗'}</span>
+          <span>
+            {props.lightingMode === 'auto'
+              ? props.isNight
+                ? '随时间·夜晚'
+                : '随时间·白天'
+              : props.lightingMode === 'day'
+                ? '锁定白天'
+                : '锁定夜晚'}
+          </span>
         </button>
 
         {/* Global Cutaway Preview Toggle */}
@@ -71,7 +160,7 @@ export function TopBar(props: TopBarProps) {
           }`}
         >
           {props.cutawayAll ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-          <span className="hidden md:inline">透视全部室内</span>
+          <span className="hidden lg:inline">透视全部室内</span>
         </button>
 
         {props.mode === 'editor' && (
@@ -103,10 +192,7 @@ export function TopBar(props: TopBarProps) {
               <Save className="w-3.5 h-3.5" />
               <span>{props.saving ? '保存中...' : '保存地图 JSON'}</span>
               {props.dirty && (
-                <span
-                  className="w-2 h-2 rounded-full bg-amber-300 animate-pulse"
-                  title="有未保存改动"
-                />
+                <span className="w-2 h-2 rounded-full bg-amber-300 animate-pulse" title="有未保存改动" />
               )}
             </button>
           </>
@@ -133,6 +219,59 @@ export function TopBar(props: TopBarProps) {
             </>
           )}
         </button>
+
+        {/* Signed-in Player Badge + Quick Outfit Switch & Logout */}
+        {props.account && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowProfileMenu((v) => !v)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100"
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full border border-white/30"
+                style={{
+                  backgroundColor:
+                    OUTFIT_COLORS.find((c) => c.id === props.account!.outfitColor)?.hex ?? '#4b5843',
+                }}
+              />
+              <span className="max-w-20 truncate">{props.account.displayName}</span>
+            </button>
+            {showProfileMenu && (
+              <div className="absolute right-0 top-10 w-44 rounded-xl bg-slate-900/95 border border-slate-700 shadow-2xl p-2.5 space-y-2 z-50">
+                <div className="text-[10px] text-slate-400">换一件外套颜色</div>
+                <div className="grid grid-cols-3 gap-1">
+                  {OUTFIT_COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        props.onChangeOutfit(c.id);
+                        setShowProfileMenu(false);
+                      }}
+                      className={`h-6 rounded border ${
+                        props.account!.outfitColor === c.id ? 'border-amber-400 ring-1 ring-amber-400' : 'border-slate-700'
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                      title={c.label}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileMenu(false);
+                    props.onLogout();
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-950/70 text-red-200 border border-slate-700 text-[11px]"
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span>退出登录</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

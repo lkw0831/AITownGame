@@ -1,0 +1,541 @@
+import type { Server as HttpServer } from 'node:http';
+import { Server as SocketIOServer, type Socket } from 'socket.io';
+import {
+  CHAT_NEARBY_RADIUS_PX,
+  INTERACT_RADIUS_PX,
+  MAX_MOVE_SPEED_PX_S,
+  deriveInteractionSlots,
+  resolveCircleMovement,
+  type ChatChannel,
+  type InteractionSlot,
+  type OutfitColorId,
+  type PlayerSnapshot,
+  type TownMap,
+} from '@aitown/shared';
+import type { TownDatabase } from './db.js';
+import type { LlmConfig } from './llmClient.js';
+import { ResidentEngine } from './residentEngine.js';
+
+interface OnlinePlayer extends PlayerSnapshot {
+  socketId: string;
+  lastMoveAt: number;
+}
+
+export class TownRealtime {
+  readonly io: SocketIOServer;
+  readonly residents: ResidentEngine;
+  private db: TownDatabase;
+  private map: TownMap;
+  private slots = new Map<string, InteractionSlot>();
+  private slotOccupants = new Map<string, string>(); // slotId -> accountId | residentId
+  private players = new Map<string, OnlinePlayer>(); // accountId -> OnlinePlayer
+  private dirty = false;
+  private tickTimer: ReturnType<typeof setInterval>;
+
+  constructor(
+    httpServer: HttpServer,
+    db: TownDatabase,
+    initialMap: TownMap,
+    options: { dataDir: string; llmConfig?: LlmConfig; disableResidentTimers?: boolean },
+  ) {
+    this.db = db;
+    this.map = initialMap;
+    this.rebuildSlots(initialMap);
+
+    this.io = new SocketIOServer(httpServer, {
+      cors: { origin: true, credentials: true },
+    });
+
+    this.residents = new ResidentEngine({
+      dataDir: options.dataDir,
+      db,
+      initialMap,
+      llmConfig: options.llmConfig,
+      disableTimers: options.disableResidentTimers,
+      hooks: {
+        findFreeSlot: (prefixOrLandmarkId, floor, refX, refY) => {
+          let best: InteractionSlot | null = null;
+          let bestDist = Infinity;
+          for (const s of this.slots.values()) {
+            if (s.floor !== floor) continue;
+            if (this.slotOccupants.has(s.id)) continue;
+            const matches =
+              s.id.startsWith(prefixOrLandmarkId) || s.sourceId === prefixOrLandmarkId;
+            if (!matches) continue;
+            const d = Math.hypot(s.x - refX, s.y - refY);
+            if (d < bestDist) {
+              bestDist = d;
+              best = s;
+            }
+          }
+          return best;
+        },
+        acquireSlot: (slotId, occupantId) => {
+          const slot = this.slots.get(slotId);
+          if (!slot) return null;
+          const cur = this.slotOccupants.get(slotId);
+          if (cur && cur !== occupantId) return null;
+          this.slotOccupants.set(slotId, occupantId);
+          this.dirty = true;
+          return slot;
+        },
+        releaseSlot: (slotId, occupantId) => {
+          if (this.slotOccupants.get(slotId) === occupantId) {
+            this.slotOccupants.delete(slotId);
+            this.dirty = true;
+          }
+        },
+        onResidentsDirty: () => {
+          this.dirty = true;
+        },
+        onClockTick: (clock) => {
+          if (this.players.size > 0) {
+            this.io.emit('world:clock', clock);
+          }
+        },
+        onResidentSpeak: (payload) => {
+          const msg = {
+            id: -Date.now() - Math.floor(Math.random() * 1000),
+            accountId: payload.residentId,
+            displayName: payload.displayName,
+            channel: 'nearby' as const,
+            floor: payload.floor,
+            x: Math.round(payload.x),
+            y: Math.round(payload.y),
+            content: payload.content,
+            createdAt: Date.now(),
+          };
+          for (const p of this.players.values()) {
+            const isTarget = payload.targetAccountId && p.accountId === payload.targetAccountId;
+            const inRange =
+              p.floor === payload.floor &&
+              Math.hypot(p.x - payload.x, p.y - payload.y) <= CHAT_NEARBY_RADIUS_PX;
+            if (isTarget || inRange) {
+              this.io.to(p.socketId).emit('chat:message', msg);
+            }
+          }
+        },
+      },
+    });
+
+    this.io.use((socket, next) => {
+      const token =
+        typeof socket.handshake.auth?.token === 'string' ? socket.handshake.auth.token : '';
+      const accountId = this.db.verifyToken(token);
+      if (!accountId) {
+        next(new Error('UNAUTHORIZED'));
+        return;
+      }
+      const account = this.db.getAccountById(accountId);
+      if (!account) {
+        next(new Error('UNAUTHORIZED'));
+        return;
+      }
+      socket.data.accountId = account.id;
+      next();
+    });
+
+    this.io.on('connection', (socket) => this.handleConnection(socket));
+
+    // 15Hz world state snapshot broadcast (idle = 0 packets)
+    this.tickTimer = setInterval(() => {
+      if (!this.dirty || this.players.size === 0) return;
+      this.dirty = false;
+      this.io.emit('world:snapshot', {
+        players: this.getSnapshots(),
+        residents: this.residents.getSnapshots(),
+        occupiedSlots: Object.fromEntries(this.slotOccupants),
+      });
+    }, 66);
+  }
+
+  reloadMap(nextMap: TownMap): void {
+    this.map = nextMap;
+    this.rebuildSlots(nextMap);
+    this.residents.reloadMap(nextMap);
+    for (const [slotId, accId] of this.slotOccupants) {
+      if (!this.slots.has(slotId)) {
+        this.slotOccupants.delete(slotId);
+        const p = this.players.get(accId);
+        if (p && p.seatSlotId === slotId) {
+          p.seatSlotId = null;
+          p.seatStatus = null;
+        }
+      }
+    }
+    this.dirty = true;
+  }
+
+  private rebuildSlots(map: TownMap): void {
+    this.slots.clear();
+    for (const s of deriveInteractionSlots(map)) {
+      this.slots.set(s.id, s);
+    }
+  }
+
+  private getSnapshots(): PlayerSnapshot[] {
+    return Array.from(this.players.values()).map((p) => ({
+      accountId: p.accountId,
+      displayName: p.displayName,
+      outfitColor: p.outfitColor,
+      x: p.x,
+      y: p.y,
+      floor: p.floor,
+      yawRad: p.yawRad,
+      moving: p.moving,
+      sprinting: p.sprinting,
+      seatSlotId: p.seatSlotId,
+      seatStatus: p.seatStatus,
+    }));
+  }
+
+  private releaseSeat(player: OnlinePlayer): void {
+    if (!player.seatSlotId) return;
+    if (this.slotOccupants.get(player.seatSlotId) === player.accountId) {
+      this.slotOccupants.delete(player.seatSlotId);
+    }
+    player.seatSlotId = null;
+    player.seatStatus = null;
+    this.dirty = true;
+  }
+
+  private handleConnection(socket: Socket): void {
+    const accountId = socket.data.accountId as string;
+    const account = this.db.getAccountById(accountId);
+    if (!account) {
+      socket.disconnect(true);
+      return;
+    }
+
+    const existing = this.players.get(accountId);
+    if (existing) {
+      this.releaseSeat(existing);
+      const oldSocket = this.io.sockets.sockets.get(existing.socketId);
+      if (oldSocket) {
+        oldSocket.emit('session:kicked', { reason: '账号已在别处登录' });
+        oldSocket.disconnect(true);
+      }
+    }
+
+    const player: OnlinePlayer = {
+      accountId: account.id,
+      displayName: account.displayName,
+      outfitColor: account.outfitColor,
+      x: account.lastX,
+      y: account.lastY,
+      floor: account.lastFloor,
+      yawRad: 0,
+      moving: false,
+      sprinting: false,
+      seatSlotId: null,
+      seatStatus: null,
+      socketId: socket.id,
+      lastMoveAt: Date.now(),
+    };
+    this.players.set(accountId, player);
+    this.residents.setOnlineHumanCount(this.players.size);
+    this.residents.markHumanActivity();
+
+    socket.emit('world:init', {
+      self: {
+        accountId: player.accountId,
+        displayName: player.displayName,
+        outfitColor: player.outfitColor,
+        x: player.x,
+        y: player.y,
+        floor: player.floor,
+        yawRad: player.yawRad,
+        moving: false,
+        sprinting: false,
+        seatSlotId: null,
+        seatStatus: null,
+      },
+      players: this.getSnapshots(),
+      residents: this.residents.getSnapshots(),
+      familiarity: this.residents.getFamiliarityMap(accountId),
+      clock: this.residents.getClockState(),
+      occupiedSlots: Object.fromEntries(this.slotOccupants),
+      recentChat: this.db.getRecentAllChat(30),
+    });
+
+    socket.broadcast.emit('player:joined', {
+      player: this.getSnapshots().find((p) => p.accountId === accountId),
+    });
+
+    socket.on(
+      'player:move',
+      (payload: {
+        x?: unknown;
+        y?: unknown;
+        floor?: unknown;
+        yawRad?: unknown;
+        moving?: unknown;
+        sprinting?: unknown;
+        teleport?: unknown;
+      }) => {
+        const cur = this.players.get(accountId);
+        if (!cur || cur.socketId !== socket.id) return;
+        const tx = Number(payload?.x);
+        const ty = Number(payload?.y);
+        const floor = Number(payload?.floor);
+        if (!Number.isFinite(tx) || !Number.isFinite(ty) || ![1, 2, 3].includes(floor)) return;
+
+        const prevX = cur.x;
+        const prevY = cur.y;
+        const prevFloor = cur.floor;
+
+        const now = Date.now();
+        const dtSec = Math.max(0.05, Math.min(1.5, (now - cur.lastMoveAt) / 1000));
+        cur.lastMoveAt = now;
+
+        if (payload?.teleport === true || floor !== cur.floor) {
+          cur.x = Math.max(20, Math.min(this.map.meta.canvasWidth - 20, tx));
+          cur.y = Math.max(20, Math.min(this.map.meta.canvasHeight - 20, ty));
+          cur.floor = floor;
+        } else {
+          const dx = tx - cur.x;
+          const dy = ty - cur.y;
+          const dist = Math.hypot(dx, dy);
+          const maxDist = MAX_MOVE_SPEED_PX_S * dtSec + 42;
+          const clampedX = dist > maxDist ? cur.x + (dx / dist) * maxDist : tx;
+          const clampedY = dist > maxDist ? cur.y + (dy / dist) * maxDist : ty;
+
+          const resolved = resolveCircleMovement(
+            cur.x,
+            cur.y,
+            clampedX,
+            clampedY,
+            this.map.meta.avatarRadiusPx,
+            cur.floor,
+            this.map,
+          );
+          cur.x = resolved.x;
+          cur.y = resolved.y;
+        }
+
+        if (
+          Math.hypot(cur.x - prevX, cur.y - prevY) > 1.5 ||
+          cur.floor !== prevFloor ||
+          Boolean(payload?.moving)
+        ) {
+          this.residents.markHumanActivity(now);
+        }
+
+        if (cur.seatSlotId && Math.hypot(cur.x - tx, cur.y - ty) < 60 && payload?.moving) {
+          this.releaseSeat(cur);
+        }
+
+        if (Number.isFinite(Number(payload?.yawRad))) cur.yawRad = Number(payload.yawRad);
+        cur.moving = Boolean(payload?.moving);
+        cur.sprinting = Boolean(payload?.sprinting);
+        this.dirty = true;
+      },
+    );
+
+    socket.on('player:portal', (payload: { portalId?: unknown }) => {
+      const cur = this.players.get(accountId);
+      if (!cur || cur.socketId !== socket.id || typeof payload?.portalId !== 'string') return;
+      const src = this.map.portals.find((p) => p.id === payload.portalId);
+      if (!src || src.floor !== cur.floor) return;
+      if (Math.hypot(src.x - cur.x, src.y - cur.y) > 96) return;
+      const dest = this.map.portals.find((p) => p.id === src.targetPortalId);
+      if (!dest) return;
+      this.residents.markHumanActivity();
+      this.releaseSeat(cur);
+      cur.floor = dest.floor;
+      cur.x = dest.x;
+      cur.y = dest.y;
+      cur.moving = false;
+      this.dirty = true;
+      socket.emit('player:teleported', { x: dest.x, y: dest.y, floor: dest.floor });
+    });
+
+    socket.on(
+      'interact:sit',
+      (
+        payload: { slotId?: unknown },
+        ack?: (res: { ok: boolean; error?: string; slot?: InteractionSlot }) => void,
+      ) => {
+        const cur = this.players.get(accountId);
+        if (!cur || cur.socketId !== socket.id || typeof payload?.slotId !== 'string') {
+          ack?.({ ok: false, error: '无效的交互槽位' });
+          return;
+        }
+        const slot = this.slots.get(payload.slotId);
+        if (!slot) {
+          ack?.({ ok: false, error: '该座位不存在' });
+          return;
+        }
+        if (slot.floor !== cur.floor) {
+          ack?.({ ok: false, error: '不在同一楼层' });
+          return;
+        }
+        if (Math.hypot(slot.x - cur.x, slot.y - cur.y) > INTERACT_RADIUS_PX + 36) {
+          ack?.({ ok: false, error: '离得太远，再走近点' });
+          return;
+        }
+        const occupant = this.slotOccupants.get(slot.id);
+        if (occupant && occupant !== accountId) {
+          ack?.({ ok: false, error: '这个位置有人坐咯' });
+          return;
+        }
+
+        this.residents.markHumanActivity();
+        this.releaseSeat(cur);
+        this.slotOccupants.set(slot.id, accountId);
+        cur.seatSlotId = slot.id;
+        cur.seatStatus = slot.statusText;
+        cur.x = slot.x;
+        cur.y = slot.y;
+        cur.yawRad = slot.yawRad;
+        cur.moving = false;
+        cur.sprinting = false;
+        this.dirty = true;
+        ack?.({ ok: true, slot });
+        this.io.emit('world:snapshot', {
+          players: this.getSnapshots(),
+          residents: this.residents.getSnapshots(),
+          occupiedSlots: Object.fromEntries(this.slotOccupants),
+        });
+      },
+    );
+
+    socket.on('interact:stand', (ack?: (res: { ok: boolean }) => void) => {
+      const cur = this.players.get(accountId);
+      if (!cur || cur.socketId !== socket.id) return;
+      this.residents.markHumanActivity();
+      this.releaseSeat(cur);
+      ack?.({ ok: true });
+    });
+
+    socket.on(
+      'resident:talk',
+      async (
+        payload: { residentId?: unknown; content?: unknown },
+        ack?: (res: { ok: boolean; error?: string; speech?: string; familiarity?: string }) => void,
+      ) => {
+        const cur = this.players.get(accountId);
+        if (!cur || cur.socketId !== socket.id) return;
+        const residentId = typeof payload?.residentId === 'string' ? payload.residentId : '';
+        const content = typeof payload?.content === 'string' ? payload.content.trim() : '';
+        if (!residentId || content.length === 0 || content.length > 200) {
+          ack?.({ ok: false, error: '说点什么再发吧（1~200字）' });
+          return;
+        }
+        // Echo player's own spoken line to nearby listeners & own chat log
+        const msg = this.db.insertChatMessage({
+          accountId: cur.accountId,
+          displayName: cur.displayName,
+          channel: 'nearby',
+          floor: cur.floor,
+          x: cur.x,
+          y: cur.y,
+          content,
+        });
+        for (const p of this.players.values()) {
+          if (
+            p.accountId === cur.accountId ||
+            (p.floor === cur.floor && Math.hypot(p.x - cur.x, p.y - cur.y) <= CHAT_NEARBY_RADIUS_PX)
+          ) {
+            this.io.to(p.socketId).emit('chat:message', msg);
+          }
+        }
+
+        const res = await this.residents.handleHumanTalk({
+          accountId: cur.accountId,
+          displayName: cur.displayName,
+          residentId,
+          utterance: content,
+          speakerX: cur.x,
+          speakerY: cur.y,
+          speakerFloor: cur.floor,
+        });
+        if (res.ok && res.familiarity) {
+          socket.emit('resident:familiarity', {
+            residentId,
+            familiarity: res.familiarity,
+          });
+        }
+        ack?.(res);
+      },
+    );
+
+    socket.on(
+      'chat:send',
+      (
+        payload: { channel?: unknown; content?: unknown },
+        ack?: (res: { ok: boolean; error?: string }) => void,
+      ) => {
+        const cur = this.players.get(accountId);
+        if (!cur || cur.socketId !== socket.id) return;
+        const channel: ChatChannel = payload?.channel === 'all' ? 'all' : 'nearby';
+        const content = typeof payload?.content === 'string' ? payload.content.trim() : '';
+        if (content.length === 0 || content.length > 200) {
+          ack?.({ ok: false, error: '消息长度需为 1~200 字' });
+          return;
+        }
+        this.residents.markHumanActivity();
+        const msg = this.db.insertChatMessage({
+          accountId: cur.accountId,
+          displayName: cur.displayName,
+          channel,
+          floor: cur.floor,
+          x: cur.x,
+          y: cur.y,
+          content,
+        });
+
+        if (channel === 'all') {
+          this.io.emit('chat:message', msg);
+        } else {
+          for (const p of this.players.values()) {
+            const isSelf = p.accountId === cur.accountId;
+            const inRange =
+              p.floor === cur.floor &&
+              Math.hypot(p.x - cur.x, p.y - cur.y) <= CHAT_NEARBY_RADIUS_PX;
+            if (isSelf || inRange) {
+              this.io.to(p.socketId).emit('chat:message', msg);
+            }
+          }
+          // Nearby idle residents within ~8m may naturally chime in
+          void this.residents.handleHumanNearbyChat({
+            accountId: cur.accountId,
+            displayName: cur.displayName,
+            content,
+            x: cur.x,
+            y: cur.y,
+            floor: cur.floor,
+          });
+        }
+        ack?.({ ok: true });
+      },
+    );
+
+    socket.on('profile:sync', (payload: { displayName?: string; outfitColor?: OutfitColorId }) => {
+      const cur = this.players.get(accountId);
+      if (!cur || cur.socketId !== socket.id) return;
+      if (payload.displayName) cur.displayName = payload.displayName;
+      if (payload.outfitColor) cur.outfitColor = payload.outfitColor;
+      this.dirty = true;
+    });
+
+    socket.on('disconnect', () => {
+      const cur = this.players.get(accountId);
+      if (!cur || cur.socketId !== socket.id) return;
+      this.db.saveAccountPosition(accountId, cur.x, cur.y, cur.floor);
+      this.releaseSeat(cur);
+      this.players.delete(accountId);
+      this.residents.setOnlineHumanCount(this.players.size);
+      this.io.emit('player:left', { accountId });
+    });
+  }
+
+  close(): void {
+    clearInterval(this.tickTimer);
+    for (const p of this.players.values()) {
+      this.db.saveAccountPosition(p.accountId, p.x, p.y, p.floor);
+    }
+    this.residents.close();
+    this.io.close();
+  }
+}

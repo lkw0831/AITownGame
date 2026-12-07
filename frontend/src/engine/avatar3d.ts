@@ -1,19 +1,86 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { ResidentAppearance } from '@aitown/shared';
 
 const AVATAR_MODEL_URL = '/assets/models/avatar_man.glb';
 const TARGET_HEIGHT_M = 1.74;
 
+function drawRoundedLabel(
+  text: string,
+  opts: { bg: string; border: string; textColor: string; subText?: string | null },
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 320;
+  c.height = opts.subText ? 84 : 56;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = opts.bg;
+  ctx.beginPath();
+  ctx.roundRect(8, 6, c.width - 16, c.height - 12, 16);
+  ctx.fill();
+  ctx.strokeStyle = opts.border;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.fillStyle = opts.textColor;
+  ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text.slice(0, 14), c.width / 2, opts.subText ? 30 : c.height / 2);
+  if (opts.subText) {
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '600 16px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(opts.subText.slice(0, 14), c.width / 2, 58);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function drawChatBubble(text: string): { tex: THREE.CanvasTexture; aspect: number } {
+  const c = document.createElement('canvas');
+  c.width = 480;
+  c.height = 124;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(255, 252, 245, 0.96)';
+  ctx.beginPath();
+  ctx.roundRect(12, 8, 456, 94, 20);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(226, 102);
+  ctx.lineTo(240, 120);
+  ctx.lineTo(254, 102);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '600 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const clean = text.trim();
+  if (clean.length <= 17) {
+    ctx.fillText(clean, 240, 55);
+  } else {
+    ctx.fillText(clean.slice(0, 17), 240, 38);
+    const line2 = clean.length > 34 ? `${clean.slice(17, 33)}…` : clean.slice(17);
+    ctx.fillText(line2, 240, 72);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { tex, aspect: c.width / c.height };
+}
+
 /**
- * True 3D articulated Chengdu protagonist (`1.74m` tall) with 360-degree smooth facing,
- * physically authentic alternating leg/arm walk & sprint cycles, real-time 3D cast shadows,
- * AND automatic seamless hot-upgrade to `/assets/models/avatar_man.glb` (Mixamo/Tripo3D skeletal animations)
- * the moment the user drops `avatar_man.glb` into `frontend/public/assets/models/`.
+ * True 3D articulated Chengdu human / AI Resident (`1.74m` baseline) with:
+ * - Differentiated height, hairstyle (short / bun / long), hair & clothing colors for residents
+ * - Warm amber nameplate for AI residents vs cool dark nameplate for human players
+ * - 360-degree smooth facing, alternating walk/sprint gait, genuine 3D seated pose
+ * - 0-second "…" thinking bubble + 6-second overhead spoken speech bubble (NEVER inner OS)
  */
 export class Avatar3D {
   readonly root = new THREE.Group();
 
-  // Built-in articulated 3D fallback figure (zero 2D sticker sliding!)
   private proceduralRoot = new THREE.Group();
   private bodyPivot = new THREE.Group();
   private leftLegPivot = new THREE.Group();
@@ -22,8 +89,14 @@ export class Avatar3D {
   private rightKneePivot = new THREE.Group();
   private leftArmPivot = new THREE.Group();
   private rightArmPivot = new THREE.Group();
+  private jacketMat: THREE.MeshStandardMaterial;
+  private isResident: boolean;
 
-  // Loaded external GLB skeletal avatar (auto-replaces procedural figure when present!)
+  private nameplateSprite: THREE.Sprite | null = null;
+  private bubbleSprite: THREE.Sprite | null = null;
+  private bubbleExpiresAt = 0;
+  private thinkingSprite: THREE.Sprite | null = null;
+
   private glbRoot: THREE.Group | null = null;
   private mixer: THREE.AnimationMixer | null = null;
   private idleAction: THREE.AnimationAction | null = null;
@@ -35,30 +108,147 @@ export class Avatar3D {
   private targetYawRad = 0;
   private walkPhase = 0;
   private idlePhase = 0;
+  private seated = false;
 
-  constructor(availableModels?: ReadonlySet<string>) {
-    this.root.name = 'protagonist_avatar_3d';
-    this.buildArticulatedFigure();
+  constructor(
+    availableModels?: ReadonlySet<string>,
+    options?: {
+      outfitHex?: number;
+      displayName?: string;
+      isResident?: boolean;
+      appearance?: ResidentAppearance;
+    },
+  ) {
+    this.root.name = options?.isResident ? 'resident_3d' : 'avatar_3d';
+    this.isResident = Boolean(options?.isResident);
+    const topColor = options?.appearance?.topHex ?? options?.outfitHex ?? 0x4b5843;
+    this.jacketMat = new THREE.MeshStandardMaterial({
+      color: topColor,
+      roughness: 0.78,
+    });
+    this.buildArticulatedFigure(options?.appearance);
+    if (options?.appearance?.heightScale) {
+      this.proceduralRoot.scale.setScalar(options.appearance.heightScale);
+    }
     this.root.add(this.proceduralRoot);
-    if (!availableModels || availableModels.has(AVATAR_MODEL_URL)) {
+    if (options?.displayName) {
+      this.setNameplate(options.displayName, null);
+    }
+    if (!this.isResident && availableModels?.has(AVATAR_MODEL_URL)) {
       void this.tryLoadExternalGlb();
     }
   }
 
-  /** Called once `/api/models` resolves so avatar hot-upgrades with zero 404s. */
   loadIfAvailable(availableModels: ReadonlySet<string>): void {
-    if (!this.glbRoot && availableModels.has(AVATAR_MODEL_URL)) {
+    if (!this.isResident && !this.glbRoot && availableModels.has(AVATAR_MODEL_URL)) {
       void this.tryLoadExternalGlb();
     }
   }
 
-  private buildArticulatedFigure(): void {
-    const jacketMat = new THREE.MeshStandardMaterial({ color: 0x4b5843, roughness: 0.78 }); // Olive jacket
-    const shirtMat = new THREE.MeshStandardMaterial({ color: 0x7b8085, roughness: 0.85 }); // Grey tee
-    const jeansMat = new THREE.MeshStandardMaterial({ color: 0x35393f, roughness: 0.82 }); // Dark grey slim jeans
+  setOutfitHex(hex: number): void {
+    this.jacketMat.color.setHex(hex);
+  }
+
+  setNameplate(displayName: string, statusText: string | null): void {
+    if (this.nameplateSprite) {
+      this.nameplateSprite.material.map?.dispose();
+      this.nameplateSprite.material.dispose();
+      this.root.remove(this.nameplateSprite);
+      this.nameplateSprite = null;
+    }
+    if (!displayName) return;
+    const tex = drawRoundedLabel(displayName, {
+      bg: this.isResident ? 'rgba(42, 28, 16, 0.84)' : 'rgba(15, 23, 42, 0.82)',
+      border: this.isResident
+        ? 'rgba(245, 158, 11, 0.88)'
+        : statusText
+          ? 'rgba(56, 189, 248, 0.85)'
+          : 'rgba(148, 163, 184, 0.6)',
+      textColor: this.isResident ? '#fef3c7' : '#f8fafc',
+      subText: statusText,
+    });
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
+    );
+    sprite.scale.set(2.55, statusText ? 0.68 : 0.45, 1);
+    sprite.position.set(0, 2.08, 0);
+    sprite.renderOrder = 200;
+    this.nameplateSprite = sprite;
+    this.root.add(sprite);
+  }
+
+  setThinking(thinking: boolean): void {
+    if (thinking && !this.thinkingSprite) {
+      const { tex, aspect } = drawChatBubble('…');
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
+      );
+      const h = 0.72;
+      sprite.scale.set(h * aspect * 0.55, h, 1);
+      sprite.position.set(0, 2.82, 0);
+      sprite.renderOrder = 215;
+      this.thinkingSprite = sprite;
+      this.root.add(sprite);
+    } else if (!thinking && this.thinkingSprite) {
+      this.thinkingSprite.material.map?.dispose();
+      this.thinkingSprite.material.dispose();
+      this.root.remove(this.thinkingSprite);
+      this.thinkingSprite = null;
+    }
+  }
+
+  showChatBubble(text: string, durationMs = 6500): void {
+    this.setThinking(false);
+    if (this.bubbleSprite) {
+      this.bubbleSprite.material.map?.dispose();
+      this.bubbleSprite.material.dispose();
+      this.root.remove(this.bubbleSprite);
+      this.bubbleSprite = null;
+    }
+    const { tex, aspect } = drawChatBubble(text);
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
+    );
+    const h = 1.06;
+    sprite.scale.set(h * aspect, h, 1);
+    sprite.position.set(0, 2.9, 0);
+    sprite.renderOrder = 220;
+    this.bubbleSprite = sprite;
+    this.bubbleExpiresAt = performance.now() + durationMs;
+    this.root.add(sprite);
+  }
+
+  setSeated(seated: boolean, seatYawRad?: number): void {
+    this.seated = seated;
+    if (seated && seatYawRad !== undefined) {
+      this.targetYawRad = seatYawRad;
+    }
+  }
+
+  isSeated(): boolean {
+    return this.seated;
+  }
+
+  getYawRad(): number {
+    return this.yawRad;
+  }
+
+  setTargetYawRad(rad: number): void {
+    this.targetYawRad = rad;
+  }
+
+  private buildArticulatedFigure(appearance?: ResidentAppearance): void {
+    const shirtMat = new THREE.MeshStandardMaterial({ color: 0x8b9096, roughness: 0.85 });
+    const jeansMat = new THREE.MeshStandardMaterial({
+      color: appearance?.bottomHex ?? 0x35393f,
+      roughness: 0.82,
+    });
     const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.65 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe3b899, roughness: 0.68 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x191a1d, roughness: 0.75 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe7bfa1, roughness: 0.68 });
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: appearance?.hairHex ?? 0x191a1d,
+      roughness: 0.75,
+    });
 
     const cast = (m: THREE.Mesh) => {
       m.castShadow = true;
@@ -66,15 +256,13 @@ export class Avatar3D {
       return m;
     };
 
-    // Hips & Pelvis at Y = 0.88m
     this.bodyPivot.position.set(0, 0.88, 0);
     this.proceduralRoot.add(this.bodyPivot);
 
     const pelvis = cast(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.2), jeansMat));
     this.bodyPivot.add(pelvis);
 
-    // Torso (olive zip jacket + exposed front grey t-shirt strip)
-    const torso = cast(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.5, 0.22), jacketMat));
+    const torso = cast(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.5, 0.22), this.jacketMat));
     torso.position.set(0, 0.3, 0);
     this.bodyPivot.add(torso);
 
@@ -82,7 +270,6 @@ export class Avatar3D {
     teeStrip.position.set(0, 0.31, 0.005);
     this.bodyPivot.add(teeStrip);
 
-    // Collar + Neck + Head + Hair
     const neck = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.09, 10), skinMat));
     neck.position.set(0, 0.59, 0);
     this.bodyPivot.add(neck);
@@ -92,12 +279,26 @@ export class Avatar3D {
     head.position.set(0, 0.72, 0.01);
     this.bodyPivot.add(head);
 
-    const hair = cast(new THREE.Mesh(new THREE.SphereGeometry(0.122, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat));
+    const hair = cast(
+      new THREE.Mesh(
+        new THREE.SphereGeometry(0.124, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
+        hairMat,
+      ),
+    );
     hair.scale.set(0.96, 1.06, 1.0);
     hair.position.set(0, 0.735, -0.005);
     this.bodyPivot.add(hair);
 
-    // Articulated Legs (hip -> thigh -> knee -> shin -> sneaker)
+    if (appearance?.hairStyle === 'bun') {
+      const bun = cast(new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), hairMat));
+      bun.position.set(0, 0.78, -0.11);
+      this.bodyPivot.add(bun);
+    } else if (appearance?.hairStyle === 'long') {
+      const backHair = cast(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.1), hairMat));
+      backHair.position.set(0, 0.64, -0.075);
+      this.bodyPivot.add(backHair);
+    }
+
     const buildLeg = (side: -1 | 1, hipPivot: THREE.Group, kneePivot: THREE.Group) => {
       hipPivot.position.set(side * 0.095, -0.04, 0);
       this.bodyPivot.add(hipPivot);
@@ -120,12 +321,11 @@ export class Avatar3D {
     buildLeg(-1, this.leftLegPivot, this.leftKneePivot);
     buildLeg(1, this.rightLegPivot, this.rightKneePivot);
 
-    // Articulated Arms (shoulder -> sleeve -> hand)
     const buildArm = (side: -1 | 1, shoulderPivot: THREE.Group) => {
       shoulderPivot.position.set(side * 0.23, 0.51, 0);
       this.bodyPivot.add(shoulderPivot);
 
-      const arm = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.52, 10), jacketMat));
+      const arm = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.52, 10), this.jacketMat));
       arm.position.set(0, -0.25, 0);
       shoulderPivot.add(arm);
 
@@ -139,16 +339,9 @@ export class Avatar3D {
 
   private async tryLoadExternalGlb(): Promise<void> {
     try {
-      // Quiet HEAD probe so browser console stays 100% clean until user uploads avatar_man.glb
-      const probe = await fetch(AVATAR_MODEL_URL, { method: 'HEAD' });
-      const contentType = probe.headers.get('content-type') ?? '';
-      if (!probe.ok || contentType.includes('text/html')) return;
-
       const loader = new GLTFLoader();
       const gltf = await loader.loadAsync(AVATAR_MODEL_URL);
       const model = gltf.scene;
-
-      // Normalize pivot to bottom-center (Y = 0) and exact 1.74m height
       const box = new THREE.Box3().setFromObject(model);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
@@ -187,23 +380,32 @@ export class Avatar3D {
     }
   }
 
-  /** Smoothly turn toward a 3D ground velocity vector `(du, dw)` (in meters/sec). */
   setMoveDirection(du: number, dw: number): void {
     if (Math.hypot(du, dw) < 1e-4) return;
-    // In Three.js (+X=u, +Z=w), forward (+Z) is yaw = 0; atan2(du, dw) faces exact travel direction!
     this.targetYawRad = Math.atan2(du, dw);
   }
 
   update(dt: number, moving: boolean, sprinting: boolean): void {
-    // Shortest-arc smooth angular interpolation
+    if (this.bubbleSprite && performance.now() >= this.bubbleExpiresAt) {
+      this.bubbleSprite.material.map?.dispose();
+      this.bubbleSprite.material.dispose();
+      this.root.remove(this.bubbleSprite);
+      this.bubbleSprite = null;
+    }
+
     let delta = this.targetYawRad - this.yawRad;
     while (delta > Math.PI) delta -= Math.PI * 2;
     while (delta < -Math.PI) delta += Math.PI * 2;
     this.yawRad += delta * Math.min(1, dt * 14);
-    this.root.rotation.y = this.yawRad;
+    this.proceduralRoot.rotation.y = this.yawRad;
+    if (this.glbRoot) {
+      this.glbRoot.rotation.y = this.yawRad;
+      this.glbRoot.position.y = this.seated ? -0.32 : 0;
+    }
 
     if (this.glbRoot && this.mixer) {
-      const nextMode: 'idle' | 'walk' | 'run' = !moving ? 'idle' : sprinting ? 'run' : 'walk';
+      const nextMode: 'idle' | 'walk' | 'run' =
+        this.seated || !moving ? 'idle' : sprinting ? 'run' : 'walk';
       if (nextMode !== this.activeMode) {
         const prev =
           this.activeMode === 'idle'
@@ -227,8 +429,21 @@ export class Avatar3D {
       return;
     }
 
-    // Built-in 3D articulated gait: real opposing leg/knee/arm biomechanics!
     this.idlePhase += dt;
+    const lerp = Math.min(1, dt * 12);
+
+    if (this.seated) {
+      this.bodyPivot.position.y += (0.56 - this.bodyPivot.position.y) * lerp;
+      this.bodyPivot.rotation.x += (-0.06 - this.bodyPivot.rotation.x) * lerp;
+      this.leftLegPivot.rotation.x += (-1.45 - this.leftLegPivot.rotation.x) * lerp;
+      this.rightLegPivot.rotation.x += (-1.45 - this.rightLegPivot.rotation.x) * lerp;
+      this.leftKneePivot.rotation.x += (1.42 - this.leftKneePivot.rotation.x) * lerp;
+      this.rightKneePivot.rotation.x += (1.42 - this.rightKneePivot.rotation.x) * lerp;
+      this.leftArmPivot.rotation.x += (-0.42 - this.leftArmPivot.rotation.x) * lerp;
+      this.rightArmPivot.rotation.x += (-0.42 - this.rightArmPivot.rotation.x) * lerp;
+      return;
+    }
+
     if (moving) {
       const freq = sprinting ? 11.2 : 7.6;
       const stride = sprinting ? 0.68 : 0.46;
@@ -238,25 +453,36 @@ export class Avatar3D {
       const s = Math.sin(this.walkPhase);
       this.leftLegPivot.rotation.x = s * stride;
       this.rightLegPivot.rotation.x = -s * stride;
-      // Natural knee bend during back-swing lift
       this.leftKneePivot.rotation.x = Math.max(0, -Math.cos(this.walkPhase)) * (sprinting ? 0.75 : 0.45);
       this.rightKneePivot.rotation.x = Math.max(0, Math.cos(this.walkPhase)) * (sprinting ? 0.75 : 0.45);
-      // Opposing natural arm swing
       this.leftArmPivot.rotation.x = -s * armSwing;
       this.rightArmPivot.rotation.x = s * armSwing;
-      // Subtle gait rise & forward torso lean
       this.bodyPivot.position.y = 0.88 + Math.abs(Math.cos(this.walkPhase)) * (sprinting ? 0.055 : 0.032);
       this.bodyPivot.rotation.x = sprinting ? 0.14 : 0.05;
     } else {
-      const damp = Math.min(1, dt * 12);
-      this.leftLegPivot.rotation.x *= 1 - damp;
-      this.rightLegPivot.rotation.x *= 1 - damp;
-      this.leftKneePivot.rotation.x *= 1 - damp;
-      this.rightKneePivot.rotation.x *= 1 - damp;
-      this.leftArmPivot.rotation.x *= 1 - damp;
-      this.rightArmPivot.rotation.x *= 1 - damp;
-      this.bodyPivot.rotation.x *= 1 - damp;
-      this.bodyPivot.position.y = 0.88 + Math.sin(this.idlePhase * 2.2) * 0.008;
+      this.leftLegPivot.rotation.x *= 1 - lerp;
+      this.rightLegPivot.rotation.x *= 1 - lerp;
+      this.leftKneePivot.rotation.x *= 1 - lerp;
+      this.rightKneePivot.rotation.x *= 1 - lerp;
+      this.leftArmPivot.rotation.x *= 1 - lerp;
+      this.rightArmPivot.rotation.x *= 1 - lerp;
+      this.bodyPivot.rotation.x *= 1 - lerp;
+      this.bodyPivot.position.y += (0.88 + Math.sin(this.idlePhase * 2.2) * 0.008 - this.bodyPivot.position.y) * lerp;
+    }
+  }
+
+  dispose(): void {
+    if (this.nameplateSprite) {
+      this.nameplateSprite.material.map?.dispose();
+      this.nameplateSprite.material.dispose();
+    }
+    if (this.bubbleSprite) {
+      this.bubbleSprite.material.map?.dispose();
+      this.bubbleSprite.material.dispose();
+    }
+    if (this.thinkingSprite) {
+      this.thinkingSprite.material.map?.dispose();
+      this.thinkingSprite.material.dispose();
     }
   }
 }

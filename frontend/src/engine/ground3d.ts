@@ -51,7 +51,7 @@ function addNoise(ctx: CanvasRenderingContext2D, size: number, count: number, se
 function makeConcreteTile(): HTMLCanvasElement {
   const size = 256;
   const [c, ctx] = makeCanvas(size, size);
-  ctx.fillStyle = '#b4afa4';
+  ctx.fillStyle = '#c8c3b8';
   ctx.fillRect(0, 0, size, size);
   addNoise(ctx, size, 1600, 202, 0.055);
   const rand = mulberry32(209);
@@ -93,12 +93,12 @@ function makeConcreteTile(): HTMLCanvasElement {
 function makeBrickSidewalkTile(): HTMLCanvasElement {
   const size = 256;
   const [c, ctx] = makeCanvas(size, size);
-  ctx.fillStyle = '#8b8278';
+  ctx.fillStyle = '#a39a8f';
   ctx.fillRect(0, 0, size, size);
   const rand = mulberry32(417);
   const bw = 32;
   const bh = 16;
-  const palette = ['#aba298', '#a3998f', '#b2a698', '#9c9288', '#ae9e92', '#a69a90'];
+  const palette = ['#bfb6ac', '#b8aea4', '#c7bcb0', '#b1a79d', '#c3b4a7', '#bbb0a5'];
   for (let row = 0; row < size / bh; row++) {
     const off = (row % 2) * (bw / 2);
     for (let col = -1; col <= size / bw; col++) {
@@ -431,8 +431,8 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
   const groundGeo = new THREE.PlaneGeometry(SPAN_U, SPAN_W);
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
-    roughness: 0.92,
-    metalness: 0.02,
+    roughness: 0.85,
+    metalness: 0.0,
     depthWrite: false,
   });
   const groundMesh = new THREE.Mesh(groundGeo, groundMat);
@@ -477,8 +477,8 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
   };
 
   // Pedestrian promenade, 老王茶馆院坝, and 玉林街心文化小广场 (with inlaid plaza circle texture!)
-  addRaisedSlab(7.5, 35.5, 29.0, 48.5, 0.11, makeStoneSlabTile('rgba(220, 212, 198, 0.20)'), 0x7b7469);
-  addRaisedSlab(6.5, 55.0, 24.5, 66.5, 0.15, makeStoneSlabTile('rgba(154, 122, 88, 0.30)'), 0x72614e);
+  addRaisedSlab(7.5, 35.5, 29.0, 48.5, 0.11, makeStoneSlabTile('rgba(235, 228, 214, 0.24)'), 0x999184);
+  addRaisedSlab(6.5, 55.0, 24.5, 66.5, 0.15, makeStoneSlabTile('rgba(182, 152, 118, 0.28)'), 0x927f69);
 
   // Custom 玉林广场 slab with engraved concentric granite circle & title
   const [pCanvas, pCtx] = makeCanvas(1024, 1024);
@@ -504,11 +504,11 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
   const plazaTopTex = new THREE.CanvasTexture(pCanvas);
   plazaTopTex.colorSpace = THREE.SRGBColorSpace;
   plazaTopTex.anisotropy = maxAnisotropy;
-  const pSideMat = new THREE.MeshStandardMaterial({ color: 0x7a7367, roughness: 0.9 });
+  const pSideMat = new THREE.MeshStandardMaterial({ color: 0x999184, roughness: 0.86 });
   const plazaMesh = new THREE.Mesh(new THREE.BoxGeometry(26, 0.22, 31), [
     pSideMat,
     pSideMat,
-    new THREE.MeshStandardMaterial({ map: plazaTopTex, roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({ map: plazaTopTex, roughness: 0.84 }),
     pSideMat,
     pSideMat,
     pSideMat,
@@ -519,8 +519,8 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
   group.add(plazaMesh);
 
   // 8 True 3D Raised Granite Flowerbed Planters (`PLANTER_RECTS_METRIC`) + Recessed Soil Beds!
-  const planterStoneMat = new THREE.MeshStandardMaterial({ color: 0xb6afa2, roughness: 0.88 });
-  const soilMat = new THREE.MeshStandardMaterial({ color: 0x33281f, roughness: 0.98 });
+  const planterStoneMat = new THREE.MeshStandardMaterial({ color: 0xd0cac0, roughness: 0.85 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x45372b, roughness: 0.95 });
   for (const [u0, w0, u1, w1] of PLANTER_RECTS_METRIC) {
     const su = u1 - u0;
     const sw = w1 - w0;

@@ -1,0 +1,81 @@
+name: Deploy to Oracle Tokyo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-oracle-tokyo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install, check, test, and build frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          SSH_HOST: ${{ secrets.ORACLE_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/oracle_deploy_key
+          chmod 600 ~/.ssh/oracle_deploy_key
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync app and frontend build to Oracle server
+        env:
+          SSH_HOST: ${{ secrets.ORACLE_HOST }}
+          SSH_USER: ${{ secrets.ORACLE_USER }}
+        run: |
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/oracle_deploy_key -o BatchMode=yes" \
+            --exclude '.git' \
+            --exclude '.github' \
+            --exclude 'node_modules' \
+            --exclude 'frontend/node_modules' \
+            --exclude 'backend/node_modules' \
+            --exclude 'packages/shared/node_modules' \
+            --exclude 'data' \
+            --exclude '.env' \
+            --exclude 'assets_for_3d' \
+            ./ "${SSH_USER}@${SSH_HOST}:/opt/aitown/"
+
+      - name: Install production deps, restart systemd, and verify health
+        env:
+          SSH_HOST: ${{ secrets.ORACLE_HOST }}
+          SSH_USER: ${{ secrets.ORACLE_USER }}
+        run: |
+          ssh -i ~/.ssh/oracle_deploy_key -o BatchMode=yes "${SSH_USER}@${SSH_HOST}" '
+            set -euo pipefail
+            cd /opt/aitown
+            npm ci --omit=dev --no-audit --no-fund
+            sudo systemctl restart aitown
+            for i in $(seq 1 15); do
+              if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then
+                echo "Health check passed."
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "Health check failed. Recent logs:"
+            sudo journalctl -u aitown -n 40 --no-pager
+            exit 1
+          '

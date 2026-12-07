@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
+  INTERACT_RADIUS_PX,
   ISO_GRID,
   MultiFloorNavigator,
+  deriveInteractionSlots,
   findBuildingFloorAtPoint,
   getBuildingBounds,
+  getOutfitHex,
   getPropBounds,
   getPropCollisionPolygon,
   isPointInCutaway,
@@ -13,12 +16,15 @@ import {
   resolveCircleMovement,
   screenToIso,
   translateBuildingWithDependents,
+  type InteractionSlot,
+  type PlayerSnapshot,
   type Point,
   type Portal,
   type Prop,
   type RouteStep,
   type TownMap,
 } from '@aitown/shared';
+import { AmbientAudio } from './audio.js';
 import { Avatar3D } from './avatar3d.js';
 import { buildChengduGround3D } from './ground3d.js';
 
@@ -40,13 +46,33 @@ export interface AvatarState {
   facing: 'down' | 'up' | 'left' | 'right';
 }
 
+export type NearAction =
+  | { kind: 'portal'; portal: Portal; label: string }
+  | { kind: 'slot'; slot: InteractionSlot; label: string }
+  | { kind: 'stand'; label: string }
+  | null;
+
+export interface LocalMoveEvent {
+  x: number;
+  y: number;
+  floor: number;
+  yawRad: number;
+  moving: boolean;
+  sprinting: boolean;
+  teleport?: boolean;
+}
+
 export interface StageCallbacks {
   onAvatarChange: (state: AvatarState) => void;
-  onNearPortalChange: (portal: Portal | null) => void;
+  onNearActionChange: (action: NearAction) => void;
   onSelect: (selection: SelectionTarget) => void;
   onMapCommit: (map: TownMap) => void;
   onToast: (message: string) => void;
   onDraftCountChange: (count: number) => void;
+  onLocalMove?: (move: LocalMoveEvent) => void;
+  onPortalUse?: (portal: Portal) => void;
+  onSitRequest?: (slotId: string) => void;
+  onStandRequest?: () => void;
 }
 
 interface BuildingVisual {
@@ -68,6 +94,21 @@ interface PropVisual {
   hostBuildingId: string | null;
 }
 
+interface RemoteAvatarVisual {
+  avatar: Avatar3D;
+  curX: number;
+  curY: number;
+  targetX: number;
+  targetY: number;
+  floor: number;
+  moving: boolean;
+  sprinting: boolean;
+  displayName: string;
+  outfitColor: string;
+  seatSlotId: string | null;
+  seatStatus: string | null;
+}
+
 const YAW_RAD = (ISO_GRID.yawDeg * Math.PI) / 180;
 const PITCH_RAD = (ISO_GRID.pitchDeg * Math.PI) / 180;
 const CAM_DIST = 260;
@@ -82,18 +123,6 @@ const gltfLoader = new GLTFLoader();
 const textureCache = new Map<string, THREE.Texture>();
 const glbCache = new Map<string, Promise<THREE.Group | null>>();
 
-function getCachedTexture(url: string): THREE.Texture {
-  const cached = textureCache.get(url);
-  if (cached) return cached;
-  const tex = textureLoader.load(url);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  textureCache.set(url, tex);
-  return tex;
-}
-
 const PROP_REAL_HEIGHT_METERS: Partial<Record<Prop['preset'], number>> = {
   bus_stop: 2.55,
   bench: 0.92,
@@ -106,6 +135,18 @@ const PROP_REAL_HEIGHT_METERS: Partial<Record<Prop['preset'], number>> = {
   bike_meituan: 1.05,
   bike_hellobike: 1.05,
 };
+
+function getCachedTexture(url: string): THREE.Texture {
+  const cached = textureCache.get(url);
+  if (cached) return cached;
+  const tex = textureLoader.load(url);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  textureCache.set(url, tex);
+  return tex;
+}
 
 function loadCachedGlb(url: string): Promise<THREE.Group | null> {
   let p = glbCache.get(url);
@@ -271,14 +312,14 @@ function makeSoftShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/**
- * Unified Three.js Orthographic Isometric 3D/2.5D Hybrid Engine for 《川渝幸福巷》.
- * - True 3D metric space `(X=u, Y=height_m, Z=w)` aligned 0.00px with `ISO_GRID`
- * - Automatic `.glb` 3D model hot-loading & 0–360° rotation with exact rotated collision
- * - Crisp camera-aligned vertical 2.5D cards for photorealistic buildings & flora
- * - True 3D articulated protagonist (auto-upgrades to `/assets/models/avatar_man.glb`)
- * - Full Explore (WASD + A* click-walk + left-drag free-camera + 2F cutaway) & Editor parity
- */
+function groundHeightAt(u: number, w: number, floor: number): number {
+  if (floor !== 1) return 0.02;
+  if (u >= 30 && u <= 56 && w >= 35.5 && w <= 66.5) return 0.23;
+  if (u >= 6.5 && u <= 24.5 && w >= 55 && w <= 66.5) return 0.16;
+  if (u >= 7.5 && u <= 29 && w >= 35.5 && w <= 48.5) return 0.12;
+  return 0.02;
+}
+
 export class TownStage {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
@@ -292,6 +333,7 @@ export class TownStage {
 
   private groundGroup: THREE.Group | null = null;
   private entityGroup = new THREE.Group();
+  private remoteGroup = new THREE.Group();
   private nightLightsGroup = new THREE.Group();
   private pathGroup = new THREE.Group();
   private overlayGroup = new THREE.Group();
@@ -299,12 +341,16 @@ export class TownStage {
 
   private buildingVisuals = new Map<string, BuildingVisual>();
   private propVisuals = new Map<string, PropVisual>();
+  private remoteAvatars = new Map<string, RemoteAvatarVisual>();
   private availableModels = new Set<string>();
   private softShadowTex = makeSoftShadowTexture();
 
   private map: TownMap;
   private navigator: MultiFloorNavigator;
+  private interactionSlots: InteractionSlot[] = [];
+  private occupiedSlots = new Map<string, string>(); // slotId -> accountId
   private callbacks: StageCallbacks;
+  private audio = new AmbientAudio();
 
   private mode: AppMode = 'explore';
   private editorTool: EditorTool = 'select';
@@ -315,24 +361,26 @@ export class TownStage {
   private showGhost = true;
   private ghostSide: 'left' | 'right' = 'right';
 
+  private selfAccountId: string | null = null;
+  private selfDisplayName = '';
   private avatar: Avatar3D;
   private avatarX = 0;
   private avatarY = 0;
   private avatarFloor = 1;
   private avatarFacing: AvatarState['facing'] = 'down';
-  private nearPortal: Portal | null = null;
+  private seatedSlot: InteractionSlot | null = null;
+  private pendingSitSlotId: string | null = null;
+  private nearAction: NearAction = null;
 
   private route: RouteStep[] = [];
   private currentWaypoints: Point[] = [];
   private activeCutawayIds = new Set<string>();
 
-  // Camera state in 2D map space (exact 1:1 with screenToIso!)
   private camX = 1800;
   private camY = 1400;
   private zoom = 1.15;
   private cameraFree = false;
 
-  // Input state
   private keys = new Set<string>();
   private isPanning = false;
   private isLeftDragChecking = false;
@@ -352,6 +400,8 @@ export class TownStage {
   private rafId = 0;
   private lastTime = 0;
   private lastUiSync = 0;
+  private lastNetSync = 0;
+  private lastNetKey = '';
   private destroyed = false;
 
   private raycaster = new THREE.Raycaster();
@@ -362,21 +412,20 @@ export class TownStage {
     this.map = map;
     this.callbacks = callbacks;
     this.navigator = new MultiFloorNavigator(map);
+    this.interactionSlots = deriveInteractionSlots(map);
 
-    const spawn = map.landmarks.find((l) => l.id === 'lm_plaza_center') ?? { x: 1960, y: 1580, floor: 1 };
+    const spawn = map.landmarks.find((l) => l.id === 'lm_plaza_center') ?? { x: 1998, y: 1649, floor: 1 };
     this.avatarX = spawn.x;
     this.avatarY = spawn.y;
     this.avatarFloor = spawn.floor;
     this.camX = this.avatarX;
     this.camY = this.avatarY - 40;
 
-    // WebGLRenderer with crisp shadows & ACES tone mapping
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -391,11 +440,10 @@ export class TownStage {
     this.camera = new THREE.OrthographicCamera(-20, 20, 12, -12, -400, 900);
     this.updateCameraProjection();
 
-    // Realistic Chengdu overcast-warm daylight lighting + soft shadow rig
-    this.hemiLight = new THREE.HemisphereLight(0xf3f6fc, 0x7b756a, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xbab4a8, 1.45);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5e4, 1.55);
+    this.sunLight = new THREE.DirectionalLight(0xfff9ed, 2.15);
     this.sunLight.position.set(110, 120, 15);
     this.sunLight.target.position.set(38, 0, 50);
     this.sunLight.castShadow = true;
@@ -410,32 +458,27 @@ export class TownStage {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.fillLight = new THREE.DirectionalLight(0xc8dcf2, 0.35);
-    this.fillLight.position.set(-60, 55, 95);
+    this.fillLight = new THREE.DirectionalLight(0xfff4e4, 0.72);
+    this.fillLight.position.set(75, 65, 110);
     this.scene.add(this.fillLight);
 
-    // Scene hierarchy
     this.scene.add(this.entityGroup);
+    this.scene.add(this.remoteGroup);
     this.scene.add(this.nightLightsGroup);
     this.scene.add(this.pathGroup);
     this.scene.add(this.overlayGroup);
     this.scene.add(this.ghostGroup);
 
-    // Protagonist 3D Avatar (auto-upgrades if /assets/models/avatar_man.glb is present)
     this.avatar = new Avatar3D(this.availableModels);
     this.scene.add(this.avatar.root);
     this.syncAvatarTransform();
 
-    // Scale ghost (exact 1.74m cyan silhouette for editor scale reference)
     this.buildScaleGhost();
-
-    // Build ground & entities
     this.rebuildGround();
     this.rebuildScene();
     this.rebuildNightLights();
     this.applyLighting();
 
-    // Fetch available .glb models silently (zero 404 console spam!)
     void this.fetchAvailableModels();
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -463,6 +506,9 @@ export class TownStage {
       if (!data.models || this.destroyed) return;
       this.availableModels = new Set(data.models);
       this.avatar.loadIfAvailable(this.availableModels);
+      for (const remote of this.remoteAvatars.values()) {
+        remote.avatar.loadIfAvailable(this.availableModels);
+      }
       this.upgradeAvailablePropModels();
     } catch {
       // Offline or static-only mode
@@ -483,7 +529,6 @@ export class TownStage {
     if (!prop.modelUrl) return;
     const model = await loadCachedGlb(prop.modelUrl);
     if (!model || this.destroyed) return;
-    // Normalize bottom-center to Y = 0 and scale cleanly to prop's real-world metric height
     const box = new THREE.Box3().setFromObject(model);
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
@@ -505,7 +550,7 @@ export class TownStage {
     vis.glbContainer.add(model);
     vis.glbContainer.rotation.y = ((prop.rotationDeg ?? 0) * Math.PI) / 180;
     vis.cardMesh.visible = false;
-    vis.shadowMesh.visible = false; // Real 3D directional shadow replaces 2D card shadow!
+    vis.shadowMesh.visible = false;
   }
 
   private handleResize(): void {
@@ -551,7 +596,6 @@ export class TownStage {
       color: 0x38bdf8,
       transparent: true,
       opacity: 0.45,
-      wireframe: false,
     });
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 1.4, 12), mat);
     body.position.y = 0.7;
@@ -568,9 +612,7 @@ export class TownStage {
   }
 
   private rebuildGround(): void {
-    if (this.groundGroup) {
-      this.scene.remove(this.groundGroup);
-    }
+    if (this.groundGroup) this.scene.remove(this.groundGroup);
     const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
     this.groundGroup = buildChengduGround3D(this.map, maxAniso);
     this.scene.add(this.groundGroup);
@@ -590,15 +632,9 @@ export class TownStage {
       light.position.set(u, p.preset === 'street_lamp' ? 4.2 : 2.1, w);
       this.nightLightsGroup.add(light);
 
-      // Subtle glowing pool disc on ground
       const glow = new THREE.Mesh(
         new THREE.CircleGeometry(p.preset === 'street_lamp' ? 3.2 : 2.0, 20),
-        new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: 0.2,
-          depthWrite: false,
-        }),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.2, depthWrite: false }),
       );
       glow.rotation.x = -Math.PI / 2;
       glow.position.set(u, 0.05, w);
@@ -609,26 +645,23 @@ export class TownStage {
 
   private applyLighting(): void {
     if (this.isNight) {
-      this.scene.background = new THREE.Color(0x162033);
-      this.hemiLight.color.setHex(0x3a5280);
-      this.hemiLight.groundColor.setHex(0x1b2434);
-      this.hemiLight.intensity = 0.62;
-      this.sunLight.color.setHex(0x88aee6);
-      this.sunLight.intensity = 0.52;
-      this.fillLight.intensity = 0.14;
-      this.renderer.toneMappingExposure = 0.96;
+      this.scene.background = new THREE.Color(0x1b2840);
+      this.hemiLight.color.setHex(0x4b689c);
+      this.hemiLight.groundColor.setHex(0x233044);
+      this.hemiLight.intensity = 0.78;
+      this.sunLight.color.setHex(0x9bc0f0);
+      this.sunLight.intensity = 0.65;
+      this.fillLight.intensity = 0.24;
     } else {
-      this.scene.background = new THREE.Color(0xa6b0a6);
-      this.hemiLight.color.setHex(0xf3f6fc);
-      this.hemiLight.groundColor.setHex(0x7c766b);
-      this.hemiLight.intensity = 1.05;
-      this.sunLight.color.setHex(0xfff5e4);
-      this.sunLight.intensity = 1.55;
-      this.fillLight.intensity = 0.35;
-      this.renderer.toneMappingExposure = 1.05;
+      this.scene.background = new THREE.Color(0xc4cbc2);
+      this.hemiLight.color.setHex(0xffffff);
+      this.hemiLight.groundColor.setHex(0xbab4a8);
+      this.hemiLight.intensity = 1.45;
+      this.sunLight.color.setHex(0xfff9ed);
+      this.sunLight.intensity = 2.15;
+      this.fillLight.intensity = 0.72;
     }
     this.nightLightsGroup.visible = this.isNight;
-    // Tint 2.5D cards subtly at night so they harmonize with 3D moonlight
     const tint = this.isNight ? new THREE.Color(0x7d92b8) : new THREE.Color(0xffffff);
     for (const vis of this.buildingVisuals.values()) {
       vis.extMat.color.copy(tint);
@@ -644,14 +677,12 @@ export class TownStage {
     this.buildingVisuals.clear();
     this.propVisuals.clear();
 
-    // 1. Buildings (crisp vertical Y-billboard planes shifted along CAM_DIR to SW-NE separating depth!)
     for (const b of this.map.buildings) {
       const group = new THREE.Group();
       const iso = screenToIso(b.x, b.y);
       const wM = (b.width * b.scale) / ISO_GRID.orthoScalePxPerMeter;
       const hM = (b.height * b.scale) / ISO_GRID.pxPerMeter;
 
-      // Exact SW-NE depth separation along CAM_DIR so avatar walks cleanly in front of SW/SE/NE AND behind NW!
       let depthShift = 0;
       if (b.basePolygon && b.basePolygon.length >= 4) {
         const ne = screenToIso(b.basePolygon[1].x, b.basePolygon[1].y);
@@ -693,7 +724,6 @@ export class TownStage {
         });
         intMesh = new THREE.Mesh(intGeo, intMat);
         intMesh.rotation.y = YAW_RAD;
-        // Place interior backdrop cleanly behind the walkable 1F/2F floor so 3D avatar renders inside rooms!
         intMesh.position.addScaledVector(CAM_DIR, -6.5);
         intMesh.visible = false;
         group.add(intMesh);
@@ -703,26 +733,15 @@ export class TownStage {
       this.buildingVisuals.set(b.id, { group, extMat, intMesh, intMat, extAlpha: 1 });
     }
 
-    // 2. Street & Rooftop Props (auto-upgrades to rotatable 3D .glb when file exists on disk!)
     for (const p of this.map.props) {
       const group = new THREE.Group();
       const iso = screenToIso(p.x, p.y);
       const isRooftop = p.preset.startsWith('rooftop_');
-
-      // Place shrubs cleanly on top of the 0.34m raised granite flowerbed soil, and plaza/yard props on their slab!
       const isShrub = p.preset.startsWith('shrub_');
-      let propY = isRooftop ? 0.06 : isShrub ? 0.35 : 0.02;
-      if (!isRooftop && !isShrub) {
-        if (iso.u >= 30 && iso.u <= 56 && iso.w >= 35.5 && iso.w <= 66.5) propY = 0.23;
-        else if (iso.u >= 6.5 && iso.u <= 24.5 && iso.w >= 55 && iso.w <= 66.5) propY = 0.16;
-        else if (iso.u >= 7.5 && iso.u <= 29 && iso.w >= 35.5 && iso.w <= 48.5) propY = 0.12;
-      }
+      const propY = isRooftop ? 0.06 : isShrub ? 0.35 : groundHeightAt(iso.u, iso.w, p.floor);
 
-      // Rooftop props sit in front of their host building roof along +CAM_DIR
       group.position.set(iso.u, propY, iso.w);
-      if (isRooftop) {
-        group.position.addScaledVector(CAM_DIR, 14);
-      }
+      if (isRooftop) group.position.addScaledVector(CAM_DIR, 14);
 
       const wM = (p.width * p.scale) / ISO_GRID.orthoScalePxPerMeter;
       const hM = (p.height * p.scale) / ISO_GRID.pxPerMeter;
@@ -742,14 +761,9 @@ export class TownStage {
       cardMesh.visible = !procedural3D;
       group.add(cardMesh);
 
-      // Grounded soft contact shadow for 2.5D card (auto-hidden when real 3D .glb or procedural 3D mesh is active!)
       const shadowMesh = new THREE.Mesh(
         new THREE.CircleGeometry(Math.max(0.45, wM * 0.42), 20),
-        new THREE.MeshBasicMaterial({
-          map: this.softShadowTex,
-          transparent: true,
-          depthWrite: false,
-        }),
+        new THREE.MeshBasicMaterial({ map: this.softShadowTex, transparent: true, depthWrite: false }),
       );
       shadowMesh.rotation.x = -Math.PI / 2;
       shadowMesh.scale.set(1.15, 0.72, 1);
@@ -759,9 +773,7 @@ export class TownStage {
 
       const glbContainer = new THREE.Group();
       glbContainer.rotation.y = ((p.rotationDeg ?? 0) * Math.PI) / 180;
-      if (procedural3D) {
-        glbContainer.add(procedural3D);
-      }
+      if (procedural3D) glbContainer.add(procedural3D);
       group.add(glbContainer);
 
       this.entityGroup.add(group);
@@ -791,7 +803,6 @@ export class TownStage {
     this.overlayGroup.clear();
     const showOverlays = this.mode === 'editor';
 
-    // Always draw crisp portal markers when inside a cutaway building or in editor mode
     for (const pt of this.map.portals) {
       const visible =
         showOverlays || (pt.buildingId !== null && this.activeCutawayIds.has(pt.buildingId));
@@ -833,15 +844,14 @@ export class TownStage {
         return new THREE.Vector3(i.u, yLift, i.w);
       });
       if (pts.length >= 3) verts.push(verts[0].clone());
-      const geo = new THREE.BufferGeometry().setFromPoints(verts);
-      const line = new THREE.Line(
-        geo,
-        new THREE.LineBasicMaterial({ color, depthTest: false }),
+      this.overlayGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(verts),
+          new THREE.LineBasicMaterial({ color, depthTest: false }),
+        ),
       );
-      this.overlayGroup.add(line);
     };
 
-    // Explicit building/manual collision polygons (red)
     for (const poly of this.map.collisionPolygons) {
       if (poly.floor !== this.editorFloor) continue;
       const isSel = this.selection?.kind === 'polygon' && this.selection.id === poly.id;
@@ -860,7 +870,6 @@ export class TownStage {
       }
     }
 
-    // Auto-derived rotated prop collision polygons (cyan, bright yellow on selected prop!)
     for (const p of this.map.props) {
       if (p.floor !== this.editorFloor) continue;
       const poly = getPropCollisionPolygon(p);
@@ -869,12 +878,8 @@ export class TownStage {
       addPolygonOutline(poly, isSel ? 0x22d3ee : 0x0e7490, isSel ? 0.26 : 0.14);
     }
 
-    // Draft polygon vertices
-    if (this.draftPolygon.length > 0) {
-      addPolygonOutline(this.draftPolygon, 0x34d399, 0.25);
-    }
+    if (this.draftPolygon.length > 0) addPolygonOutline(this.draftPolygon, 0x34d399, 0.25);
 
-    // Landmark pins
     for (const lm of this.map.landmarks) {
       const iso = screenToIso(lm.x, lm.y);
       const isSel = this.selection?.kind === 'landmark' && this.selection.id === lm.id;
@@ -889,7 +894,6 @@ export class TownStage {
       this.overlayGroup.add(pin);
     }
 
-    // 1.74m Human Scale Ghost next to selected building or prop
     if (this.showGhost && (this.selection?.kind === 'building' || this.selection?.kind === 'prop')) {
       const target =
         this.selection.kind === 'building'
@@ -898,8 +902,7 @@ export class TownStage {
       if (target) {
         const halfW = (target.width * target.scale) / 2;
         const gx = target.x + (this.ghostSide === 'right' ? halfW + 42 : -(halfW + 42));
-        const gy = target.y;
-        const iso = screenToIso(gx, gy);
+        const iso = screenToIso(gx, target.y);
         this.ghostGroup.position.set(iso.u, 0.05, iso.w);
         this.ghostGroup.visible = true;
       } else {
@@ -920,12 +923,12 @@ export class TownStage {
       const i = screenToIso(wp.x, wp.y);
       pts.push(new THREE.Vector3(i.u, 0.16, i.w));
     }
-    const line = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(pts),
-      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, depthTest: false }),
+    this.pathGroup.add(
+      new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, depthTest: false }),
+      ),
     );
-    this.pathGroup.add(line);
-
     const last = this.currentWaypoints[this.currentWaypoints.length - 1];
     const dest = screenToIso(last.x, last.y);
     const ring = new THREE.Mesh(
@@ -939,17 +942,37 @@ export class TownStage {
 
   private syncAvatarTransform(): void {
     const iso = screenToIso(this.avatarX, this.avatarY);
-    // Raise slightly on plaza / tea yard slabs so shoes never sink into the 3D stone slab!
-    let groundY = 0.02;
-    if (this.avatarFloor === 1) {
-      if (iso.u >= 30 && iso.u <= 56 && iso.w >= 35.5 && iso.w <= 66.5) groundY = 0.23;
-      else if (iso.u >= 6.5 && iso.u <= 24.5 && iso.w >= 55 && iso.w <= 66.5) groundY = 0.16;
-      else if (iso.u >= 7.5 && iso.u <= 29 && iso.w >= 35.5 && iso.w <= 48.5) groundY = 0.12;
-    }
-    this.avatar.root.position.set(iso.u, groundY, iso.w);
+    this.avatar.root.position.set(iso.u, groundHeightAt(iso.u, iso.w, this.avatarFloor), iso.w);
   }
 
-  private updateCutawayAndPortals(dt: number): void {
+  private updateRemoteAvatars(dt: number): void {
+    const lerp = 1 - Math.exp(-12 * dt);
+    for (const remote of this.remoteAvatars.values()) {
+      const dx = remote.targetX - remote.curX;
+      const dy = remote.targetY - remote.curY;
+      if (Math.hypot(dx, dy) > 260) {
+        remote.curX = remote.targetX;
+        remote.curY = remote.targetY;
+      } else {
+        remote.curX += dx * lerp;
+        remote.curY += dy * lerp;
+      }
+      const iso = screenToIso(remote.curX, remote.curY);
+      remote.avatar.root.position.set(iso.u, groundHeightAt(iso.u, iso.w, remote.floor), iso.w);
+      remote.avatar.update(dt, remote.moving && !remote.seatSlotId, remote.sprinting);
+
+      // Show remote players on same floor or inside currently cutaway buildings
+      const visible =
+        remote.floor === this.avatarFloor ||
+        Array.from(this.activeCutawayIds).some((bid) => {
+          const b = this.map.buildings.find((x) => x.id === bid);
+          return b ? isPointInCutaway(remote.curX, remote.curY, remote.floor, b) : false;
+        });
+      remote.avatar.root.visible = visible;
+    }
+  }
+
+  private updateCutawayAndInteractions(dt: number): void {
     const nextActive = new Set<string>();
     for (const b of this.map.buildings) {
       if (this.cutawayAll || isPointInCutaway(this.avatarX, this.avatarY, this.avatarFloor, b)) {
@@ -962,16 +985,12 @@ export class TownStage {
       vis.extAlpha += (targetAlpha - vis.extAlpha) * Math.min(1, dt * 8);
       vis.extMat.opacity = vis.extAlpha;
       vis.extMat.depthWrite = vis.extAlpha > 0.6;
-      if (vis.intMesh) {
-        vis.intMesh.visible = open;
-      }
+      if (vis.intMesh) vis.intMesh.visible = open;
     }
 
-    // Fade rooftop clutter cleanly when its host building opens cutaway
     for (const vis of this.propVisuals.values()) {
       if (!vis.isRooftop || !vis.hostBuildingId) continue;
-      const hostOpen = nextActive.has(vis.hostBuildingId);
-      vis.group.visible = !hostOpen;
+      vis.group.visible = !nextActive.has(vis.hostBuildingId);
     }
 
     let changed = nextActive.size !== this.activeCutawayIds.size;
@@ -985,21 +1004,59 @@ export class TownStage {
       this.rebuildEditorOverlays();
     }
 
-    // Nearest portal within 54px on current floor
-    let best: Portal | null = null;
-    let bestDist = 54;
-    for (const pt of this.map.portals) {
-      if (pt.floor !== this.avatarFloor) continue;
-      const d = Math.hypot(pt.x - this.avatarX, pt.y - this.avatarY);
-      if (d < bestDist) {
-        bestDist = d;
-        best = pt;
+    // Unified single closest action eliminates dual-E conflict between Portal and InteractionSlot
+    let nextAction: NearAction = null;
+    if (this.seatedSlot) {
+      nextAction = { kind: 'stand', label: `起身离开 · ${this.seatedSlot.label}` };
+    } else {
+      let bestDist = Infinity;
+      for (const pt of this.map.portals) {
+        if (pt.floor !== this.avatarFloor) continue;
+        const d = Math.hypot(pt.x - this.avatarX, pt.y - this.avatarY);
+        if (d <= 58 && d < bestDist) {
+          bestDist = d;
+          nextAction = { kind: 'portal', portal: pt, label: `切换楼层 · ${pt.name}` };
+        }
+      }
+      for (const slot of this.interactionSlots) {
+        if (slot.floor !== this.avatarFloor) continue;
+        const occupant = this.occupiedSlots.get(slot.id);
+        if (occupant && occupant !== this.selfAccountId) continue;
+        const d = Math.hypot(slot.x - this.avatarX, slot.y - this.avatarY);
+        if (d <= INTERACT_RADIUS_PX && d < bestDist) {
+          bestDist = d;
+          nextAction = { kind: 'slot', slot, label: `坐下/互动 · ${slot.label}` };
+        }
       }
     }
-    if (best?.id !== this.nearPortal?.id) {
-      this.nearPortal = best;
-      this.callbacks.onNearPortalChange(best);
+
+    const prevKey = this.nearAction
+      ? this.nearAction.kind === 'portal'
+        ? `p:${this.nearAction.portal.id}`
+        : this.nearAction.kind === 'slot'
+          ? `s:${this.nearAction.slot.id}`
+          : 'stand'
+      : '';
+    const nextKey = nextAction
+      ? nextAction.kind === 'portal'
+        ? `p:${nextAction.portal.id}`
+        : nextAction.kind === 'slot'
+          ? `s:${nextAction.slot.id}`
+          : 'stand'
+      : '';
+
+    if (prevKey !== nextKey) {
+      this.nearAction = nextAction;
+      this.callbacks.onNearActionChange(nextAction);
     }
+  }
+
+  private standUpLocally(notifyServer = true): void {
+    if (!this.seatedSlot) return;
+    this.seatedSlot = null;
+    this.avatar.setSeated(false);
+    if (this.selfDisplayName) this.avatar.setNameplate(this.selfDisplayName, null);
+    if (notifyServer) this.callbacks.onStandRequest?.();
   }
 
   private tick = (now: number): void => {
@@ -1012,7 +1069,6 @@ export class TownStage {
     const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
     if (this.mode === 'explore') {
-      // WASD / Arrows move along screen-aligned directions
       let sx = 0;
       let sy = 0;
       if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) sy -= 1;
@@ -1021,6 +1077,8 @@ export class TownStage {
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) sx += 1;
 
       if (sx !== 0 || sy !== 0) {
+        if (this.seatedSlot) this.standUpLocally(true);
+        this.pendingSitSlotId = null;
         this.route = [];
         this.currentWaypoints = [];
         this.pathGroup.clear();
@@ -1062,8 +1120,30 @@ export class TownStage {
 
     this.avatar.update(dt, moving, sprinting);
     this.syncAvatarTransform();
-    this.updateCutawayAndPortals(dt);
+    this.updateRemoteAvatars(dt);
+    this.updateCutawayAndInteractions(dt);
     this.updateCameraProjection();
+
+    // Update subtle 2-zone ambient audio bound to protagonist ears
+    const isoSelf = screenToIso(this.avatarX, this.avatarY);
+    this.audio.update(isoSelf.u, isoSelf.w, this.avatarFloor, this.isNight, now);
+
+    // 15Hz local state emission to Socket.io when changed
+    if (this.callbacks.onLocalMove && now - this.lastNetSync >= 66) {
+      const key = `${Math.round(this.avatarX)},${Math.round(this.avatarY)},${this.avatarFloor},${moving ? 1 : 0},${sprinting ? 1 : 0}`;
+      if (key !== this.lastNetKey) {
+        this.lastNetKey = key;
+        this.lastNetSync = now;
+        this.callbacks.onLocalMove({
+          x: this.avatarX,
+          y: this.avatarY,
+          floor: this.avatarFloor,
+          yawRad: this.avatar.getYawRad(),
+          moving,
+          sprinting,
+        });
+      }
+    }
 
     if (now - this.lastUiSync > 90) {
       this.lastUiSync = now;
@@ -1078,6 +1158,11 @@ export class TownStage {
       const nextStep = this.route.shift();
       if (!nextStep) {
         this.pathGroup.clear();
+        if (this.pendingSitSlotId) {
+          const slotId = this.pendingSitSlotId;
+          this.pendingSitSlotId = null;
+          this.requestSitOnSlot(slotId);
+        }
         return false;
       }
       if (nextStep.type === 'portal') {
@@ -1085,6 +1170,15 @@ export class TownStage {
         this.avatarX = nextStep.toX;
         this.avatarY = nextStep.toY;
         this.emitAvatarState();
+        this.callbacks.onLocalMove?.({
+          x: this.avatarX,
+          y: this.avatarY,
+          floor: this.avatarFloor,
+          yawRad: this.avatar.getYawRad(),
+          moving: false,
+          sprinting: false,
+          teleport: true,
+        });
         return true;
       }
       this.currentWaypoints = [...nextStep.waypoints];
@@ -1128,11 +1222,8 @@ export class TownStage {
   }
 
   private updateFacing(dx: number, dy: number): void {
-    if (Math.abs(dx) > Math.abs(dy)) {
-      this.avatarFacing = dx >= 0 ? 'right' : 'left';
-    } else {
-      this.avatarFacing = dy >= 0 ? 'down' : 'up';
-    }
+    if (Math.abs(dx) > Math.abs(dy)) this.avatarFacing = dx >= 0 ? 'right' : 'left';
+    else this.avatarFacing = dy >= 0 ? 'down' : 'up';
   }
 
   private emitAvatarState(): void {
@@ -1144,43 +1235,80 @@ export class TownStage {
     });
   }
 
+  private findFreeSlotNearPoint(world: Point, floor: number): InteractionSlot | null {
+    let best: InteractionSlot | null = null;
+    let bestDist = 48;
+    for (const slot of this.interactionSlots) {
+      if (slot.floor !== floor) continue;
+      const occupant = this.occupiedSlots.get(slot.id);
+      if (occupant && occupant !== this.selfAccountId) continue;
+      const d = Math.hypot(slot.x - world.x, slot.y - world.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = slot;
+      }
+    }
+    return best;
+  }
+
   private handleExploreClick(world: Point): void {
     this.cameraFree = false;
+    if (this.seatedSlot) this.standUpLocally(true);
+
     const floorHit = findBuildingFloorAtPoint(world.x, world.y, this.map, this.activeCutawayIds);
     const targetFloor = floorHit ? floorHit.floor : 1;
+
+    // Click directly on an empty bench / mahjong chair / interactive landmark -> walk & auto-sit!
+    const clickedSlot = this.findFreeSlotNearPoint(world, targetFloor);
+    if (clickedSlot) {
+      if (
+        clickedSlot.floor === this.avatarFloor &&
+        Math.hypot(clickedSlot.x - this.avatarX, clickedSlot.y - this.avatarY) <= INTERACT_RADIUS_PX
+      ) {
+        this.requestSitOnSlot(clickedSlot.id);
+        return;
+      }
+      this.pendingSitSlotId = clickedSlot.id;
+    } else {
+      this.pendingSitSlotId = null;
+    }
+
+    const destX = clickedSlot ? clickedSlot.x : world.x;
+    const destY = clickedSlot ? clickedSlot.y : world.y;
     const steps = this.navigator.planRoute(
       { x: this.avatarX, y: this.avatarY, floor: this.avatarFloor },
-      { x: world.x, y: world.y, floor: targetFloor },
+      { x: destX, y: destY, floor: targetFloor },
     );
     if (!steps || steps.length === 0) {
+      this.pendingSitSlotId = null;
       this.callbacks.onToast('目标位置被阻挡或无法到达');
       return;
     }
     this.route = [...steps];
     this.currentWaypoints = [];
     const first = this.route.shift();
-    if (first?.type === 'walk') {
-      this.currentWaypoints = [...first.waypoints];
-    } else if (first?.type === 'portal') {
-      this.route.unshift(first);
-    }
+    if (first?.type === 'walk') this.currentWaypoints = [...first.waypoints];
+    else if (first?.type === 'portal') this.route.unshift(first);
     this.renderPathMarkers();
   }
 
+  private requestSitOnSlot(slotId: string): void {
+    if (this.callbacks.onSitRequest) {
+      this.callbacks.onSitRequest(slotId);
+    } else {
+      // Offline / local fallback
+      const slot = this.interactionSlots.find((s) => s.id === slotId);
+      if (slot) this.confirmSeatedSlot(slot);
+    }
+  }
+
   private hitTestEditor(world: Point): SelectionTarget {
-    // 1. Portals
     for (const pt of this.map.portals) {
-      if (Math.hypot(pt.x - world.x, pt.y - world.y) <= 26) {
-        return { kind: 'portal', id: pt.id };
-      }
+      if (Math.hypot(pt.x - world.x, pt.y - world.y) <= 26) return { kind: 'portal', id: pt.id };
     }
-    // 2. Landmarks
     for (const lm of this.map.landmarks) {
-      if (Math.hypot(lm.x - world.x, lm.y - world.y) <= 26) {
-        return { kind: 'landmark', id: lm.id };
-      }
+      if (Math.hypot(lm.x - world.x, lm.y - world.y) <= 26) return { kind: 'landmark', id: lm.id };
     }
-    // 3. Props (top-most first)
     for (let i = this.map.props.length - 1; i >= 0; i--) {
       const p = this.map.props[i];
       if (p.floor !== this.editorFloor) continue;
@@ -1189,15 +1317,11 @@ export class TownStage {
         return { kind: 'prop', id: p.id };
       }
     }
-    // 4. Polygons
     for (let i = this.map.collisionPolygons.length - 1; i >= 0; i--) {
       const poly = this.map.collisionPolygons[i];
       if (poly.floor !== this.editorFloor) continue;
-      if (pointInPolygon(world.x, world.y, poly.points)) {
-        return { kind: 'polygon', id: poly.id };
-      }
+      if (pointInPolygon(world.x, world.y, poly.points)) return { kind: 'polygon', id: poly.id };
     }
-    // 5. Buildings
     for (let i = this.map.buildings.length - 1; i >= 0; i--) {
       const b = this.map.buildings[i];
       const box = getBuildingBounds(b);
@@ -1209,10 +1333,10 @@ export class TownStage {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    this.audio.unlock();
     const canvas = this.renderer.domElement;
     canvas.setPointerCapture(e.pointerId);
 
-    // Middle or right drag ALWAYS pans freely
     if (e.button === 1 || e.button === 2) {
       this.isPanning = true;
       this.cameraFree = true;
@@ -1231,7 +1355,6 @@ export class TownStage {
       return;
     }
 
-    // Editor tools
     const world = this.screenClientToWorld2D(e.clientX, e.clientY);
     if (this.editorTool === 'draw_polygon') {
       this.draftPolygon.push({ x: Math.round(world.x), y: Math.round(world.y) });
@@ -1272,7 +1395,6 @@ export class TownStage {
       return;
     }
 
-    // Select or drag polygon vertex
     if (this.selection?.kind === 'polygon') {
       const poly = this.map.collisionPolygons.find((p) => p.id === this.selection!.id);
       if (poly) {
@@ -1289,7 +1411,6 @@ export class TownStage {
     if (hit && hit.kind !== 'polygon') {
       this.draggingEntity = { kind: hit.kind, id: hit.id, lastWorld: world, moved: false };
     } else {
-      // Drag empty space in editor pans camera
       this.isPanning = true;
       this.panStartScreen = { x: e.clientX, y: e.clientY };
       this.panStartCam = { x: this.camX, y: this.camY };
@@ -1365,9 +1486,7 @@ export class TownStage {
 
   private onPointerUp = (e: PointerEvent): void => {
     const canvas = this.renderer.domElement;
-    if (canvas.hasPointerCapture(e.pointerId)) {
-      canvas.releasePointerCapture(e.pointerId);
-    }
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
 
     if (this.isLeftDragChecking) {
       this.isLeftDragChecking = false;
@@ -1382,6 +1501,7 @@ export class TownStage {
       this.draggingEntity = null;
       if (moved) {
         this.navigator.rebuildAll(this.map);
+        this.interactionSlots = deriveInteractionSlots(this.map);
         this.callbacks.onMapCommit(this.map);
       }
     }
@@ -1398,6 +1518,7 @@ export class TownStage {
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    this.audio.unlock();
     if (
       e.target instanceof HTMLElement &&
       (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)
@@ -1410,7 +1531,7 @@ export class TownStage {
         e.preventDefault();
         this.cameraFree = false;
       } else if (e.code === 'KeyE') {
-        this.triggerNearPortal();
+        this.triggerNearAction();
       }
     }
   };
@@ -1431,11 +1552,119 @@ export class TownStage {
     window.addEventListener('keyup', this.onKeyUp);
   }
 
-  // === Public API (100% compatible with App.tsx) ===
+  // === Public API ===
+
+  setSelfProfile(accountId: string, displayName: string, outfitColor: string): void {
+    this.selfAccountId = accountId;
+    this.selfDisplayName = displayName;
+    this.avatar.setOutfitHex(getOutfitHex(outfitColor));
+    this.avatar.setNameplate(displayName, this.seatedSlot?.statusText ?? null);
+  }
+
+  syncRemotePlayers(players: PlayerSnapshot[], occupiedSlots: Record<string, string>): void {
+    this.occupiedSlots = new Map(Object.entries(occupiedSlots));
+    const seen = new Set<string>();
+
+    for (const p of players) {
+      if (p.accountId === this.selfAccountId) continue;
+      seen.add(p.accountId);
+      let vis = this.remoteAvatars.get(p.accountId);
+      if (!vis) {
+        const av = new Avatar3D(this.availableModels, {
+          outfitHex: getOutfitHex(p.outfitColor),
+          displayName: p.displayName,
+        });
+        const iso = screenToIso(p.x, p.y);
+        av.root.position.set(iso.u, groundHeightAt(iso.u, iso.w, p.floor), iso.w);
+        this.remoteGroup.add(av.root);
+        vis = {
+          avatar: av,
+          curX: p.x,
+          curY: p.y,
+          targetX: p.x,
+          targetY: p.y,
+          floor: p.floor,
+          moving: p.moving,
+          sprinting: p.sprinting,
+          displayName: p.displayName,
+          outfitColor: p.outfitColor,
+          seatSlotId: p.seatSlotId,
+          seatStatus: p.seatStatus,
+        };
+        this.remoteAvatars.set(p.accountId, vis);
+      }
+
+      if (vis.outfitColor !== p.outfitColor) {
+        vis.outfitColor = p.outfitColor;
+        vis.avatar.setOutfitHex(getOutfitHex(p.outfitColor));
+      }
+      if (vis.displayName !== p.displayName || vis.seatStatus !== p.seatStatus) {
+        vis.displayName = p.displayName;
+        vis.seatStatus = p.seatStatus;
+        vis.avatar.setNameplate(p.displayName, p.seatStatus);
+      }
+      vis.targetX = p.x;
+      vis.targetY = p.y;
+      vis.floor = p.floor;
+      vis.moving = p.moving;
+      vis.sprinting = p.sprinting;
+      vis.seatSlotId = p.seatSlotId;
+      vis.avatar.setSeated(Boolean(p.seatSlotId), p.yawRad);
+      if (!p.seatSlotId) vis.avatar.setTargetYawRad(p.yawRad);
+    }
+
+    for (const [accId, vis] of this.remoteAvatars) {
+      if (!seen.has(accId)) {
+        this.remoteGroup.remove(vis.avatar.root);
+        vis.avatar.dispose();
+        this.remoteAvatars.delete(accId);
+      }
+    }
+  }
+
+  removeRemotePlayer(accountId: string): void {
+    const vis = this.remoteAvatars.get(accountId);
+    if (!vis) return;
+    this.remoteGroup.remove(vis.avatar.root);
+    vis.avatar.dispose();
+    this.remoteAvatars.delete(accountId);
+  }
+
+  showPlayerChatBubble(accountId: string, content: string): void {
+    if (accountId === this.selfAccountId) {
+      this.avatar.showChatBubble(content, 6000);
+      return;
+    }
+    const remote = this.remoteAvatars.get(accountId);
+    remote?.avatar.showChatBubble(content, 6000);
+  }
+
+  confirmSeatedSlot(slot: InteractionSlot): void {
+    this.seatedSlot = slot;
+    this.pendingSitSlotId = null;
+    this.route = [];
+    this.currentWaypoints = [];
+    this.pathGroup.clear();
+    this.avatarX = slot.x;
+    this.avatarY = slot.y;
+    this.avatarFloor = slot.floor;
+    this.avatar.setSeated(true, slot.yawRad);
+    if (this.selfDisplayName) {
+      this.avatar.setNameplate(this.selfDisplayName, slot.statusText);
+    }
+    this.syncAvatarTransform();
+    this.emitAvatarState();
+  }
+
+  setAudioOptions(muted: boolean, volume: number): void {
+    this.audio.setMuted(muted);
+    this.audio.setVolume(volume);
+  }
 
   setMap(map: TownMap, rebuildNav = true): void {
     this.map = map;
     if (rebuildNav) this.navigator.rebuildAll(map);
+    this.interactionSlots = deriveInteractionSlots(map);
     this.rebuildScene();
     this.rebuildNightLights();
   }
@@ -1510,10 +1739,21 @@ export class TownStage {
     this.rebuildEditorOverlays();
   }
 
-  triggerNearPortal(): void {
-    if (!this.nearPortal || !this.nearPortal.targetPortalId) return;
-    const dest = this.map.portals.find((p) => p.id === this.nearPortal!.targetPortalId);
+  triggerNearAction(): void {
+    if (!this.nearAction) return;
+    if (this.nearAction.kind === 'stand') {
+      this.standUpLocally(true);
+      return;
+    }
+    if (this.nearAction.kind === 'slot') {
+      this.requestSitOnSlot(this.nearAction.slot.id);
+      return;
+    }
+    const portal = this.nearAction.portal;
+    if (!portal.targetPortalId) return;
+    const dest = this.map.portals.find((p) => p.id === portal.targetPortalId);
     if (!dest) return;
+    this.standUpLocally(false);
     this.avatarFloor = dest.floor;
     this.avatarX = dest.x;
     this.avatarY = dest.y;
@@ -1521,11 +1761,13 @@ export class TownStage {
     this.currentWaypoints = [];
     this.pathGroup.clear();
     this.cameraFree = false;
+    this.callbacks.onPortalUse?.(portal);
     this.emitAvatarState();
     this.callbacks.onToast(`已切换至 ${dest.floor}F · ${dest.name}`);
   }
 
-  jumpTo(x: number, y: number, floor = 1): void {
+  jumpTo(x: number, y: number, floor = 1, notifyServer = true): void {
+    if (this.seatedSlot) this.standUpLocally(notifyServer);
     this.avatarFloor = floor;
     this.avatarX = x;
     this.avatarY = y;
@@ -1535,13 +1777,28 @@ export class TownStage {
     this.route = [];
     this.currentWaypoints = [];
     this.pathGroup.clear();
+    this.syncAvatarTransform();
     this.emitAvatarState();
+    if (notifyServer) {
+      this.callbacks.onLocalMove?.({
+        x: this.avatarX,
+        y: this.avatarY,
+        floor: this.avatarFloor,
+        yawRad: this.avatar.getYawRad(),
+        moving: false,
+        sprinting: false,
+        teleport: true,
+      });
+    }
   }
 
   destroy(): void {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
+    this.audio.dispose();
+    this.avatar.dispose();
+    for (const vis of this.remoteAvatars.values()) vis.avatar.dispose();
     const el = this.renderer.domElement;
     el.removeEventListener('pointerdown', this.onPointerDown);
     el.removeEventListener('pointermove', this.onPointerMove);
