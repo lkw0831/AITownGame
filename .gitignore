@@ -1,0 +1,11 @@
+node_modules/
+dist/
+assets_for_3d/
+.env
+.env.local
+data/town_map.json.bak
+data/town_map.json.tmp*
+data/uploads/*
+!data/uploads/.gitkeep
+*:Zone.Identifier
+.DS_Store

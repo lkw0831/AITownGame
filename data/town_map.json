@@ -1,0 +1,4096 @@
+{
+  "meta": {
+    "townName": "川渝幸福巷·玉林微缩街区",
+    "version": "0.2.0",
+    "canvasWidth": 3600,
+    "canvasHeight": 2600,
+    "humanReferenceHeightPx": 68,
+    "navGridSizePx": 24,
+    "avatarRadiusPx": 12
+  },
+  "zones": [
+    {
+      "id": "zone_main_road",
+      "name": "幸福路·城市主干道",
+      "kind": "road",
+      "x": 107,
+      "y": 636,
+      "w": 4482,
+      "h": 1263,
+      "polygon": [
+        {
+          "x": 320,
+          "y": 636
+        },
+        {
+          "x": 4589,
+          "y": 1794
+        },
+        {
+          "x": 4376,
+          "y": 1899
+        },
+        {
+          "x": 107,
+          "y": 741
+        }
+      ]
+    },
+    {
+      "id": "zone_old_lane",
+      "name": "老街梧桐巷",
+      "kind": "lane",
+      "x": -1009,
+      "y": 1220,
+      "w": 4419,
+      "h": 1232,
+      "polygon": [
+        {
+          "x": -858,
+          "y": 1220
+        },
+        {
+          "x": 3410,
+          "y": 2378
+        },
+        {
+          "x": 3260,
+          "y": 2452
+        },
+        {
+          "x": -1009,
+          "y": 1294
+        }
+      ]
+    },
+    {
+      "id": "zone_yulin_plaza",
+      "name": "玉林街心文化小广场",
+      "kind": "plaza",
+      "x": 1169,
+      "y": 1337,
+      "w": 1658,
+      "h": 624,
+      "polygon": [
+        {
+          "x": 1946,
+          "y": 1337
+        },
+        {
+          "x": 2827,
+          "y": 1576
+        },
+        {
+          "x": 2050,
+          "y": 1961
+        },
+        {
+          "x": 1169,
+          "y": 1722
+        }
+      ]
+    },
+    {
+      "id": "zone_teahouse_yard",
+      "name": "老王茶馆院坝",
+      "kind": "teahouse_yard",
+      "x": 373,
+      "y": 1363,
+      "w": 898,
+      "h": 308,
+      "polygon": [
+        {
+          "x": 661,
+          "y": 1363
+        },
+        {
+          "x": 1271,
+          "y": 1528
+        },
+        {
+          "x": 983,
+          "y": 1671
+        },
+        {
+          "x": 373,
+          "y": 1506
+        }
+      ]
+    }
+  ],
+  "buildings": [
+    {
+      "id": "bldg_office_tower",
+      "name": "数码大厦·甲级写字楼",
+      "preset": "office_tower",
+      "category": "office_building",
+      "x": 1545,
+      "y": 974,
+      "width": 720,
+      "height": 533,
+      "scale": 1,
+      "floors": [
+        1,
+        2
+      ],
+      "occlusionBaselineOffsetY": -10,
+      "hasInteriorCutaway": true,
+      "cutawayTriggerRect": {
+        "offsetX": -303,
+        "offsetY": -158,
+        "w": 605,
+        "h": 192
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -303,
+          "offsetY": -158,
+          "w": 605,
+          "h": 148
+        },
+        "2": {
+          "offsetX": -303,
+          "offsetY": -332,
+          "w": 605,
+          "h": 148
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1434,
+          "y": 746
+        },
+        {
+          "x": 1909,
+          "y": 875
+        },
+        {
+          "x": 1708,
+          "y": 974
+        },
+        {
+          "x": 1234,
+          "y": 845
+        }
+      ],
+      "textures": {
+        "exterior": "/assets/realistic/office_tower_ext.webp",
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "bldg_mall_complex",
+      "name": "时代天街（1F 永辉超市 / 2F 太平洋电影院）",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 2381,
+      "y": 1199,
+      "width": 860,
+      "height": 472,
+      "scale": 1,
+      "floors": [
+        1,
+        2
+      ],
+      "occlusionBaselineOffsetY": -10,
+      "hasInteriorCutaway": true,
+      "cutawayTriggerRect": {
+        "offsetX": -361,
+        "offsetY": -158,
+        "w": 722,
+        "h": 192
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -361,
+          "offsetY": -158,
+          "w": 722,
+          "h": 148
+        },
+        "2": {
+          "offsetX": -361,
+          "offsetY": -332,
+          "w": 722,
+          "h": 148
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 2188,
+          "y": 931
+        },
+        {
+          "x": 2764,
+          "y": 1087
+        },
+        {
+          "x": 2538,
+          "y": 1199
+        },
+        {
+          "x": 1962,
+          "y": 1043
+        }
+      ],
+      "textures": {
+        "exterior": "/assets/realistic/mall_complex_ext.webp",
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "bldg_hospital",
+      "name": "华西协和社区医院",
+      "preset": "hospital",
+      "category": "public_service",
+      "x": 3194,
+      "y": 1397,
+      "width": 620,
+      "height": 480,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": -10,
+      "hasInteriorCutaway": true,
+      "cutawayTriggerRect": {
+        "offsetX": -261,
+        "offsetY": -158,
+        "w": 521,
+        "h": 192
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -261,
+          "offsetY": -158,
+          "w": 521,
+          "h": 148
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3107,
+          "y": 1190
+        },
+        {
+          "x": 3480,
+          "y": 1291
+        },
+        {
+          "x": 3267,
+          "y": 1397
+        },
+        {
+          "x": 2894,
+          "y": 1296
+        }
+      ],
+      "textures": {
+        "exterior": "/assets/realistic/hospital_ext.webp",
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "bldg_apt_old_3",
+      "name": "幸福巷3号院·老步梯房",
+      "preset": "apt_old_3",
+      "category": "low_rise_residential",
+      "x": 827,
+      "y": 1436,
+      "width": 603,
+      "height": 840,
+      "scale": 1,
+      "floors": [
+        1,
+        2
+      ],
+      "occlusionBaselineOffsetY": -10,
+      "hasInteriorCutaway": true,
+      "cutawayTriggerRect": {
+        "offsetX": -254,
+        "offsetY": -158,
+        "w": 507,
+        "h": 192
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -254,
+          "offsetY": -158,
+          "w": 507,
+          "h": 148
+        },
+        "2": {
+          "offsetX": -254,
+          "offsetY": -332,
+          "w": 507,
+          "h": 148
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 748,
+          "y": 1281
+        },
+        {
+          "x": 1070,
+          "y": 1368
+        },
+        {
+          "x": 932,
+          "y": 1436
+        },
+        {
+          "x": 611,
+          "y": 1349
+        }
+      ],
+      "textures": {
+        "exterior": "/assets/realistic/apt_old_3_ext.webp",
+        "interior": "/assets/realistic/apt_old_3_int.webp",
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "bldg_apt_highrise",
+      "name": "锦江国际·高层电梯公寓",
+      "preset": "apt_highrise",
+      "category": "high_rise_residential",
+      "x": 2587,
+      "y": 2055,
+      "width": 464,
+      "height": 680,
+      "scale": 1,
+      "floors": [
+        1,
+        2
+      ],
+      "occlusionBaselineOffsetY": -10,
+      "hasInteriorCutaway": true,
+      "cutawayTriggerRect": {
+        "offsetX": -195,
+        "offsetY": -158,
+        "w": 390,
+        "h": 192
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -195,
+          "offsetY": -158,
+          "w": 390,
+          "h": 148
+        },
+        "2": {
+          "offsetX": -195,
+          "offsetY": -332,
+          "w": 390,
+          "h": 148
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 2513,
+          "y": 1913
+        },
+        {
+          "x": 2784,
+          "y": 1987
+        },
+        {
+          "x": 2646,
+          "y": 2055
+        },
+        {
+          "x": 2375,
+          "y": 1981
+        }
+      ],
+      "textures": {
+        "exterior": "/assets/realistic/apt_highrise_ext.webp",
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "bldg_police_station",
+      "name": "幸福路派出所",
+      "preset": "police_station",
+      "category": "public_service",
+      "x": 888,
+      "y": 2158,
+      "width": 429,
+      "height": 498,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": -10,
+      "hasInteriorCutaway": true,
+      "cutawayTriggerRect": {
+        "offsetX": -180,
+        "offsetY": -158,
+        "w": 360,
+        "h": 192
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -180,
+          "offsetY": -158,
+          "w": 360,
+          "h": 148
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 842,
+          "y": 2027
+        },
+        {
+          "x": 1096,
+          "y": 2096
+        },
+        {
+          "x": 970,
+          "y": 2158
+        },
+        {
+          "x": 716,
+          "y": 2089
+        }
+      ],
+      "textures": {
+        "exterior": "/assets/realistic/police_station_ext.webp",
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "bldg_bank",
+      "name": "成都农商银行",
+      "preset": "bank",
+      "category": "public_service",
+      "x": 1704,
+      "y": 2388,
+      "width": 538,
+      "height": 432,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": -10,
+      "hasInteriorCutaway": true,
+      "cutawayTriggerRect": {
+        "offsetX": -226,
+        "offsetY": -158,
+        "w": 452,
+        "h": 192
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -226,
+          "offsetY": -158,
+          "w": 452,
+          "h": 148
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1612,
+          "y": 2217
+        },
+        {
+          "x": 1968,
+          "y": 2313
+        },
+        {
+          "x": 1817,
+          "y": 2388
+        },
+        {
+          "x": 1462,
+          "y": 2291
+        }
+      ],
+      "textures": {
+        "exterior": "/assets/realistic/bank_ext.webp",
+        "interior": null,
+        "nightGlow": null
+      }
+    }
+  ],
+  "props": [
+    {
+      "id": "prop_tea_stall",
+      "name": "老王茶馆茶水台",
+      "preset": "tea_stall",
+      "buildingId": null,
+      "floor": 1,
+      "x": 652,
+      "y": 1427,
+      "width": 126,
+      "height": 105,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/tea_stall.webp",
+      "modelUrl": "/assets/models/tea_stall.glb"
+    },
+    {
+      "id": "prop_mahjong_1",
+      "name": "老王茶馆·1号竹椅麻将桌伞",
+      "preset": "mahjong_table",
+      "buildingId": null,
+      "floor": 1,
+      "x": 802,
+      "y": 1478,
+      "width": 96,
+      "height": 95,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/teahouse_mahjong_set.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_mahjong_2",
+      "name": "老王茶馆·2号竹椅麻将桌伞",
+      "preset": "mahjong_table",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1012,
+      "y": 1535,
+      "width": 96,
+      "height": 95,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/teahouse_mahjong_set.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_mahjong_3",
+      "name": "老王茶馆·3号竹椅麻将桌伞",
+      "preset": "mahjong_table",
+      "buildingId": null,
+      "floor": 1,
+      "x": 671,
+      "y": 1542,
+      "width": 96,
+      "height": 95,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/teahouse_mahjong_set.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_mahjong_4",
+      "name": "老王茶馆·4号竹椅麻将桌伞",
+      "preset": "mahjong_table",
+      "buildingId": null,
+      "floor": 1,
+      "x": 881,
+      "y": 1599,
+      "width": 96,
+      "height": 95,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/teahouse_mahjong_set.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_parcel_apt",
+      "name": "幸福巷3号院·智能快递柜",
+      "preset": "parcel_locker",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1244,
+      "y": 1498,
+      "width": 84,
+      "height": 108,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/parcel_locker.webp",
+      "modelUrl": "/assets/models/parcel_locker.glb"
+    },
+    {
+      "id": "prop_scooter_apt",
+      "name": "茶馆口外卖小电驴",
+      "preset": "delivery_scooter",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1102,
+      "y": 1646,
+      "width": 66,
+      "height": 62,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -6,
+      "texture": "/assets/realistic/delivery_scooter.webp",
+      "modelUrl": "/assets/models/delivery_scooter.glb"
+    },
+    {
+      "id": "prop_vending_office",
+      "name": "数码大厦饮料自动售货机",
+      "preset": "vending_machine",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1653,
+      "y": 971,
+      "width": 50,
+      "height": 74,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -6,
+      "texture": "/assets/realistic/vending_machine.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_scooter_office",
+      "name": "数码大厦外卖小电驴",
+      "preset": "delivery_scooter",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1819,
+      "y": 1016,
+      "width": 66,
+      "height": 62,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -6,
+      "texture": "/assets/realistic/delivery_scooter.webp",
+      "modelUrl": "/assets/models/delivery_scooter.glb"
+    },
+    {
+      "id": "prop_trash_north_w",
+      "name": "市政分类垃圾桶（商业街西）",
+      "preset": "trash_bin",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1887,
+      "y": 1044,
+      "width": 38,
+      "height": 40,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 12,
+      "texture": "/assets/realistic/trash_bin.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_snack_mall",
+      "name": "时代天街·成都串串小吃摊",
+      "preset": "snack_cart",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1948,
+      "y": 1066,
+      "width": 92,
+      "height": 112,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 110,
+      "texture": "/assets/realistic/snack_cart.webp",
+      "modelUrl": "/assets/models/snack_cart.glb"
+    },
+    {
+      "id": "prop_bus_stop_n",
+      "name": "幸福路公交候车亭（北站）",
+      "preset": "bus_stop",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2757,
+      "y": 1278,
+      "width": 148,
+      "height": 140,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/bus_stop.webp",
+      "modelUrl": "/assets/models/bus_stop.glb"
+    },
+    {
+      "id": "prop_trash_bus_n",
+      "name": "市政分类垃圾桶（公交北站）",
+      "preset": "trash_bin",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2840,
+      "y": 1304,
+      "width": 38,
+      "height": 40,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/trash_bin.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_vending_hosp",
+      "name": "医院门口自动贩卖机",
+      "preset": "vending_machine",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3289,
+      "y": 1414,
+      "width": 50,
+      "height": 74,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -6,
+      "texture": "/assets/realistic/vending_machine.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_bench_hosp",
+      "name": "医院门口休息长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3372,
+      "y": 1441,
+      "width": 72,
+      "height": 55,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/park_bench.webp",
+      "modelUrl": "/assets/models/park_bench.glb"
+    },
+    {
+      "id": "prop_bus_stop_s",
+      "name": "幸福路公交候车亭（南站）",
+      "preset": "bus_stop",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2211,
+      "y": 1356,
+      "width": 148,
+      "height": 140,
+      "scale": 1,
+      "rotationDeg": 180,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/bus_stop.webp",
+      "modelUrl": "/assets/models/bus_stop.glb"
+    },
+    {
+      "id": "prop_utility_main",
+      "name": "街头市政配电箱（主干道）",
+      "preset": "utility_box",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1958,
+      "y": 1300,
+      "width": 44,
+      "height": 60,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/utility_box.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_hydrant_main",
+      "name": "红色消防栓（主干道）",
+      "preset": "fire_hydrant",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2001,
+      "y": 1315,
+      "width": 24,
+      "height": 42,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/fire_hydrant.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_snack_promenade",
+      "name": "玉林街口·成都小吃串串摊",
+      "preset": "snack_cart",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1660,
+      "y": 1395,
+      "width": 94,
+      "height": 114,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/snack_cart.webp",
+      "modelUrl": "/assets/models/snack_cart.glb"
+    },
+    {
+      "id": "prop_bench_prom",
+      "name": "林荫步道木长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1448,
+      "y": 1311,
+      "width": 74,
+      "height": 56,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/park_bench.webp",
+      "modelUrl": "/assets/models/park_bench.glb"
+    },
+    {
+      "id": "prop_bench_plaza_n",
+      "name": "广场防腐木长椅（北）",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2294,
+      "y": 1502,
+      "width": 74,
+      "height": 56,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/park_bench.webp",
+      "modelUrl": "/assets/models/park_bench.glb"
+    },
+    {
+      "id": "prop_bench_plaza_s",
+      "name": "广场防腐木长椅（南）",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1677,
+      "y": 1808,
+      "width": 74,
+      "height": 56,
+      "scale": 1,
+      "rotationDeg": 180,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/park_bench.webp",
+      "modelUrl": "/assets/models/park_bench.glb"
+    },
+    {
+      "id": "prop_bench_plaza_w",
+      "name": "广场防腐木长椅（西）",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1682,
+      "y": 1567,
+      "width": 74,
+      "height": 56,
+      "scale": 1,
+      "rotationDeg": 90,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/park_bench.webp",
+      "modelUrl": "/assets/models/park_bench.glb"
+    },
+    {
+      "id": "prop_fitness_1",
+      "name": "社区漫步健身器（1号）",
+      "preset": "fitness_walker",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2358,
+      "y": 1673,
+      "width": 82,
+      "height": 74,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -6,
+      "texture": "/assets/realistic/fitness_walker.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_fitness_2",
+      "name": "社区漫步健身器（2号）",
+      "preset": "fitness_walker",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2266,
+      "y": 1744,
+      "width": 82,
+      "height": 74,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -6,
+      "texture": "/assets/realistic/fitness_walker.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_stone_table_1",
+      "name": "象棋石桌（西）",
+      "preset": "stone_table",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1743,
+      "y": 1614,
+      "width": 48,
+      "height": 30,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": null,
+      "modelUrl": null
+    },
+    {
+      "id": "prop_dance_speaker",
+      "name": "广场舞移动大音响",
+      "preset": "dance_speaker",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1842,
+      "y": 1731,
+      "width": 18,
+      "height": 28,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -2,
+      "texture": null,
+      "modelUrl": null
+    },
+    {
+      "id": "prop_bingfen_cart",
+      "name": "手搓冰粉三轮车",
+      "preset": "ice_jelly_tricycle",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1438,
+      "y": 1693,
+      "width": 64,
+      "height": 76,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -6,
+      "texture": "/assets/realistic/bingfen_tricycle.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_trash_plaza_nw",
+      "name": "市政分类垃圾桶（广场北）",
+      "preset": "trash_bin",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2152,
+      "y": 1448,
+      "width": 38,
+      "height": 40,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/trash_bin.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_trash_plaza_se",
+      "name": "市政分类垃圾桶（广场南）",
+      "preset": "trash_bin",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1823,
+      "y": 1855,
+      "width": 38,
+      "height": 40,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/trash_bin.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_parcel_highrise",
+      "name": "锦江国际·智能快递柜",
+      "preset": "parcel_locker",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2518,
+      "y": 1890,
+      "width": 84,
+      "height": 108,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/parcel_locker.webp",
+      "modelUrl": "/assets/models/parcel_locker.glb"
+    },
+    {
+      "id": "prop_scooter_highrise",
+      "name": "锦江国际外卖小电驴",
+      "preset": "delivery_scooter",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2506,
+      "y": 1963,
+      "width": 66,
+      "height": 62,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -6,
+      "texture": "/assets/realistic/delivery_scooter.webp",
+      "modelUrl": "/assets/models/delivery_scooter.glb"
+    },
+    {
+      "id": "prop_tree_plane_yard",
+      "name": "老院坝法国梧桐",
+      "preset": "plane_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 468,
+      "y": 1503,
+      "width": 268,
+      "height": 312,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/plane_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_plane_plaza",
+      "name": "玉林广场法国梧桐",
+      "preset": "plane_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2184,
+      "y": 1830,
+      "width": 268,
+      "height": 312,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/plane_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_plane_lane",
+      "name": "梧桐巷南法国梧桐",
+      "preset": "plane_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 410,
+      "y": 1729,
+      "width": 268,
+      "height": 312,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/plane_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_ginkgo_prom",
+      "name": "幸福大道金黄银杏",
+      "preset": "ginkgo_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1250,
+      "y": 1253,
+      "width": 172,
+      "height": 326,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/ginkgo_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_ginkgo_plaza",
+      "name": "玉林广场金黄银杏",
+      "preset": "ginkgo_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2088,
+      "y": 1485,
+      "width": 172,
+      "height": 326,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/ginkgo_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_ginkgo_hosp",
+      "name": "医院旁金黄银杏",
+      "preset": "ginkgo_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3446,
+      "y": 1446,
+      "width": 172,
+      "height": 326,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/ginkgo_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_ginkgo_south",
+      "name": "南街金黄银杏",
+      "preset": "ginkgo_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2060,
+      "y": 2177,
+      "width": 172,
+      "height": 326,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/ginkgo_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_ficus_prom",
+      "name": "巷口老黄葛树",
+      "preset": "ficus_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1425,
+      "y": 1439,
+      "width": 286,
+      "height": 296,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/ficus_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_ficus_east",
+      "name": "广场东北老黄葛树",
+      "preset": "ficus_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2785,
+      "y": 1628,
+      "width": 286,
+      "height": 296,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/ficus_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_ficus_south",
+      "name": "派出所旁老黄葛树",
+      "preset": "ficus_tree",
+      "buildingId": null,
+      "floor": 1,
+      "x": 804,
+      "y": 2001,
+      "width": 286,
+      "height": 296,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -10,
+      "texture": "/assets/realistic/ficus_tree.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_myrtle_mall",
+      "name": "天街口紫薇花树",
+      "preset": "crape_myrtle",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2590,
+      "y": 1475,
+      "width": 176,
+      "height": 184,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/crape_myrtle.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_myrtle_plaza",
+      "name": "玉林广场紫薇花树",
+      "preset": "crape_myrtle",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1900,
+      "y": 1806,
+      "width": 176,
+      "height": 184,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/crape_myrtle.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_tree_myrtle_bank",
+      "name": "农商银行旁紫薇花树",
+      "preset": "crape_myrtle",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2123,
+      "y": 2397,
+      "width": 176,
+      "height": 184,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/crape_myrtle.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_bamboo_tea",
+      "name": "茶馆墙角川西慈竹",
+      "preset": "bamboo_clump",
+      "buildingId": null,
+      "floor": 1,
+      "x": 626,
+      "y": 1388,
+      "width": 138,
+      "height": 136,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/bamboo_clump.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_bamboo_apt",
+      "name": "幸福巷3号院竹丛",
+      "preset": "bamboo_clump",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1286,
+      "y": 1417,
+      "width": 138,
+      "height": 136,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/bamboo_clump.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_bamboo_highrise",
+      "name": "锦江国际庭院竹丛",
+      "preset": "bamboo_clump",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2665,
+      "y": 1864,
+      "width": 138,
+      "height": 136,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/bamboo_clump.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_bamboo_plaza",
+      "name": "广场西侧竹丛",
+      "preset": "bamboo_clump",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1744,
+      "y": 1468,
+      "width": 138,
+      "height": 136,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/bamboo_clump.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_police_car",
+      "name": "社区巡逻警车",
+      "preset": "police_car",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1272,
+      "y": 2128,
+      "width": 168,
+      "height": 100,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -8,
+      "texture": "/assets/realistic/police_car.webp",
+      "modelUrl": "/assets/models/police_car.glb"
+    },
+    {
+      "id": "prop_bulletin_board",
+      "name": "社区失信通报栏",
+      "preset": "bulletin_board",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1531,
+      "y": 2275,
+      "width": 72,
+      "height": 76,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": null,
+      "modelUrl": null
+    },
+    {
+      "id": "prop_utility_south",
+      "name": "街头市政配电箱（南街）",
+      "preset": "utility_box",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1092,
+      "y": 1910,
+      "width": 44,
+      "height": 60,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/utility_box.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_hydrant_south",
+      "name": "红色消防栓（南街）",
+      "preset": "fire_hydrant",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1138,
+      "y": 1927,
+      "width": 24,
+      "height": 42,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/fire_hydrant.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_trash_south",
+      "name": "市政分类垃圾桶（派出所口）",
+      "preset": "trash_bin",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1159,
+      "y": 2163,
+      "width": 38,
+      "height": 40,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/trash_bin.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_scooter_bank",
+      "name": "农商行门前外卖车",
+      "preset": "delivery_scooter",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2015,
+      "y": 2407,
+      "width": 66,
+      "height": 62,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -6,
+      "texture": "/assets/realistic/delivery_scooter.webp",
+      "modelUrl": "/assets/models/delivery_scooter.glb"
+    },
+    {
+      "id": "prop_lamp_1",
+      "name": "主干道路灯·西",
+      "preset": "street_lamp",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1526,
+      "y": 1155,
+      "width": 38,
+      "height": 168,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": null,
+      "modelUrl": null
+    },
+    {
+      "id": "prop_lamp_2",
+      "name": "主干道路灯·中",
+      "preset": "street_lamp",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2441,
+      "y": 1403,
+      "width": 38,
+      "height": 168,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": null,
+      "modelUrl": null
+    },
+    {
+      "id": "prop_lamp_3",
+      "name": "主干道路灯·东",
+      "preset": "street_lamp",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3254,
+      "y": 1624,
+      "width": 38,
+      "height": 168,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": null,
+      "modelUrl": null
+    },
+    {
+      "id": "prop_lamp_4",
+      "name": "梧桐巷路灯·西",
+      "preset": "street_lamp",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1047,
+      "y": 1717,
+      "width": 38,
+      "height": 168,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": null,
+      "modelUrl": null
+    },
+    {
+      "id": "prop_lamp_5",
+      "name": "梧桐巷路灯·东",
+      "preset": "street_lamp",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2080,
+      "y": 1998,
+      "width": 38,
+      "height": 168,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": null,
+      "modelUrl": null
+    },
+    {
+      "id": "prop_roof_apt_tank",
+      "name": "3号院楼顶不锈钢水塔",
+      "preset": "rooftop_water_tank",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 1,
+      "x": 759,
+      "y": 688,
+      "width": 54,
+      "height": 100,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 784,
+      "texture": "/assets/realistic/rooftop_water_tank.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_roof_apt_veg",
+      "name": "3号院楼顶泡沫箱小菜园",
+      "preset": "rooftop_veg_garden",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 1,
+      "x": 855,
+      "y": 722,
+      "width": 92,
+      "height": 96,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 750,
+      "texture": "/assets/realistic/rooftop_veg_garden.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_roof_police_solar",
+      "name": "派出所楼顶太阳能热水器",
+      "preset": "rooftop_solar",
+      "buildingId": "bldg_police_station",
+      "floor": 1,
+      "x": 910,
+      "y": 1746,
+      "width": 74,
+      "height": 88,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 448,
+      "texture": "/assets/realistic/rooftop_solar.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_roof_bank_veg",
+      "name": "农商行楼顶盆栽小菜园",
+      "preset": "rooftop_veg_garden",
+      "buildingId": "bldg_bank",
+      "floor": 1,
+      "x": 1656,
+      "y": 2032,
+      "width": 86,
+      "height": 90,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 392,
+      "texture": "/assets/realistic/rooftop_veg_garden.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_roof_bank_ac",
+      "name": "农商行楼顶空调外机",
+      "preset": "rooftop_ac_units",
+      "buildingId": "bldg_bank",
+      "floor": 1,
+      "x": 1756,
+      "y": 2042,
+      "width": 70,
+      "height": 64,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 382,
+      "texture": "/assets/realistic/rooftop_ac_units.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_1",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1953,
+      "y": 1392,
+      "width": 58,
+      "height": 52,
+      "scale": 1.01,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_2",
+      "name": "三角梅花丛",
+      "preset": "shrub_bougainvillea",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2002,
+      "y": 1403,
+      "width": 62,
+      "height": 56,
+      "scale": 0.94,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_bougainvillea.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_3",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2048,
+      "y": 1417,
+      "width": 60,
+      "height": 54,
+      "scale": 1.09,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_4",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2560,
+      "y": 1553,
+      "width": 60,
+      "height": 54,
+      "scale": 0.99,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_5",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2607,
+      "y": 1566,
+      "width": 58,
+      "height": 52,
+      "scale": 0.98,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_6",
+      "name": "三角梅花丛",
+      "preset": "shrub_bougainvillea",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2653,
+      "y": 1579,
+      "width": 62,
+      "height": 56,
+      "scale": 0.96,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_bougainvillea.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_7",
+      "name": "三角梅花丛",
+      "preset": "shrub_bougainvillea",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1304,
+      "y": 1713,
+      "width": 62,
+      "height": 56,
+      "scale": 0.97,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_bougainvillea.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_8",
+      "name": "芒草肾蕨丛",
+      "preset": "shrub_fern",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1347,
+      "y": 1728,
+      "width": 62,
+      "height": 46,
+      "scale": 0.92,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_fern.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_9",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1392,
+      "y": 1741,
+      "width": 60,
+      "height": 54,
+      "scale": 1.01,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_10",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1901,
+      "y": 1880,
+      "width": 58,
+      "height": 52,
+      "scale": 0.96,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_11",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1951,
+      "y": 1891,
+      "width": 60,
+      "height": 54,
+      "scale": 0.95,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_12",
+      "name": "芒草肾蕨丛",
+      "preset": "shrub_fern",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1999,
+      "y": 1903,
+      "width": 62,
+      "height": 46,
+      "scale": 0.96,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_fern.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_13",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1348,
+      "y": 1141,
+      "width": 58,
+      "height": 52,
+      "scale": 0.95,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_14",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1396,
+      "y": 1157,
+      "width": 60,
+      "height": 54,
+      "scale": 0.9,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_15",
+      "name": "三角梅花丛",
+      "preset": "shrub_bougainvillea",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1450,
+      "y": 1171,
+      "width": 62,
+      "height": 56,
+      "scale": 0.96,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_bougainvillea.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_16",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1505,
+      "y": 1184,
+      "width": 58,
+      "height": 52,
+      "scale": 0.9,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_17",
+      "name": "芒草肾蕨丛",
+      "preset": "shrub_fern",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1553,
+      "y": 1200,
+      "width": 62,
+      "height": 46,
+      "scale": 1.07,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_fern.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_18",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1609,
+      "y": 1213,
+      "width": 60,
+      "height": 54,
+      "scale": 1.01,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_19",
+      "name": "三角梅花丛",
+      "preset": "shrub_bougainvillea",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1665,
+      "y": 1226,
+      "width": 62,
+      "height": 56,
+      "scale": 0.94,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_bougainvillea.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_20",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1712,
+      "y": 1242,
+      "width": 58,
+      "height": 52,
+      "scale": 1.05,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_21",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3022,
+      "y": 1597,
+      "width": 60,
+      "height": 54,
+      "scale": 0.88,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_22",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3077,
+      "y": 1610,
+      "width": 58,
+      "height": 52,
+      "scale": 1.03,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_23",
+      "name": "芒草肾蕨丛",
+      "preset": "shrub_fern",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3124,
+      "y": 1627,
+      "width": 62,
+      "height": 46,
+      "scale": 1.05,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_fern.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_24",
+      "name": "三角梅花丛",
+      "preset": "shrub_bougainvillea",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3184,
+      "y": 1638,
+      "width": 62,
+      "height": 56,
+      "scale": 1.03,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_bougainvillea.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_25",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3235,
+      "y": 1653,
+      "width": 58,
+      "height": 52,
+      "scale": 0.97,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_26",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3290,
+      "y": 1666,
+      "width": 60,
+      "height": 54,
+      "scale": 0.91,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_27",
+      "name": "芒草肾蕨丛",
+      "preset": "shrub_fern",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3336,
+      "y": 1683,
+      "width": 62,
+      "height": 46,
+      "scale": 0.95,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_fern.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_28",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 515,
+      "y": 1762,
+      "width": 58,
+      "height": 52,
+      "scale": 0.95,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_29",
+      "name": "三角梅花丛",
+      "preset": "shrub_bougainvillea",
+      "buildingId": null,
+      "floor": 1,
+      "x": 574,
+      "y": 1773,
+      "width": 62,
+      "height": 56,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_bougainvillea.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_30",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 623,
+      "y": 1788,
+      "width": 60,
+      "height": 54,
+      "scale": 0.91,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_31",
+      "name": "芒草肾蕨丛",
+      "preset": "shrub_fern",
+      "buildingId": null,
+      "floor": 1,
+      "x": 677,
+      "y": 1802,
+      "width": 62,
+      "height": 46,
+      "scale": 0.9,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_fern.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_32",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 733,
+      "y": 1814,
+      "width": 58,
+      "height": 52,
+      "scale": 1.05,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_33",
+      "name": "三角梅花丛",
+      "preset": "shrub_bougainvillea",
+      "buildingId": null,
+      "floor": 1,
+      "x": 781,
+      "y": 1831,
+      "width": 62,
+      "height": 56,
+      "scale": 0.97,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_bougainvillea.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_34",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 837,
+      "y": 1843,
+      "width": 60,
+      "height": 54,
+      "scale": 0.92,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_35",
+      "name": "芒草肾蕨丛",
+      "preset": "shrub_fern",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1605,
+      "y": 2052,
+      "width": 62,
+      "height": 46,
+      "scale": 0.93,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_fern.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_36",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1652,
+      "y": 2070,
+      "width": 58,
+      "height": 52,
+      "scale": 0.99,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_37",
+      "name": "三角梅花丛",
+      "preset": "shrub_bougainvillea",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1709,
+      "y": 2082,
+      "width": 62,
+      "height": 56,
+      "scale": 0.95,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_bougainvillea.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_38",
+      "name": "红叶石楠灌木",
+      "preset": "shrub_photinia",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1759,
+      "y": 2097,
+      "width": 60,
+      "height": 54,
+      "scale": 1.05,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_photinia.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_39",
+      "name": "冬青修剪绿篱",
+      "preset": "shrub_boxwood",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1811,
+      "y": 2112,
+      "width": 58,
+      "height": 52,
+      "scale": 0.98,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_boxwood.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_shrub_40",
+      "name": "芒草肾蕨丛",
+      "preset": "shrub_fern",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1863,
+      "y": 2126,
+      "width": 62,
+      "height": 46,
+      "scale": 0.91,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -4,
+      "texture": "/assets/realistic/shrub_fern.webp",
+      "modelUrl": null
+    },
+    {
+      "id": "prop_bike_1",
+      "name": "美团共享单车",
+      "preset": "bike_meituan",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1709,
+      "y": 983,
+      "width": 48,
+      "height": 48,
+      "scale": 0.97,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_meituan.webp",
+      "modelUrl": "/assets/models/bike_meituan.glb"
+    },
+    {
+      "id": "prop_bike_2",
+      "name": "青桔共享单车",
+      "preset": "bike_qingju",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1753,
+      "y": 991,
+      "width": 48,
+      "height": 46,
+      "scale": 0.96,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_qingju.webp",
+      "modelUrl": "/assets/models/bike_qingju.glb"
+    },
+    {
+      "id": "prop_bike_3",
+      "name": "青桔共享单车",
+      "preset": "bike_qingju",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1790,
+      "y": 1006,
+      "width": 48,
+      "height": 46,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_qingju.webp",
+      "modelUrl": "/assets/models/bike_qingju.glb"
+    },
+    {
+      "id": "prop_bike_4",
+      "name": "美团共享单车",
+      "preset": "bike_meituan",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2562,
+      "y": 1211,
+      "width": 48,
+      "height": 48,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_meituan.webp",
+      "modelUrl": "/assets/models/bike_meituan.glb"
+    },
+    {
+      "id": "prop_bike_5",
+      "name": "哈啰共享单车",
+      "preset": "bike_hellobike",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2601,
+      "y": 1221,
+      "width": 48,
+      "height": 45,
+      "scale": 1.05,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_hellobike.webp",
+      "modelUrl": "/assets/models/bike_hellobike.glb"
+    },
+    {
+      "id": "prop_bike_6",
+      "name": "美团共享单车",
+      "preset": "bike_meituan",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2638,
+      "y": 1235,
+      "width": 48,
+      "height": 48,
+      "scale": 1.02,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_meituan.webp",
+      "modelUrl": "/assets/models/bike_meituan.glb"
+    },
+    {
+      "id": "prop_bike_7",
+      "name": "哈啰共享单车",
+      "preset": "bike_hellobike",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2689,
+      "y": 1246,
+      "width": 48,
+      "height": 45,
+      "scale": 0.97,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_hellobike.webp",
+      "modelUrl": "/assets/models/bike_hellobike.glb"
+    },
+    {
+      "id": "prop_bike_8",
+      "name": "青桔共享单车",
+      "preset": "bike_qingju",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1816,
+      "y": 1258,
+      "width": 48,
+      "height": 46,
+      "scale": 1.03,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_qingju.webp",
+      "modelUrl": "/assets/models/bike_qingju.glb"
+    },
+    {
+      "id": "prop_bike_9",
+      "name": "青桔共享单车",
+      "preset": "bike_qingju",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1866,
+      "y": 1269,
+      "width": 48,
+      "height": 46,
+      "scale": 1.02,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_qingju.webp",
+      "modelUrl": "/assets/models/bike_qingju.glb"
+    },
+    {
+      "id": "prop_bike_10",
+      "name": "哈啰共享单车",
+      "preset": "bike_hellobike",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1915,
+      "y": 1279,
+      "width": 48,
+      "height": 45,
+      "scale": 0.97,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_hellobike.webp",
+      "modelUrl": "/assets/models/bike_hellobike.glb"
+    },
+    {
+      "id": "prop_bike_11",
+      "name": "青桔共享单车",
+      "preset": "bike_qingju",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1948,
+      "y": 1290,
+      "width": 48,
+      "height": 46,
+      "scale": 0.99,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_qingju.webp",
+      "modelUrl": "/assets/models/bike_qingju.glb"
+    },
+    {
+      "id": "prop_bike_12",
+      "name": "哈啰共享单车",
+      "preset": "bike_hellobike",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2356,
+      "y": 1970,
+      "width": 48,
+      "height": 45,
+      "scale": 1.04,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_hellobike.webp",
+      "modelUrl": "/assets/models/bike_hellobike.glb"
+    },
+    {
+      "id": "prop_bike_13",
+      "name": "青桔共享单车",
+      "preset": "bike_qingju",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2397,
+      "y": 1981,
+      "width": 48,
+      "height": 46,
+      "scale": 1.02,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_qingju.webp",
+      "modelUrl": "/assets/models/bike_qingju.glb"
+    },
+    {
+      "id": "prop_bike_14",
+      "name": "哈啰共享单车",
+      "preset": "bike_hellobike",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2441,
+      "y": 1993,
+      "width": 48,
+      "height": 45,
+      "scale": 0.97,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_hellobike.webp",
+      "modelUrl": "/assets/models/bike_hellobike.glb"
+    },
+    {
+      "id": "prop_bike_15",
+      "name": "哈啰共享单车",
+      "preset": "bike_hellobike",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1440,
+      "y": 2196,
+      "width": 48,
+      "height": 45,
+      "scale": 0.97,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_hellobike.webp",
+      "modelUrl": "/assets/models/bike_hellobike.glb"
+    },
+    {
+      "id": "prop_bike_16",
+      "name": "美团共享单车",
+      "preset": "bike_meituan",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1479,
+      "y": 2210,
+      "width": 48,
+      "height": 48,
+      "scale": 0.97,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_meituan.webp",
+      "modelUrl": "/assets/models/bike_meituan.glb"
+    },
+    {
+      "id": "prop_bike_17",
+      "name": "青桔共享单车",
+      "preset": "bike_qingju",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1524,
+      "y": 2221,
+      "width": 48,
+      "height": 46,
+      "scale": 0.95,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": -5,
+      "texture": "/assets/realistic/bike_qingju.webp",
+      "modelUrl": "/assets/models/bike_qingju.glb"
+    }
+  ],
+  "collisionPolygons": [
+    {
+      "id": "col_bldg_office_tower_f1_top",
+      "buildingId": "bldg_office_tower",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1242,
+          "y": 816
+        },
+        {
+          "x": 1847,
+          "y": 816
+        },
+        {
+          "x": 1847,
+          "y": 830
+        },
+        {
+          "x": 1242,
+          "y": 830
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_office_tower_f1_left",
+      "buildingId": "bldg_office_tower",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1242,
+          "y": 816
+        },
+        {
+          "x": 1256,
+          "y": 816
+        },
+        {
+          "x": 1256,
+          "y": 964
+        },
+        {
+          "x": 1242,
+          "y": 964
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_office_tower_f1_right",
+      "buildingId": "bldg_office_tower",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1833,
+          "y": 816
+        },
+        {
+          "x": 1847,
+          "y": 816
+        },
+        {
+          "x": 1847,
+          "y": 964
+        },
+        {
+          "x": 1833,
+          "y": 964
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_office_tower_f1_bot_l",
+      "buildingId": "bldg_office_tower",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1242,
+          "y": 950
+        },
+        {
+          "x": 1477,
+          "y": 950
+        },
+        {
+          "x": 1477,
+          "y": 964
+        },
+        {
+          "x": 1242,
+          "y": 964
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_office_tower_f1_bot_r",
+      "buildingId": "bldg_office_tower",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1613,
+          "y": 950
+        },
+        {
+          "x": 1847,
+          "y": 950
+        },
+        {
+          "x": 1847,
+          "y": 964
+        },
+        {
+          "x": 1613,
+          "y": 964
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_office_tower_f2_top",
+      "buildingId": "bldg_office_tower",
+      "floor": 2,
+      "points": [
+        {
+          "x": 1242,
+          "y": 642
+        },
+        {
+          "x": 1847,
+          "y": 642
+        },
+        {
+          "x": 1847,
+          "y": 656
+        },
+        {
+          "x": 1242,
+          "y": 656
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_office_tower_f2_left",
+      "buildingId": "bldg_office_tower",
+      "floor": 2,
+      "points": [
+        {
+          "x": 1242,
+          "y": 642
+        },
+        {
+          "x": 1256,
+          "y": 642
+        },
+        {
+          "x": 1256,
+          "y": 790
+        },
+        {
+          "x": 1242,
+          "y": 790
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_office_tower_f2_right",
+      "buildingId": "bldg_office_tower",
+      "floor": 2,
+      "points": [
+        {
+          "x": 1833,
+          "y": 642
+        },
+        {
+          "x": 1847,
+          "y": 642
+        },
+        {
+          "x": 1847,
+          "y": 790
+        },
+        {
+          "x": 1833,
+          "y": 790
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_office_tower_f2_bot",
+      "buildingId": "bldg_office_tower",
+      "floor": 2,
+      "points": [
+        {
+          "x": 1242,
+          "y": 776
+        },
+        {
+          "x": 1847,
+          "y": 776
+        },
+        {
+          "x": 1847,
+          "y": 790
+        },
+        {
+          "x": 1242,
+          "y": 790
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_mall_complex_f1_top",
+      "buildingId": "bldg_mall_complex",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2020,
+          "y": 1041
+        },
+        {
+          "x": 2742,
+          "y": 1041
+        },
+        {
+          "x": 2742,
+          "y": 1055
+        },
+        {
+          "x": 2020,
+          "y": 1055
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_mall_complex_f1_left",
+      "buildingId": "bldg_mall_complex",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2020,
+          "y": 1041
+        },
+        {
+          "x": 2034,
+          "y": 1041
+        },
+        {
+          "x": 2034,
+          "y": 1189
+        },
+        {
+          "x": 2020,
+          "y": 1189
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_mall_complex_f1_right",
+      "buildingId": "bldg_mall_complex",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2728,
+          "y": 1041
+        },
+        {
+          "x": 2742,
+          "y": 1041
+        },
+        {
+          "x": 2742,
+          "y": 1189
+        },
+        {
+          "x": 2728,
+          "y": 1189
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_mall_complex_f1_bot_l",
+      "buildingId": "bldg_mall_complex",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2020,
+          "y": 1175
+        },
+        {
+          "x": 2313,
+          "y": 1175
+        },
+        {
+          "x": 2313,
+          "y": 1189
+        },
+        {
+          "x": 2020,
+          "y": 1189
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_mall_complex_f1_bot_r",
+      "buildingId": "bldg_mall_complex",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2449,
+          "y": 1175
+        },
+        {
+          "x": 2742,
+          "y": 1175
+        },
+        {
+          "x": 2742,
+          "y": 1189
+        },
+        {
+          "x": 2449,
+          "y": 1189
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_mall_complex_f2_top",
+      "buildingId": "bldg_mall_complex",
+      "floor": 2,
+      "points": [
+        {
+          "x": 2020,
+          "y": 867
+        },
+        {
+          "x": 2742,
+          "y": 867
+        },
+        {
+          "x": 2742,
+          "y": 881
+        },
+        {
+          "x": 2020,
+          "y": 881
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_mall_complex_f2_left",
+      "buildingId": "bldg_mall_complex",
+      "floor": 2,
+      "points": [
+        {
+          "x": 2020,
+          "y": 867
+        },
+        {
+          "x": 2034,
+          "y": 867
+        },
+        {
+          "x": 2034,
+          "y": 1015
+        },
+        {
+          "x": 2020,
+          "y": 1015
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_mall_complex_f2_right",
+      "buildingId": "bldg_mall_complex",
+      "floor": 2,
+      "points": [
+        {
+          "x": 2728,
+          "y": 867
+        },
+        {
+          "x": 2742,
+          "y": 867
+        },
+        {
+          "x": 2742,
+          "y": 1015
+        },
+        {
+          "x": 2728,
+          "y": 1015
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_mall_complex_f2_bot",
+      "buildingId": "bldg_mall_complex",
+      "floor": 2,
+      "points": [
+        {
+          "x": 2020,
+          "y": 1001
+        },
+        {
+          "x": 2742,
+          "y": 1001
+        },
+        {
+          "x": 2742,
+          "y": 1015
+        },
+        {
+          "x": 2020,
+          "y": 1015
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_hospital_f1_top",
+      "buildingId": "bldg_hospital",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2933,
+          "y": 1239
+        },
+        {
+          "x": 3454,
+          "y": 1239
+        },
+        {
+          "x": 3454,
+          "y": 1253
+        },
+        {
+          "x": 2933,
+          "y": 1253
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_hospital_f1_left",
+      "buildingId": "bldg_hospital",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2933,
+          "y": 1239
+        },
+        {
+          "x": 2947,
+          "y": 1239
+        },
+        {
+          "x": 2947,
+          "y": 1387
+        },
+        {
+          "x": 2933,
+          "y": 1387
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_hospital_f1_right",
+      "buildingId": "bldg_hospital",
+      "floor": 1,
+      "points": [
+        {
+          "x": 3440,
+          "y": 1239
+        },
+        {
+          "x": 3454,
+          "y": 1239
+        },
+        {
+          "x": 3454,
+          "y": 1387
+        },
+        {
+          "x": 3440,
+          "y": 1387
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_hospital_f1_bot_l",
+      "buildingId": "bldg_hospital",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2933,
+          "y": 1373
+        },
+        {
+          "x": 3140,
+          "y": 1373
+        },
+        {
+          "x": 3140,
+          "y": 1387
+        },
+        {
+          "x": 2933,
+          "y": 1387
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_hospital_f1_bot_r",
+      "buildingId": "bldg_hospital",
+      "floor": 1,
+      "points": [
+        {
+          "x": 3248,
+          "y": 1373
+        },
+        {
+          "x": 3454,
+          "y": 1373
+        },
+        {
+          "x": 3454,
+          "y": 1387
+        },
+        {
+          "x": 3248,
+          "y": 1387
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_old_3_f1_top",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 1,
+      "points": [
+        {
+          "x": 573,
+          "y": 1278
+        },
+        {
+          "x": 1080,
+          "y": 1278
+        },
+        {
+          "x": 1080,
+          "y": 1292
+        },
+        {
+          "x": 573,
+          "y": 1292
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_old_3_f1_left",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 1,
+      "points": [
+        {
+          "x": 573,
+          "y": 1278
+        },
+        {
+          "x": 587,
+          "y": 1278
+        },
+        {
+          "x": 587,
+          "y": 1426
+        },
+        {
+          "x": 573,
+          "y": 1426
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_old_3_f1_right",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1066,
+          "y": 1278
+        },
+        {
+          "x": 1080,
+          "y": 1278
+        },
+        {
+          "x": 1080,
+          "y": 1426
+        },
+        {
+          "x": 1066,
+          "y": 1426
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_old_3_f1_bot_l",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 1,
+      "points": [
+        {
+          "x": 573,
+          "y": 1412
+        },
+        {
+          "x": 773,
+          "y": 1412
+        },
+        {
+          "x": 773,
+          "y": 1426
+        },
+        {
+          "x": 573,
+          "y": 1426
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_old_3_f1_bot_r",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 1,
+      "points": [
+        {
+          "x": 881,
+          "y": 1412
+        },
+        {
+          "x": 1080,
+          "y": 1412
+        },
+        {
+          "x": 1080,
+          "y": 1426
+        },
+        {
+          "x": 881,
+          "y": 1426
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_old_3_f2_top",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 2,
+      "points": [
+        {
+          "x": 573,
+          "y": 1104
+        },
+        {
+          "x": 1080,
+          "y": 1104
+        },
+        {
+          "x": 1080,
+          "y": 1118
+        },
+        {
+          "x": 573,
+          "y": 1118
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_old_3_f2_left",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 2,
+      "points": [
+        {
+          "x": 573,
+          "y": 1104
+        },
+        {
+          "x": 587,
+          "y": 1104
+        },
+        {
+          "x": 587,
+          "y": 1252
+        },
+        {
+          "x": 573,
+          "y": 1252
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_old_3_f2_right",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 2,
+      "points": [
+        {
+          "x": 1066,
+          "y": 1104
+        },
+        {
+          "x": 1080,
+          "y": 1104
+        },
+        {
+          "x": 1080,
+          "y": 1252
+        },
+        {
+          "x": 1066,
+          "y": 1252
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_old_3_f2_bot",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 2,
+      "points": [
+        {
+          "x": 573,
+          "y": 1238
+        },
+        {
+          "x": 1080,
+          "y": 1238
+        },
+        {
+          "x": 1080,
+          "y": 1252
+        },
+        {
+          "x": 573,
+          "y": 1252
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_highrise_f1_top",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2392,
+          "y": 1897
+        },
+        {
+          "x": 2782,
+          "y": 1897
+        },
+        {
+          "x": 2782,
+          "y": 1911
+        },
+        {
+          "x": 2392,
+          "y": 1911
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_highrise_f1_left",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2392,
+          "y": 1897
+        },
+        {
+          "x": 2406,
+          "y": 1897
+        },
+        {
+          "x": 2406,
+          "y": 2045
+        },
+        {
+          "x": 2392,
+          "y": 2045
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_highrise_f1_right",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2768,
+          "y": 1897
+        },
+        {
+          "x": 2782,
+          "y": 1897
+        },
+        {
+          "x": 2782,
+          "y": 2045
+        },
+        {
+          "x": 2768,
+          "y": 2045
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_highrise_f1_bot_l",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2392,
+          "y": 2031
+        },
+        {
+          "x": 2533,
+          "y": 2031
+        },
+        {
+          "x": 2533,
+          "y": 2045
+        },
+        {
+          "x": 2392,
+          "y": 2045
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_highrise_f1_bot_r",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 1,
+      "points": [
+        {
+          "x": 2641,
+          "y": 2031
+        },
+        {
+          "x": 2782,
+          "y": 2031
+        },
+        {
+          "x": 2782,
+          "y": 2045
+        },
+        {
+          "x": 2641,
+          "y": 2045
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_highrise_f2_top",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 2,
+      "points": [
+        {
+          "x": 2392,
+          "y": 1723
+        },
+        {
+          "x": 2782,
+          "y": 1723
+        },
+        {
+          "x": 2782,
+          "y": 1737
+        },
+        {
+          "x": 2392,
+          "y": 1737
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_highrise_f2_left",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 2,
+      "points": [
+        {
+          "x": 2392,
+          "y": 1723
+        },
+        {
+          "x": 2406,
+          "y": 1723
+        },
+        {
+          "x": 2406,
+          "y": 1871
+        },
+        {
+          "x": 2392,
+          "y": 1871
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_highrise_f2_right",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 2,
+      "points": [
+        {
+          "x": 2768,
+          "y": 1723
+        },
+        {
+          "x": 2782,
+          "y": 1723
+        },
+        {
+          "x": 2782,
+          "y": 1871
+        },
+        {
+          "x": 2768,
+          "y": 1871
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_apt_highrise_f2_bot",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 2,
+      "points": [
+        {
+          "x": 2392,
+          "y": 1857
+        },
+        {
+          "x": 2782,
+          "y": 1857
+        },
+        {
+          "x": 2782,
+          "y": 1871
+        },
+        {
+          "x": 2392,
+          "y": 1871
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_police_station_f1_top",
+      "buildingId": "bldg_police_station",
+      "floor": 1,
+      "points": [
+        {
+          "x": 708,
+          "y": 2000
+        },
+        {
+          "x": 1068,
+          "y": 2000
+        },
+        {
+          "x": 1068,
+          "y": 2014
+        },
+        {
+          "x": 708,
+          "y": 2014
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_police_station_f1_left",
+      "buildingId": "bldg_police_station",
+      "floor": 1,
+      "points": [
+        {
+          "x": 708,
+          "y": 2000
+        },
+        {
+          "x": 722,
+          "y": 2000
+        },
+        {
+          "x": 722,
+          "y": 2148
+        },
+        {
+          "x": 708,
+          "y": 2148
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_police_station_f1_right",
+      "buildingId": "bldg_police_station",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1054,
+          "y": 2000
+        },
+        {
+          "x": 1068,
+          "y": 2000
+        },
+        {
+          "x": 1068,
+          "y": 2148
+        },
+        {
+          "x": 1054,
+          "y": 2148
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_police_station_f1_bot_l",
+      "buildingId": "bldg_police_station",
+      "floor": 1,
+      "points": [
+        {
+          "x": 708,
+          "y": 2134
+        },
+        {
+          "x": 834,
+          "y": 2134
+        },
+        {
+          "x": 834,
+          "y": 2148
+        },
+        {
+          "x": 708,
+          "y": 2148
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_police_station_f1_bot_r",
+      "buildingId": "bldg_police_station",
+      "floor": 1,
+      "points": [
+        {
+          "x": 942,
+          "y": 2134
+        },
+        {
+          "x": 1068,
+          "y": 2134
+        },
+        {
+          "x": 1068,
+          "y": 2148
+        },
+        {
+          "x": 942,
+          "y": 2148
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_bank_f1_top",
+      "buildingId": "bldg_bank",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1478,
+          "y": 2230
+        },
+        {
+          "x": 1930,
+          "y": 2230
+        },
+        {
+          "x": 1930,
+          "y": 2244
+        },
+        {
+          "x": 1478,
+          "y": 2244
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_bank_f1_left",
+      "buildingId": "bldg_bank",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1478,
+          "y": 2230
+        },
+        {
+          "x": 1492,
+          "y": 2230
+        },
+        {
+          "x": 1492,
+          "y": 2378
+        },
+        {
+          "x": 1478,
+          "y": 2378
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_bank_f1_right",
+      "buildingId": "bldg_bank",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1916,
+          "y": 2230
+        },
+        {
+          "x": 1930,
+          "y": 2230
+        },
+        {
+          "x": 1930,
+          "y": 2378
+        },
+        {
+          "x": 1916,
+          "y": 2378
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_bank_f1_bot_l",
+      "buildingId": "bldg_bank",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1478,
+          "y": 2364
+        },
+        {
+          "x": 1650,
+          "y": 2364
+        },
+        {
+          "x": 1650,
+          "y": 2378
+        },
+        {
+          "x": 1478,
+          "y": 2378
+        }
+      ]
+    },
+    {
+      "id": "col_bldg_bank_f1_bot_r",
+      "buildingId": "bldg_bank",
+      "floor": 1,
+      "points": [
+        {
+          "x": 1758,
+          "y": 2364
+        },
+        {
+          "x": 1930,
+          "y": 2364
+        },
+        {
+          "x": 1930,
+          "y": 2378
+        },
+        {
+          "x": 1758,
+          "y": 2378
+        }
+      ]
+    },
+    {
+      "id": "col_prop_tea_stall",
+      "buildingId": null,
+      "floor": 1,
+      "points": [
+        {
+          "x": 618,
+          "y": 1409
+        },
+        {
+          "x": 686,
+          "y": 1409
+        },
+        {
+          "x": 686,
+          "y": 1427
+        },
+        {
+          "x": 618,
+          "y": 1427
+        }
+      ]
+    },
+    {
+      "id": "col_prop_mahjong_1",
+      "buildingId": null,
+      "floor": 1,
+      "points": [
+        {
+          "x": 768,
+          "y": 1456
+        },
+        {
+          "x": 836,
+          "y": 1456
+        },
+        {
+          "x": 836,
+          "y": 1478
+        },
+        {
+          "x": 768,
+          "y": 1478
+        }
+      ]
+    },
+    {
+      "id": "col_prop_mahjong_2",
+      "buildingId": null,
+      "floor": 1,
+      "points": [
+        {
+          "x": 978,
+          "y": 1513
+        },
+        {
+          "x": 1046,
+          "y": 1513
+        },
+        {
+          "x": 1046,
+          "y": 1535
+        },
+        {
+          "x": 978,
+          "y": 1535
+        }
+      ]
+    },
+    {
+      "id": "col_prop_mahjong_3",
+      "buildingId": null,
+      "floor": 1,
+      "points": [
+        {
+          "x": 637,
+          "y": 1520
+        },
+        {
+          "x": 705,
+          "y": 1520
+        },
+        {
+          "x": 705,
+          "y": 1542
+        },
+        {
+          "x": 637,
+          "y": 1542
+        }
+      ]
+    },
+    {
+      "id": "col_prop_mahjong_4",
+      "buildingId": null,
+      "floor": 1,
+      "points": [
+        {
+          "x": 847,
+          "y": 1577
+        },
+        {
+          "x": 915,
+          "y": 1577
+        },
+        {
+          "x": 915,
+          "y": 1599
+        },
+        {
+          "x": 847,
+          "y": 1599
+        }
+      ]
+    },
+    {
+      "id": "col_prop_stone_table_1",
+      "buildingId": null,
+      "floor": 1,
+      "points": [
+        {
+          "x": 1723,
+          "y": 1602
+        },
+        {
+          "x": 1763,
+          "y": 1602
+        },
+        {
+          "x": 1763,
+          "y": 1614
+        },
+        {
+          "x": 1723,
+          "y": 1614
+        }
+      ]
+    },
+    {
+      "id": "col_prop_bingfen_cart",
+      "buildingId": null,
+      "floor": 1,
+      "points": [
+        {
+          "x": 1412,
+          "y": 1677
+        },
+        {
+          "x": 1464,
+          "y": 1677
+        },
+        {
+          "x": 1464,
+          "y": 1693
+        },
+        {
+          "x": 1412,
+          "y": 1693
+        }
+      ]
+    },
+    {
+      "id": "col_prop_police_car",
+      "buildingId": null,
+      "floor": 1,
+      "points": [
+        {
+          "x": 1208,
+          "y": 2104
+        },
+        {
+          "x": 1336,
+          "y": 2104
+        },
+        {
+          "x": 1336,
+          "y": 2128
+        },
+        {
+          "x": 1208,
+          "y": 2128
+        }
+      ]
+    },
+    {
+      "id": "col_prop_bulletin_board",
+      "buildingId": null,
+      "floor": 1,
+      "points": [
+        {
+          "x": 1501,
+          "y": 2265
+        },
+        {
+          "x": 1561,
+          "y": 2265
+        },
+        {
+          "x": 1561,
+          "y": 2275
+        },
+        {
+          "x": 1501,
+          "y": 2275
+        }
+      ]
+    }
+  ],
+  "landmarks": [
+    {
+      "id": "lm_plaza_center",
+      "name": "玉林广场中心",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1998,
+      "y": 1649,
+      "facing": "down",
+      "interactionType": "walk",
+      "capacity": 12
+    },
+    {
+      "id": "lm_teahouse_mj1",
+      "name": "老王茶馆1号麻将桌",
+      "buildingId": null,
+      "floor": 1,
+      "x": 802,
+      "y": 1496,
+      "facing": "up",
+      "interactionType": "mahjong",
+      "capacity": 4
+    },
+    {
+      "id": "lm_teahouse_mj2",
+      "name": "老王茶馆2号麻将桌",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1012,
+      "y": 1553,
+      "facing": "up",
+      "interactionType": "mahjong",
+      "capacity": 4
+    },
+    {
+      "id": "lm_bingfen_stall",
+      "name": "冰粉摊前",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1438,
+      "y": 1715,
+      "facing": "up",
+      "interactionType": "counter",
+      "capacity": 3
+    },
+    {
+      "id": "lm_apt3_1f_home",
+      "name": "幸福巷3号院 1F 合租厅",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 1,
+      "x": 887,
+      "y": 1364,
+      "facing": "down",
+      "interactionType": "seat",
+      "capacity": 3
+    },
+    {
+      "id": "lm_apt3_2f_home",
+      "name": "幸福巷3号院 2F 201 室",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 2,
+      "x": 887,
+      "y": 1190,
+      "facing": "down",
+      "interactionType": "bed",
+      "capacity": 3
+    },
+    {
+      "id": "lm_highrise_2f_studio",
+      "name": "锦江国际 2F 白领公寓",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 2,
+      "x": 2647,
+      "y": 1809,
+      "facing": "down",
+      "interactionType": "bed",
+      "capacity": 2
+    },
+    {
+      "id": "lm_office_2f_desk",
+      "name": "数码大厦 2F 互联网工位",
+      "buildingId": "bldg_office_tower",
+      "floor": 2,
+      "x": 1595,
+      "y": 728,
+      "facing": "up",
+      "interactionType": "seat",
+      "capacity": 6
+    },
+    {
+      "id": "lm_mall_1f_supermarket",
+      "name": "永辉超市 1F 特价鸡蛋区",
+      "buildingId": "bldg_mall_complex",
+      "floor": 1,
+      "x": 2431,
+      "y": 1127,
+      "facing": "up",
+      "interactionType": "counter",
+      "capacity": 6
+    },
+    {
+      "id": "lm_mall_2f_cinema",
+      "name": "太平洋电影院 2F 放映厅",
+      "buildingId": "bldg_mall_complex",
+      "floor": 2,
+      "x": 2461,
+      "y": 953,
+      "facing": "right",
+      "interactionType": "seat",
+      "capacity": 8
+    },
+    {
+      "id": "lm_police_mediation",
+      "name": "幸福路派出所 调解室",
+      "buildingId": "bldg_police_station",
+      "floor": 1,
+      "x": 928,
+      "y": 2086,
+      "facing": "down",
+      "interactionType": "seat",
+      "capacity": 4
+    },
+    {
+      "id": "lm_bulletin_board",
+      "name": "社区失信通报栏",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1531,
+      "y": 2297,
+      "facing": "up",
+      "interactionType": "walk",
+      "capacity": 4
+    },
+    {
+      "id": "lm_bank_counter",
+      "name": "成都农商银行 储蓄柜台",
+      "buildingId": "bldg_bank",
+      "floor": 1,
+      "x": 1704,
+      "y": 2316,
+      "facing": "up",
+      "interactionType": "counter",
+      "capacity": 4
+    },
+    {
+      "id": "lm_hospital_clinic",
+      "name": "华西协和社区医院 老中医诊室",
+      "buildingId": "bldg_hospital",
+      "floor": 1,
+      "x": 3214,
+      "y": 1325,
+      "facing": "up",
+      "interactionType": "seat",
+      "capacity": 4
+    }
+  ],
+  "portals": [
+    {
+      "id": "portal_apt3_1f",
+      "name": "3号院步梯 1F→2F",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 1,
+      "x": 641,
+      "y": 1370,
+      "radius": 36,
+      "targetPortalId": "portal_apt3_2f"
+    },
+    {
+      "id": "portal_apt3_2f",
+      "name": "3号院步梯 2F→1F",
+      "buildingId": "bldg_apt_old_3",
+      "floor": 2,
+      "x": 641,
+      "y": 1196,
+      "radius": 36,
+      "targetPortalId": "portal_apt3_1f"
+    },
+    {
+      "id": "portal_highrise_1f",
+      "name": "锦江国际电梯 1F→2F",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 1,
+      "x": 2460,
+      "y": 1989,
+      "radius": 36,
+      "targetPortalId": "portal_highrise_2f"
+    },
+    {
+      "id": "portal_highrise_2f",
+      "name": "锦江国际电梯 2F→1F",
+      "buildingId": "bldg_apt_highrise",
+      "floor": 2,
+      "x": 2460,
+      "y": 1815,
+      "radius": 36,
+      "targetPortalId": "portal_highrise_1f"
+    },
+    {
+      "id": "portal_office_1f",
+      "name": "数码大厦电梯 1F→2F",
+      "buildingId": "bldg_office_tower",
+      "floor": 1,
+      "x": 1310,
+      "y": 908,
+      "radius": 36,
+      "targetPortalId": "portal_office_2f"
+    },
+    {
+      "id": "portal_office_2f",
+      "name": "数码大厦电梯 2F→1F",
+      "buildingId": "bldg_office_tower",
+      "floor": 2,
+      "x": 1310,
+      "y": 734,
+      "radius": 36,
+      "targetPortalId": "portal_office_1f"
+    },
+    {
+      "id": "portal_mall_1f",
+      "name": "时代天街扶梯 1F→2F",
+      "buildingId": "bldg_mall_complex",
+      "floor": 1,
+      "x": 2088,
+      "y": 1133,
+      "radius": 36,
+      "targetPortalId": "portal_mall_2f"
+    },
+    {
+      "id": "portal_mall_2f",
+      "name": "时代天街扶梯 2F→1F",
+      "buildingId": "bldg_mall_complex",
+      "floor": 2,
+      "x": 2088,
+      "y": 959,
+      "radius": 36,
+      "targetPortalId": "portal_mall_1f"
+    }
+  ]
+}
