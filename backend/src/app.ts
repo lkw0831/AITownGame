@@ -24,6 +24,23 @@ export interface AppOptions {
   db?: TownDatabase;
   onMapSaved?: (map: TownMap) => void;
   getResidentDebug?: (residentId: string) => unknown;
+  getLlmClient?: () => {
+    enabled: boolean;
+    getConfig: () => { baseUrl: string; apiKey: string; model: string };
+    updateConfig: (next: { baseUrl: string; apiKey: string; model: string }) => void;
+    testConnection: (override?: {
+      baseUrl?: string;
+      apiKey?: string;
+      model?: string;
+    }) => Promise<{ ok: boolean; latencyMs: number; preview?: string; error?: string }>;
+  } | null;
+}
+
+function maskApiKey(key: string): string {
+  const k = key.trim();
+  if (!k) return '';
+  if (k.length <= 8) return '••••';
+  return `${k.slice(0, 6)}••••${k.slice(-4)}`;
 }
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -202,6 +219,61 @@ export function createApp(options: AppOptions) {
     res.json({ audio: await scanAssetDir('audio', ['.mp3', '.ogg', '.wav']) });
   });
 
+  // Localhost / EDITOR_TOKEN runtime LLM config (hot-reloaded + persisted in SQLite town_meta)
+  app.get('/api/llm-config', writeGuard, (_req, res) => {
+    const llm = options.getLlmClient?.();
+    const cfg = llm?.getConfig() ?? db.loadLlmConfig() ?? { baseUrl: '', apiKey: '', model: '' };
+    res.json({
+      baseUrl: cfg.baseUrl,
+      model: cfg.model,
+      hasApiKey: Boolean(cfg.apiKey),
+      apiKeyMasked: maskApiKey(cfg.apiKey),
+      enabled: Boolean(cfg.baseUrl && cfg.apiKey && cfg.model),
+    });
+  });
+
+  app.put('/api/llm-config', writeGuard, (req, res) => {
+    const body = (req.body ?? {}) as {
+      baseUrl?: unknown;
+      apiKey?: unknown;
+      model?: unknown;
+      clearApiKey?: unknown;
+    };
+    const llm = options.getLlmClient?.();
+    const prev = llm?.getConfig() ?? db.loadLlmConfig() ?? { baseUrl: '', apiKey: '', model: '' };
+    const nextBaseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : prev.baseUrl;
+    const nextModel = typeof body.model === 'string' ? body.model.trim() : prev.model;
+    const incomingKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+    const nextApiKey = body.clearApiKey === true ? '' : incomingKey || prev.apiKey;
+    const nextCfg = { baseUrl: nextBaseUrl, apiKey: nextApiKey, model: nextModel };
+
+    llm?.updateConfig(nextCfg);
+    db.saveLlmConfig(nextCfg);
+    res.json({
+      ok: true,
+      baseUrl: nextCfg.baseUrl,
+      model: nextCfg.model,
+      hasApiKey: Boolean(nextCfg.apiKey),
+      apiKeyMasked: maskApiKey(nextCfg.apiKey),
+      enabled: Boolean(nextCfg.baseUrl && nextCfg.apiKey && nextCfg.model),
+    });
+  });
+
+  app.post('/api/llm-config/test', writeGuard, async (req, res) => {
+    const llm = options.getLlmClient?.();
+    if (!llm) {
+      res.status(503).json({ ok: false, latencyMs: 0, error: 'LLM 引擎未初始化' });
+      return;
+    }
+    const body = (req.body ?? {}) as { baseUrl?: unknown; apiKey?: unknown; model?: unknown };
+    const result = await llm.testConnection({
+      baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+      apiKey: typeof body.apiKey === 'string' ? body.apiKey : undefined,
+      model: typeof body.model === 'string' ? body.model : undefined,
+    });
+    res.json(result);
+  });
+
   // Localhost / EDITOR_TOKEN diagnostic-only inspection of a resident's private SQLite memory DB
   app.get('/api/residents/:id/debug', writeGuard, (req, res) => {
     const id = String(req.params.id ?? '');
@@ -291,6 +363,10 @@ export async function createTownServer(options: AppOptions): Promise<{
 }> {
   const db = options.db ?? new TownDatabase(options.dataDir, { authSecret: options.authSecret });
   const initialMap = await loadOrSeedMap(path.join(options.dataDir, 'town_map.json'));
+  const savedLlm = db.loadLlmConfig();
+  const initialLlmConfig = options.llmConfig ?? (savedLlm
+    ? { baseUrl: savedLlm.baseUrl, apiKey: savedLlm.apiKey, model: savedLlm.model }
+    : undefined);
 
   let realtimeRef: TownRealtime | null = null;
   const app = createApp({
@@ -301,12 +377,13 @@ export async function createTownServer(options: AppOptions): Promise<{
       options.onMapSaved?.(saved);
     },
     getResidentDebug: (residentId) => realtimeRef?.residents.getResidentDebug(residentId) ?? null,
+    getLlmClient: () => realtimeRef?.residents.getLlmClient() ?? null,
   });
 
   const httpServer = http.createServer(app);
   const realtime = new TownRealtime(httpServer, db, initialMap, {
     dataDir: options.dataDir,
-    llmConfig: options.llmConfig,
+    llmConfig: initialLlmConfig,
     disableResidentTimers: options.disableResidentTimers,
   });
   realtimeRef = realtime;

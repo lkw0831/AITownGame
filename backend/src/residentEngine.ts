@@ -196,6 +196,10 @@ export class ResidentEngine {
     return now - this.lastHumanActivityAt > IDLE_DORMANCY_MS;
   }
 
+  getLlmClient(): ResidentLlmClient {
+    return this.llm;
+  }
+
   getClockState(now = Date.now()): TownClockState {
     return {
       day: this.day,

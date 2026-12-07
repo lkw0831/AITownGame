@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
   createDefaultTownMap,
@@ -6,14 +6,18 @@ import {
   type Building,
   type ChatChannel,
   type ChatMessage,
+  type FamiliarityLabel,
   type InteractionSlot,
   type OutfitColorId,
   type PlayerSnapshot,
+  type ResidentSnapshot,
+  type TownClockState,
   type TownMap,
 } from '@aitown/shared';
 import {
   AUTH_TOKEN_KEY,
   fetchCurrentAccount,
+  fetchLlmConfig,
   fetchTownMap,
   saveTownMap,
   updateAccountProfile,
@@ -21,8 +25,11 @@ import {
 } from './api.js';
 import { AuthGate } from './components/AuthGate.js';
 import { ChatPanel } from './components/ChatPanel.js';
+import { LlmSettingsModal } from './components/LlmSettingsModal.js';
 import { Minimap } from './components/Minimap.js';
-import { TopBar } from './components/TopBar.js';
+import { ResidentDirectory } from './components/ResidentDirectory.js';
+import { ResidentTalkBar } from './components/ResidentTalkBar.js';
+import { TopBar, type LightingMode } from './components/TopBar.js';
 import { EditorSidebar } from './editor/EditorSidebar.js';
 import { InspectorPanel } from './editor/InspectorPanel.js';
 import {
@@ -70,7 +77,8 @@ export function App() {
   const [tool, setTool] = useState<EditorTool>('select');
   const [editorFloor, setEditorFloor] = useState(1);
   const [draftCount, setDraftCount] = useState(0);
-  const [isNight, setIsNight] = useState(false);
+  const [lightingMode, setLightingMode] = useState<LightingMode>('auto');
+  const [clock, setClock] = useState<TownClockState | null>(null);
   const [cutawayAll, setCutawayAll] = useState(false);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(0.25);
@@ -85,9 +93,29 @@ export function App() {
   });
   const [nearAction, setNearAction] = useState<NearAction>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [residents, setResidents] = useState<ResidentSnapshot[]>([]);
+  const [familiarity, setFamiliarity] = useState<Record<string, FamiliarityLabel>>({});
+  const [showResidents, setShowResidents] = useState(false);
+  const [showLlmSettings, setShowLlmSettings] = useState(false);
+  const [llmEnabled, setLlmEnabled] = useState(false);
+  const [talkingResidentId, setTalkingResidentId] = useState<string | null>(null);
+  const [lastResidentReply, setLastResidentReply] = useState<Record<string, string>>({});
+  const [sendingTalk, setSendingTalk] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
+
+  const isNight =
+    lightingMode === 'night'
+      ? true
+      : lightingMode === 'day'
+        ? false
+        : Boolean(clock?.isNightByClock);
+
+  const talkingResident = useMemo(
+    () => residents.find((r) => r.residentId === talkingResidentId) ?? null,
+    [residents, talkingResidentId],
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -123,9 +151,14 @@ export function App() {
     };
   }, []);
 
-  // Load persisted town_map.json on boot
+  // Load persisted town_map.json & initial LLM status on boot
   useEffect(() => {
     let active = true;
+    fetchLlmConfig()
+      .then((cfg) => {
+        if (active) setLlmEnabled(cfg.enabled);
+      })
+      .catch(() => {});
     fetchTownMap()
       .then((map) => {
         if (!active) return;
@@ -178,6 +211,9 @@ export function App() {
       onStandRequest: () => {
         socketRef.current?.emit('interact:stand');
       },
+      onResidentInteract: (resident) => {
+        setTalkingResidentId(resident.residentId);
+      },
     }).then((stage) => {
       if (disposed) {
         stage.destroy();
@@ -185,6 +221,7 @@ export function App() {
       }
       stageRef.current = stage;
       stage.setAudioOptions(muted, volume);
+      stage.setNight(isNight);
       if (account) {
         stage.setSelfProfile(account.id, account.displayName, account.outfitColor);
         stage.jumpTo(account.lastX, account.lastY, account.lastFloor, false);
@@ -216,10 +253,19 @@ export function App() {
       (data: {
         self: PlayerSnapshot;
         players: PlayerSnapshot[];
+        residents?: ResidentSnapshot[];
+        familiarity?: Record<string, FamiliarityLabel>;
+        clock?: TownClockState;
         occupiedSlots: Record<string, string>;
         recentChat: ChatMessage[];
       }) => {
         setMessages(data.recentChat);
+        if (data.clock) setClock(data.clock);
+        if (data.familiarity) setFamiliarity(data.familiarity);
+        if (data.residents) {
+          setResidents(data.residents);
+          stageRef.current?.syncResidents(data.residents);
+        }
         stageRef.current?.setSelfProfile(
           data.self.accountId,
           data.self.displayName,
@@ -232,15 +278,32 @@ export function App() {
 
     sock.on(
       'world:snapshot',
-      (data: { players: PlayerSnapshot[]; occupiedSlots: Record<string, string> }) => {
+      (data: {
+        players: PlayerSnapshot[];
+        residents?: ResidentSnapshot[];
+        occupiedSlots: Record<string, string>;
+      }) => {
         stageRef.current?.syncRemotePlayers(data.players, data.occupiedSlots);
+        if (data.residents) {
+          setResidents(data.residents);
+          stageRef.current?.syncResidents(data.residents);
+        }
+      },
+    );
+
+    sock.on('world:clock', (nextClock: TownClockState) => {
+      setClock(nextClock);
+    });
+
+    sock.on(
+      'resident:familiarity',
+      (data: { residentId: string; familiarity: FamiliarityLabel }) => {
+        setFamiliarity((prev) => ({ ...prev, [data.residentId]: data.familiarity }));
       },
     );
 
     sock.on('player:joined', (data: { player?: PlayerSnapshot }) => {
-      if (data.player) {
-        showToast(`${data.player.displayName} 走进了幸福巷`);
-      }
+      if (data.player) showToast(`${data.player.displayName} 走进了幸福巷`);
     });
 
     sock.on('player:left', (data: { accountId: string }) => {
@@ -254,6 +317,9 @@ export function App() {
     sock.on('chat:message', (msg: ChatMessage) => {
       setMessages((prev) => [...prev.slice(-79), msg]);
       stageRef.current?.showPlayerChatBubble(msg.accountId, msg.content);
+      if (msg.accountId.startsWith('res_')) {
+        setLastResidentReply((prev) => ({ ...prev, [msg.accountId]: msg.content }));
+      }
     });
 
     sock.on('session:kicked', (data: { reason?: string }) => {
@@ -277,6 +343,10 @@ export function App() {
   useEffect(() => {
     stageRef.current?.setMode(mode);
     if (mode === 'explore') setSelection(null);
+    if (mode === 'editor') {
+      setShowResidents(false);
+      setTalkingResidentId(null);
+    }
   }, [mode]);
 
   useEffect(() => {
@@ -375,6 +445,7 @@ export function App() {
     setToken(null);
     setAccount(null);
     setMessages([]);
+    setTalkingResidentId(null);
   };
 
   const handleChangeOutfit = async (outfitColor: OutfitColorId) => {
@@ -400,6 +471,38 @@ export function App() {
         if (!res.ok && res.error) showToast(res.error);
       },
     );
+  };
+
+  const handleTalkToResident = (content: string) => {
+    if (!talkingResident || !socketRef.current?.connected) return;
+    setSendingTalk(true);
+    socketRef.current.emit(
+      'resident:talk',
+      { residentId: talkingResident.residentId, content },
+      (res: { ok: boolean; error?: string; speech?: string; familiarity?: FamiliarityLabel }) => {
+        setSendingTalk(false);
+        if (!res.ok) {
+          showToast(res.error ?? '暂时没搭上话');
+          return;
+        }
+        if (res.speech) {
+          setLastResidentReply((prev) => ({
+            ...prev,
+            [talkingResident.residentId]: res.speech!,
+          }));
+        }
+        if (res.familiarity) {
+          setFamiliarity((prev) => ({
+            ...prev,
+            [talkingResident.residentId]: res.familiarity!,
+          }));
+        }
+      },
+    );
+  };
+
+  const handleCycleLighting = () => {
+    setLightingMode((m) => (m === 'auto' ? 'day' : m === 'day' ? 'night' : 'auto'));
   };
 
   const handleSpawnBuilding = (def: BuildingPresetDef) => {
@@ -471,7 +574,6 @@ export function App() {
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950">
-      {/* Three.js Orthographic Isometric 3D/2.5D Hybrid Host */}
       <div ref={containerRef} className="w-full h-full" />
 
       {authReady && !account && (
@@ -481,7 +583,12 @@ export function App() {
       <TopBar
         townName={history.present.meta.townName}
         mode={mode}
+        lightingMode={lightingMode}
         isNight={isNight}
+        clock={clock}
+        showResidents={showResidents}
+        residentCount={residents.length}
+        llmEnabled={llmEnabled}
         cutawayAll={cutawayAll}
         avatar={avatar}
         account={account}
@@ -492,7 +599,9 @@ export function App() {
         canUndo={history.canUndo}
         canRedo={history.canRedo}
         onToggleMode={() => setMode((m) => (m === 'explore' ? 'editor' : 'explore'))}
-        onToggleNight={() => setIsNight((n) => !n)}
+        onCycleLighting={handleCycleLighting}
+        onToggleResidents={() => setShowResidents((v) => !v)}
+        onOpenLlmSettings={() => setShowLlmSettings(true)}
         onToggleCutawayAll={() => setCutawayAll((c) => !c)}
         onToggleMute={() => setMuted((m) => !m)}
         onVolumeChange={(v) => setVolume(v)}
@@ -534,6 +643,41 @@ export function App() {
         </>
       )}
 
+      {mode === 'explore' && showResidents && (
+        <ResidentDirectory
+          residents={residents}
+          familiarity={familiarity}
+          onClose={() => setShowResidents(false)}
+          onLocate={(r) => {
+            stageRef.current?.focusWorldPoint(r.x, r.y);
+            showToast(`视角已定位至 ${r.nickname}（${r.floor}F · ${r.areaName}）`);
+          }}
+          onWalkTo={(r) => {
+            stageRef.current?.walkToTarget(r.x, r.y, r.floor);
+            showToast(`正自动寻路去找 ${r.nickname}`);
+          }}
+          onTalk={(r) => {
+            if (r.floor === avatar.floor && Math.hypot(r.x - avatar.x, r.y - avatar.y) <= 320) {
+              setTalkingResidentId(r.residentId);
+            } else {
+              stageRef.current?.walkToTarget(r.x, r.y, r.floor);
+              showToast(`离 ${r.nickname} 有点远，先走过去`);
+            }
+          }}
+        />
+      )}
+
+      {mode === 'explore' && talkingResident && (
+        <ResidentTalkBar
+          resident={talkingResident}
+          familiarity={familiarity[talkingResident.residentId] ?? '陌生面孔'}
+          lastSpokenLine={lastResidentReply[talkingResident.residentId] ?? null}
+          sending={sendingTalk}
+          onSend={handleTalkToResident}
+          onClose={() => setTalkingResidentId(null)}
+        />
+      )}
+
       {mode === 'explore' && account && (
         <ChatPanel messages={messages} selfAccountId={account.id} onSend={handleSendChat} />
       )}
@@ -541,23 +685,25 @@ export function App() {
       {mode === 'explore' && (
         <div className="absolute left-3 bottom-3 bg-slate-900/82 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 z-20">
           <span className="text-amber-300 font-semibold">WASD</span> 走动 ·{' '}
-          <span className="text-sky-300 font-semibold">左键点地/空椅</span> 寻路入座 ·{' '}
+          <span className="text-sky-300 font-semibold">点地/空椅/街坊</span> 寻路搭话 ·{' '}
           <span className="text-emerald-300 font-semibold">左键拖屏</span> 浏览全景 ·{' '}
           <span className="text-amber-200 font-semibold">E</span> 互动/切楼层 ·{' '}
           <span className="text-sky-200 font-semibold">Enter</span> 聊天
         </div>
       )}
 
-      {mode === 'explore' && nearAction && (
+      {mode === 'explore' && nearAction && !talkingResident && (
         <button
           type="button"
           onClick={() => stageRef.current?.triggerNearAction()}
           className={`absolute bottom-14 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full border text-white text-xs font-semibold shadow-2xl z-30 transition ${
             nearAction.kind === 'stand'
               ? 'bg-amber-600/95 hover:bg-amber-500 border-amber-300'
-              : nearAction.kind === 'slot'
-                ? 'bg-emerald-600/95 hover:bg-emerald-500 border-emerald-300'
-                : 'bg-sky-600/95 hover:bg-sky-500 border-sky-300'
+              : nearAction.kind === 'resident'
+                ? 'bg-amber-600/95 hover:bg-amber-500 border-amber-300'
+                : nearAction.kind === 'slot'
+                  ? 'bg-emerald-600/95 hover:bg-emerald-500 border-emerald-300'
+                  : 'bg-sky-600/95 hover:bg-sky-500 border-sky-300'
           }`}
         >
           按 <kbd className="px-1.5 py-0.5 mx-1 rounded bg-slate-900/70">E</kbd> {nearAction.label}
@@ -569,6 +715,20 @@ export function App() {
         avatar={avatar}
         onJump={(x, y, fl) => stageRef.current?.jumpTo(x, y, fl ?? 1)}
       />
+
+      {showLlmSettings && (
+        <LlmSettingsModal
+          onClose={() => setShowLlmSettings(false)}
+          onSaved={(cfg) => {
+            setLlmEnabled(cfg.enabled);
+            showToast(
+              cfg.enabled
+                ? `已切换大模型为 ${cfg.model}（实时生效）`
+                : '已保存配置（当前未完整配置，使用本地川渝兜底台词）',
+            );
+          }}
+        />
+      )}
 
       {toast && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-slate-900/95 border border-sky-500/70 text-sky-100 text-xs shadow-2xl z-40 pointer-events-none">

@@ -115,3 +115,53 @@ export async function updateAccountProfile(
   }
   return body.account;
 }
+
+export interface LlmConfigView {
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  enabled: boolean;
+}
+
+export async function fetchLlmConfig(): Promise<LlmConfigView> {
+  const res = await fetch('/api/llm-config');
+  if (!res.ok) throw new Error(`读取模型配置失败 (${res.status})`);
+  return (await res.json()) as LlmConfigView;
+}
+
+export async function saveLlmConfig(payload: {
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+}): Promise<LlmConfigView> {
+  const res = await fetch('/api/llm-config', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = (await res.json()) as LlmConfigView & { ok?: boolean; error?: string };
+  if (!res.ok || !body.ok) {
+    throw new Error(body.error ?? `保存模型配置失败 (${res.status})`);
+  }
+  return body;
+}
+
+export async function testLlmConfig(payload: {
+  baseUrl?: string;
+  model?: string;
+  apiKey?: string;
+}): Promise<{ ok: boolean; latencyMs: number; preview?: string; error?: string }> {
+  const res = await fetch('/api/llm-config/test', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return (await res.json()) as {
+    ok: boolean;
+    latencyMs: number;
+    preview?: string;
+    error?: string;
+  };
+}

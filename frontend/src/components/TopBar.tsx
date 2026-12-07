@@ -8,6 +8,7 @@ import {
   Moon,
   Redo2,
   Save,
+  Sparkles,
   Sun,
   Undo2,
   Users,
@@ -34,6 +35,7 @@ interface TopBarProps {
   clock: TownClockState | null;
   showResidents: boolean;
   residentCount: number;
+  llmEnabled: boolean;
   cutawayAll: boolean;
   avatar: AvatarState;
   account: AccountProfile | null;
@@ -46,6 +48,7 @@ interface TopBarProps {
   onToggleMode: () => void;
   onCycleLighting: () => void;
   onToggleResidents: () => void;
+  onOpenLlmSettings: () => void;
   onToggleCutawayAll: () => void;
   onToggleMute: () => void;
   onVolumeChange: (v: number) => void;
@@ -125,6 +128,20 @@ export function TopBar(props: TopBarProps) {
             <span>找街坊 ({props.residentCount})</span>
           </button>
         )}
+
+        {/* Runtime LLM Model Settings */}
+        <button
+          type="button"
+          onClick={props.onOpenLlmSettings}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 font-medium transition"
+          title="配置大模型 Base URL / API Key / Model ID（保存即时热生效）"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+          <span>模型</span>
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${props.llmEnabled ? 'bg-emerald-400' : 'bg-slate-500'}`}
+          />
+        </button>
 
         {/* Clock-synced / Manual Day-Night Toggle */}
         <button

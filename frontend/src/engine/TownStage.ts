@@ -21,6 +21,7 @@ import {
   type Point,
   type Portal,
   type Prop,
+  type ResidentSnapshot,
   type RouteStep,
   type TownMap,
 } from '@aitown/shared';
@@ -49,6 +50,7 @@ export interface AvatarState {
 export type NearAction =
   | { kind: 'portal'; portal: Portal; label: string }
   | { kind: 'slot'; slot: InteractionSlot; label: string }
+  | { kind: 'resident'; resident: ResidentSnapshot; label: string }
   | { kind: 'stand'; label: string }
   | null;
 
@@ -73,6 +75,7 @@ export interface StageCallbacks {
   onPortalUse?: (portal: Portal) => void;
   onSitRequest?: (slotId: string) => void;
   onStandRequest?: () => void;
+  onResidentInteract?: (resident: ResidentSnapshot) => void;
 }
 
 interface BuildingVisual {
@@ -107,6 +110,14 @@ interface RemoteAvatarVisual {
   outfitColor: string;
   seatSlotId: string | null;
   seatStatus: string | null;
+}
+
+interface ResidentAvatarVisual {
+  avatar: Avatar3D;
+  snapshot: ResidentSnapshot;
+  curX: number;
+  curY: number;
+  labelKey: string;
 }
 
 const YAW_RAD = (ISO_GRID.yawDeg * Math.PI) / 180;
@@ -342,6 +353,7 @@ export class TownStage {
   private buildingVisuals = new Map<string, BuildingVisual>();
   private propVisuals = new Map<string, PropVisual>();
   private remoteAvatars = new Map<string, RemoteAvatarVisual>();
+  private residentAvatars = new Map<string, ResidentAvatarVisual>();
   private availableModels = new Set<string>();
   private softShadowTex = makeSoftShadowTexture();
 
@@ -947,6 +959,13 @@ export class TownStage {
 
   private updateRemoteAvatars(dt: number): void {
     const lerp = 1 - Math.exp(-12 * dt);
+    const isFloorVisible = (x: number, y: number, floor: number) =>
+      floor === this.avatarFloor ||
+      Array.from(this.activeCutawayIds).some((bid) => {
+        const b = this.map.buildings.find((item) => item.id === bid);
+        return b ? isPointInCutaway(x, y, floor, b) : false;
+      });
+
     for (const remote of this.remoteAvatars.values()) {
       const dx = remote.targetX - remote.curX;
       const dy = remote.targetY - remote.curY;
@@ -960,15 +979,24 @@ export class TownStage {
       const iso = screenToIso(remote.curX, remote.curY);
       remote.avatar.root.position.set(iso.u, groundHeightAt(iso.u, iso.w, remote.floor), iso.w);
       remote.avatar.update(dt, remote.moving && !remote.seatSlotId, remote.sprinting);
+      remote.avatar.root.visible = isFloorVisible(remote.curX, remote.curY, remote.floor);
+    }
 
-      // Show remote players on same floor or inside currently cutaway buildings
-      const visible =
-        remote.floor === this.avatarFloor ||
-        Array.from(this.activeCutawayIds).some((bid) => {
-          const b = this.map.buildings.find((x) => x.id === bid);
-          return b ? isPointInCutaway(remote.curX, remote.curY, remote.floor, b) : false;
-        });
-      remote.avatar.root.visible = visible;
+    for (const res of this.residentAvatars.values()) {
+      const s = res.snapshot;
+      const dx = s.x - res.curX;
+      const dy = s.y - res.curY;
+      if (Math.hypot(dx, dy) > 280) {
+        res.curX = s.x;
+        res.curY = s.y;
+      } else {
+        res.curX += dx * lerp;
+        res.curY += dy * lerp;
+      }
+      const iso = screenToIso(res.curX, res.curY);
+      res.avatar.root.position.set(iso.u, groundHeightAt(iso.u, iso.w, s.floor), iso.w);
+      res.avatar.update(dt, s.moving && !s.seatSlotId, false);
+      res.avatar.root.visible = isFloorVisible(res.curX, res.curY, s.floor);
     }
   }
 
@@ -1028,24 +1056,29 @@ export class TownStage {
           nextAction = { kind: 'slot', slot, label: `坐下/互动 · ${slot.label}` };
         }
       }
+      for (const res of this.residentAvatars.values()) {
+        const s = res.snapshot;
+        if (s.floor !== this.avatarFloor) continue;
+        const d = Math.hypot(res.curX - this.avatarX, res.curY - this.avatarY);
+        if (d <= 112 && d < bestDist) {
+          bestDist = d;
+          nextAction = { kind: 'resident', resident: s, label: `摆龙门阵 · ${s.nickname}` };
+        }
+      }
     }
 
-    const prevKey = this.nearAction
-      ? this.nearAction.kind === 'portal'
-        ? `p:${this.nearAction.portal.id}`
-        : this.nearAction.kind === 'slot'
-          ? `s:${this.nearAction.slot.id}`
-          : 'stand'
-      : '';
-    const nextKey = nextAction
-      ? nextAction.kind === 'portal'
-        ? `p:${nextAction.portal.id}`
-        : nextAction.kind === 'slot'
-          ? `s:${nextAction.slot.id}`
-          : 'stand'
-      : '';
+    const actionKey = (a: NearAction) =>
+      !a
+        ? ''
+        : a.kind === 'portal'
+          ? `p:${a.portal.id}`
+          : a.kind === 'slot'
+            ? `s:${a.slot.id}`
+            : a.kind === 'resident'
+              ? `r:${a.resident.residentId}`
+              : 'stand';
 
-    if (prevKey !== nextKey) {
+    if (actionKey(this.nearAction) !== actionKey(nextAction)) {
       this.nearAction = nextAction;
       this.callbacks.onNearActionChange(nextAction);
     }
@@ -1254,6 +1287,28 @@ export class TownStage {
   private handleExploreClick(world: Point): void {
     this.cameraFree = false;
     if (this.seatedSlot) this.standUpLocally(true);
+
+    // Click directly on a visible AI resident to talk (or walk over if slightly far)
+    let clickedResident: ResidentAvatarVisual | null = null;
+    let bestResDist = 46;
+    for (const res of this.residentAvatars.values()) {
+      if (!res.avatar.root.visible) continue;
+      const d = Math.hypot(res.curX - world.x, res.curY - world.y);
+      if (d < bestResDist) {
+        bestResDist = d;
+        clickedResident = res;
+      }
+    }
+    if (clickedResident) {
+      const s = clickedResident.snapshot;
+      if (s.floor === this.avatarFloor && Math.hypot(s.x - this.avatarX, s.y - this.avatarY) <= 320) {
+        this.callbacks.onResidentInteract?.(s);
+        return;
+      }
+      this.walkToTarget(s.x, s.y, s.floor);
+      this.callbacks.onToast(`正走过去找 ${s.nickname}`);
+      return;
+    }
 
     const floorHit = findBuildingFloorAtPoint(world.x, world.y, this.map, this.activeCutawayIds);
     const targetFloor = floorHit ? floorHit.floor : 1;
@@ -1630,13 +1685,82 @@ export class TownStage {
     this.remoteAvatars.delete(accountId);
   }
 
+  syncResidents(residents: ResidentSnapshot[]): void {
+    const seen = new Set<string>();
+    for (const s of residents) {
+      seen.add(s.residentId);
+      let vis = this.residentAvatars.get(s.residentId);
+      const subText = s.talkingToName ? `与${s.talkingToName}聊天` : s.activityLabel;
+      const labelKey = `${s.nickname}|${subText}`;
+      if (!vis) {
+        const av = new Avatar3D(this.availableModels, {
+          displayName: s.nickname,
+          isResident: true,
+          appearance: s.appearance,
+        });
+        av.setNameplate(s.nickname, subText);
+        const iso = screenToIso(s.x, s.y);
+        av.root.position.set(iso.u, groundHeightAt(iso.u, iso.w, s.floor), iso.w);
+        this.remoteGroup.add(av.root);
+        vis = { avatar: av, snapshot: s, curX: s.x, curY: s.y, labelKey };
+        this.residentAvatars.set(s.residentId, vis);
+      } else if (vis.labelKey !== labelKey) {
+        vis.labelKey = labelKey;
+        vis.avatar.setNameplate(s.nickname, subText);
+      }
+      vis.snapshot = s;
+      vis.avatar.setThinking(s.thinking);
+      vis.avatar.setSeated(Boolean(s.seatSlotId), s.yawRad);
+      if (!s.seatSlotId) vis.avatar.setTargetYawRad(s.yawRad);
+    }
+
+    for (const [id, vis] of this.residentAvatars) {
+      if (!seen.has(id)) {
+        this.remoteGroup.remove(vis.avatar.root);
+        vis.avatar.dispose();
+        this.residentAvatars.delete(id);
+      }
+    }
+  }
+
   showPlayerChatBubble(accountId: string, content: string): void {
     if (accountId === this.selfAccountId) {
       this.avatar.showChatBubble(content, 6000);
       return;
     }
     const remote = this.remoteAvatars.get(accountId);
-    remote?.avatar.showChatBubble(content, 6000);
+    if (remote) {
+      remote.avatar.showChatBubble(content, 6000);
+      return;
+    }
+    const resident = this.residentAvatars.get(accountId);
+    resident?.avatar.showChatBubble(content, 7000);
+  }
+
+  focusWorldPoint(x: number, y: number): void {
+    this.cameraFree = true;
+    this.camX = x;
+    this.camY = y - 36;
+  }
+
+  walkToTarget(x: number, y: number, floor: number): void {
+    this.cameraFree = false;
+    if (this.seatedSlot) this.standUpLocally(true);
+    this.pendingSitSlotId = null;
+    const steps = this.navigator.planRoute(
+      { x: this.avatarX, y: this.avatarY, floor: this.avatarFloor },
+      { x, y, floor },
+    );
+    if (!steps || steps.length === 0) {
+      this.callbacks.onToast('暂时无法规划过去的路径');
+      return;
+    }
+    this.route = [...steps];
+    this.currentWaypoints = [];
+    const first = this.route.shift();
+    if (first?.type === 'walk') this.currentWaypoints = [...first.waypoints];
+    else if (first?.type === 'portal') this.route.unshift(first);
+    this.renderPathMarkers();
   }
 
   confirmSeatedSlot(slot: InteractionSlot): void {
@@ -1749,6 +1873,10 @@ export class TownStage {
       this.requestSitOnSlot(this.nearAction.slot.id);
       return;
     }
+    if (this.nearAction.kind === 'resident') {
+      this.callbacks.onResidentInteract?.(this.nearAction.resident);
+      return;
+    }
     const portal = this.nearAction.portal;
     if (!portal.targetPortalId) return;
     const dest = this.map.portals.find((p) => p.id === portal.targetPortalId);
@@ -1799,6 +1927,7 @@ export class TownStage {
     this.audio.dispose();
     this.avatar.dispose();
     for (const vis of this.remoteAvatars.values()) vis.avatar.dispose();
+    for (const vis of this.residentAvatars.values()) vis.avatar.dispose();
     const el = this.renderer.domElement;
     el.removeEventListener('pointerdown', this.onPointerDown);
     el.removeEventListener('pointermove', this.onPointerMove);

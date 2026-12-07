@@ -72,6 +72,12 @@ function loadOrCreateAuthSecret(dataDir: string, envSecret?: string): string {
   return fresh;
 }
 
+export interface StoredLlmConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
 export class TownDatabase {
   private db: DatabaseSync;
   private authSecret: string;
@@ -339,6 +345,32 @@ export class TownDatabase {
       content: r.content,
       createdAt: r.created_at,
     }));
+  }
+
+  loadLlmConfig(): StoredLlmConfig | null {
+    const row = this.db
+      .prepare(`SELECT value FROM town_meta WHERE key = 'llm_config'`)
+      .get() as { value: string } | undefined;
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.value) as Partial<StoredLlmConfig>;
+      return {
+        baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
+        apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+        model: typeof parsed.model === 'string' ? parsed.model : '',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  saveLlmConfig(cfg: StoredLlmConfig): void {
+    this.db
+      .prepare(
+        `INSERT INTO town_meta (key, value) VALUES ('llm_config', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(JSON.stringify(cfg));
   }
 
   close(): void {

@@ -78,6 +78,69 @@ export class ResidentLlmClient {
     return Boolean(this.baseUrl && this.apiKey && this.model);
   }
 
+  getConfig(): { baseUrl: string; apiKey: string; model: string } {
+    return { baseUrl: this.baseUrl, apiKey: this.apiKey, model: this.model };
+  }
+
+  updateConfig(next: { baseUrl: string; apiKey: string; model: string }): void {
+    this.baseUrl = next.baseUrl.trim().replace(/\/+$/, '');
+    this.apiKey = next.apiKey.trim();
+    this.model = next.model.trim();
+  }
+
+  async testConnection(override?: {
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+  }): Promise<{ ok: boolean; latencyMs: number; preview?: string; error?: string }> {
+    const baseUrl = (override?.baseUrl ?? this.baseUrl).trim().replace(/\/+$/, '');
+    const apiKey = (override?.apiKey?.trim() ? override.apiKey : this.apiKey).trim();
+    const model = (override?.model ?? this.model).trim();
+    if (!baseUrl || !apiKey || !model) {
+      return { ok: false, latencyMs: 0, error: '请填写完整的 Base URL、API Key 和 Model ID' };
+    }
+    const start = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(this.timeoutMs, 15_000));
+    try {
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.3,
+          max_tokens: 256,
+          messages: [{ role: 'user', content: '用一句简短成都话打个招呼（不超过15字）。' }],
+        }),
+        signal: controller.signal,
+      });
+      const latencyMs = Date.now() - start;
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        return { ok: false, latencyMs, error: `HTTP ${res.status}: ${body.slice(0, 160)}` };
+      }
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
+      };
+      const preview =
+        data.choices?.[0]?.message?.content?.trim() ||
+        data.choices?.[0]?.message?.reasoning_content?.trim() ||
+        '连接成功（已收到响应）';
+      return { ok: true, latencyMs, preview: preview.slice(0, 80) };
+    } catch (err) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - start,
+        error: err instanceof Error ? err.message : '连接失败',
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private enqueue<T>(priority: number, run: () => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.queue.push({
