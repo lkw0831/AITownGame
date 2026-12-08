@@ -1,6 +1,7 @@
 import {
   BODY_CONDITION_LABELS,
   MOOD_LABELS,
+  formatTownDateYMD,
   speaksSichuanDialect,
   type MoodKind,
   type NowShowingMovie,
@@ -397,7 +398,7 @@ export class ResidentLlmClient {
         ? params.recentTurns.map((t) => `${t.speaker}：${t.text}`).join('\n')
         : '';
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = formatTownDateYMD();
     const isDialect = speaksSichuanDialect(params.resident);
     const holdExample = isDialect ? '等哈儿，我掏手机查一下哈…' : '稍等一下，我掏手机帮你搜一下…';
     const hasUrlReading = Boolean(params.phoneContext?.urlReading);
@@ -583,7 +584,7 @@ export class ResidentLlmClient {
     lifeState?: ResidentLifeState | null;
     phoneMode?: boolean;
   }): Promise<DialogueDecision> {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = formatTownDateYMD();
     const isDialect = speaksSichuanDialect(params.resident);
     const speechLabel = isDialect
       ? '你查完后接着说出口的四川方言口语(逻辑清楚、生活化,25~115字)'

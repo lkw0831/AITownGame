@@ -184,15 +184,18 @@ export function isNightMinute(minuteOfDay: number): boolean {
   return minuteOfDay >= 18 * 60 + 30 || minuteOfDay < 6 * 60 + 30;
 }
 
-/** 1:1 real-time system clock (1 real minute = 1 game minute). */
+/** Chengdu / China Standard Time (UTC+8, no DST) — keeps town clock accurate even on UTC cloud servers. */
+export const TOWN_TIMEZONE_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** 1:1 real-time Chengdu (UTC+8) system clock (1 real minute = 1 game minute). */
 export function getSystemTownClock(nowMs = Date.now(), dormant = false): TownClockState {
-  const d = new Date(nowMs);
-  const year = d.getFullYear();
-  const month = d.getMonth() + 1;
-  const dayOfMonth = d.getDate();
-  const weekday = d.getDay();
+  const d = new Date(nowMs + TOWN_TIMEZONE_OFFSET_MS);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1;
+  const dayOfMonth = d.getUTCDate();
+  const weekday = d.getUTCDay();
   const day = Math.floor(Date.UTC(year, month - 1, dayOfMonth) / 86_400_000);
-  const minuteOfDay = d.getHours() * 60 + d.getMinutes();
+  const minuteOfDay = d.getUTCHours() * 60 + d.getUTCMinutes();
   return {
     day,
     minuteOfDay,
@@ -203,6 +206,11 @@ export function getSystemTownClock(nowMs = Date.now(), dormant = false): TownClo
     dormant,
     isNightByClock: isNightMinute(minuteOfDay),
   };
+}
+
+export function formatTownDateYMD(nowMs = Date.now()): string {
+  const c = getSystemTownClock(nowMs);
+  return `${c.year}-${String(c.month).padStart(2, '0')}-${String(c.dayOfMonth).padStart(2, '0')}`;
 }
 
 export function formatClockHHMM(clock: Pick<TownClockState, 'minuteOfDay'>): string {

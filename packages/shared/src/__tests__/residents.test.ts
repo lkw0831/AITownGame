@@ -32,8 +32,8 @@ describe('M3 shared residents & town clock', () => {
     expect(lele?.cognitive.lookupStyle).toBe('no_phone');
   });
 
-  it('syncs 1:1 with real local system time and formats weekday/time labels accurately', () => {
-    const afternoon = new Date(2026, 11, 8, 14, 30, 0).getTime(); // Tue Dec 8, 2026 14:30
+  it('syncs 1:1 with real Chengdu (UTC+8) time regardless of host timezone', () => {
+    const afternoon = Date.parse('2026-12-08T14:30:00+08:00'); // Tue Dec 8, 2026 14:30 CST (06:30 UTC)
     const dayClock = getSystemTownClock(afternoon, false);
     expect(dayClock.month).toBe(12);
     expect(dayClock.dayOfMonth).toBe(8);
@@ -42,8 +42,10 @@ describe('M3 shared residents & town clock', () => {
     expect(dayClock.dormant).toBe(false);
     expect(formatTownClock(dayClock)).toBe('12月08日 周二 · 14:30 午后');
 
-    const lateNight = new Date(2026, 11, 9, 1, 15, 0).getTime(); // Wed Dec 9, 2026 01:15
+    const lateNight = Date.parse('2026-12-09T01:15:00+08:00'); // Wed Dec 9, 2026 01:15 CST (Dec 8 17:15 UTC)
     const nightClock = getSystemTownClock(lateNight, true);
+    expect(nightClock.month).toBe(12);
+    expect(nightClock.dayOfMonth).toBe(9);
     expect(nightClock.isNightByClock).toBe(true);
     expect(nightClock.dormant).toBe(true);
     expect(formatTownClock(nightClock)).toBe('12月09日 周三 · 01:15 深夜');
