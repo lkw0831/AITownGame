@@ -15,6 +15,7 @@ import {
   type FamiliarityLabel,
   type InteractionSlot,
   type Point,
+  type ResidentActionPose,
   type ResidentProfile,
   type ResidentSnapshot,
   type RouteStep,
@@ -24,6 +25,7 @@ import {
 import type { TownDatabase } from './db.js';
 import { ResidentLlmClient, type LlmConfig } from './llmClient.js';
 import { ResidentMemoryStore, mentionsBeyondRetention } from './residentMemory.js';
+import { searchWebLive, type WebSearchFn } from './webSearch.js';
 
 interface ResidentRuntime {
   profile: ResidentProfile;
@@ -41,6 +43,7 @@ interface ResidentRuntime {
   waypoints: Point[];
   pendingSlotId: string | null;
   thinking: boolean;
+  actionPose: ResidentActionPose;
   talkingToName: string | null;
   talkingUntil: number;
   lastSpokeAt: number;
@@ -72,6 +75,7 @@ export interface ResidentEngineOptions {
   initialMap: TownMap;
   hooks: ResidentEngineHooks;
   llmConfig?: LlmConfig;
+  webSearch?: WebSearchFn;
   disableTimers?: boolean;
 }
 
@@ -85,6 +89,7 @@ export class ResidentEngine {
   private navigator: MultiFloorNavigator;
   private hooks: ResidentEngineHooks;
   private llm: ResidentLlmClient;
+  private webSearch: WebSearchFn;
   private residents = new Map<string, ResidentRuntime>();
   private residentOrder: string[] = [];
 
@@ -109,6 +114,7 @@ export class ResidentEngine {
     this.navigator = new MultiFloorNavigator(options.initialMap);
     this.hooks = options.hooks;
     this.llm = new ResidentLlmClient(options.llmConfig);
+    this.webSearch = options.webSearch ?? searchWebLive;
 
     const savedClock = this.db.getTownClock();
     this.day = savedClock.day;
@@ -146,6 +152,7 @@ export class ResidentEngine {
         waypoints: [],
         pendingSlotId: null,
         thinking: false,
+        actionPose: null,
         talkingToName: null,
         talkingUntil: 0,
         lastSpokeAt: 0,
@@ -239,6 +246,7 @@ export class ResidentEngine {
         activityLabel: r.activityLabel,
         areaName: r.areaName,
         thinking: r.thinking,
+        actionPose: r.actionPose,
         talkingToName: r.talkingToName,
       };
     });
@@ -702,32 +710,76 @@ export class ResidentEngine {
     const memories = r.memory.retrieve(params.utterance, params.accountId, 6, now);
     const askedBeyondRetention = mentionsBeyondRetention(params.utterance, r.memory.retentionDays);
     const rel = r.memory.getRelationship(params.accountId, params.displayName);
+    const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
 
-    const decision = await this.llm.generateDialogue({
+    let finalDecision = await this.llm.generateDialogue({
       resident: r.profile,
       retentionDays: r.memory.retentionDays,
       speakerName: params.displayName,
       speakerIsHuman: true,
       utterance: params.utterance,
-      clockText: formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay }),
+      clockText,
       areaName: r.areaName,
       activityLabel: r.activityLabel,
       relationship: rel,
       memories,
       askedBeyondRetention,
       recentTurns: r.recentTurns.slice(-4),
+      allowWebSearch: r.profile.cognitive.lookupStyle !== 'no_phone',
     });
 
+    // Two-stage live lookup performance (Stage 1 hold line + 3D phone/think pose -> live WebSearch -> Stage 2)
+    if (
+      finalDecision.needSearch &&
+      finalDecision.searchQuery &&
+      r.profile.cognitive.lookupStyle !== 'no_phone'
+    ) {
+      const lookupMode: 'phone' | 'think' =
+        finalDecision.lookupMode === 'think' ? 'think' : 'phone';
+      const holdLine = finalDecision.speech;
+      r.actionPose = lookupMode;
+      r.thinking = true;
+      r.lastSpokeAt = Date.now();
+      this.hooks.onResidentSpeak({
+        residentId: r.profile.id,
+        displayName: r.profile.nickname,
+        channel,
+        floor: r.floor,
+        x: r.x,
+        y: r.y,
+        content: holdLine,
+        targetAccountId: params.accountId,
+        targetName: params.displayName,
+      });
+      this.hooks.onResidentsDirty();
+
+      const searchResults = await this.webSearch(finalDecision.searchQuery, 4).catch(() => []);
+      finalDecision = await this.llm.generatePostSearchDialogue({
+        resident: r.profile,
+        retentionDays: r.memory.retentionDays,
+        speakerName: params.displayName,
+        utterance: params.utterance,
+        holdLine,
+        searchQuery: finalDecision.searchQuery,
+        lookupMode,
+        results: searchResults,
+        clockText,
+        areaName: r.areaName,
+        relationship: rel,
+      });
+    }
+
+    r.actionPose = null;
     r.thinking = false;
     r.lastSpokeAt = Date.now();
     r.talkingUntil = Date.now() + 45_000;
     r.recentTurns = [
       ...r.recentTurns.slice(-4),
       { speaker: params.displayName, text: params.utterance },
-      { speaker: r.profile.nickname, text: decision.speech },
+      { speaker: r.profile.nickname, text: finalDecision.speech },
     ];
 
-    this.recordOutcome(r, params.accountId, params.displayName, decision);
+    this.recordOutcome(r, params.accountId, params.displayName, finalDecision);
     const familiarity = r.memory.getFamiliarity(params.accountId);
 
     this.hooks.onResidentSpeak({
@@ -737,13 +789,13 @@ export class ResidentEngine {
       floor: r.floor,
       x: r.x,
       y: r.y,
-      content: decision.speech,
+      content: finalDecision.speech,
       targetAccountId: params.accountId,
       targetName: params.displayName,
     });
     this.hooks.onResidentsDirty();
 
-    return { ok: true, speech: decision.speech, familiarity };
+    return { ok: true, speech: finalDecision.speech, familiarity };
   }
 
   /** Nearby loud human chat (~13m) naturally triggers at most 1 closest idle resident to chime in. */

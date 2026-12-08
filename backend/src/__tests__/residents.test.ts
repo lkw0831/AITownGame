@@ -14,6 +14,7 @@ import {
 import { createTownServer } from '../app.js';
 import { ResidentLlmClient } from '../llmClient.js';
 import { ResidentMemoryStore, mentionsBeyondRetention } from '../residentMemory.js';
+import { parseBingHtml, parseDuckDuckGoHtml } from '../webSearch.js';
 
 function waitEvent<T>(socket: Socket, event: string, timeoutMs = 4000): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -156,7 +157,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
       clock: TownClockState;
     }>(sock, 'world:init');
 
-    expect(init.residents).toHaveLength(10);
+    expect(init.residents).toHaveLength(11);
     expect(init.clock.paused).toBe(false);
     expect(init.clock.dormant).toBe(false);
 
@@ -407,5 +408,211 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     expect(res2.ok).toBe(true);
     expect(seenBodies).toHaveLength(3);
     expect('thinking' in seenBodies[2]).toBe(false);
+  });
+
+  it('parses Bing CN & DuckDuckGo HTML snippets cleanly with HTML entity decoding', () => {
+    const bingHtml = `
+      <ul>
+        <li class="b_algo"><h2><a href="#">成都今天天气&amp;预报</a></h2><div class="b_caption"><p>1天前&ensp;&#0183;&ensp;今日阴转多云 12℃~18℃</p></div></li>
+        <li class="b_algo"><h2><a href="#">MCP 协议简介</a></h2><p>Model Context Protocol 开放标准</p></li>
+      </ul>`;
+    const bing = parseBingHtml(bingHtml, 4);
+    expect(bing).toHaveLength(2);
+    expect(bing[0].title).toBe('成都今天天气&预报');
+    expect(bing[0].snippet).toContain('今日阴转多云 12℃~18℃');
+
+    const ddgHtml = `
+      <div>
+        <a class="result__a">成都农商行大额存单</a>
+        <a class="result__snippet">20万元起存，支持转让&amp;靠档规则</a>
+      </div>`;
+    const ddg = parseDuckDuckGoHtml(ddgHtml, 4);
+    expect(ddg).toHaveLength(1);
+    expect(ddg[0].title).toBe('成都农商行大额存单');
+    expect(ddg[0].snippet).toContain('支持转让&靠档规则');
+  });
+
+  it('runs two-stage phone lookup with zero cache, persists learned fact, and blocks search for no_phone child', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'aitown-lookup-'));
+    const queriesSeen: string[] = [];
+    let observedPhonePose = false;
+    let llmStage = 0;
+
+    // Mock OpenAI endpoint supporting Stage 1 (needSearch) -> Stage 2 (post-search delivery)
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).includes('/chat/completions')) {
+        llmStage += 1;
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          messages: Array<{ role: string; content: string }>;
+        };
+        const sys = body.messages[0]?.content ?? '';
+        const usr = body.messages[1]?.content ?? '';
+
+        // Child `res_lele` test: even if LLM outputs needSearch:true, engine must NOT search
+        if (sys.includes('陈小乐')) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      needSearch: true,
+                      searchQuery: '量子力学',
+                      speech: '叔叔我听不懂耶，外婆不准我买手机！',
+                      memorySummary: '叔叔问了我听不懂的东西',
+                      importance: 4,
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
+        // Stage 2 delivery (receives live search snippet)
+        if (usr.includes('实时网页摘要')) {
+          expect(usr).toContain('模型上下文协议');
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      speech: '这上面写的啥子…模、模型上下文协议，大概就是给电脑接工具的嘛！',
+                      privateNote: '年轻人整的词好拗口',
+                      memorySummary: '帮小罗手机查了MCP协议：模型上下文协议',
+                      importance: 7,
+                      affinityDelta: 2,
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
+        // Stage 1 hold line + search request
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    needSearch: true,
+                    searchQuery: 'MCP 协议 简介',
+                    lookupMode: 'phone',
+                    speech: '啥子 MCP 哦？等哈儿，我拿老花镜用手机查一下哈…',
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return origFetch(url as RequestInfo, init);
+    }) as typeof fetch;
+
+    const srv = await createTownServer({
+      dataDir: tmpDir,
+      authSecret: 'm3-lookup-test-secret-0123456789012345',
+      llmConfig: { baseUrl: 'https://mock.local/v1', apiKey: 'sk-mock', model: 'mock-flash' },
+      webSearch: async (q) => {
+        queriesSeen.push(q);
+        const liuSnap = srv.realtime.residents
+          .getSnapshots()
+          .find((r) => r.residentId === 'res_liu_daye');
+        if (liuSnap?.actionPose === 'phone') observedPhonePose = true;
+        return [{ title: 'MCP 模型上下文协议', snippet: '开放标准，用于连接大模型与外部工具' }];
+      },
+      disableResidentTimers: true,
+    });
+    await new Promise<void>((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
+    const port = (srv.httpServer.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    cleanups.push(async () => {
+      globalThis.fetch = origFetch;
+      await srv.close();
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    });
+
+    const reg = (await (
+      await origFetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: 'tester_lookup',
+          password: 'password123',
+          displayName: '小罗',
+          outfitColor: 'olive',
+        }),
+      })
+    ).json()) as { token: string };
+
+    const sock = ioc(baseUrl, { auth: { token: reg.token }, transports: ['websocket'] });
+    cleanups.push(async () => {
+      sock.disconnect();
+    });
+    const init = await waitEvent<{ residents: ResidentSnapshot[] }>(sock, 'world:init');
+
+    // 1) Ask Liu Daye about MCP -> triggers Stage 1 hold line + phone pose -> live search -> Stage 2 reply
+    const liu = init.residents.find((r) => r.residentId === 'res_liu_daye')!;
+    sock.emit('player:move', {
+      x: liu.x,
+      y: liu.y + 16,
+      floor: liu.floor,
+      yawRad: 0,
+      moving: false,
+      sprinting: false,
+      teleport: true,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    const heardLines: string[] = [];
+    sock.on('chat:message', (m: { accountId: string; content: string }) => {
+      if (m.accountId === 'res_liu_daye') heardLines.push(m.content);
+    });
+
+    const resLiu = await new Promise<{ ok: boolean; speech?: string }>((resolve) =>
+      sock.emit('resident:talk', { residentId: 'res_liu_daye', content: '刘大爷你晓得 MCP 是啥不？' }, resolve),
+    );
+    expect(resLiu.ok).toBe(true);
+    expect(observedPhonePose).toBe(true);
+    expect(queriesSeen).toEqual(['MCP 协议 简介']);
+    expect(heardLines).toHaveLength(2);
+    expect(heardLines[0]).toContain('老花镜');
+    expect(heardLines[1]).toContain('模型上下文协议');
+    // Action pose cleared after Stage 2 completes
+    const liuAfter = srv.realtime.residents.getSnapshots().find((r) => r.residentId === 'res_liu_daye')!;
+    expect(liuAfter.actionPose).toBeNull();
+    // Learned fact persisted to Liu Daye's isolated SQLite DB
+    const liuDebug = srv.realtime.residents.getResidentDebug('res_liu_daye')!;
+    expect(liuDebug.memories.some((m) => m.summary.includes('MCP'))).toBe(true);
+
+    // 2) Ask 8yo child Lele -> no_phone blocks WebSearch completely, retentionDays = 7
+    const lele = init.residents.find((r) => r.residentId === 'res_lele')!;
+    sock.emit('player:move', {
+      x: lele.x,
+      y: lele.y + 16,
+      floor: lele.floor,
+      yawRad: 0,
+      moving: false,
+      sprinting: false,
+      teleport: true,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    const resLele = await new Promise<{ ok: boolean; speech?: string }>((resolve) =>
+      sock.emit('resident:talk', { residentId: 'res_lele', content: '乐乐你懂量子力学不？' }, resolve),
+    );
+    expect(resLele.ok).toBe(true);
+    expect(resLele.speech).toContain('听不懂');
+    // Still only 1 search total (Lele never searched!)
+    expect(queriesSeen).toHaveLength(1);
+    expect(srv.realtime.residents.getResidentDebug('res_lele')!.retentionDays).toBe(7);
+    expect(llmStage).toBeGreaterThanOrEqual(3);
   });
 });

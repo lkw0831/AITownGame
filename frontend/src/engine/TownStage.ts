@@ -1764,7 +1764,14 @@ export class TownStage {
     for (const s of residents) {
       seen.add(s.residentId);
       let vis = this.residentAvatars.get(s.residentId);
-      const subText = s.talkingToName ? `与${s.talkingToName}聊天` : s.activityLabel;
+      const subText =
+        s.actionPose === 'phone'
+          ? '低头看手机查资料…'
+          : s.actionPose === 'think'
+            ? '正琢磨着…'
+            : s.talkingToName
+              ? `与${s.talkingToName}聊天`
+              : s.activityLabel;
       const labelKey = `${s.nickname}|${subText}`;
       if (!vis) {
         const av = new Avatar3D(this.availableModels, {
@@ -1783,7 +1790,8 @@ export class TownStage {
         vis.avatar.setNameplate(s.nickname, subText);
       }
       vis.snapshot = s;
-      vis.avatar.setThinking(s.thinking);
+      vis.avatar.setActionPose(s.actionPose ?? null);
+      vis.avatar.setThinking(s.thinking && !s.actionPose);
       vis.avatar.setSeated(Boolean(s.seatSlotId), s.yawRad);
       if (!s.seatSlotId) vis.avatar.setTargetYawRad(s.yawRad);
     }

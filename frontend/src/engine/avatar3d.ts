@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { ResidentAppearance } from '@aitown/shared';
+import type { ResidentActionPose, ResidentAppearance } from '@aitown/shared';
 
 const AVATAR_MODEL_URL = '/assets/models/avatar_man.glb';
 const TARGET_HEIGHT_M = 1.74;
@@ -36,21 +36,31 @@ function drawRoundedLabel(
 }
 
 function drawChatBubble(text: string): { tex: THREE.CanvasTexture; aspect: number } {
+  const clean = text.trim();
+  const lines: string[] = [];
+  for (let i = 0; i < clean.length && lines.length < 3; i += 19) {
+    let chunk = clean.slice(i, i + 19);
+    if (lines.length === 2 && i + 19 < clean.length) {
+      chunk = `${chunk.slice(0, 18)}…`;
+    }
+    lines.push(chunk);
+  }
   const c = document.createElement('canvas');
-  c.width = 480;
-  c.height = 124;
+  c.width = 520;
+  c.height = lines.length >= 3 ? 156 : 124;
   const ctx = c.getContext('2d')!;
+  const boxH = c.height - 30;
   ctx.fillStyle = 'rgba(255, 252, 245, 0.96)';
   ctx.beginPath();
-  ctx.roundRect(12, 8, 456, 94, 20);
+  ctx.roundRect(12, 8, c.width - 24, boxH, 20);
   ctx.fill();
   ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.beginPath();
-  ctx.moveTo(226, 102);
-  ctx.lineTo(240, 120);
-  ctx.lineTo(254, 102);
+  ctx.moveTo(c.width / 2 - 14, 8 + boxH);
+  ctx.lineTo(c.width / 2, 8 + boxH + 18);
+  ctx.lineTo(c.width / 2 + 14, 8 + boxH);
   ctx.closePath();
   ctx.fill();
 
@@ -58,14 +68,11 @@ function drawChatBubble(text: string): { tex: THREE.CanvasTexture; aspect: numbe
   ctx.font = '600 22px "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const clean = text.trim();
-  if (clean.length <= 17) {
-    ctx.fillText(clean, 240, 55);
-  } else {
-    ctx.fillText(clean.slice(0, 17), 240, 38);
-    const line2 = clean.length > 34 ? `${clean.slice(17, 33)}…` : clean.slice(17);
-    ctx.fillText(line2, 240, 72);
-  }
+  const lineGap = 32;
+  const firstY = 8 + boxH / 2 - ((lines.length - 1) * lineGap) / 2;
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, c.width / 2, firstY + idx * lineGap);
+  });
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return { tex, aspect: c.width / c.height };
@@ -89,8 +96,11 @@ export class Avatar3D {
   private rightKneePivot = new THREE.Group();
   private leftArmPivot = new THREE.Group();
   private rightArmPivot = new THREE.Group();
+  private headPivot = new THREE.Group();
+  private phoneGroup: THREE.Group | null = null;
   private jacketMat: THREE.MeshStandardMaterial;
   private isResident: boolean;
+  private actionPose: ResidentActionPose = null;
 
   private nameplateSprite: THREE.Sprite | null = null;
   private bubbleSprite: THREE.Sprite | null = null;
@@ -225,6 +235,13 @@ export class Avatar3D {
     }
   }
 
+  setActionPose(pose: ResidentActionPose): void {
+    this.actionPose = pose;
+    if (this.phoneGroup) {
+      this.phoneGroup.visible = pose === 'phone';
+    }
+  }
+
   isSeated(): boolean {
     return this.seated;
   }
@@ -270,14 +287,16 @@ export class Avatar3D {
     teeStrip.position.set(0, 0.31, 0.005);
     this.bodyPivot.add(teeStrip);
 
+    this.headPivot.position.set(0, 0.59, 0);
+    this.bodyPivot.add(this.headPivot);
+
     const neck = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.09, 10), skinMat));
-    neck.position.set(0, 0.59, 0);
-    this.bodyPivot.add(neck);
+    this.headPivot.add(neck);
 
     const head = cast(new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 14), skinMat));
     head.scale.set(0.92, 1.06, 0.96);
-    head.position.set(0, 0.72, 0.01);
-    this.bodyPivot.add(head);
+    head.position.set(0, 0.13, 0.01);
+    this.headPivot.add(head);
 
     const hair = cast(
       new THREE.Mesh(
@@ -286,17 +305,17 @@ export class Avatar3D {
       ),
     );
     hair.scale.set(0.96, 1.06, 1.0);
-    hair.position.set(0, 0.735, -0.005);
-    this.bodyPivot.add(hair);
+    hair.position.set(0, 0.145, -0.005);
+    this.headPivot.add(hair);
 
     if (appearance?.hairStyle === 'bun') {
       const bun = cast(new THREE.Mesh(new THREE.SphereGeometry(0.062, 12, 10), hairMat));
-      bun.position.set(0, 0.78, -0.11);
-      this.bodyPivot.add(bun);
+      bun.position.set(0, 0.19, -0.11);
+      this.headPivot.add(bun);
     } else if (appearance?.hairStyle === 'long') {
       const backHair = cast(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.1), hairMat));
-      backHair.position.set(0, 0.64, -0.075);
-      this.bodyPivot.add(backHair);
+      backHair.position.set(0, 0.05, -0.075);
+      this.headPivot.add(backHair);
     }
 
     const buildLeg = (side: -1 | 1, hipPivot: THREE.Group, kneePivot: THREE.Group) => {
@@ -335,6 +354,25 @@ export class Avatar3D {
     };
     buildArm(-1, this.leftArmPivot);
     buildArm(1, this.rightArmPivot);
+
+    // Tiny smartphone held in right hand when checking live info (`actionPose === 'phone'`)
+    const phone = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.085, 0.145, 0.014),
+      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 }),
+    );
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.072, 0.128),
+      new THREE.MeshBasicMaterial({ color: 0xcffafe }),
+    );
+    screen.position.set(0, 0, -0.008);
+    screen.rotation.y = Math.PI;
+    phone.add(body, screen);
+    phone.position.set(-0.07, -0.52, 0.05);
+    phone.rotation.set(0.35, -0.25, 0);
+    phone.visible = false;
+    this.rightArmPivot.add(phone);
+    this.phoneGroup = phone;
   }
 
   private async tryLoadExternalGlb(): Promise<void> {
@@ -439,8 +477,14 @@ export class Avatar3D {
       this.rightLegPivot.rotation.x += (-1.45 - this.rightLegPivot.rotation.x) * lerp;
       this.leftKneePivot.rotation.x += (1.42 - this.leftKneePivot.rotation.x) * lerp;
       this.rightKneePivot.rotation.x += (1.42 - this.rightKneePivot.rotation.x) * lerp;
-      this.leftArmPivot.rotation.x += (-0.42 - this.leftArmPivot.rotation.x) * lerp;
-      this.rightArmPivot.rotation.x += (-0.42 - this.rightArmPivot.rotation.x) * lerp;
+      const targetLeftArm = this.actionPose === 'phone' ? -0.82 : -0.42;
+      const targetRightArm =
+        this.actionPose === 'phone' ? -1.08 : this.actionPose === 'think' ? -1.62 : -0.42;
+      const targetHeadPitch =
+        this.actionPose === 'phone' ? 0.34 : this.actionPose === 'think' ? -0.1 : 0;
+      this.leftArmPivot.rotation.x += (targetLeftArm - this.leftArmPivot.rotation.x) * lerp;
+      this.rightArmPivot.rotation.x += (targetRightArm - this.rightArmPivot.rotation.x) * lerp;
+      this.headPivot.rotation.x += (targetHeadPitch - this.headPivot.rotation.x) * lerp;
       return;
     }
 
@@ -457,6 +501,7 @@ export class Avatar3D {
       this.rightKneePivot.rotation.x = Math.max(0, Math.cos(this.walkPhase)) * (sprinting ? 0.75 : 0.45);
       this.leftArmPivot.rotation.x = -s * armSwing;
       this.rightArmPivot.rotation.x = s * armSwing;
+      this.headPivot.rotation.x *= 1 - lerp;
       this.bodyPivot.position.y = 0.88 + Math.abs(Math.cos(this.walkPhase)) * (sprinting ? 0.055 : 0.032);
       this.bodyPivot.rotation.x = sprinting ? 0.14 : 0.05;
     } else {
@@ -464,8 +509,18 @@ export class Avatar3D {
       this.rightLegPivot.rotation.x *= 1 - lerp;
       this.leftKneePivot.rotation.x *= 1 - lerp;
       this.rightKneePivot.rotation.x *= 1 - lerp;
-      this.leftArmPivot.rotation.x *= 1 - lerp;
-      this.rightArmPivot.rotation.x *= 1 - lerp;
+      const targetLeftArm = this.actionPose === 'phone' ? -0.78 : 0;
+      const targetRightArm =
+        this.actionPose === 'phone' ? -1.05 : this.actionPose === 'think' ? -1.65 : 0;
+      const targetHeadPitch =
+        this.actionPose === 'phone'
+          ? 0.36
+          : this.actionPose === 'think'
+            ? -0.08 + Math.sin(this.idlePhase * 3.5) * 0.05
+            : 0;
+      this.leftArmPivot.rotation.x += (targetLeftArm - this.leftArmPivot.rotation.x) * lerp;
+      this.rightArmPivot.rotation.x += (targetRightArm - this.rightArmPivot.rotation.x) * lerp;
+      this.headPivot.rotation.x += (targetHeadPitch - this.headPivot.rotation.x) * lerp;
       this.bodyPivot.rotation.x *= 1 - lerp;
       this.bodyPivot.position.y += (0.88 + Math.sin(this.idlePhase * 2.2) * 0.008 - this.bodyPivot.position.y) * lerp;
     }

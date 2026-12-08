@@ -13,6 +13,7 @@ import { loadOrSeedMap, saveMapAtomically } from './mapStore.js';
 import { TownRealtime } from './realtime.js';
 import { createWriteGuard, detectImageFormat } from './security.js';
 import { DEFAULT_TTS_CONFIG, ResidentTtsClient } from './ttsClient.js';
+import type { WebSearchFn } from './webSearch.js';
 
 export interface AppOptions {
   dataDir: string;
@@ -21,6 +22,7 @@ export interface AppOptions {
   inviteCode?: string;
   authSecret?: string;
   llmConfig?: LlmConfig;
+  webSearch?: WebSearchFn;
   disableResidentTimers?: boolean;
   db?: TownDatabase;
   onMapSaved?: (map: TownMap) => void;
@@ -516,6 +518,7 @@ export async function createTownServer(options: AppOptions): Promise<{
   const realtime = new TownRealtime(httpServer, db, initialMap, {
     dataDir: options.dataDir,
     llmConfig: initialLlmConfig,
+    webSearch: options.webSearch,
     disableResidentTimers: options.disableResidentTimers,
   });
   realtimeRef = realtime;

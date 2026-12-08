@@ -31,19 +31,40 @@ jobs:
 
       - name: Configure SSH
         env:
-          SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
-          SSH_HOST: ${{ secrets.ORACLE_HOST }}
+          RAW_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          RAW_HOST: ${{ secrets.ORACLE_HOST }}
+          RAW_USER: ${{ secrets.ORACLE_USER }}
         run: |
+          set -euo pipefail
+          SSH_HOST="$(printf '%s' "$RAW_HOST" | tr -d '[:space:]')"
+          SSH_HOST="${SSH_HOST#*@}"
+          SSH_HOST="${SSH_HOST%%:*}"
+          SSH_USER="$(printf '%s' "$RAW_USER" | tr -d '[:space:]')"
+
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$RAW_KEY" ]; then
+            echo "::error::Missing GitHub Secrets: please set ORACLE_HOST (e.g. 161.33.179.70), ORACLE_USER (ubuntu), and ORACLE_SSH_KEY in Repository Secrets."
+            exit 1
+          fi
+          if ! printf '%s' "$SSH_HOST" | grep -Eq '^[A-Za-z0-9.-]+$'; then
+            echo "::error::Invalid ORACLE_HOST format: expected plain IP or hostname only (no spaces, protocol, user@, or :port)."
+            exit 1
+          fi
+
+          echo "::add-mask::$SSH_HOST"
+          echo "SSH_HOST=$SSH_HOST" >> "$GITHUB_ENV"
+          echo "SSH_USER=$SSH_USER" >> "$GITHUB_ENV"
+
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/oracle_deploy_key
+          printf '%s\n' "$RAW_KEY" | tr -d '\r' > ~/.ssh/oracle_deploy_key
           chmod 600 ~/.ssh/oracle_deploy_key
-          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts
+          ssh-keyscan -H "$SSH_HOST" > ~/.ssh/known_hosts
+          if [ ! -s ~/.ssh/known_hosts ]; then
+            echo "::error::ssh-keyscan returned no host key for ORACLE_HOST; verify IP and port 22 reachability."
+            exit 1
+          fi
 
       - name: Sync app and frontend build to Oracle server
-        env:
-          SSH_HOST: ${{ secrets.ORACLE_HOST }}
-          SSH_USER: ${{ secrets.ORACLE_USER }}
         run: |
           rsync -az --delete \
             -e "ssh -i ~/.ssh/oracle_deploy_key -o BatchMode=yes" \
@@ -59,9 +80,6 @@ jobs:
             ./ "${SSH_USER}@${SSH_HOST}:/opt/aitown/"
 
       - name: Install production deps, restart systemd, and verify health
-        env:
-          SSH_HOST: ${{ secrets.ORACLE_HOST }}
-          SSH_USER: ${{ secrets.ORACLE_USER }}
         run: |
           ssh -i ~/.ssh/oracle_deploy_key -o BatchMode=yes "${SSH_USER}@${SSH_HOST}" '
             set -euo pipefail

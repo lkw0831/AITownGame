@@ -1,18 +1,33 @@
 import type { Landmark, TownMap } from './schema.js';
 
-export type AgeGroup = 'young' | 'middle' | 'elderly';
+export type AgeGroup = 'child' | 'young' | 'middle' | 'elderly';
 
 export const MEMORY_RETENTION_DAYS: Record<AgeGroup, number> = {
+  child: 7,
   young: 30,
   middle: 20,
   elderly: 10,
 };
 
 export const AGE_GROUP_LABELS: Record<AgeGroup, string> = {
+  child: '小朋友',
   young: '青年',
   middle: '中年',
   elderly: '长辈',
 };
+
+export type LookupStyle = 'phone_slow' | 'phone_fast' | 'no_phone';
+
+export interface CognitiveProfile {
+  /** Concrete professional & life domains this resident knows deeply (NO vague fluff!). */
+  domainExpertise: string;
+  /** Domains this resident genuinely does not understand or gets confused about. */
+  blindSpots: string;
+  /** How this resident reacts when asked about latest real-world events or unfamiliar terms. */
+  lookupStyle: LookupStyle;
+}
+
+export type ResidentActionPose = 'phone' | 'think' | null;
 
 export type FamiliarityLabel =
   | '陌生面孔'
@@ -72,6 +87,7 @@ export interface ResidentProfile {
   personality: string;
   speechStyle: string;
   fallbackLines: string[];
+  cognitive: CognitiveProfile;
   appearance: ResidentAppearance;
   voice: ResidentVoiceProfile;
   schedule: ScheduleBlock[];
@@ -94,6 +110,7 @@ export interface ResidentSnapshot {
   activityLabel: string;
   areaName: string;
   thinking: boolean;
+  actionPose: ResidentActionPose;
   talkingToName: string | null;
 }
 
@@ -228,6 +245,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '莫急嘛，有空来老王茶馆喝碗花茶摆会儿龙门阵。',
       '时间隔得久了点，我这老脑壳有点搞忘了哟。',
     ],
+    cognitive: {
+      domainExpertise:
+        '企业财务记账、报销发票、社保医保退休金核算、家庭理财省钱账、菜市场及超市物价规律、川菜家常做法、小区邻里人情世故',
+      blindSpots: '人工智能大模型、编程代码、加密货币、最新科技英文缩写、电竞游戏',
+      lookupStyle: 'phone_slow',
+    },
     appearance: {
       heightScale: 0.93,
       hairStyle: 'bun',
@@ -260,6 +283,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '今天茶馆人气巴适得很，三缺一正等你呢。',
       '你莫急嘛，街坊邻居抬头不见低头见，好商量。',
     ],
+    cognitive: {
+      domainExpertise:
+        '四川名茶（竹叶青/碧潭飘雪/蒙顶甘露/花茶）品鉴冲泡水温、成都血战到底麻将算番规则、个体小店房租水电经营账、老成都历史典故与待客之道',
+      blindSpots: '前沿科技代码、英文金融术语、现代医学深奥机理',
+      lookupStyle: 'phone_slow',
+    },
     appearance: {
       heightScale: 1.0,
       hairStyle: 'short',
@@ -291,6 +320,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '年轻人天天抱着手机，颈椎迟早来找我扎针。',
       '忙了一天，去茶馆讨杯热茶润润喉咙。',
     ],
+    cognitive: {
+      domainExpertise:
+        '中医望闻问切、常见脉象舌苔辨证、川渝湿气重体质调理、节气养生食疗、颈椎腰椎针灸推拿、高血压糖尿病等慢病日常注意事项、常用中西药配伍禁忌（并会提醒急重症及时去大医院急诊）',
+      blindSpots: '智能手机复杂软件操作、AI编程算法、网红流量炒作、股票量化',
+      lookupStyle: 'phone_slow',
+    },
     appearance: {
       heightScale: 0.98,
       hairStyle: 'short',
@@ -322,6 +357,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '有啥邻里纠纷莫吵架，来调解室喝杯水慢慢说。',
       '巡一圈回所里值班，晚上路灯亮了安全些。',
     ],
+    cognitive: {
+      domainExpertise:
+        '派出所户籍迁入迁出、身份证补办、成都居住证申领材料与流程、治安纠纷调解、110接处警与报案取证、常见电信网络诈骗套路识别（刷单/冒充公检法/杀猪盘/虚假征信）、电动车上牌与消防安全规定',
+      blindSpots: '前沿软件工程架构、高深医学诊断、娱乐圈饭圈黑话',
+      lookupStyle: 'phone_fast',
+    },
     appearance: {
       heightScale: 1.04,
       hairStyle: 'short',
@@ -354,6 +395,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '二楼太平洋电影院今晚那场好像口碑不错哦。',
       '幸福巷这边住起还是蛮巴适的，楼下啥子都有。',
     ],
+    cognitive: {
+      domainExpertise:
+        '品牌营销定位、小红书/抖音新媒体内容运营、活动策划排期、视觉审美与消费趋势、热门电影咖啡美食推荐、成都年轻人租房通勤攻略',
+      blindSpots: '底层服务器运维代码、传统机床机械工艺、复杂银行信贷风控细则',
+      lookupStyle: 'phone_fast',
+    },
     appearance: {
       heightScale: 0.94,
       hairStyle: 'long',
@@ -385,6 +432,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '半夜一碗红糖冰粉，比啥咖啡都顶用。',
       '别跟李大夫说我又熬夜哈，不然他又得念我半天。',
     ],
+    cognitive: {
+      domainExpertise:
+        '后端开发（Java/Go/TypeScript/Python）、数据库索引事务优化、Linux服务器运维、AI大模型/Agent/MCP技术原理、电脑手机硬件选购排错、网络安全基础',
+      blindSpots: '传统中医把脉开方、银行柜台线下繁杂纸质手续、菜市场砍价技巧',
+      lookupStyle: 'phone_fast',
+    },
     appearance: {
       heightScale: 1.02,
       hairStyle: 'short',
@@ -415,6 +468,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '站了一上午腿都酸了，中午回家歇口气。',
       '晚饭后在广场转两圈消消食，舒服得很。',
     ],
+    cognitive: {
+      domainExpertise:
+        '肉禽蛋奶果蔬新鲜度挑选技巧、超市冷链保鲜与损耗管控、季节时令蔬菜（豌豆尖/折耳根/耙耙柑）上市周期、超市会员满减与生鲜晚间打折规律、家庭采购省钱技巧',
+      blindSpots: '编程人工智能技术、金融衍生品、专业法律诉讼条款',
+      lookupStyle: 'phone_fast',
+    },
     appearance: {
       heightScale: 0.95,
       hairStyle: 'bun',
@@ -447,6 +506,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '太阳出来坐长椅晒会儿背，比吃补药还安逸。',
       '年纪大了记性差咯，十多天前的事确实有点搞忘了。',
     ],
+    cognitive: {
+      domainExpertise:
+        '传统国营机械厂车床钳工维修、老成都三线建设与国企年代故事、家用电器小修小补、成都麻将和象棋残局、养花逗鸟',
+      blindSpots: '人工智能、大模型、编程、英文缩写、手机App复杂操作、现代金融理财产品',
+      lookupStyle: 'phone_slow',
+    },
     appearance: {
       heightScale: 0.96,
       hairStyle: 'short',
@@ -479,6 +544,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '下班去广场吹吹风，感觉整个人都活过来了。',
       '存钱理财要认准正规柜台哈，别轻信陌生短信。',
     ],
+    cognitive: {
+      domainExpertise:
+        '商业银行全套柜面与零售业务：活期/定期存款、大额存单起存门槛及提前支取按活期计息/转让规则、存款保险条例50万赔付上限、一类户与二类户非柜面转账限额及提额材料、银行卡口头挂失与正式补卡流程、个人征信报告查询与逾期记录保留年限、房贷LPR重定价与等额本息/等额本金区别、社保卡金融功能激活、R1-R5理财风险等级区分及银行业反电诈核验要求',
+      blindSpots: '后端编程代码、中医辨证施治、汽车机械拆装',
+      lookupStyle: 'phone_fast',
+    },
     appearance: {
       heightScale: 0.92,
       hairStyle: 'bun',
@@ -510,6 +581,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       '晚上广场凉快下来，生意才刚刚热闹起来咯。',
       '下午在二楼电影院检票，晚上准时来广场出摊！',
     ],
+    cognitive: {
+      domainExpertise:
+        '成都手搓冰粉制作工艺（冰粉籽揉搓/石灰水凝固比例/熬古法红糖浆）、小摊位选址成本与夜市流量、电影院排片检票和近期热映院线片、二手电瓶三轮车保养',
+      blindSpots: '银行复杂信贷金融、企业级软件工程、深奥医学理论',
+      lookupStyle: 'phone_fast',
+    },
     appearance: {
       heightScale: 0.99,
       hairStyle: 'short',
@@ -521,6 +598,45 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       { startHour: 11, endHour: 17, landmarkId: 'lm_mall_2f_cinema', activityLabel: '太平洋电影院2楼兼职' },
       { startHour: 17, endHour: 2, landmarkId: 'lm_bingfen_stall', activityLabel: '玉林广场推车卖手搓冰粉' },
       { startHour: 2, endHour: 11, landmarkId: 'lm_apt3_1f_home', activityLabel: '3号院1楼睡懒觉' },
+    ],
+  },
+  {
+    id: 'res_lele',
+    voice: { preset: 'diana', speed: 1.12 },
+    name: '陈小乐',
+    nickname: '乐乐',
+    age: 8,
+    ageGroup: 'child',
+    occupation: '幸福路小学二年级 · 张嬢嬢外孙',
+    homeLandmarkId: 'lm_apt3_1f_home',
+    workLandmarkId: 'lm_plaza_center',
+    personality: '虎头虎脑、好奇心爆棚的 8 岁成都小男孩，最爱吃冰粉和追广场上的流浪橘猫，写作业总想偷懒，听不懂大人说的大道理。',
+    speechStyle: '稚气脆生的成都娃娃腔，常用“叔叔/阿姨”“真的嗦？”“我不晓得耶”“外婆不准我买手机”。',
+    fallbackLines: [
+      '哥哥姐姐，你晓不晓得小宝哥哥的冰粉摊今天开不开呀？',
+      '哎呀这个我听不懂耶，我们二年级还没教过！',
+      '外婆喊我回去写口算题卡，我再耍五分钟就回去！',
+    ],
+    cognitive: {
+      domainExpertise:
+        '小学一二年级加减乘除、奥特曼和动画片剧情、蛋仔派对小游戏、幸福巷哪家糖果冰粉好吃、3号院流浪橘猫藏在哪个花坛边',
+      blindSpots:
+        '所有成年人专业知识（银行金融、AI技术、编程、医学、法律、职场、时事新闻与复杂成语）',
+      lookupStyle: 'no_phone',
+    },
+    appearance: {
+      heightScale: 0.62,
+      hairStyle: 'short',
+      hairHex: 0x1a1a1d,
+      topHex: 0xd94848,
+      bottomHex: 0x2b4570,
+    },
+    schedule: [
+      { startHour: 7, endHour: 9, landmarkId: 'lm_apt3_1f_home', activityLabel: '3号院吃早饭背书包' },
+      { startHour: 9, endHour: 15, landmarkId: 'lm_plaza_center', activityLabel: '广场边耍弹珠追猫' },
+      { startHour: 15, endHour: 17, landmarkId: 'lm_apt3_1f_home', activityLabel: '3号院1楼写小学作业' },
+      { startHour: 17, endHour: 20, landmarkId: 'lm_bingfen_stall', activityLabel: '围着冰粉摊馋红糖冰粉' },
+      { startHour: 20, endHour: 7, landmarkId: 'lm_apt3_1f_home', activityLabel: '3号院听外婆讲故事睡觉' },
     ],
   },
 ];

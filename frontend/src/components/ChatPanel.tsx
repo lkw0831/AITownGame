@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronUp, MessageSquare, Send, Volume1, Volume2 } from 'lucide-react';
-import type { ChatMessage } from '@aitown/shared';
+import type { ChatMessage, ResidentActionPose } from '@aitown/shared';
 
 export type ChatTarget =
   | { kind: 'nearby' }
@@ -13,6 +13,7 @@ export interface ChatTargetOption {
   name: string;
   badge?: string;
   thinking?: boolean;
+  actionPose?: ResidentActionPose;
 }
 
 interface ChatPanelProps {
@@ -216,8 +217,16 @@ export function ChatPanel({
               })
             )}
             {isThinking && activeTarget && (
-              <div className="text-[10px] text-amber-300/90 animate-pulse">
-                {activeTarget.name} 正在想怎么回你…
+              <div
+                className={`text-[10px] animate-pulse ${
+                  activeTarget.actionPose === 'phone' ? 'text-sky-300' : 'text-amber-300/90'
+                }`}
+              >
+                {activeTarget.actionPose === 'phone'
+                  ? `📱 ${activeTarget.name} 正低头掏手机查资料…`
+                  : activeTarget.actionPose === 'think'
+                    ? `🤔 ${activeTarget.name} 正琢磨着回忆…`
+                    : `${activeTarget.name} 正在想怎么回你…`}
               </div>
             )}
           </div>

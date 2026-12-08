@@ -15,6 +15,7 @@ import {
 import type { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
 import { ResidentEngine } from './residentEngine.js';
+import type { WebSearchFn } from './webSearch.js';
 
 interface OnlinePlayer extends PlayerSnapshot {
   socketId: string;
@@ -36,7 +37,12 @@ export class TownRealtime {
     httpServer: HttpServer,
     db: TownDatabase,
     initialMap: TownMap,
-    options: { dataDir: string; llmConfig?: LlmConfig; disableResidentTimers?: boolean },
+    options: {
+      dataDir: string;
+      llmConfig?: LlmConfig;
+      webSearch?: WebSearchFn;
+      disableResidentTimers?: boolean;
+    },
   ) {
     this.db = db;
     this.map = initialMap;
@@ -51,6 +57,7 @@ export class TownRealtime {
       db,
       initialMap,
       llmConfig: options.llmConfig,
+      webSearch: options.webSearch,
       disableTimers: options.disableResidentTimers,
       hooks: {
         findFreeSlot: (prefixOrLandmarkId, floor, refX, refY) => {

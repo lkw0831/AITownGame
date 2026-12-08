@@ -133,6 +133,7 @@ export function App() {
           name: r.nickname,
           badge: familiarity[r.residentId] ?? '陌生面孔',
           thinking: r.thinking,
+          actionPose: r.actionPose,
           dist,
         });
       }

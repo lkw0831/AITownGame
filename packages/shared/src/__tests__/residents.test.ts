@@ -11,20 +11,25 @@ import {
 } from '../index.js';
 
 describe('M3 shared residents & town clock', () => {
-  it('defines 10 cross-generation residents whose landmarks all exist in defaultMap', () => {
+  it('defines 11 cross-generation residents with cognitive profiles whose landmarks all exist in defaultMap', () => {
     const map = createDefaultTownMap();
     const lmIds = new Set(map.landmarks.map((l) => l.id));
 
-    expect(DEFAULT_RESIDENTS).toHaveLength(10);
-    expect(MEMORY_RETENTION_DAYS).toEqual({ young: 30, middle: 20, elderly: 10 });
+    expect(DEFAULT_RESIDENTS).toHaveLength(11);
+    expect(MEMORY_RETENTION_DAYS).toEqual({ child: 7, young: 30, middle: 20, elderly: 10 });
 
     for (const r of DEFAULT_RESIDENTS) {
       expect(lmIds.has(r.homeLandmarkId)).toBe(true);
       expect(lmIds.has(r.workLandmarkId)).toBe(true);
+      expect(r.cognitive.domainExpertise.length).toBeGreaterThan(8);
+      expect(r.cognitive.blindSpots.length).toBeGreaterThan(6);
       for (const blk of r.schedule) {
         expect(lmIds.has(blk.landmarkId)).toBe(true);
       }
     }
+    const lele = DEFAULT_RESIDENTS.find((r) => r.id === 'res_lele');
+    expect(lele?.ageGroup).toBe('child');
+    expect(lele?.cognitive.lookupStyle).toBe('no_phone');
   });
 
   it('advances virtual clock at 1 real min = 10 virtual min and 4x overnight speedup', () => {
