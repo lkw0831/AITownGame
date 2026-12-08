@@ -7,10 +7,13 @@ import {
   type AccountProfile,
   type Building,
   type ChatMessage,
+  type CinemaMarqueeState,
   type FamiliarityLabel,
   type InteractionSlot,
+  type NowShowingMovie,
   type OutfitColorId,
   type PhoneMessage,
+  type PhonePlayerContact,
   type PhoneThread,
   type PhoneTypingEvent,
   type PlayerSnapshot,
@@ -23,12 +26,16 @@ import {
   AUTH_TOKEN_KEY,
   createPhoneGroup,
   deletePhoneGroup,
+  fetchCinemaNowShowing,
   fetchCurrentAccount,
   fetchLlmConfig,
   fetchPhoneMessages,
   fetchTownMap,
   fetchTtsStatus,
+  leavePhoneGroup,
+  markPhoneThreadRead,
   openPhoneDm,
+  openPhonePlayerDm,
   saveTownMap,
   synthesizeResidentSpeech,
   updateAccountProfile,
@@ -77,6 +84,7 @@ export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<TownStage | null>(null);
   const socketRef = useRef<Socket | null>(null);
+  const cinemaMoviesRef = useRef<NowShowingMovie[]>([]);
 
   const history = useUndoHistory<TownMap>(() => createDefaultTownMap());
   const [loaded, setLoaded] = useState(false);
@@ -122,6 +130,7 @@ export function App() {
   const [showPhone, setShowPhone] = useState(false);
   const [phoneApp, setPhoneApp] = useState<PhoneAppId | 'home'>('wechat');
   const [phoneThreads, setPhoneThreads] = useState<PhoneThread[]>([]);
+  const [phoneContacts, setPhoneContacts] = useState<PhonePlayerContact[]>([]);
   const [activePhoneThreadId, setActivePhoneThreadId] = useState<string | null>(null);
   const [phoneMessagesByThread, setPhoneMessagesByThread] = useState<Record<string, PhoneMessage[]>>({});
   const [phoneUnreadByThread, setPhoneUnreadByThread] = useState<Record<string, number>>({});
@@ -272,7 +281,15 @@ export function App() {
     [residents],
   );
   const phoneUnreadCount = useMemo(
-    () => Object.values(phoneUnreadByThread).reduce((sum, n) => sum + n, 0),
+    () =>
+      phoneThreads.reduce((sum, t) => {
+        if (t.id === PUBLIC_GROUP_ID) return sum;
+        return sum + (phoneUnreadByThread[t.id] ?? 0);
+      }, 0),
+    [phoneThreads, phoneUnreadByThread],
+  );
+  const phoneHasPublicUnread = useMemo(
+    () => (phoneUnreadByThread[PUBLIC_GROUP_ID] ?? 0) > 0,
     [phoneUnreadByThread],
   );
 
@@ -319,6 +336,13 @@ export function App() {
     fetchTtsStatus()
       .then((st) => {
         if (active) setTtsReady(st.ready);
+      })
+      .catch(() => {});
+    fetchCinemaNowShowing()
+      .then((st) => {
+        if (!active || st.movies.length === 0) return;
+        cinemaMoviesRef.current = st.movies;
+        stageRef.current?.setCinemaMovies(st.movies);
       })
       .catch(() => {});
     fetchTownMap()
@@ -388,6 +412,9 @@ export function App() {
       stageRef.current = stage;
       stage.setAudioOptions(muted, volume);
       stage.setNight(isNight);
+      if (cinemaMoviesRef.current.length > 0) {
+        stage.setCinemaMovies(cinemaMoviesRef.current);
+      }
       if (account) {
         stage.setSelfProfile(account.id, account.displayName, account.outfitColor);
         stage.jumpTo(account.lastX, account.lastY, account.lastFloor, false);
@@ -424,7 +451,9 @@ export function App() {
         clock?: TownClockState;
         occupiedSlots: Record<string, string>;
         phoneThreads?: PhoneThread[];
+        phoneContacts?: PhonePlayerContact[];
         streetFeed?: StreetFeedItem[];
+        cinema?: CinemaMarqueeState;
       }) => {
         setMessages([]);
         setSendingTalk(false);
@@ -433,9 +462,19 @@ export function App() {
         if (data.familiarity) setFamiliarity(data.familiarity);
         if (data.phoneThreads) {
           setPhoneThreads(data.phoneThreads);
+          const unread: Record<string, number> = {};
+          for (const t of data.phoneThreads) {
+            if ((t.unreadCount ?? 0) > 0) unread[t.id] = t.unreadCount!;
+          }
+          setPhoneUnreadByThread(unread);
           loadedPhoneThreadsRef.current.clear();
         }
+        if (data.phoneContacts) setPhoneContacts(data.phoneContacts);
         if (data.streetFeed) setStreetFeed(data.streetFeed);
+        if (data.cinema?.movies) {
+          cinemaMoviesRef.current = data.cinema.movies;
+          stageRef.current?.setCinemaMovies(data.cinema.movies);
+        }
         if (data.residents) {
           setResidents(data.residents);
           stageRef.current?.syncResidents(data.residents);
@@ -468,6 +507,11 @@ export function App() {
 
     sock.on('world:clock', (nextClock: TownClockState) => {
       setClock(nextClock);
+    });
+
+    sock.on('cinema:marquee', (state: CinemaMarqueeState) => {
+      cinemaMoviesRef.current = state.movies;
+      stageRef.current?.setCinemaMovies(state.movies);
     });
 
     sock.on(
@@ -539,13 +583,56 @@ export function App() {
         phoneAppRef.current === 'wechat' &&
         activePhoneThreadRef.current === msg.threadId;
       const isOwnEcho = msg.senderKind === 'player' && msg.senderId === account.id;
-      if (!viewingThisThread && !isOwnEcho) {
+      if (viewingThisThread) {
+        socketRef.current?.emit('phone:read', { threadId: msg.threadId, lastReadMessageId: msg.id });
+      } else if (!isOwnEcho) {
         setPhoneUnreadByThread((prev) => ({
           ...prev,
           [msg.threadId]: (prev[msg.threadId] ?? 0) + 1,
         }));
       }
     });
+
+    sock.on('phone:thread:upsert', (thread: PhoneThread) => {
+      setPhoneThreads((prev) => {
+        const others = prev.filter((t) => t.id !== thread.id);
+        const next = [thread, ...others];
+        return next.sort((a, b) => {
+          if (a.id === PUBLIC_GROUP_ID) return -1;
+          if (b.id === PUBLIC_GROUP_ID) return 1;
+          return (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt);
+        });
+      });
+      setPhoneUnreadByThread((prev) => ({ ...prev, [thread.id]: thread.unreadCount ?? 0 }));
+      loadedPhoneThreadsRef.current.delete(thread.id);
+    });
+
+    sock.on(
+      'phone:thread:removed',
+      (payload: { threadId: string; title: string; reason: 'kicked' | 'disbanded' | 'left' }) => {
+        setPhoneThreads((prev) => prev.filter((t) => t.id !== payload.threadId));
+        setPhoneMessagesByThread((prev) => {
+          const next = { ...prev };
+          delete next[payload.threadId];
+          return next;
+        });
+        setPhoneUnreadByThread((prev) => {
+          const next = { ...prev };
+          delete next[payload.threadId];
+          return next;
+        });
+        setPhoneTypingByThread((prev) => {
+          const next = { ...prev };
+          delete next[payload.threadId];
+          return next;
+        });
+        loadedPhoneThreadsRef.current.delete(payload.threadId);
+        if (activePhoneThreadRef.current === payload.threadId) setActivePhoneThreadId(null);
+        if (payload.reason === 'kicked') showToast(`你已被移出群聊「${payload.title}」`);
+        else if (payload.reason === 'disbanded') showToast(`群聊「${payload.title}」已被群主解散`);
+        else showToast(`你已退出群聊「${payload.title}」`);
+      },
+    );
 
     sock.on('phone:typing', (evt: PhoneTypingEvent) => {
       setPhoneTypingByThread((prev) => {
@@ -700,6 +787,7 @@ export function App() {
     setMessages([]);
     setRemotePlayers([]);
     setPhoneThreads([]);
+    setPhoneContacts([]);
     setPhoneMessagesByThread({});
     setPhoneUnreadByThread({});
     setPhoneTypingByThread({});
@@ -728,6 +816,7 @@ export function App() {
             loadedPhoneThreadsRef.current.delete(threadId);
           });
       }
+      if (token) void markPhoneThreadRead(token, threadId).catch(() => undefined);
     },
     [token],
   );
@@ -752,9 +841,14 @@ export function App() {
   );
 
   const handleCreatePhoneGroup = useCallback(
-    async (title: string, memberIds: string[]) => {
+    async (title: string, memberIds: string[], playerMemberIds: string[]) => {
       if (!token) return;
-      const { thread, messages: msgs } = await createPhoneGroup(token, title, memberIds);
+      const { thread, messages: msgs } = await createPhoneGroup(
+        token,
+        title,
+        memberIds,
+        playerMemberIds,
+      );
       setPhoneThreads((prev) => {
         const pub = prev.find((t) => t.id === PUBLIC_GROUP_ID);
         const others = prev.filter((t) => t.id !== PUBLIC_GROUP_ID && t.id !== thread.id);
@@ -769,7 +863,10 @@ export function App() {
   );
 
   const handleUpdatePhoneGroup = useCallback(
-    async (threadId: string, patch: { title?: string; memberIds?: string[] }) => {
+    async (
+      threadId: string,
+      patch: { title?: string; memberIds?: string[]; playerMemberIds?: string[] },
+    ) => {
       if (!token) return;
       const updated = await updatePhoneGroup(token, threadId, patch);
       setPhoneThreads((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
@@ -788,9 +885,66 @@ export function App() {
         delete next[threadId];
         return next;
       });
+      setPhoneUnreadByThread((prev) => {
+        const next = { ...prev };
+        delete next[threadId];
+        return next;
+      });
+      setPhoneTypingByThread((prev) => {
+        const next = { ...prev };
+        delete next[threadId];
+        return next;
+      });
+      loadedPhoneThreadsRef.current.delete(threadId);
+      if (activePhoneThreadRef.current === threadId) setActivePhoneThreadId(null);
       showToast('已解散群聊');
     },
     [token, showToast],
+  );
+
+  const handleLeavePhoneGroup = useCallback(
+    async (threadId: string) => {
+      if (!token) return;
+      await leavePhoneGroup(token, threadId);
+      setPhoneThreads((prev) => prev.filter((t) => t.id !== threadId));
+      setPhoneMessagesByThread((prev) => {
+        const next = { ...prev };
+        delete next[threadId];
+        return next;
+      });
+      setPhoneUnreadByThread((prev) => {
+        const next = { ...prev };
+        delete next[threadId];
+        return next;
+      });
+      setPhoneTypingByThread((prev) => {
+        const next = { ...prev };
+        delete next[threadId];
+        return next;
+      });
+      loadedPhoneThreadsRef.current.delete(threadId);
+      if (activePhoneThreadRef.current === threadId) setActivePhoneThreadId(null);
+      showToast('已退出群聊');
+    },
+    [token, showToast],
+  );
+
+  const handleOpenPhonePlayerDm = useCallback(
+    async (playerAccountId: string) => {
+      if (!token) return;
+      try {
+        const { thread, messages: msgs } = await openPhonePlayerDm(token, playerAccountId);
+        setPhoneThreads((prev) => [thread, ...prev.filter((t) => t.id !== thread.id)]);
+        setPhoneMessagesByThread((prev) => ({ ...prev, [thread.id]: msgs }));
+        loadedPhoneThreadsRef.current.add(thread.id);
+        setShowPhone(true);
+        setPhoneApp('wechat');
+        handleSelectPhoneThread(thread.id);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '无法发起私聊');
+      }
+    },
+    [token, handleSelectPhoneThread, showToast],
   );
 
   const handleSendPhoneMessage = useCallback(
@@ -998,7 +1152,7 @@ export function App() {
         residentCount={residents.length}
         activeEventCount={activeEventCount}
         showPhone={showPhone}
-        phoneUnreadCount={phoneUnreadCount}
+        phoneUnreadCount={phoneUnreadCount + (phoneHasPublicUnread ? 1 : 0)}
         llmEnabled={llmEnabled}
         cutawayAll={cutawayAll}
         avatar={avatar}
@@ -1124,9 +1278,12 @@ export function App() {
           onSelectThread={handleSelectPhoneThread}
           onSendMessage={handleSendPhoneMessage}
           onOpenDm={(rid) => void handleOpenPhoneDm(rid)}
+          onOpenPlayerDm={(pid) => void handleOpenPhonePlayerDm(pid)}
           onCreateGroup={handleCreatePhoneGroup}
           onUpdateGroup={handleUpdatePhoneGroup}
           onDeleteGroup={handleDeletePhoneGroup}
+          onLeaveGroup={handleLeavePhoneGroup}
+          contacts={phoneContacts}
           onGoToLandmark={handleGoToLandmark}
           onLocateResident={(r) => {
             stageRef.current?.focusWorldPoint(r.x, r.y);

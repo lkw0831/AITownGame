@@ -88,8 +88,8 @@ export interface ResidentEngineHooks {
     targetAccountId?: string;
     targetName?: string;
   }) => void;
-  onPhoneMessage?: (msg: PhoneMessage, targetAccountId: string | null) => void;
-  onPhoneTyping?: (evt: PhoneTypingEvent, targetAccountId: string | null) => void;
+  onPhoneMessage?: (msg: PhoneMessage, targetAccountIds: string[] | null) => void;
+  onPhoneTyping?: (evt: PhoneTypingEvent, targetAccountIds: string[] | null) => void;
   onStreetFeed?: (item: StreetFeedItem) => void;
   onFamiliarityChange?: (accountId: string, residentId: string, familiarity: FamiliarityLabel) => void;
 }
@@ -109,6 +109,17 @@ export interface ResidentEngineOptions {
 const RESIDENT_WALK_SPEED = 112;
 const PAIR_COOLDOWN_MS = 8 * 60 * 1000;
 const NEARBY_REPLY_COOLDOWN_MS = 22_000;
+/** ≥2 distinct humans chatting within this window counts as "多真人连聊". */
+const MULTI_HUMAN_WINDOW_MS = 60_000;
+/** During a multi-human burst, NPCs stay quiet unless they spoke this recently. */
+const MULTI_HUMAN_NPC_COOLDOWN_MS = 45_000;
+const MULTI_HUMAN_NPC_SPEAK_CHANCE = 0.2;
+
+interface PendingPhoneTrigger {
+  accountId: string;
+  displayName: string;
+  content: string;
+}
 
 export class ResidentEngine {
   private db: TownDatabase;
@@ -121,6 +132,7 @@ export class ResidentEngine {
   private phoneTypingDelayMs: number;
   private director: TownLifeDirector;
   private activePhoneThreads = new Set<string>();
+  private pendingPhoneTriggers = new Map<string, PendingPhoneTrigger>();
   private residents = new Map<string, ResidentRuntime>();
   private residentOrder: string[] = [];
 
@@ -335,7 +347,7 @@ export class ResidentEngine {
           landmarkId: post.landmarkId,
           createdAt: now + 5,
         });
-        this.hooks.onPhoneMessage?.(ventMsg, grp.ownerAccountId);
+        this.hooks.onPhoneMessage?.(ventMsg, grp.playerMemberIds);
       }
     }
   }
@@ -1104,6 +1116,8 @@ export class ResidentEngine {
     recentMsgs: PhoneMessage[],
     nowMs = Date.now(),
   ): { responderIds: string[]; explicitMentions: string[] } {
+    // Real-player 1v1 chats and pure-human groups never trigger NPCs / LLM.
+    if (thread.kind === 'player_dm') return { responderIds: [], explicitMentions: [] };
     const candidates = thread.memberIds
       .map((id) => this.residents.get(id))
       .filter((r): r is ResidentRuntime => Boolean(r && hasResidentPhone(r.profile)));
@@ -1112,6 +1126,11 @@ export class ResidentEngine {
     if (thread.kind === 'dm') {
       return { responderIds: [candidates[0].profile.id], explicitMentions: [candidates[0].profile.id] };
     }
+
+    const humanNames = (thread.playerMembers ?? [])
+      .map((p) => p.displayName)
+      .filter((name) => name.length > 0);
+    const mentionsHuman = humanNames.some((name) => content.includes(`@${name}`));
 
     const explicit: string[] = [];
     for (const r of candidates) {
@@ -1134,6 +1153,8 @@ export class ResidentEngine {
         explicitMentions: explicit.slice(0, MAX_MENTION_RESPONDERS),
       };
     }
+    // Explicitly talking to a real player: NPCs never butt in, even with a URL.
+    if (mentionsHuman) return { responderIds: [], explicitMentions: [] };
 
     const recentSpeakerIds = new Set(
       recentMsgs
@@ -1142,6 +1163,12 @@ export class ResidentEngine {
         .map((m) => m.senderId),
     );
     const hasUrl = Boolean(extractFirstHttpUrl(content));
+
+    if (!hasUrl && this.isMultiHumanBurst(recentMsgs, nowMs)) {
+      if (Math.random() >= MULTI_HUMAN_NPC_SPEAK_CHANCE) {
+        return { responderIds: [], explicitMentions: [] };
+      }
+    }
 
     const scored = candidates.map((r) => {
       let score = Math.random() * 12;
@@ -1186,6 +1213,22 @@ export class ResidentEngine {
     };
   }
 
+  /** ≥2 distinct humans chatting within the window AND an NPC spoke recently -> NPCs lay low. */
+  private isMultiHumanBurst(recentMsgs: PhoneMessage[], nowMs: number): boolean {
+    const humanIds = new Set<string>();
+    let lastResidentAt = -Infinity;
+    for (const m of recentMsgs) {
+      if (m.senderKind === 'player' && nowMs - m.createdAt <= MULTI_HUMAN_WINDOW_MS) {
+        humanIds.add(m.senderId);
+      } else if (m.senderKind === 'resident') {
+        lastResidentAt = Math.max(lastResidentAt, m.createdAt);
+      }
+    }
+    return (
+      humanIds.size >= 2 && nowMs - lastResidentAt < MULTI_HUMAN_NPC_COOLDOWN_MS
+    );
+  }
+
   /**
    * Handle sending a Town Phone message (public group, custom group, or 1v1 DM).
    * Persists immediately and triggers natural staggered resident replies (incl. live SSRF-safe URL reading).
@@ -1208,7 +1251,7 @@ export class ResidentEngine {
     if (!thread) return { ok: false, error: '会话不存在或无权访问' };
 
     this.markHumanActivity();
-    const targetAccountId = thread.kind === 'public_group' ? null : params.accountId;
+    const targetAccountIds = thread.kind === 'public_group' ? null : thread.playerMemberIds;
 
     const saved = this.db.savePhoneMessage({
       threadId: thread.id,
@@ -1217,9 +1260,9 @@ export class ResidentEngine {
       senderName: params.displayName,
       content: trimmed,
     });
-    this.hooks.onPhoneMessage?.(saved, targetAccountId);
+    this.hooks.onPhoneMessage?.(saved, targetAccountIds);
 
-    const repliesDone = this.dispatchPhoneReplies(thread, params.accountId, params.displayName, trimmed, targetAccountId);
+    const repliesDone = this.dispatchPhoneReplies(thread, params.accountId, params.displayName, trimmed);
     return { ok: true, message: saved, repliesDone };
   }
 
@@ -1228,15 +1271,22 @@ export class ResidentEngine {
     accountId: string,
     displayName: string,
     content: string,
-    targetAccountId: string | null,
   ): Promise<PhoneMessage[]> {
-    // Prevent overlapping reply bursts in the exact same thread
-    if (this.activePhoneThreads.has(thread.id)) return [];
+    // One reply burst per thread; a concurrent message is queued (explicit @resident wins) instead of dropped.
+    if (this.activePhoneThreads.has(thread.id)) {
+      const pending = this.pendingPhoneTriggers.get(thread.id);
+      const urgent = this.hasExplicitResidentMention(thread, content);
+      if (!pending || urgent) {
+        this.pendingPhoneTriggers.set(thread.id, { accountId, displayName, content });
+      }
+      return [];
+    }
     this.activePhoneThreads.add(thread.id);
 
     const emitted: PhoneMessage[] = [];
     try {
       const recentMsgs = this.db.getPhoneMessages(thread.id, 10);
+      const targetAccountIds = thread.kind === 'public_group' ? null : thread.playerMemberIds;
       const { responderIds } = this.selectPhoneResponders(thread, content, recentMsgs);
       if (responderIds.length === 0) return [];
 
@@ -1253,7 +1303,7 @@ export class ResidentEngine {
               residentName: firstRes.profile.nickname,
               typing: true,
             },
-            targetAccountId,
+            targetAccountIds,
           );
           firstRes.actionPose = 'phone';
           this.hooks.onResidentsDirty();
@@ -1263,7 +1313,8 @@ export class ResidentEngine {
 
       const memberNames = thread.memberIds
         .map((id) => this.residents.get(id)?.profile.nickname)
-        .filter((v): v is string => Boolean(v));
+        .filter((v): v is string => Boolean(v))
+        .concat((thread.playerMembers ?? []).map((p) => p.displayName));
 
       const rollingTurns: Array<{ speaker: string; text: string }> = recentMsgs
         .slice(-6)
@@ -1281,7 +1332,7 @@ export class ResidentEngine {
             residentName: r.profile.nickname,
             typing: true,
           },
-          targetAccountId,
+          targetAccountIds,
         );
         r.actionPose = 'phone';
         this.hooks.onResidentsDirty();
@@ -1358,7 +1409,7 @@ export class ResidentEngine {
           });
           emitted.push(replyMsg);
           rollingTurns.push({ speaker: r.profile.nickname, text: decision.speech });
-          this.hooks.onPhoneMessage?.(replyMsg, targetAccountId);
+          this.hooks.onPhoneMessage?.(replyMsg, targetAccountIds);
         } finally {
           r.actionPose = null;
           this.hooks.onPhoneTyping?.(
@@ -1368,7 +1419,7 @@ export class ResidentEngine {
               residentName: r.profile.nickname,
               typing: false,
             },
-            targetAccountId,
+            targetAccountIds,
           );
           this.hooks.onResidentsDirty();
         }
@@ -1377,7 +1428,25 @@ export class ResidentEngine {
       return emitted;
     } finally {
       this.activePhoneThreads.delete(thread.id);
+      const pending = this.pendingPhoneTriggers.get(thread.id);
+      if (pending) {
+        this.pendingPhoneTriggers.delete(thread.id);
+        void this.dispatchPhoneReplies(
+          thread,
+          pending.accountId,
+          pending.displayName,
+          pending.content,
+        );
+      }
     }
+  }
+
+  private hasExplicitResidentMention(thread: PhoneThread, content: string): boolean {
+    return thread.memberIds.some((id) => {
+      const profile = this.residents.get(id)?.profile;
+      if (!profile) return false;
+      return content.includes(`@${profile.nickname}`) || content.includes(`@${profile.name}`);
+    });
   }
 
   close(): void {

@@ -3,6 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { io as ioc, type Socket } from 'socket.io-client';
 import {
   MAX_CUSTOM_GROUPS_PER_ACCOUNT,
   PUBLIC_GROUP_ID,
@@ -87,6 +88,34 @@ async function registerUser(baseUrl: string, username: string, displayName: stri
   const body = (await res.json()) as { ok: boolean; token: string; account: { id: string; displayName: string } };
   expect(body.ok).toBe(true);
   return body;
+}
+
+function waitEvent<T>(socket: Socket, event: string, timeoutMs = 4000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timeout waiting for ${event}`)), timeoutMs);
+    socket.once(event, (payload: T) => {
+      clearTimeout(timer);
+      resolve(payload);
+    });
+  });
+}
+
+function waitEventWhere<T>(
+  socket: Socket,
+  event: string,
+  predicate: (payload: T) => boolean,
+  timeoutMs = 4000,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timeout waiting for ${event}`)), timeoutMs);
+    const handler = (payload: T) => {
+      if (!predicate(payload)) return;
+      clearTimeout(timer);
+      socket.off(event, handler);
+      resolve(payload);
+    };
+    socket.on(event, handler);
+  });
 }
 
 describe('Town Phone: URL safety, group caps, isolation, StreetFeed & live URL reading', () => {
@@ -322,5 +351,335 @@ describe('Town Phone: URL safety, group caps, isolation, StreetFeed & live URL r
     expect(lifeAfter.overrideLandmarkId).toBeNull();
     expect(lifeAfter.mood).toBe('happy');
     expect(srv.db.getRecentStreetFeed(10).some((f) => f.category === 'resolved')).toBe(true);
+  });
+
+  it('supports pure-human groups, player 1v1 DMs, joined_at history isolation and permissions', async () => {
+    const { srv, baseUrl } = await startTestServer();
+    const alice = await registerUser(baseUrl, 'alice_h', '阿丽');
+    const bob = await registerUser(baseUrl, 'bob_h', '阿博');
+
+    // Pure-human group: 0 NPCs allowed
+    const pureRes = await fetch(`${baseUrl}/api/phone/groups`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({ title: '真人小群', memberIds: [], playerMemberIds: [bob.account.id] }),
+    });
+    expect(pureRes.status).toBe(201);
+    const pure = (await pureRes.json()) as {
+      thread: { id: string; memberIds: string[]; playerMemberIds: string[] };
+    };
+    expect(pure.thread.memberIds).toEqual([]);
+    expect(pure.thread.playerMemberIds).toContain(bob.account.id);
+
+    // Pure-human group never triggers NPCs / LLM, even with a URL
+    const pureSend = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: pure.thread.id,
+      content: '看下这个 https://example.com/x',
+    });
+    expect(pureSend.ok).toBe(true);
+    expect(await pureSend.repliesDone!).toEqual([]);
+
+    // Player 1v1 DM: both directions hit the same normalized thread id
+    const a2b = srv.db.ensurePlayerDmThread(alice.account.id, bob.account.id);
+    const b2a = srv.db.ensurePlayerDmThread(bob.account.id, alice.account.id);
+    expect(a2b.id).toBe(b2a.id);
+    expect(a2b.title).toBe('阿博');
+    expect(b2a.title).toBe('阿丽');
+    expect(() => srv.db.ensurePlayerDmThread(alice.account.id, alice.account.id)).toThrow();
+
+    const dmSend = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: a2b.id,
+      content: '在不在',
+    });
+    expect(await dmSend.repliesDone!).toEqual([]);
+
+    // joined_at isolation: Bob only sees messages after being pulled in
+    const grp = srv.db.createCustomGroup(alice.account.id, '混合群', ['res_chen_hao']);
+    srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: grp.id,
+      content: '入群前的消息',
+    });
+    srv.db.updateCustomGroup(alice.account.id, grp.id, { playerMemberIds: [bob.account.id] });
+    srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: grp.id,
+      content: '入群后的消息',
+    });
+    const bobMsgs = srv.db.getPhoneMessagesForAccount(bob.account.id, grp.id, 100);
+    expect(bobMsgs.some((m) => m.content === '入群前的消息')).toBe(false);
+    expect(bobMsgs.some((m) => m.content === '入群后的消息')).toBe(true);
+
+    // Non-owner cannot patch/delete; owner cannot leave; member can leave
+    const bobPatch = await fetch(`${baseUrl}/api/phone/groups/${grp.id}`, {
+      method: 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${bob.token}`,
+      },
+      body: JSON.stringify({ title: '抢群' }),
+    });
+    expect(bobPatch.status).toBe(400);
+
+    const bobDelete = await fetch(`${baseUrl}/api/phone/groups/${grp.id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${bob.token}` },
+    });
+    expect(bobDelete.status).toBe(404);
+
+    const ownerLeave = await fetch(`${baseUrl}/api/phone/groups/${grp.id}/leave`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${alice.token}` },
+    });
+    expect(ownerLeave.status).toBe(400);
+
+    const bobLeave = await fetch(`${baseUrl}/api/phone/groups/${grp.id}/leave`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${bob.token}` },
+    });
+    expect(bobLeave.status).toBe(200);
+    expect(srv.db.getPhoneThreadForAccount(bob.account.id, grp.id)).toBeNull();
+    expect(
+      srv.db.getPhoneMessages(grp.id, 50).some((m) => m.content.includes('退出了群聊')),
+    ).toBe(true);
+
+    // Pulled-in groups do not consume Bob's own 3-group quota
+    for (let i = 1; i <= MAX_CUSTOM_GROUPS_PER_ACCOUNT; i++) {
+      expect(() =>
+        srv.db.createCustomGroup(bob.account.id, `阿博群${i}`, ['res_wang_laoban']),
+      ).not.toThrow();
+    }
+    expect(() => srv.db.createCustomGroup(bob.account.id, '第四个', ['res_wang_laoban'])).toThrow();
+  });
+
+  it('persists offline unread watermarks and exposes no online state or coordinates', async () => {
+    const { srv, baseUrl } = await startTestServer();
+    const alice = await registerUser(baseUrl, 'alice_u', '阿丽');
+    const bob = await registerUser(baseUrl, 'bob_u', '阿博');
+
+    const grp = srv.db.createCustomGroup(alice.account.id, '红点群', ['res_chen_hao'], [
+      bob.account.id,
+    ]);
+    const dm = srv.db.ensurePlayerDmThread(alice.account.id, bob.account.id);
+
+    srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: grp.id,
+      content: '群里的悄悄话',
+    });
+    srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: dm.id,
+      content: '私聊悄悄话',
+    });
+
+    const bobThreads = srv.db.listPhoneThreadsForAccount(bob.account.id);
+    const bobGrp = bobThreads.find((t) => t.id === grp.id)!;
+    const bobDm = bobThreads.find((t) => t.id === dm.id)!;
+    expect(bobGrp.unreadCount).toBeGreaterThanOrEqual(1);
+    expect(bobDm.unreadCount).toBe(1);
+    // Sender never sees their own message as unread
+    expect(srv.db.listPhoneThreadsForAccount(alice.account.id).find((t) => t.id === dm.id)!.unreadCount).toBe(0);
+
+    // Reporting read zeroes the badge; the watermark only moves forward
+    const readRes = await fetch(`${baseUrl}/api/phone/threads/${dm.id}/read`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${bob.token}`,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(readRes.status).toBe(200);
+    const afterRead = srv.db.listPhoneThreadsForAccount(bob.account.id).find((t) => t.id === dm.id)!;
+    expect(afterRead.unreadCount).toBe(0);
+    srv.db.markPhoneThreadRead(bob.account.id, dm.id, 0);
+    expect(
+      srv.db.listPhoneThreadsForAccount(bob.account.id).find((t) => t.id === dm.id)!.unreadCount,
+    ).toBe(0);
+
+    // Privacy boundary: contacts carry only id / displayName / outfitColor
+    const threadsRes = await fetch(`${baseUrl}/api/phone/threads`, {
+      headers: { authorization: `Bearer ${alice.token}` },
+});
+    const threadsBody = (await threadsRes.json()) as {
+      contacts: Array<Record<string, unknown>>;
+    };
+    expect(threadsBody.contacts.length).toBe(1);
+    expect(Object.keys(threadsBody.contacts[0]).sort()).toEqual([
+      'accountId',
+      'displayName',
+      'outfitColor',
+    ]);
+    const bobThreadJson = JSON.stringify(bobThreads);
+    expect(bobThreadJson).not.toContain('online');
+    expect(bobThreadJson).not.toContain('position');
+    expect(bobThreadJson).not.toContain('password');
+  });
+
+  it('keeps NPCs from butting in on @human messages and queues concurrent @resident messages', async () => {
+    let llmCalls = 0;
+    const { srv, baseUrl } = await startTestServer({
+      llmHandler: () => {
+        llmCalls += 1;
+        return JSON.stringify({
+          speech: '收到！',
+          privateNote: '',
+          memorySummary: '回了一句',
+          importance: 5,
+          affinityDelta: 1,
+          faceDelta: 0,
+        });
+      },
+    });
+    const alice = await registerUser(baseUrl, 'alice_r', '阿丽');
+    const bob = await registerUser(baseUrl, 'bob_r', '阿博');
+    const grp = srv.db.createCustomGroup(
+      alice.account.id,
+      '路由群',
+      ['res_chen_hao', 'res_wang_laoban'],
+      [bob.account.id],
+    );
+
+    // Explicit @human (even with a URL) -> NPCs stay silent
+    const humanSend = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: grp.id,
+      content: '@阿博 帮我看下 https://example.com/news',
+    });
+    expect(await humanSend.repliesDone!).toEqual([]);
+    expect(llmCalls).toBe(0);
+
+    // Explicit @resident -> guaranteed reply
+    const resSend = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: grp.id,
+      content: '@小陈 在不在',
+    });
+    const replies = await resSend.repliesDone!;
+    expect(replies).toHaveLength(1);
+    expect(replies[0].senderId).toBe('res_chen_hao');
+
+    // Concurrent @resident while a reply burst is in flight must not be dropped
+    const before = srv.db.getPhoneMessages(grp.id, 50).length;
+    const first = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: grp.id,
+      content: '@小陈 第一句',
+    });
+    const second = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: bob.account.id,
+      displayName: bob.account.displayName,
+      threadId: grp.id,
+      content: '@小陈 第二句',
+    });
+    expect(second.ok).toBe(true);
+    await first.repliesDone!;
+    await new Promise((r) => setTimeout(r, 50));
+    const after = srv.db.getPhoneMessages(grp.id, 50);
+    expect(after.length).toBeGreaterThan(before + 1);
+    expect(after.some((m) => m.content === '@小陈 第二句')).toBe(true);
+    expect(after.filter((m) => m.senderId === 'res_chen_hao').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('multicasts pull / kick / disband / private vents to the other online humans', async () => {
+    const { srv, baseUrl } = await startTestServer();
+    const alice = await registerUser(baseUrl, 'alice_s', '阿丽');
+    const bob = await registerUser(baseUrl, 'bob_s', '阿博');
+    const carol = await registerUser(baseUrl, 'carol_s', '阿嘉');
+
+    const sockA = ioc(baseUrl, { auth: { token: alice.token }, transports: ['websocket'] });
+    const sockB = ioc(baseUrl, { auth: { token: bob.token }, transports: ['websocket'] });
+    cleanups.push(async () => {
+      sockA.disconnect();
+      sockB.disconnect();
+    });
+    await Promise.all([waitEvent(sockA, 'world:init'), waitEvent(sockB, 'world:init')]);
+
+    // Alice creates a group and pulls Bob in -> Bob gets a viewer-aware upsert
+    const upsertB = waitEvent<{ id: string; title: string; playerMemberIds: string[] }>(
+      sockB,
+      'phone:thread:upsert',
+    );
+    const grp = srv.db.createCustomGroup(alice.account.id, '多播群', ['res_chen_hao'], [
+      bob.account.id,
+    ]);
+    srv.realtime.upsertThread(grp.id, grp.playerMemberIds);
+    const pushed = await upsertB;
+    expect(pushed.id).toBe(grp.id);
+    expect(pushed.playerMemberIds).toContain(bob.account.id);
+
+    // A private vent from a resident reaches Bob, not just the group owner
+    const ventB = waitEventWhere<{ threadId: string; senderId: string }>(
+      sockB,
+      'phone:message',
+      (m) => m.threadId === grp.id,
+    );
+    srv.realtime.residents.triggerLifeEvent('evt_chen_boss_scold');
+    const vent = await ventB;
+    expect(vent.threadId).toBe(grp.id);
+    expect(vent.senderId).toBe('res_chen_hao');
+
+    // Kicking Bob pushes phone:thread:removed with reason 'kicked'
+    const kickedB = waitEvent<{ threadId: string; reason: string }>(
+      sockB,
+      'phone:thread:removed',
+    );
+    srv.realtime.removeThread([bob.account.id], {
+      threadId: grp.id,
+      title: grp.title,
+      reason: 'kicked',
+    });
+    const kicked = await kickedB;
+    expect(kicked.reason).toBe('kicked');
+
+    // Disbanding notifies every non-owner member
+    const grp2 = srv.db.createCustomGroup(alice.account.id, '解散群', ['res_chen_hao'], [
+      bob.account.id,
+      carol.account.id,
+    ]);
+    const disbandB = waitEvent<{ threadId: string; reason: string }>(
+      sockB,
+      'phone:thread:removed',
+    );
+    srv.realtime.removeThread([bob.account.id, carol.account.id], {
+      threadId: grp2.id,
+      title: grp2.title,
+      reason: 'disbanded',
+    });
+    const disbanded = await disbandB;
+    expect(disbanded.threadId).toBe(grp2.id);
+    expect(disbanded.reason).toBe('disbanded');
+
+    // A player message in a group is multicast to the other member
+    const msgB = waitEventWhere<{ threadId: string; content: string; senderId: string }>(
+      sockB,
+      'phone:message',
+      (m) => m.threadId === grp3.id,
+    );
+    const grp3 = srv.db.createCustomGroup(alice.account.id, '多播群3', [], [bob.account.id]);
+    srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: grp3.id,
+      content: '只给群里的真人看',
+    });
+    const got = await msgB;
+    expect(got.threadId).toBe(grp3.id);
+    expect(got.senderId).toBe(alice.account.id);
   });
 });

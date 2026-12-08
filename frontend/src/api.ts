@@ -1,8 +1,10 @@
 import {
   TownMapSchema,
   type AccountProfile,
+  type CinemaMarqueeState,
   type OutfitColorId,
   type PhoneMessage,
+  type PhonePlayerContact,
   type PhoneThread,
   type StreetFeedItem,
   type TownMap,
@@ -267,6 +269,12 @@ export async function fetchTtsStatus(): Promise<{ ready: boolean }> {
   return (await res.json()) as { ready: boolean };
 }
 
+export async function fetchCinemaNowShowing(): Promise<CinemaMarqueeState> {
+  const res = await fetch('/api/cinema/now-showing');
+  if (!res.ok) return { movies: [], updatedAt: 0 };
+  return (await res.json()) as CinemaMarqueeState;
+}
+
 export async function synthesizeResidentSpeech(
   token: string,
   residentId: string,
@@ -288,20 +296,29 @@ export async function synthesizeResidentSpeech(
 
 export async function fetchPhoneThreads(
   token: string,
-): Promise<{ threads: PhoneThread[]; streetFeed: StreetFeedItem[] }> {
+): Promise<{
+  threads: PhoneThread[];
+  contacts: PhonePlayerContact[];
+  streetFeed: StreetFeedItem[];
+}> {
   const res = await fetch('/api/phone/threads', {
     headers: { authorization: `Bearer ${token}` },
   });
   const body = (await res.json()) as {
     ok: boolean;
     threads?: PhoneThread[];
+    contacts?: PhonePlayerContact[];
     streetFeed?: StreetFeedItem[];
     error?: string;
   };
   if (!res.ok || !body.ok) {
     throw new Error(body.error ?? '读取手机会话失败');
   }
-  return { threads: body.threads ?? [], streetFeed: body.streetFeed ?? [] };
+  return {
+    threads: body.threads ?? [],
+    contacts: body.contacts ?? [],
+    streetFeed: body.streetFeed ?? [],
+  };
 }
 
 export async function fetchPhoneMessages(
@@ -320,6 +337,25 @@ export async function fetchPhoneMessages(
     throw new Error(body.error ?? '读取聊天记录失败');
   }
   return body.messages ?? [];
+}
+
+export async function markPhoneThreadRead(
+  token: string,
+  threadId: string,
+  lastReadMessageId?: number,
+): Promise<void> {
+  const res = await fetch(`/api/phone/threads/${encodeURIComponent(threadId)}/read`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(lastReadMessageId ? { lastReadMessageId } : {}),
+  });
+  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!res.ok || !body.ok) {
+    throw new Error(body.error ?? '上报已读失败');
+  }
 }
 
 export async function openPhoneDm(
@@ -346,10 +382,35 @@ export async function openPhoneDm(
   return { thread: body.thread, messages: body.messages ?? [] };
 }
 
+export async function openPhonePlayerDm(
+  token: string,
+  playerAccountId: string,
+): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
+  const res = await fetch('/api/phone/dm', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ playerAccountId }),
+  });
+  const body = (await res.json()) as {
+    ok: boolean;
+    thread?: PhoneThread;
+    messages?: PhoneMessage[];
+    error?: string;
+  };
+  if (!res.ok || !body.ok || !body.thread) {
+    throw new Error(body.error ?? '发起私聊失败');
+  }
+  return { thread: body.thread, messages: body.messages ?? [] };
+}
+
 export async function createPhoneGroup(
   token: string,
   title: string,
   memberIds: string[],
+  playerMemberIds: string[],
 ): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
   const res = await fetch('/api/phone/groups', {
     method: 'POST',
@@ -357,7 +418,7 @@ export async function createPhoneGroup(
       'content-type': 'application/json',
       authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ title, memberIds }),
+    body: JSON.stringify({ title, memberIds, playerMemberIds }),
   });
   const body = (await res.json()) as {
     ok: boolean;
@@ -374,7 +435,7 @@ export async function createPhoneGroup(
 export async function updatePhoneGroup(
   token: string,
   threadId: string,
-  patch: { title?: string; memberIds?: string[] },
+  patch: { title?: string; memberIds?: string[]; playerMemberIds?: string[] },
 ): Promise<PhoneThread> {
   const res = await fetch(`/api/phone/groups/${encodeURIComponent(threadId)}`, {
     method: 'PATCH',
@@ -399,5 +460,16 @@ export async function deletePhoneGroup(token: string, threadId: string): Promise
   const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
   if (!res.ok || !body.ok) {
     throw new Error(body.error ?? '解散群聊失败');
+  }
+}
+
+export async function leavePhoneGroup(token: string, threadId: string): Promise<void> {
+  const res = await fetch(`/api/phone/groups/${encodeURIComponent(threadId)}/leave`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!res.ok || !body.ok) {
+    throw new Error(body.error ?? '退群失败');
   }
 }

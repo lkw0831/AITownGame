@@ -157,6 +157,20 @@ export interface TownClockState {
   isNightByClock: boolean;
 }
 
+export interface NowShowingMovie {
+  id: string;
+  title: string;
+  score: number | null;
+  cast: string;
+  showInfo: string;
+  posterPath: string;
+}
+
+export interface CinemaMarqueeState {
+  movies: NowShowingMovie[];
+  updatedAt: number;
+}
+
 export const IDLE_DORMANCY_MS = 5 * 60 * 1000;
 export const VIRTUAL_MINUTES_PER_REAL_MIN = 10;
 export const NIGHT_SPEED_MULTIPLIER = 4;

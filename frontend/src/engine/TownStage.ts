@@ -20,6 +20,7 @@ import {
   screenToIso,
   translateBuildingWithDependents,
   type InteractionSlot,
+  type NowShowingMovie,
   type PlayerSnapshot,
   type Point,
   type Portal,
@@ -423,6 +424,13 @@ export class TownStage {
   private rafId = 0;
   private lastTime = 0;
   private lastUiSync = 0;
+
+  private cinemaMovies: NowShowingMovie[] = [];
+  private cinemaPosterImages = new Map<string, HTMLImageElement>();
+  private cinemaCanvas: HTMLCanvasElement | null = null;
+  private cinemaTexture: THREE.CanvasTexture | null = null;
+  private cinemaSlideIndex = 0;
+  private cinemaLastRotateAt = 0;
   private lastNetSync = 0;
   private lastNetKey = '';
   private destroyed = false;
@@ -818,8 +826,229 @@ export class TownStage {
       }
     }
 
+    this.buildCinemaPosterStand();
     this.applyLighting();
     this.rebuildEditorOverlays();
+  }
+
+  private buildCinemaPosterStand(): void {
+    const mall = this.map.buildings.find((b) => b.id === 'bldg_mall_complex');
+    if (!mall) return;
+
+    if (!this.cinemaCanvas) {
+      this.cinemaCanvas = document.createElement('canvas');
+      this.cinemaCanvas.width = 328;
+      this.cinemaCanvas.height = 504;
+      this.cinemaTexture = new THREE.CanvasTexture(this.cinemaCanvas);
+      this.cinemaTexture.colorSpace = THREE.SRGBColorSpace;
+      this.cinemaTexture.minFilter = THREE.LinearFilter;
+      this.cinemaTexture.magFilter = THREE.LinearFilter;
+    }
+
+    const stand = new THREE.Group();
+    const standU = 33.2;
+    const standW = 20.85;
+    stand.position.set(standU, groundHeightAt(standU, standW, 1), standW);
+
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2430,
+      roughness: 0.45,
+      metalness: 0.35,
+    });
+    const crownMat = new THREE.MeshStandardMaterial({
+      color: 0x9f1239,
+      roughness: 0.35,
+      metalness: 0.2,
+    });
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.16, 0.56), frameMat);
+    base.position.y = 0.08;
+    base.castShadow = true;
+    base.receiveShadow = true;
+    stand.add(base);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.82, 2.76, 0.24), frameMat);
+    body.position.y = 1.54;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    stand.add(body);
+
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.14, 0.3), crownMat);
+    crown.position.y = 2.97;
+    crown.castShadow = true;
+    stand.add(crown);
+
+    const screenMat = new THREE.MeshBasicMaterial({ map: this.cinemaTexture });
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.66, 2.55), screenMat);
+    screen.position.set(0, 1.55, 0.128);
+    stand.add(screen);
+
+    const shadow = new THREE.Mesh(
+      new THREE.CircleGeometry(1.15, 20),
+      new THREE.MeshBasicMaterial({ map: this.softShadowTex, transparent: true, depthWrite: false }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.scale.set(1.25, 0.65, 1);
+    shadow.position.set(0.14, 0.03, 0.1);
+    stand.add(shadow);
+
+    this.entityGroup.add(stand);
+    this.redrawCinemaPosterCanvas();
+  }
+
+  private redrawCinemaPosterCanvas(): void {
+    const canvas = this.cinemaCanvas;
+    const tex = this.cinemaTexture;
+    if (!canvas || !tex) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, W, H);
+
+    // Top marquee header
+    const headerGrad = ctx.createLinearGradient(0, 0, W, 0);
+    headerGrad.addColorStop(0, '#881337');
+    headerGrad.addColorStop(1, '#be123c');
+    ctx.fillStyle = headerGrad;
+    ctx.fillRect(0, 0, W, 46);
+
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath();
+    ctx.arc(20, 23, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fff7ed';
+    ctx.font = 'bold 20px "Noto Sans SC", "PingFang SC", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('太平洋电影院 · 正在热映', 34, 24);
+
+    const movie = this.cinemaMovies[this.cinemaSlideIndex % Math.max(1, this.cinemaMovies.length)];
+    const posterY = 50;
+    const posterH = 356;
+
+    if (!movie) {
+      const bg = ctx.createLinearGradient(0, posterY, W, H);
+      bg.addColorStop(0, '#1e293b');
+      bg.addColorStop(1, '#0f172a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, posterY, W, H - posterY);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = 'bold 22px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('实时片单同步中…', W / 2, posterY + posterH / 2);
+      tex.needsUpdate = true;
+      return;
+    }
+
+    const img = movie.posterPath ? this.cinemaPosterImages.get(movie.id) : undefined;
+    if (img && img.complete && img.naturalWidth > 0) {
+      // Aspect-fill cover crop into poster viewport
+      const imgAspect = img.naturalWidth / img.naturalHeight;
+      const boxAspect = W / posterH;
+      let sx = 0;
+      let sy = 0;
+      let sw = img.naturalWidth;
+      let sh = img.naturalHeight;
+      if (imgAspect > boxAspect) {
+        sw = img.naturalHeight * boxAspect;
+        sx = (img.naturalWidth - sw) / 2;
+      } else {
+        sh = img.naturalWidth / boxAspect;
+        sy = (img.naturalHeight - sh) / 2;
+      }
+      ctx.drawImage(img, sx, sy, sw, sh, 0, posterY, W, posterH);
+    } else {
+      const cardGrad = ctx.createLinearGradient(0, posterY, W, posterY + posterH);
+      cardGrad.addColorStop(0, '#312e81');
+      cardGrad.addColorStop(0.55, '#1e1b4b');
+      cardGrad.addColorStop(1, '#4c0519');
+      ctx.fillStyle = cardGrad;
+      ctx.fillRect(0, posterY, W, posterH);
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.16)';
+      ctx.fillRect(18, posterY + 22, W - 36, 4);
+      ctx.fillRect(18, posterY + posterH - 26, W - 36, 4);
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = 'bold 34px "Noto Sans SC", "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(movie.title.slice(0, 8), W / 2, posterY + posterH / 2 - 12);
+      ctx.fillStyle = '#fda4af';
+      ctx.font = '16px "Noto Sans SC", sans-serif';
+      ctx.fillText('NOW SHOWING', W / 2, posterY + posterH / 2 + 32);
+    }
+
+    // Bottom info panel
+    const footerY = posterY + posterH;
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(0, footerY, W, H - footerY);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 23px "Noto Sans SC", "PingFang SC", sans-serif';
+    const titleText = movie.title.length > 10 ? `${movie.title.slice(0, 10)}…` : movie.title;
+    ctx.fillText(titleText, 14, footerY + 28);
+
+    if (movie.score !== null) {
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(W - 76, footerY + 14, 62, 26);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${movie.score.toFixed(1)}分`, W - 45, footerY + 27);
+    }
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '14px "Noto Sans SC", sans-serif';
+    const sub = (movie.cast || movie.showInfo || '今日热映').slice(0, 20);
+    ctx.fillText(sub, 14, footerY + 58);
+
+    // Carousel indicator dots
+    const total = this.cinemaMovies.length;
+    if (total > 1) {
+      const dotGap = 16;
+      const startX = W / 2 - ((total - 1) * dotGap) / 2;
+      for (let i = 0; i < total; i++) {
+        ctx.fillStyle = i === this.cinemaSlideIndex ? '#fbbf24' : '#475569';
+        ctx.beginPath();
+        ctx.arc(startX + i * dotGap, H - 14, i === this.cinemaSlideIndex ? 4.5 : 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    tex.needsUpdate = true;
+  }
+
+  setCinemaMovies(movies: NowShowingMovie[]): void {
+    const same =
+      movies.length === this.cinemaMovies.length &&
+      movies.every(
+        (m, i) =>
+          m.id === this.cinemaMovies[i]?.id &&
+          m.title === this.cinemaMovies[i]?.title &&
+          m.posterPath === this.cinemaMovies[i]?.posterPath,
+      );
+    if (same) return;
+
+    this.cinemaMovies = movies.slice(0, 3);
+    this.cinemaSlideIndex = 0;
+    this.cinemaLastRotateAt = performance.now();
+
+    for (const m of this.cinemaMovies) {
+      if (!m.posterPath || this.cinemaPosterImages.has(m.id)) continue;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (!this.destroyed) this.redrawCinemaPosterCanvas();
+      };
+      img.src = m.posterPath;
+      this.cinemaPosterImages.set(m.id, img);
+    }
+    this.redrawCinemaPosterCanvas();
   }
 
   private rebuildEditorOverlays(): void {
@@ -1178,6 +1407,13 @@ export class TownStage {
     this.updateRemoteAvatars(dt);
     this.updateCutawayAndInteractions(dt);
     this.updateCameraProjection();
+
+    // Rotate cinema entrance poster marquee every 7s when 2+ live movies are loaded
+    if (this.cinemaMovies.length > 1 && now - this.cinemaLastRotateAt >= 7000) {
+      this.cinemaLastRotateAt = now;
+      this.cinemaSlideIndex = (this.cinemaSlideIndex + 1) % this.cinemaMovies.length;
+      this.redrawCinemaPosterCanvas();
+    }
 
     // Update subtle 2-zone ambient audio bound to protagonist ears
     const isoSelf = screenToIso(this.avatarX, this.avatarY);
@@ -2062,6 +2298,7 @@ export class TownStage {
     this.resizeObserver.disconnect();
     this.audio.dispose();
     this.avatar.dispose();
+    this.cinemaTexture?.dispose();
     for (const vis of this.remoteAvatars.values()) vis.avatar.dispose();
     for (const vis of this.residentAvatars.values()) vis.avatar.dispose();
     const el = this.renderer.domElement;

@@ -7,8 +7,10 @@ import {
   MAX_MOVE_SPEED_PX_S,
   deriveInteractionSlots,
   resolveCircleMovement,
+  type CinemaMarqueeState,
   type InteractionSlot,
   type OutfitColorId,
+  type PhoneMessage,
   type PlayerSnapshot,
   type TownMap,
 } from '@aitown/shared';
@@ -23,6 +25,19 @@ interface OnlinePlayer extends PlayerSnapshot {
   lastMoveAt: number;
 }
 
+export interface PhoneThreadRemovedPayload {
+  threadId: string;
+  title: string;
+  reason: 'kicked' | 'disbanded' | 'left';
+}
+
+/** REST layer -> realtime fan-out for phone threads (kept behind an interface to avoid a cycle). */
+export interface PhoneNotifier {
+  upsertThread(threadId: string, accountIds: string[]): void;
+  removeThread(accountIds: string[], payload: PhoneThreadRemovedPayload): void;
+  message(msg: PhoneMessage, targetAccountIds: string[] | null): void;
+}
+
 export class TownRealtime {
   readonly io: SocketIOServer;
   readonly residents: ResidentEngine;
@@ -31,8 +46,37 @@ export class TownRealtime {
   private slots = new Map<string, InteractionSlot>();
   private slotOccupants = new Map<string, string>(); // slotId -> accountId | residentId
   private players = new Map<string, OnlinePlayer>(); // accountId -> OnlinePlayer
+  private getCinemaMarquee?: () => CinemaMarqueeState;
   private dirty = false;
   private tickTimer: ReturnType<typeof setInterval>;
+
+  /** Viewer-aware thread push: each recipient gets their own title / unread count. */
+  upsertThread(threadId: string, accountIds: string[]): void {
+    for (const accountId of accountIds) {
+      const target = this.players.get(accountId);
+      if (!target) continue;
+      const thread = this.db.getPhoneThreadForAccount(accountId, threadId);
+      if (thread) this.io.to(target.socketId).emit('phone:thread:upsert', thread);
+    }
+  }
+
+  removeThread(accountIds: string[], payload: PhoneThreadRemovedPayload): void {
+    for (const accountId of accountIds) {
+      const target = this.players.get(accountId);
+      if (target) this.io.to(target.socketId).emit('phone:thread:removed', payload);
+    }
+  }
+
+  message(msg: PhoneMessage, targetAccountIds: string[] | null): void {
+    if (targetAccountIds === null) {
+      this.io.emit('phone:message', msg);
+      return;
+    }
+    for (const accountId of targetAccountIds) {
+      const target = this.players.get(accountId);
+      if (target) this.io.to(target.socketId).emit('phone:message', msg);
+    }
+  }
 
   constructor(
     httpServer: HttpServer,
@@ -45,10 +89,12 @@ export class TownRealtime {
       urlReader?: UrlReaderFn;
       phoneTypingDelayMs?: number;
       disableResidentTimers?: boolean;
+      getCinemaMarquee?: () => CinemaMarqueeState;
     },
   ) {
     this.db = db;
     this.map = initialMap;
+    this.getCinemaMarquee = options.getCinemaMarquee;
     this.rebuildSlots(initialMap);
 
     this.io = new SocketIOServer(httpServer, {
@@ -136,24 +182,24 @@ export class TownRealtime {
             }
           }
         },
-        onPhoneMessage: (msg, targetAccountId) => {
-          if (targetAccountId === null) {
+        onPhoneMessage: (msg, targetAccountIds) => {
+          if (targetAccountIds === null) {
             this.io.emit('phone:message', msg);
             return;
           }
-          const target = this.players.get(targetAccountId);
-          if (target) {
-            this.io.to(target.socketId).emit('phone:message', msg);
+          for (const accountId of targetAccountIds) {
+            const target = this.players.get(accountId);
+            if (target) this.io.to(target.socketId).emit('phone:message', msg);
           }
         },
-        onPhoneTyping: (evt, targetAccountId) => {
-          if (targetAccountId === null) {
+        onPhoneTyping: (evt, targetAccountIds) => {
+          if (targetAccountIds === null) {
             this.io.emit('phone:typing', evt);
             return;
           }
-          const target = this.players.get(targetAccountId);
-          if (target) {
-            this.io.to(target.socketId).emit('phone:typing', evt);
+          for (const accountId of targetAccountIds) {
+            const target = this.players.get(accountId);
+            if (target) this.io.to(target.socketId).emit('phone:typing', evt);
           }
         },
         onStreetFeed: (item) => {
@@ -197,6 +243,10 @@ export class TownRealtime {
         occupiedSlots: Object.fromEntries(this.slotOccupants),
       });
     }, 66);
+  }
+
+  broadcastCinemaMarquee(state: CinemaMarqueeState): void {
+    this.io.emit('cinema:marquee', state);
   }
 
   reloadMap(nextMap: TownMap): void {
@@ -306,7 +356,9 @@ export class TownRealtime {
       clock: this.residents.getClockState(),
       occupiedSlots: Object.fromEntries(this.slotOccupants),
       phoneThreads: this.db.listPhoneThreadsForAccount(accountId),
+      phoneContacts: this.db.listRegisteredPhoneContacts(accountId),
       streetFeed: this.db.getRecentStreetFeed(20),
+      cinema: this.getCinemaMarquee?.() ?? { movies: [], updatedAt: 0 },
     });
 
     socket.broadcast.emit('player:joined', {
@@ -630,6 +682,22 @@ export class TownRealtime {
           content,
         });
         ack?.({ ok: res.ok, error: res.error });
+      },
+    );
+
+    socket.on(
+      'phone:read',
+      (payload: { threadId?: unknown; lastReadMessageId?: unknown }) => {
+        const cur = this.players.get(accountId);
+        if (!cur || cur.socketId !== socket.id) return;
+        const threadId = typeof payload?.threadId === 'string' ? payload.threadId : '';
+        if (!threadId || !this.db.getPhoneThreadForAccount(accountId, threadId)) return;
+        const upTo = Number(payload?.lastReadMessageId);
+        this.db.markPhoneThreadRead(
+          accountId,
+          threadId,
+          Number.isFinite(upTo) && upTo > 0 ? Math.floor(upTo) : undefined,
+        );
       },
     );
 

@@ -3,6 +3,7 @@ import {
   MOOD_LABELS,
   speaksSichuanDialect,
   type MoodKind,
+  type NowShowingMovie,
   type ResidentProfile,
 } from '@aitown/shared';
 import type { MemoryEntry, ResidentLifeState, SocialRelationship } from './residentMemory.js';
@@ -127,6 +128,7 @@ export class ResidentLlmClient {
   private activeCount = 0;
   private queue: Array<QueuedTask<unknown>> = [];
   private strictNoExtraKeys = new Set<string>();
+  private getCinemaMovies?: () => NowShowingMovie[];
 
   constructor(config?: LlmConfig) {
     this.baseUrl = (config?.baseUrl ?? process.env.LLM_BASE_URL ?? '').replace(/\/+$/, '');
@@ -149,6 +151,19 @@ export class ResidentLlmClient {
     this.apiKey = next.apiKey.trim();
     this.model = next.model.trim();
     this.strictNoExtraKeys.clear();
+  }
+
+  setCinemaMoviesProvider(provider: () => NowShowingMovie[]): void {
+    this.getCinemaMovies = provider;
+  }
+
+  private formatCinemaBlock(): string {
+    const movies = this.getCinemaMovies?.() ?? [];
+    if (movies.length === 0) return '';
+    const list = movies
+      .map((m) => `《${m.title}》${m.score ? `（${m.score}分）` : ''}`)
+      .join('、');
+    return `【太平洋电影院门口大屏当前正在热映】：${list}`;
   }
 
   /**
@@ -430,6 +445,7 @@ export class ResidentLlmClient {
 
     const userPrompt = [
       `现实日期：${todayStr} | 小镇时间：${params.clockText} | 你正在：${params.areaName}（${params.activityLabel}）`,
+      this.formatCinemaBlock(),
       lifeBlock,
       phoneBlock,
       `对话对象：${params.speakerName}（与你关系：亲密度 ${params.relationship.affinity}/100，面子值 ${params.relationship.face}/100，人情账：${favorsText}）`,
@@ -631,11 +647,14 @@ export class ResidentLlmClient {
     const isDialect = speaksSichuanDialect(params.resident);
     const userPrompt = [
       `当前时间：${params.clockText} | 你目前在：${params.currentArea}`,
+      this.formatCinemaBlock(),
       `近期记忆：\n${memText}`,
       `街区可去地点：${params.availablePlaces.join('、')}`,
       `决定接下来半小时你想留在原地还是去哪个地点干嘛（只能从上面地点选，不许编造地名）。`,
       `返回 JSON：{"goToPlace":"地点名或空字符串表示留原地","activityLabel":"简短状态(6~10字)","mutter":"${isDialect ? '偶尔自言自语一句四川话或空字符串' : '偶尔自言自语一句生活化普通话或空字符串'}"}`,
-    ].join('\n\n');
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
     const json = await this.chatJson(
       this.buildSystemPrompt(params.resident, params.retentionDays),

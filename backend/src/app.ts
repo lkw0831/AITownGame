@@ -7,10 +7,11 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import multer from 'multer';
 import { ZodError } from 'zod';
 import { DEFAULT_RESIDENTS, type TownMap } from '@aitown/shared';
+import { CinemaNowShowingService } from './cinemaBoard.js';
 import { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
 import { loadOrSeedMap, saveMapAtomically } from './mapStore.js';
-import { TownRealtime } from './realtime.js';
+import { TownRealtime, type PhoneNotifier } from './realtime.js';
 import { createWriteGuard, detectImageFormat } from './security.js';
 import { DEFAULT_TTS_CONFIG, ResidentTtsClient } from './ttsClient.js';
 import type { UrlReaderFn } from './urlReader.js';
@@ -41,6 +42,9 @@ export interface AppOptions {
     }) => Promise<{ ok: boolean; latencyMs: number; preview?: string; error?: string }>;
   } | null;
   ttsClient?: ResidentTtsClient;
+  cinemaBoard?: CinemaNowShowingService;
+  /** Optional realtime fan-out for phone threads; absent in plain REST-only tests. */
+  phoneNotifier?: PhoneNotifier;
 }
 
 function maskApiKey(key: string): string {
@@ -203,6 +207,7 @@ export function createApp(options: AppOptions) {
     res.json({
       ok: true,
       threads: db.listPhoneThreadsForAccount(accId),
+      contacts: db.listRegisteredPhoneContacts(accId),
       streetFeed: db.getRecentStreetFeed(20),
     });
   });
@@ -218,17 +223,50 @@ export function createApp(options: AppOptions) {
     res.json({
       ok: true,
       thread,
-      messages: db.getPhoneMessages(thread.id, 100),
+      messages: db.getPhoneMessagesForAccount(accId, thread.id, 100),
     });
+  });
+
+  app.post('/api/phone/threads/:id/read', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    const threadId = String(req.params.id ?? '');
+    if (!db.getPhoneThreadForAccount(accId, threadId)) {
+      res.status(404).json({ ok: false, error: '会话不存在或无权访问' });
+      return;
+    }
+    const body = (req.body ?? {}) as { lastReadMessageId?: unknown };
+    const upTo = Number(body.lastReadMessageId);
+    const lastReadMessageId = db.markPhoneThreadRead(
+      accId,
+      threadId,
+      Number.isFinite(upTo) && upTo > 0 ? Math.floor(upTo) : undefined,
+    );
+    res.json({ ok: true, threadId, lastReadMessageId });
   });
 
   app.post('/api/phone/dm', (req, res) => {
     const accId = requireAuthAccountId(req, res);
     if (!accId) return;
     try {
-      const residentId = String((req.body as { residentId?: unknown })?.residentId ?? '');
+      const body = (req.body ?? {}) as { residentId?: unknown; playerAccountId?: unknown };
+      if (typeof body.playerAccountId === 'string' && body.playerAccountId) {
+        const thread = db.ensurePlayerDmThread(accId, body.playerAccountId);
+        options.phoneNotifier?.upsertThread(thread.id, thread.playerMemberIds);
+        res.json({
+          ok: true,
+          thread,
+          messages: db.getPhoneMessagesForAccount(accId, thread.id, 100),
+        });
+        return;
+      }
+      const residentId = String(body.residentId ?? '');
       const thread = db.ensureDmThread(accId, residentId);
-      res.json({ ok: true, thread, messages: db.getPhoneMessages(thread.id, 100) });
+      res.json({
+        ok: true,
+        thread,
+        messages: db.getPhoneMessagesForAccount(accId, thread.id, 100),
+      });
     } catch (err) {
       res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '创建私聊失败' });
     }
@@ -238,12 +276,29 @@ export function createApp(options: AppOptions) {
     const accId = requireAuthAccountId(req, res);
     if (!accId) return;
     try {
-      const body = (req.body ?? {}) as { title?: unknown; memberIds?: unknown };
+      const body = (req.body ?? {}) as {
+        title?: unknown;
+        memberIds?: unknown;
+        playerMemberIds?: unknown;
+      };
       const memberIds = Array.isArray(body.memberIds)
         ? body.memberIds.filter((v): v is string => typeof v === 'string')
         : [];
-      const thread = db.createCustomGroup(accId, String(body.title ?? ''), memberIds);
-      res.status(201).json({ ok: true, thread, messages: db.getPhoneMessages(thread.id, 50) });
+      const playerMemberIds = Array.isArray(body.playerMemberIds)
+        ? body.playerMemberIds.filter((v): v is string => typeof v === 'string')
+        : [];
+      const thread = db.createCustomGroup(
+        accId,
+        String(body.title ?? ''),
+        memberIds,
+        playerMemberIds,
+      );
+      options.phoneNotifier?.upsertThread(thread.id, thread.playerMemberIds);
+      res.status(201).json({
+        ok: true,
+        thread,
+        messages: db.getPhoneMessagesForAccount(accId, thread.id, 50),
+      });
     } catch (err) {
       res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '建群失败' });
     }
@@ -253,27 +308,84 @@ export function createApp(options: AppOptions) {
     const accId = requireAuthAccountId(req, res);
     if (!accId) return;
     try {
-      const body = (req.body ?? {}) as { title?: unknown; memberIds?: unknown };
-      const patch: { title?: string; memberIds?: string[] } = {};
+      const body = (req.body ?? {}) as {
+        title?: unknown;
+        memberIds?: unknown;
+        playerMemberIds?: unknown;
+      };
+      const patch: { title?: string; memberIds?: string[]; playerMemberIds?: string[] } = {};
       if (typeof body.title === 'string') patch.title = body.title;
       if (Array.isArray(body.memberIds)) {
         patch.memberIds = body.memberIds.filter((v): v is string => typeof v === 'string');
       }
-      const thread = db.updateCustomGroup(accId, String(req.params.id ?? ''), patch);
+      if (Array.isArray(body.playerMemberIds)) {
+        patch.playerMemberIds = body.playerMemberIds.filter(
+          (v): v is string => typeof v === 'string',
+        );
+      }
+      const threadId = String(req.params.id ?? '');
+      const before = db.getPhoneThreadForAccount(accId, threadId);
+      const { thread, addedPlayerIds, removedPlayerIds } = db.updateCustomGroup(
+        accId,
+        threadId,
+        patch,
+      );
+      options.phoneNotifier?.upsertThread(thread.id, [
+        ...thread.playerMemberIds,
+        ...addedPlayerIds,
+      ]);
+      if (before) {
+        options.phoneNotifier?.removeThread(removedPlayerIds, {
+          threadId: thread.id,
+          title: before.title,
+          reason: 'kicked',
+        });
+      }
       res.json({ ok: true, thread });
     } catch (err) {
       res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '更新群聊失败' });
     }
   });
 
+  app.post('/api/phone/groups/:id/leave', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    try {
+      const threadId = String(req.params.id ?? '');
+      const before = db.getPhoneThreadForAccount(accId, threadId);
+      if (!before) {
+        res.status(404).json({ ok: false, error: '群聊不存在或无权访问' });
+        return;
+      }
+      const sysMsg = db.leaveCustomGroup(accId, threadId);
+      options.phoneNotifier?.removeThread([accId], {
+        threadId,
+        title: before.title,
+        reason: 'left',
+      });
+      options.phoneNotifier?.message(sysMsg, before.playerMemberIds);
+      options.phoneNotifier?.upsertThread(threadId, before.playerMemberIds.filter((id) => id !== accId));
+      res.json({ ok: true, threadId });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '退群失败' });
+    }
+  });
+
   app.delete('/api/phone/groups/:id', (req, res) => {
     const accId = requireAuthAccountId(req, res);
     if (!accId) return;
-    const deleted = db.deleteCustomGroup(accId, String(req.params.id ?? ''));
-    if (!deleted) {
+    const threadId = String(req.params.id ?? '');
+    const before = db.getPhoneThreadForAccount(accId, threadId);
+    const playerIds = db.deleteCustomGroup(accId, threadId);
+    if (!playerIds) {
       res.status(404).json({ ok: false, error: '群聊不存在或不可解散' });
       return;
     }
+    options.phoneNotifier?.removeThread(playerIds, {
+      threadId,
+      title: before?.title ?? '群聊',
+      reason: 'disbanded',
+    });
     res.json({ ok: true });
   });
 
@@ -471,6 +583,31 @@ export function createApp(options: AppOptions) {
     res.json({ ready: tts.ready });
   });
 
+  // Public real-time Chengdu now-showing movies & SSRF-safe poster proxy for cinema entrance marquee
+  app.get('/api/cinema/now-showing', async (_req, res) => {
+    if (!options.cinemaBoard) {
+      res.json({ movies: [], updatedAt: 0 });
+      return;
+    }
+    res.json(await options.cinemaBoard.ensureFresh());
+  });
+
+  app.get('/api/cinema/poster/:movieId', async (req, res) => {
+    if (!options.cinemaBoard) {
+      res.status(404).end();
+      return;
+    }
+    const movieId = String(req.params.movieId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const img = movieId ? await options.cinemaBoard.getPosterImage(movieId) : null;
+    if (!img) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('content-type', img.contentType);
+    res.setHeader('cache-control', 'public, max-age=1800');
+    res.send(img.buf);
+  });
+
   // Authenticated player endpoint to synthesize a resident's spoken line (cached & voice-mapped)
   app.post('/api/tts/speak', async (req, res) => {
     const token = extractBearerToken(req);
@@ -598,9 +735,19 @@ export async function createTownServer(options: AppOptions): Promise<{
     : undefined);
 
   let realtimeRef: TownRealtime | null = null;
+  const cinemaBoard =
+    options.cinemaBoard ??
+    new CinemaNowShowingService({
+      webSearch: options.webSearch,
+      disableTimers: options.disableResidentTimers,
+      onUpdate: (state) => realtimeRef?.broadcastCinemaMarquee(state),
+    });
+
   const app = createApp({
     ...options,
     db,
+    cinemaBoard,
+    phoneNotifier: realtimeRef ?? undefined,
     onMapSaved: (saved) => {
       realtimeRef?.reloadMap(saved);
       options.onMapSaved?.(saved);
@@ -617,7 +764,9 @@ export async function createTownServer(options: AppOptions): Promise<{
     urlReader: options.urlReader,
     phoneTypingDelayMs: options.phoneTypingDelayMs,
     disableResidentTimers: options.disableResidentTimers,
+    getCinemaMarquee: () => cinemaBoard.getState(),
   });
+  realtime.residents.getLlmClient().setCinemaMoviesProvider(() => cinemaBoard.getState().movies);
   realtimeRef = realtime;
 
   return {
@@ -625,6 +774,7 @@ export async function createTownServer(options: AppOptions): Promise<{
     db,
     realtime,
     close: async () => {
+      cinemaBoard.close();
       realtime.close();
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
       db.close();
