@@ -361,6 +361,7 @@ export function App() {
         occupiedSlots: Record<string, string>;
       }) => {
         setMessages([]);
+        setSendingTalk(false);
         setRemotePlayers(data.players);
         if (data.clock) setClock(data.clock);
         if (data.familiarity) setFamiliarity(data.familiarity);
@@ -436,6 +437,10 @@ export function App() {
           msg.channel === 'whisper',
         );
       }
+    });
+
+    sock.on('disconnect', () => {
+      setSendingTalk(false);
     });
 
     sock.on('session:kicked', (data: { reason?: string }) => {
@@ -609,11 +614,18 @@ export function App() {
     if (chatTarget.kind === 'resident') {
       const residentId = chatTarget.id;
       setSendingTalk(true);
-      sock.emit(
+      sock.timeout(25_000).emit(
         'resident:talk',
         { residentId, content },
-        (res: { ok: boolean; error?: string; speech?: string; familiarity?: FamiliarityLabel }) => {
+        (
+          err: Error | null,
+          res?: { ok: boolean; error?: string; speech?: string; familiarity?: FamiliarityLabel },
+        ) => {
           setSendingTalk(false);
+          if (err || !res) {
+            showToast('街坊回复超时或连接波动，请重发一次');
+            return;
+          }
           if (!res.ok) {
             showToast(res.error ?? '暂时没搭上话');
             return;

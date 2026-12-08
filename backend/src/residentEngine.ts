@@ -565,67 +565,64 @@ export class ResidentEngine {
     const history: Array<{ speaker: string; text: string }> = [];
     const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
 
-    // Turn 1: A opens casually to B
-    a.thinking = true;
-    this.hooks.onResidentsDirty();
-    const openDecision = await this.llm.generateDialogue({
-      resident: a.profile,
-      retentionDays: a.memory.retentionDays,
-      speakerName: b.profile.nickname,
-      speakerIsHuman: false,
-      utterance: `（你们正好在${a.areaName}碰面，主动和${b.profile.nickname}打声招呼聊两句）`,
-      clockText,
-      areaName: a.areaName,
-      activityLabel: a.activityLabel,
-      relationship: a.memory.getRelationship(b.profile.id, b.profile.nickname),
-      memories: a.memory.retrieve(b.profile.nickname, b.profile.id, 4),
-      askedBeyondRetention: false,
-      recentTurns: [],
-    });
-    a.thinking = false;
-    a.lastSpokeAt = Date.now();
-    history.push({ speaker: a.profile.nickname, text: openDecision.speech });
-    this.hooks.onResidentsDirty();
+    // Background NPC-to-NPC exchange never sets r.thinking so it never leaks a fake
+    // "正在想怎么回你…" state to players or blocks direct human talk.
+    try {
+      // Turn 1: A opens casually to B
+      const openDecision = await this.llm.generateDialogue({
+        resident: a.profile,
+        retentionDays: a.memory.retentionDays,
+        speakerName: b.profile.nickname,
+        speakerIsHuman: false,
+        utterance: `（你们正好在${a.areaName}碰面，主动和${b.profile.nickname}打声招呼聊两句）`,
+        clockText,
+        areaName: a.areaName,
+        activityLabel: a.activityLabel,
+        relationship: a.memory.getRelationship(b.profile.id, b.profile.nickname),
+        memories: a.memory.retrieve(b.profile.nickname, b.profile.id, 4),
+        askedBeyondRetention: false,
+        recentTurns: [],
+      });
+      a.lastSpokeAt = Date.now();
+      history.push({ speaker: a.profile.nickname, text: openDecision.speech });
 
-    // Turn 2: B replies to A
-    b.thinking = true;
-    this.hooks.onResidentsDirty();
-    const replyDecision = await this.llm.generateDialogue({
-      resident: b.profile,
-      retentionDays: b.memory.retentionDays,
-      speakerName: a.profile.nickname,
-      speakerIsHuman: false,
-      utterance: openDecision.speech,
-      clockText,
-      areaName: b.areaName,
-      activityLabel: b.activityLabel,
-      relationship: b.memory.getRelationship(a.profile.id, a.profile.nickname),
-      memories: b.memory.retrieve(openDecision.speech, a.profile.id, 4),
-      askedBeyondRetention: false,
-      recentTurns: history,
-    });
-    b.thinking = false;
-    b.lastSpokeAt = Date.now();
+      // Turn 2: B replies to A
+      const replyDecision = await this.llm.generateDialogue({
+        resident: b.profile,
+        retentionDays: b.memory.retentionDays,
+        speakerName: a.profile.nickname,
+        speakerIsHuman: false,
+        utterance: openDecision.speech,
+        clockText,
+        areaName: b.areaName,
+        activityLabel: b.activityLabel,
+        relationship: b.memory.getRelationship(a.profile.id, a.profile.nickname),
+        memories: b.memory.retrieve(openDecision.speech, a.profile.id, 4),
+        askedBeyondRetention: false,
+        recentTurns: history,
+      });
+      b.lastSpokeAt = Date.now();
 
-    // Persist full NPC-to-NPC exchange in backend memories so players only learn about it if they ask
-    const aSummary =
-      openDecision.memorySummary ??
-      `在${a.areaName}遇到${b.profile.nickname}聊了几句：我说“${openDecision.speech.slice(0, 50)}”，${b.profile.nickname}回“${replyDecision.speech.slice(0, 50)}”`;
-    const bSummary =
-      replyDecision.memorySummary ??
-      `在${b.areaName}遇到${a.profile.nickname}聊了几句：${a.profile.nickname}说“${openDecision.speech.slice(0, 50)}”，我回“${replyDecision.speech.slice(0, 50)}”`;
-    this.recordOutcome(a, b.profile.id, b.profile.nickname, {
-      ...openDecision,
-      memorySummary: aSummary,
-    });
-    this.recordOutcome(b, a.profile.id, a.profile.nickname, {
-      ...replyDecision,
-      memorySummary: bSummary,
-    });
-
-    a.talkingUntil = Date.now() + 8_000;
-    b.talkingUntil = Date.now() + 8_000;
-    this.hooks.onResidentsDirty();
+      // Persist full NPC-to-NPC exchange in backend memories so players only learn about it if they ask
+      const aSummary =
+        openDecision.memorySummary ??
+        `在${a.areaName}遇到${b.profile.nickname}聊了几句：我说“${openDecision.speech.slice(0, 50)}”，${b.profile.nickname}回“${replyDecision.speech.slice(0, 50)}”`;
+      const bSummary =
+        replyDecision.memorySummary ??
+        `在${b.areaName}遇到${a.profile.nickname}聊了几句：${a.profile.nickname}说“${openDecision.speech.slice(0, 50)}”，我回“${replyDecision.speech.slice(0, 50)}”`;
+      this.recordOutcome(a, b.profile.id, b.profile.nickname, {
+        ...openDecision,
+        memorySummary: aSummary,
+      });
+      this.recordOutcome(b, a.profile.id, a.profile.nickname, {
+        ...replyDecision,
+        memorySummary: bSummary,
+      });
+    } finally {
+      a.talkingUntil = Date.now() + 8_000;
+      b.talkingUntil = Date.now() + 8_000;
+      this.hooks.onResidentsDirty();
+    }
   }
 
   private recordOutcome(
@@ -706,71 +703,76 @@ export class ResidentEngine {
     r.talkingUntil = Date.now() + 45_000;
     this.hooks.onResidentsDirty();
 
-    const now = Date.now();
-    const memories = r.memory.retrieve(params.utterance, params.accountId, 6, now);
-    const askedBeyondRetention = mentionsBeyondRetention(params.utterance, r.memory.retentionDays);
-    const rel = r.memory.getRelationship(params.accountId, params.displayName);
-    const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
+    let finalDecision;
+    try {
+      const now = Date.now();
+      const memories = r.memory.retrieve(params.utterance, params.accountId, 6, now);
+      const askedBeyondRetention = mentionsBeyondRetention(params.utterance, r.memory.retentionDays);
+      const rel = r.memory.getRelationship(params.accountId, params.displayName);
+      const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
 
-    let finalDecision = await this.llm.generateDialogue({
-      resident: r.profile,
-      retentionDays: r.memory.retentionDays,
-      speakerName: params.displayName,
-      speakerIsHuman: true,
-      utterance: params.utterance,
-      clockText,
-      areaName: r.areaName,
-      activityLabel: r.activityLabel,
-      relationship: rel,
-      memories,
-      askedBeyondRetention,
-      recentTurns: r.recentTurns.slice(-4),
-      allowWebSearch: r.profile.cognitive.lookupStyle !== 'no_phone',
-    });
-
-    // Two-stage live lookup performance (Stage 1 hold line + 3D phone/think pose -> live WebSearch -> Stage 2)
-    if (
-      finalDecision.needSearch &&
-      finalDecision.searchQuery &&
-      r.profile.cognitive.lookupStyle !== 'no_phone'
-    ) {
-      const lookupMode: 'phone' | 'think' =
-        finalDecision.lookupMode === 'think' ? 'think' : 'phone';
-      const holdLine = finalDecision.speech;
-      r.actionPose = lookupMode;
-      r.thinking = true;
-      r.lastSpokeAt = Date.now();
-      this.hooks.onResidentSpeak({
-        residentId: r.profile.id,
-        displayName: r.profile.nickname,
-        channel,
-        floor: r.floor,
-        x: r.x,
-        y: r.y,
-        content: holdLine,
-        targetAccountId: params.accountId,
-        targetName: params.displayName,
-      });
-      this.hooks.onResidentsDirty();
-
-      const searchResults = await this.webSearch(finalDecision.searchQuery, 4).catch(() => []);
-      finalDecision = await this.llm.generatePostSearchDialogue({
+      finalDecision = await this.llm.generateDialogue({
         resident: r.profile,
         retentionDays: r.memory.retentionDays,
         speakerName: params.displayName,
+        speakerIsHuman: true,
         utterance: params.utterance,
-        holdLine,
-        searchQuery: finalDecision.searchQuery,
-        lookupMode,
-        results: searchResults,
         clockText,
         areaName: r.areaName,
+        activityLabel: r.activityLabel,
         relationship: rel,
+        memories,
+        askedBeyondRetention,
+        recentTurns: r.recentTurns.slice(-4),
+        allowWebSearch: r.profile.cognitive.lookupStyle !== 'no_phone',
       });
+
+      // Two-stage live lookup performance (Stage 1 hold line + 3D phone/think pose -> live WebSearch -> Stage 2)
+      if (
+        finalDecision.needSearch &&
+        finalDecision.searchQuery &&
+        r.profile.cognitive.lookupStyle !== 'no_phone'
+      ) {
+        const lookupMode: 'phone' | 'think' =
+          finalDecision.lookupMode === 'think' ? 'think' : 'phone';
+        const holdLine = finalDecision.speech;
+        r.actionPose = lookupMode;
+        r.thinking = true;
+        r.lastSpokeAt = Date.now();
+        this.hooks.onResidentSpeak({
+          residentId: r.profile.id,
+          displayName: r.profile.nickname,
+          channel,
+          floor: r.floor,
+          x: r.x,
+          y: r.y,
+          content: holdLine,
+          targetAccountId: params.accountId,
+          targetName: params.displayName,
+        });
+        this.hooks.onResidentsDirty();
+
+        const searchResults = await this.webSearch(finalDecision.searchQuery, 4).catch(() => []);
+        finalDecision = await this.llm.generatePostSearchDialogue({
+          resident: r.profile,
+          retentionDays: r.memory.retentionDays,
+          speakerName: params.displayName,
+          utterance: params.utterance,
+          holdLine,
+          searchQuery: finalDecision.searchQuery,
+          lookupMode,
+          results: searchResults,
+          clockText,
+          areaName: r.areaName,
+          relationship: rel,
+        });
+      }
+    } finally {
+      r.actionPose = null;
+      r.thinking = false;
+      this.hooks.onResidentsDirty();
     }
 
-    r.actionPose = null;
-    r.thinking = false;
     r.lastSpokeAt = Date.now();
     r.talkingUntil = Date.now() + 45_000;
     r.recentTurns = [

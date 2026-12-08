@@ -430,7 +430,10 @@ export class TownRealtime {
         ack?: (res: { ok: boolean; error?: string; speech?: string; familiarity?: string }) => void,
       ) => {
         const cur = this.players.get(accountId);
-        if (!cur || cur.socketId !== socket.id) return;
+        if (!cur || cur.socketId !== socket.id) {
+          ack?.({ ok: false, error: '连接已刷新，请再说一次' });
+          return;
+        }
         const residentId = typeof payload?.residentId === 'string' ? payload.residentId : '';
         const content = typeof payload?.content === 'string' ? payload.content.trim() : '';
         if (!residentId || content.length === 0 || content.length > 200) {
@@ -469,23 +472,27 @@ export class TownRealtime {
         });
         socket.emit('chat:message', msg);
 
-        const res = await this.residents.handleHumanTalk({
-          accountId: cur.accountId,
-          displayName: cur.displayName,
-          residentId,
-          utterance: content,
-          speakerX: cur.x,
-          speakerY: cur.y,
-          speakerFloor: cur.floor,
-          channel: 'whisper',
-        });
-        if (res.ok && res.familiarity) {
-          socket.emit('resident:familiarity', {
+        try {
+          const res = await this.residents.handleHumanTalk({
+            accountId: cur.accountId,
+            displayName: cur.displayName,
             residentId,
-            familiarity: res.familiarity,
+            utterance: content,
+            speakerX: cur.x,
+            speakerY: cur.y,
+            speakerFloor: cur.floor,
+            channel: 'whisper',
           });
+          if (res.ok && res.familiarity) {
+            socket.emit('resident:familiarity', {
+              residentId,
+              familiarity: res.familiarity,
+            });
+          }
+          ack?.(res);
+        } catch {
+          ack?.({ ok: false, error: `${snap.nickname}刚才走神了，再说一遍嘛` });
         }
-        ack?.(res);
       },
     );
 

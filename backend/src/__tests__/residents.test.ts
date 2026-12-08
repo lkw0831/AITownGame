@@ -237,12 +237,27 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     const beforeZhang = srv.realtime.residents.getResidentDebug(zhang.residentId)!.memoryCount;
     const beforePartner = srv.realtime.residents.getResidentDebug(partner.residentId)!.memoryCount;
 
+    let leakedNpcThinking = false;
+    const onSnap = (snap: { residents?: Array<{ residentId: string; thinking: boolean }> }) => {
+      if (
+        snap.residents?.some(
+          (r) =>
+            (r.residentId === zhang.residentId || r.residentId === partner.residentId) &&
+            r.thinking,
+        )
+      ) {
+        leakedNpcThinking = true;
+      }
+    };
+    sock.on('world:snapshot', onSnap);
     const ran = await srv.realtime.residents.runNpcEncounterBetween(
       zhang.residentId,
       partner.residentId,
     );
     expect(ran).toBe(true);
     await new Promise((r) => setTimeout(r, 60));
+    sock.off('world:snapshot', onSnap);
+    expect(leakedNpcThinking).toBe(false);
     expect(player1Messages).toHaveLength(0);
     expect(bystanderMessages).toHaveLength(0);
     expect(srv.realtime.residents.getResidentDebug(zhang.residentId)!.memoryCount).toBeGreaterThan(

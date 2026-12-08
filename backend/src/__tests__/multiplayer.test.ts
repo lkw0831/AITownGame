@@ -212,7 +212,20 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
       if (m.content === '只给你一个人说') cHeardWhisper = true;
     };
     sockC.on('chat:message', onCWhisper);
-    const whisperPromise = waitEvent<ChatMessage>(sockB, 'chat:message');
+    const whisperPromise = new Promise<ChatMessage>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        sockB.off('chat:message', onMsg);
+        reject(new Error('Timeout waiting for whisper chat:message'));
+      }, 4000);
+      const onMsg = (m: ChatMessage) => {
+        if (m.content === '只给你一个人说') {
+          clearTimeout(timer);
+          sockB.off('chat:message', onMsg);
+          resolve(m);
+        }
+      };
+      sockB.on('chat:message', onMsg);
+    });
     const whisperAck = await new Promise<{ ok: boolean }>((resolve) =>
       sockA.emit(
         'chat:send',
