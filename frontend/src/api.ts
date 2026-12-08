@@ -2,16 +2,16 @@ import {
   TownMapSchema,
   type AccountProfile,
   type CinemaMarqueeState,
+  type DeliveryOrder,
+  type DeliveryRecipientKind,
   type OutfitColorId,
   type PhoneMessage,
-  type PhonePlayerContact,
   type PhoneThread,
-  type StreetFeedItem,
   type TownMap,
 } from '@aitown/shared';
 
 export const AUTH_TOKEN_KEY = 'aitown_auth_token';
-export const EDITOR_TOKEN_KEY = 'aitown_editor_token';
+const EDITOR_TOKEN_KEY = 'aitown_editor_token';
 
 export function getEditorToken(): string {
   return localStorage.getItem(EDITOR_TOKEN_KEY) ?? '';
@@ -77,28 +77,22 @@ export async function registerAccount(payload: {
   outfitColor: OutfitColorId;
   inviteCode?: string;
 }): Promise<{ token: string; account: AccountProfile }> {
-  const res = await fetch('/api/auth/register', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const body = (await res.json()) as {
-    ok: boolean;
-    token?: string;
-    account?: AccountProfile;
-    error?: string;
-  };
-  if (!res.ok || !body.ok || !body.token || !body.account) {
-    throw new Error(body.error ?? '注册失败');
-  }
-  return { token: body.token, account: body.account };
+  return authenticate('/api/auth/register', payload, '注册失败');
 }
 
 export async function loginAccount(payload: {
   username: string;
   password: string;
 }): Promise<{ token: string; account: AccountProfile }> {
-  const res = await fetch('/api/auth/login', {
+  return authenticate('/api/auth/login', payload, '登录失败');
+}
+
+async function authenticate(
+  endpoint: string,
+  payload: Record<string, unknown>,
+  fallbackError: string,
+): Promise<{ token: string; account: AccountProfile }> {
+  const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
@@ -110,7 +104,7 @@ export async function loginAccount(payload: {
     error?: string;
   };
   if (!res.ok || !body.ok || !body.token || !body.account) {
-    throw new Error(body.error ?? '登录失败');
+    throw new Error(body.error ?? fallbackError);
   }
   return { token: body.token, account: body.account };
 }
@@ -294,33 +288,6 @@ export async function synthesizeResidentSpeech(
 
 // === Town Phone & Street Feed API ===
 
-export async function fetchPhoneThreads(
-  token: string,
-): Promise<{
-  threads: PhoneThread[];
-  contacts: PhonePlayerContact[];
-  streetFeed: StreetFeedItem[];
-}> {
-  const res = await fetch('/api/phone/threads', {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  const body = (await res.json()) as {
-    ok: boolean;
-    threads?: PhoneThread[];
-    contacts?: PhonePlayerContact[];
-    streetFeed?: StreetFeedItem[];
-    error?: string;
-  };
-  if (!res.ok || !body.ok) {
-    throw new Error(body.error ?? '读取手机会话失败');
-  }
-  return {
-    threads: body.threads ?? [],
-    contacts: body.contacts ?? [],
-    streetFeed: body.streetFeed ?? [],
-  };
-}
-
 export async function fetchPhoneMessages(
   token: string,
   threadId: string,
@@ -362,29 +329,20 @@ export async function openPhoneDm(
   token: string,
   residentId: string,
 ): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
-  const res = await fetch('/api/phone/dm', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ residentId }),
-  });
-  const body = (await res.json()) as {
-    ok: boolean;
-    thread?: PhoneThread;
-    messages?: PhoneMessage[];
-    error?: string;
-  };
-  if (!res.ok || !body.ok || !body.thread) {
-    throw new Error(body.error ?? '发起微聊失败');
-  }
-  return { thread: body.thread, messages: body.messages ?? [] };
+  return openPhoneDmRequest(token, { residentId }, '发起微聊失败');
 }
 
 export async function openPhonePlayerDm(
   token: string,
   playerAccountId: string,
+): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
+  return openPhoneDmRequest(token, { playerAccountId }, '发起私聊失败');
+}
+
+async function openPhoneDmRequest(
+  token: string,
+  payload: { residentId: string } | { playerAccountId: string },
+  fallbackError: string,
 ): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
   const res = await fetch('/api/phone/dm', {
     method: 'POST',
@@ -392,7 +350,7 @@ export async function openPhonePlayerDm(
       'content-type': 'application/json',
       authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ playerAccountId }),
+    body: JSON.stringify(payload),
   });
   const body = (await res.json()) as {
     ok: boolean;
@@ -401,7 +359,7 @@ export async function openPhonePlayerDm(
     error?: string;
   };
   if (!res.ok || !body.ok || !body.thread) {
-    throw new Error(body.error ?? '发起私聊失败');
+    throw new Error(body.error ?? fallbackError);
   }
   return { thread: body.thread, messages: body.messages ?? [] };
 }
@@ -472,4 +430,37 @@ export async function leavePhoneGroup(token: string, threadId: string): Promise<
   if (!res.ok || !body.ok) {
     throw new Error(body.error ?? '退群失败');
   }
+}
+
+// === Town Delivery (淘金闪购) API ===
+
+export async function placeDeliveryOrderApi(
+  token: string,
+  payload: {
+    itemId: string;
+    recipientKind: DeliveryRecipientKind;
+    recipientId: string;
+    note?: string;
+  },
+): Promise<DeliveryOrder> {
+  const res = await fetch('/api/delivery/orders', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const body = (await res.json()) as { ok?: boolean; order?: DeliveryOrder; error?: string };
+  if (!res.ok || !body.ok || !body.order) {
+    throw new Error(body.error ?? '下单失败');
+  }
+  return body.order;
+}
+
+export async function acknowledgeDeliveriesApi(token: string): Promise<void> {
+  await fetch('/api/delivery/ack', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+  }).catch(() => undefined);
 }

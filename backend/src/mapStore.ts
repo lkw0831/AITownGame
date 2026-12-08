@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   createDefaultTownMap,
+  ensureHotpotBuildingInMap,
   TownMapSchema,
   type TownMap,
 } from '@aitown/shared';
@@ -9,7 +10,13 @@ import {
 export async function loadOrSeedMap(mapFilePath: string): Promise<TownMap> {
   try {
     const raw = await fs.readFile(mapFilePath, 'utf8');
-    return TownMapSchema.parse(JSON.parse(raw));
+    const parsed = TownMapSchema.parse(JSON.parse(raw));
+    const upgraded = ensureHotpotBuildingInMap(parsed);
+    if (upgraded.changed) {
+      await saveMapAtomically(mapFilePath, upgraded.map);
+      return upgraded.map;
+    }
+    return parsed;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
       const initial = createDefaultTownMap();

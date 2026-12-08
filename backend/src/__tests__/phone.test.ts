@@ -170,7 +170,8 @@ describe('Town Phone: URL safety, group caps, isolation, StreetFeed & live URL r
     const pub = initBody.threads.find((t) => t.id === PUBLIC_GROUP_ID)!;
     expect(pub).toBeTruthy();
     expect(pub.memberIds).not.toContain('res_lele');
-    expect(pub.memberIds.length).toBe(10);
+    expect(pub.memberIds).toContain('res_lu_fei');
+    expect(pub.memberIds.length).toBe(11);
     expect(initBody.streetFeed.length).toBeGreaterThanOrEqual(1);
 
     // Child res_lele cannot be DMed
@@ -681,5 +682,139 @@ describe('Town Phone: URL safety, group caps, isolation, StreetFeed & live URL r
     const got = await msgB;
     expect(got.threadId).toBe(grp3.id);
     expect(got.senderId).toBe(alice.account.id);
+  });
+
+  it('pushes both own message and NPC reply in real time over Socket.io in 1v1 NPC DM', async () => {
+    const { baseUrl } = await startTestServer();
+    const alice = await registerUser(baseUrl, 'alice_dm', '阿丽');
+
+    const sockA = ioc(baseUrl, { auth: { token: alice.token }, transports: ['websocket'] });
+    cleanups.push(async () => {
+      sockA.disconnect();
+    });
+    await waitEvent(sockA, 'world:init');
+
+    const dmRes = await fetch(`${baseUrl}/api/phone/dm`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({ residentId: 'res_zhang_niangniang' }),
+    });
+    const dmJson = (await dmRes.json()) as {
+      ok: boolean;
+      thread: { id: string; playerMemberIds: string[] };
+    };
+    expect(dmJson.ok).toBe(true);
+    expect(dmJson.thread.playerMemberIds).toEqual([alice.account.id]);
+
+    const echoPromise = waitEventWhere<{
+      threadId: string;
+      senderKind: string;
+      senderId: string;
+      content: string;
+    }>(
+      sockA,
+      'phone:message',
+      (m) => m.threadId === dmJson.thread.id && m.senderKind === 'player',
+    );
+    const replyPromise = waitEventWhere<{
+      threadId: string;
+      senderKind: string;
+      senderId: string;
+      content: string;
+    }>(
+      sockA,
+      'phone:message',
+      (m) => m.threadId === dmJson.thread.id && m.senderKind === 'resident',
+    );
+
+    const ack = await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      sockA.emit('phone:send', { threadId: dmJson.thread.id, content: '张嬢嬢在不在' }, resolve);
+    });
+    expect(ack.ok).toBe(true);
+
+    const [echo, reply] = await Promise.all([echoPromise, replyPromise]);
+    expect(echo.senderId).toBe(alice.account.id);
+    expect(echo.content).toBe('张嬢嬢在不在');
+    expect(reply.senderId).toBe('res_zhang_niangniang');
+    expect(reply.content.length).toBeGreaterThan(0);
+  });
+
+  it('sends 1-3 chunked bubbles in Town Phone from a single LLM call and runs active-only diverse proactive group topics', async () => {
+    let llmCalls = 0;
+    const { srv, baseUrl } = await startTestServer({
+      llmHandler: (body) => {
+        llmCalls += 1;
+        const userMsg = body.messages[body.messages.length - 1]?.content ?? '';
+        const isProactiveOpener = userMsg.includes('【微信群主动发话】');
+        if (isProactiveOpener) {
+          return JSON.stringify({
+            bubbles: ['@阿丽 问个事儿，你们平时刷知乎还多不？', '感觉我最近老刷短剧停不下来哈哈'],
+            memorySummary: '在群里聊了知乎和短剧',
+          });
+        }
+        return JSON.stringify({
+          bubbles: ['哈哈收到啦', '等我把手头这点活收尾', '晚上去小明火锅涮毛肚！'],
+          speech: '哈哈收到啦 等我把手头这点活收尾 晚上去小明火锅涮毛肚！',
+          affinityDelta: 1,
+          faceDelta: 0,
+          privateNote: '',
+          memorySummary: '聊了晚上火锅',
+        });
+      },
+    });
+
+    const alice = await registerUser(baseUrl, 'chunk_alice', '阿丽');
+
+    // Dormant (0 online humans): proactive group topic must NOT fire and must burn 0 LLM calls
+    const dormantMsgs = await srv.realtime.residents.runProactiveGroupTopic(Date.now());
+    expect(dormantMsgs).toHaveLength(0);
+    expect(llmCalls).toBe(0);
+
+    // 1. DM chunked multi-bubble reply from a SINGLE LLM call
+    const dmRes = await fetch(`${baseUrl}/api/phone/dm`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${alice.token}`,
+      },
+      body: JSON.stringify({ residentId: 'res_chen_hao' }),
+    });
+    const dmThread = ((await dmRes.json()) as { thread: { id: string } }).thread;
+
+    const sendRes = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: alice.account.id,
+      displayName: alice.account.displayName,
+      threadId: dmThread.id,
+      content: '晚上有空没？',
+    });
+    expect(sendRes.ok).toBe(true);
+    const dmReplies = await sendRes.repliesDone!;
+    expect(dmReplies).toHaveLength(3);
+    expect(dmReplies.map((m) => m.content)).toEqual([
+      '哈哈收到啦',
+      '等我把手头这点活收尾',
+      '晚上去小明火锅涮毛肚！',
+    ]);
+    expect(llmCalls).toBe(1);
+
+    // 2. Active online player: proactive group topic in official group with 1 starter + 1 bounded chime-in
+    srv.realtime.residents.setOnlinePlayers([
+      { accountId: alice.account.id, displayName: alice.account.displayName },
+    ]);
+    const proactiveMsgs = await srv.realtime.residents.runProactiveGroupTopic(Date.now(), {
+      threadId: PUBLIC_GROUP_ID,
+      force: true,
+      mentionPlayer: true,
+      replyCount: 1,
+      starterResidentId: 'res_chen_hao',
+    });
+    expect(proactiveMsgs.length).toBeGreaterThanOrEqual(3);
+    expect(proactiveMsgs[0].senderId).toBe('res_chen_hao');
+    expect(proactiveMsgs[0].content).toContain('@阿丽');
+    const uniqueSenders = new Set(proactiveMsgs.map((m) => m.senderId));
+    expect(uniqueSenders.size).toBe(2);
   });
 });

@@ -1,7 +1,7 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 
-export interface UrlReadSuccess {
+interface UrlReadSuccess {
   ok: true;
   url: string;
   finalUrl: string;
@@ -10,7 +10,7 @@ export interface UrlReadSuccess {
   excerpt: string;
 }
 
-export interface UrlReadFailure {
+interface UrlReadFailure {
   ok: false;
   url: string;
   reason: string;

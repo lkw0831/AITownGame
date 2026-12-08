@@ -128,9 +128,8 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
       await fs.rm(tmpDir, { recursive: true, force: true });
     });
 
-    // 0 humans online -> paused & dormant
+    // 0 humans online -> dormant
     const initialClock = srv.realtime.residents.getClockState();
-    expect(initialClock.paused).toBe(true);
     expect(initialClock.dormant).toBe(true);
 
     // Register & connect a human player
@@ -158,8 +157,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
       clock: TownClockState;
     }>(sock, 'world:init');
 
-    expect(init.residents).toHaveLength(11);
-    expect(init.clock.paused).toBe(false);
+    expect(init.residents).toHaveLength(12);
     expect(init.clock.dormant).toBe(false);
 
     // Verify ZERO privateNote / raw affinity / raw face leak in public init payload
@@ -740,13 +738,13 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     expect(arcActs1.map((a) => a.residentId)).toEqual(['res_liu_daye']);
     expect(arcActs1[0].overrideLandmarkId).toBe('lm_bank_counter');
 
-    // Advance virtual clock +95 virtual minutes to trigger Stage 2 (Liu + Xiao Sun + Zhou converge at bank!)
+    // Advance real clock +26 real minutes (15-25 real min per stage) to trigger Stage 2
     const director = srv.realtime.residents.getDirector();
     const curClock = srv.realtime.residents.getClockState();
     const stage2Acts = director.tick({
       day: curClock.day,
-      minuteOfDay: curClock.minuteOfDay + 95,
-      nowMs: Date.now(),
+      minuteOfDay: (curClock.minuteOfDay + 26) % 1440,
+      nowMs: Date.now() + 26 * 60_000,
       getMemory: (id) => srv.realtime.residents.getMemoryStore(id),
     });
     const bankActs = stage2Acts.filter((a) => a.overrideLandmarkId === 'lm_bank_counter');

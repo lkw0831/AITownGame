@@ -144,14 +144,19 @@ export interface ResidentSnapshot {
   actionPose: ResidentActionPose;
   moodCue: ResidentMoodCue;
   talkingToName: string | null;
+  vehicle?: 'delivery_scooter' | null;
 }
 
 export interface TownClockState {
+  /** Local calendar day index (monotonically increases at local midnight). */
   day: number;
-  /** 0..1439 */
+  /** 0..1439 in local system time (1 real minute = 1 game minute). */
   minuteOfDay: number;
-  /** True when 0 humans online (clock paused) */
-  paused: boolean;
+  year: number;
+  month: number;
+  dayOfMonth: number;
+  /** 0 = Sunday .. 6 = Saturday */
+  weekday: number;
   /** True when LLM calls are paused (0 humans or all humans idle > 5 min) */
   dormant: boolean;
   isNightByClock: boolean;
@@ -172,42 +177,47 @@ export interface CinemaMarqueeState {
 }
 
 export const IDLE_DORMANCY_MS = 5 * 60 * 1000;
-export const VIRTUAL_MINUTES_PER_REAL_MIN = 10;
-export const NIGHT_SPEED_MULTIPLIER = 4;
+
+const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 
 export function isNightMinute(minuteOfDay: number): boolean {
   return minuteOfDay >= 18 * 60 + 30 || minuteOfDay < 6 * 60 + 30;
 }
 
-export function advanceTownClock(
-  day: number,
-  minuteOfDay: number,
-  realDeltaMs: number,
-): { day: number; minuteOfDay: number; isNightByClock: boolean } {
-  if (realDeltaMs <= 0) {
-    return { day, minuteOfDay, isNightByClock: isNightMinute(minuteOfDay) };
-  }
-  const inLateNight = minuteOfDay < 6 * 60 + 30;
-  const speed = inLateNight ? NIGHT_SPEED_MULTIPLIER : 1;
-  const addMin = (realDeltaMs / 60000) * VIRTUAL_MINUTES_PER_REAL_MIN * speed;
-  let nextMin = minuteOfDay + addMin;
-  let nextDay = day;
-  while (nextMin >= 1440) {
-    nextMin -= 1440;
-    nextDay += 1;
-  }
+/** 1:1 real-time system clock (1 real minute = 1 game minute). */
+export function getSystemTownClock(nowMs = Date.now(), dormant = false): TownClockState {
+  const d = new Date(nowMs);
+  const year = d.getFullYear();
+  const month = d.getMonth() + 1;
+  const dayOfMonth = d.getDate();
+  const weekday = d.getDay();
+  const day = Math.floor(Date.UTC(year, month - 1, dayOfMonth) / 86_400_000);
+  const minuteOfDay = d.getHours() * 60 + d.getMinutes();
   return {
-    day: nextDay,
-    minuteOfDay: nextMin,
-    isNightByClock: isNightMinute(nextMin),
+    day,
+    minuteOfDay,
+    year,
+    month,
+    dayOfMonth,
+    weekday,
+    dormant,
+    isNightByClock: isNightMinute(minuteOfDay),
   };
 }
 
-export function formatTownClock(clock: Pick<TownClockState, 'day' | 'minuteOfDay'>): string {
+export function formatClockHHMM(clock: Pick<TownClockState, 'minuteOfDay'>): string {
   const total = Math.floor(clock.minuteOfDay);
   const hh = String(Math.floor(total / 60) % 24).padStart(2, '0');
   const mm = String(total % 60).padStart(2, '0');
-  const h = Math.floor(total / 60);
+  return `${hh}:${mm}`;
+}
+
+export function formatTownClock(
+  clock: Pick<TownClockState, 'minuteOfDay'> &
+    Partial<Pick<TownClockState, 'month' | 'dayOfMonth' | 'weekday'>>,
+): string {
+  const hhmm = formatClockHHMM(clock);
+  const h = Math.floor(Math.floor(clock.minuteOfDay) / 60) % 24;
   const period =
     h < 6
       ? '深夜'
@@ -222,7 +232,13 @@ export function formatTownClock(clock: Pick<TownClockState, 'day' | 'minuteOfDay
               : h < 21
                 ? '傍晚'
                 : '夜里';
-  return `第 ${clock.day} 天 · ${hh}:${mm} ${period}`;
+  if (clock.month && clock.dayOfMonth) {
+    const mmStr = String(clock.month).padStart(2, '0');
+    const ddStr = String(clock.dayOfMonth).padStart(2, '0');
+    const wk = clock.weekday !== undefined ? ` ${WEEKDAY_LABELS[clock.weekday] ?? ''}` : '';
+    return `${mmStr}月${ddStr}日${wk} · ${hhmm} ${period}`;
+  }
+  return `${hhmm} ${period}`;
 }
 
 export function getActiveScheduleBlock(
@@ -262,6 +278,8 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
     [/通报栏|公示/, 'lm_bulletin_board'],
     [/银行|农商/, 'lm_bank_counter'],
     [/医院|中医|看病|诊室/, 'lm_hospital_clinic'],
+    [/火锅.*(2楼|二楼|包间)|豪华包间/, 'lm_hotpot_2f_vip'],
+    [/小明.*火锅|重庆老火锅|火锅店|九宫格|火锅/, 'lm_hotpot_1f_hall'],
   ];
   for (const [re, id] of aliases) {
     if (re.test(q)) {
@@ -346,7 +364,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       { startHour: 7, endHour: 10, landmarkId: 'lm_teahouse_mj1', activityLabel: '烧水泡茶开茶馆' },
       { startHour: 10, endHour: 11, landmarkId: 'lm_bank_counter', activityLabel: '去农商行存茶钱' },
       { startHour: 11, endHour: 22, landmarkId: 'lm_teahouse_mj2', preferSlotPrefix: 'slot_prop_mahjong_', activityLabel: '老王茶馆招呼牌友' },
-      { startHour: 22, endHour: 7, landmarkId: 'lm_apt3_1f_home', activityLabel: '收摊回家歇气' },
+      { startHour: 22, endHour: 23.5, landmarkId: 'lm_hotpot_2f_vip', activityLabel: '收茶馆来小明火锅包间吃夜宵' },
+      { startHour: 23.5, endHour: 7, landmarkId: 'lm_apt3_1f_home', activityLabel: '收摊回家歇气' },
     ],
   },
   {
@@ -458,7 +477,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       { startHour: 9, endHour: 18, landmarkId: 'lm_office_2f_desk', activityLabel: '数码大厦2楼做方案' },
       { startHour: 18, endHour: 20, landmarkId: 'lm_mall_1f_supermarket', activityLabel: '永辉买水果酸奶' },
       { startHour: 20, endHour: 22, landmarkId: 'lm_mall_2f_cinema', activityLabel: '太平洋电影院看晚场' },
-      { startHour: 22, endHour: 9, landmarkId: 'lm_highrise_2f_studio', activityLabel: '锦江国际2楼追剧休息' },
+      { startHour: 22, endHour: 23.5, landmarkId: 'lm_hotpot_2f_vip', activityLabel: '看完电影隔壁小明火锅宵夜' },
+      { startHour: 23.5, endHour: 9, landmarkId: 'lm_highrise_2f_studio', activityLabel: '锦江国际2楼追剧休息' },
     ],
   },
   {
@@ -493,8 +513,9 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     },
     schedule: [
       { startHour: 10, endHour: 21, landmarkId: 'lm_office_2f_desk', activityLabel: '数码大厦2楼写代码加班' },
-      { startHour: 21, endHour: 1, landmarkId: 'lm_bingfen_stall', activityLabel: '广场冰粉摊吃夜宵' },
-      { startHour: 1, endHour: 10, landmarkId: 'lm_highrise_2f_studio', activityLabel: '锦江国际2楼补觉' },
+      { startHour: 21, endHour: 23.5, landmarkId: 'lm_hotpot_1f_hall', activityLabel: '加班后去小明重庆老火锅涮毛肚' },
+      { startHour: 23.5, endHour: 1.5, landmarkId: 'lm_bingfen_stall', activityLabel: '吃完火锅来碗冰粉解辣' },
+      { startHour: 1.5, endHour: 10, landmarkId: 'lm_highrise_2f_studio', activityLabel: '锦江国际2楼补觉' },
     ],
   },
   {
@@ -605,8 +626,9 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     },
     schedule: [
       { startHour: 8, endHour: 17, landmarkId: 'lm_bank_counter', activityLabel: '农商银行柜台办理业务' },
-      { startHour: 17, endHour: 20, landmarkId: 'lm_plaza_center', preferSlotPrefix: 'slot_prop_bench_', activityLabel: '广场长椅下班放空' },
-      { startHour: 20, endHour: 22, landmarkId: 'lm_mall_1f_supermarket', activityLabel: '时代天街顺路逛超市' },
+      { startHour: 17, endHour: 19, landmarkId: 'lm_plaza_center', preferSlotPrefix: 'slot_prop_bench_', activityLabel: '广场长椅下班放空' },
+      { startHour: 19, endHour: 21, landmarkId: 'lm_hotpot_1f_hall', activityLabel: '小明重庆老火锅吃晚饭' },
+      { startHour: 21, endHour: 22, landmarkId: 'lm_mall_1f_supermarket', activityLabel: '时代天街顺路逛超市' },
       { startHour: 22, endHour: 8, landmarkId: 'lm_highrise_2f_studio', activityLabel: '锦江国际2楼休息' },
     ],
   },
@@ -642,7 +664,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     },
     schedule: [
       { startHour: 11, endHour: 17, landmarkId: 'lm_mall_2f_cinema', activityLabel: '太平洋电影院2楼兼职' },
-      { startHour: 17, endHour: 2, landmarkId: 'lm_bingfen_stall', activityLabel: '玉林广场推车卖手搓冰粉' },
+      { startHour: 17, endHour: 0, landmarkId: 'lm_bingfen_stall', activityLabel: '玉林广场推车卖手搓冰粉' },
+      { startHour: 0, endHour: 2, landmarkId: 'lm_hotpot_1f_hall', activityLabel: '收摊去小明重庆老火锅吃夜宵' },
       { startHour: 2, endHour: 11, landmarkId: 'lm_apt3_1f_home', activityLabel: '3号院1楼睡懒觉' },
     ],
   },
@@ -683,6 +706,46 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
       { startHour: 15, endHour: 17, landmarkId: 'lm_apt3_1f_home', activityLabel: '3号院1楼写小学作业' },
       { startHour: 17, endHour: 20, landmarkId: 'lm_bingfen_stall', activityLabel: '围着冰粉摊馋红糖冰粉' },
       { startHour: 20, endHour: 7, landmarkId: 'lm_apt3_1f_home', activityLabel: '3号院听外婆讲故事睡觉' },
+    ],
+  },
+  {
+    id: 'res_lu_fei',
+    voice: { preset: 'alex', speed: 1.08 },
+    name: '陆飞',
+    nickname: '骑手阿飞',
+    age: 25,
+    ageGroup: 'young',
+    occupation: '淘金闪购专送骑手',
+    homeLandmarkId: 'lm_apt3_2f_home',
+    workLandmarkId: 'lm_plaza_center',
+    personality:
+      '爽朗麻利的 25 岁外卖小哥，幸福巷全街路况活地图，哪栋楼电梯慢、哪家摊位出餐快门儿清；热心实在但最怕差评和电瓶车半路亏电。',
+    speechStyle:
+      '利落接地气的年轻人口语普通话，自带骑手节奏感，常说“好嘞马上到！”“刚出锅还烫着呢，慢用啊！”“给个五星好评哈！”',
+    fallbackLines: [
+      '刚跑完数码大厦那波午高峰，趁空在广场歇两分钟顺便刷单。',
+      '放心，幸福巷这片闭着眼都能找到门，电瓶车电量还足着呢！',
+      '要是想吃蛋烘糕、串串或者冰粉，打开手机淘金闪购叫我一声就行！',
+    ],
+    cognitive: {
+      domainExpertise:
+        '成都玉林与幸福巷各楼栋门牌捷径、外卖高峰出餐节奏与保温技巧、两轮电瓶车续航与换电柜维护、各小吃摊招牌口味及防差评沟通经验',
+      blindSpots: '复杂后端代码架构、银行复杂金融衍生品、传统中医把脉开方',
+      lookupStyle: 'phone_fast',
+    },
+    appearance: {
+      heightScale: 1.01,
+      hairStyle: 'short',
+      hairHex: 0x1a1c20,
+      topHex: 0xf59e0b,
+      bottomHex: 0x1f2937,
+    },
+    schedule: [
+      { startHour: 8, endHour: 11, landmarkId: 'lm_plaza_center', activityLabel: '玉林广场刷淘金闪购等单' },
+      { startHour: 11, endHour: 14, landmarkId: 'lm_mall_1f_supermarket', activityLabel: '时代天街午高峰接单巡航' },
+      { startHour: 14, endHour: 17, landmarkId: 'lm_teahouse_mj1', activityLabel: '茶馆口树荫下歇脚等单' },
+      { startHour: 17, endHour: 22, landmarkId: 'lm_bingfen_stall', activityLabel: '夜市晚高峰守单跑腿' },
+      { startHour: 22, endHour: 8, landmarkId: 'lm_apt3_2f_home', activityLabel: '3号院2楼充电休息' },
     ],
   },
 ];

@@ -4,19 +4,34 @@ import {
   CHAT_NEARBY_RADIUS_PX,
   CHAT_WHISPER_RADIUS_PX,
   DEFAULT_RESIDENTS,
+  DELIVERY_ARRIVE_RADIUS_PX,
+  DELIVERY_NOTE_MAX_LEN,
+  DELIVERY_PICKUP_WAIT_MS,
+  DELIVERY_REPATH_DRIFT_PX,
+  DELIVERY_REPATH_INTERVAL_MS,
+  DELIVERY_TIMEOUT_MS,
   IDLE_DORMANCY_MS,
+  MAX_ACTIVE_ORDERS_PER_ACCOUNT,
+  MAX_GLOBAL_ACTIVE_ORDERS,
   MAX_MENTION_RESPONDERS,
   MultiFloorNavigator,
   PUBLIC_GROUP_ID,
-  advanceTownClock,
+  RIDER_RESIDENT_ID,
+  RIDER_SCOOTER_SPEED_SCALE,
   extractFirstHttpUrl,
+  findBuildingFloorAtPoint,
   formatTownClock,
   getActiveScheduleBlock,
+  getDeliveryMenuItem,
+  getSystemTownClock,
   hasResidentPhone,
-  isNightMinute,
   resolveResidentLandmark,
   screenToIso,
   type ChatChannel,
+  type DeliveryMenuItem,
+  type DeliveryOrder,
+  type DeliveryReceivedPayload,
+  type DeliveryRecipientKind,
   type FamiliarityLabel,
   type InteractionSlot,
   type PhoneMessage,
@@ -40,13 +55,22 @@ import {
   type DirectorFeedPost,
 } from './lifeDirector.js';
 import { ResidentLlmClient, type DialogueDecision, type LlmConfig } from './llmClient.js';
+import { pickProactiveTopicSeed } from './proactiveTopics.js';
 import {
   ResidentMemoryStore,
   deriveMoodCue,
   mentionsBeyondRetention,
+  type ResidentLifeState,
 } from './residentMemory.js';
 import { fetchUrlForResident, type UrlReadResult, type UrlReaderFn } from './urlReader.js';
 import { searchWebLive, type WebSearchFn } from './webSearch.js';
+
+const PROACTIVE_GROUP_MIN_INTERVAL_MS = 3 * 60_000;
+const PROACTIVE_GROUP_MAX_INTERVAL_MS = 5 * 60_000;
+const PROACTIVE_GROUP_QUIET_MS = 2 * 60_000;
+const PROACTIVE_MENTION_PLAYER_PROB = 0.25;
+const BUBBLE_PAUSE_MIN_MS = 800;
+const BUBBLE_PAUSE_MAX_MS = 2200;
 
 interface ResidentRuntime {
   profile: ResidentProfile;
@@ -65,6 +89,7 @@ interface ResidentRuntime {
   pendingSlotId: string | null;
   thinking: boolean;
   actionPose: ResidentActionPose;
+  vehicle: 'delivery_scooter' | null;
   talkingToName: string | null;
   talkingUntil: number;
   lastSpokeAt: number;
@@ -92,6 +117,9 @@ export interface ResidentEngineHooks {
   onPhoneTyping?: (evt: PhoneTypingEvent, targetAccountIds: string[] | null) => void;
   onStreetFeed?: (item: StreetFeedItem) => void;
   onFamiliarityChange?: (accountId: string, residentId: string, familiarity: FamiliarityLabel) => void;
+  getPlayerPosition?: (accountId: string) => { x: number; y: number; floor: number; online: boolean } | null;
+  onDeliveryUpdate?: (order: DeliveryOrder) => void;
+  onDeliveryReceived?: (accountId: string, payload: DeliveryReceivedPayload) => void;
 }
 
 export interface ResidentEngineOptions {
@@ -121,6 +149,17 @@ interface PendingPhoneTrigger {
   content: string;
 }
 
+interface ActiveDeliveryTask {
+  orderId: string;
+  phase: 'picking_up' | 'waiting_pickup' | 'delivering';
+  phaseStartedAt: number;
+  lastRepathAt: number;
+  targetX: number;
+  targetY: number;
+  targetFloor: number;
+  pickupUntil: number;
+}
+
 export class ResidentEngine {
   private db: TownDatabase;
   private map: TownMap;
@@ -139,17 +178,21 @@ export class ResidentEngine {
   private day: number;
   private minuteOfDay: number;
   private onlineHumanCount = 0;
+  private onlinePlayers: Array<{ accountId: string; displayName: string }> = [];
   private lastHumanActivityAt = Date.now();
   private lastTickAt = Date.now();
-  private lastClockSaveAt = Date.now();
   private lastClockEmitAt = 0;
   private lastScheduleCheckAt = 0;
   private lastMacroLlmAt = 0;
   private lastSocialScanAt = 0;
+  private nextProactiveTopicAt = 0;
+  private recentProactiveSeedIds: string[] = [];
   private macroCursor = 0;
   private pairCooldowns = new Map<string, number>();
+  private activeDelivery: ActiveDeliveryTask | null = null;
 
   private simTimer: ReturnType<typeof setInterval> | null = null;
+  private closed = false;
 
   constructor(options: ResidentEngineOptions) {
     this.db = options.db;
@@ -162,9 +205,9 @@ export class ResidentEngine {
     this.phoneTypingDelayMs = options.phoneTypingDelayMs ?? 1500;
     this.director = new TownLifeDirector(options.db);
 
-    const savedClock = this.db.getTownClock();
-    this.day = savedClock.day;
-    this.minuteOfDay = savedClock.minuteOfDay;
+    const initClock = getSystemTownClock();
+    this.day = initClock.day;
+    this.minuteOfDay = initClock.minuteOfDay;
 
     const residentsDir = path.join(options.dataDir, 'residents');
     for (const profile of DEFAULT_RESIDENTS) {
@@ -199,6 +242,7 @@ export class ResidentEngine {
         pendingSlotId: null,
         thinking: false,
         actionPose: null,
+        vehicle: null,
         talkingToName: null,
         talkingUntil: 0,
         lastSpokeAt: 0,
@@ -237,7 +281,7 @@ export class ResidentEngine {
         landmarkName: '社区失信通报栏',
         residentIds: ['res_zhou_pianjing'],
         createdAt: Date.now(),
-        clockText: formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay }),
+        clockText: formatTownClock(initClock),
       });
     }
 
@@ -254,6 +298,14 @@ export class ResidentEngine {
       this.lastTickAt = now;
     }
     this.hooks.onClockTick(this.getClockState(now));
+  }
+
+  setOnlinePlayers(players: Array<{ accountId: string; displayName: string }>, now = Date.now()): void {
+    this.onlinePlayers = players.map((p) => ({
+      accountId: p.accountId,
+      displayName: p.displayName,
+    }));
+    this.setOnlineHumanCount(players.length, now);
   }
 
   markHumanActivity(now = Date.now()): void {
@@ -316,7 +368,7 @@ export class ResidentEngine {
       landmarkName: lm?.name ?? null,
       residentIds: post.residentIds,
       createdAt: now,
-      clockText: formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay }),
+      clockText: formatTownClock(this.getClockState(now)),
     };
     this.db.addStreetFeedItem(item);
     this.hooks.onStreetFeed?.(item);
@@ -354,11 +406,27 @@ export class ResidentEngine {
 
   private applyDirectorActions(actions: DirectorAction[]): void {
     for (const act of actions) {
+      if (act.npcDeliveryOrder) {
+        try {
+          this.placeDeliveryOrder({
+            orderedByKind: 'resident',
+            orderedById: act.npcDeliveryOrder.residentId,
+            itemId: act.npcDeliveryOrder.itemId,
+            recipientKind: 'resident',
+            recipientId: act.npcDeliveryOrder.residentId,
+            note: act.npcDeliveryOrder.note,
+          });
+        } catch {
+          // Ignore if queue filled up concurrently
+        }
+        if (!act.overrideLandmarkId) continue;
+      }
       if (act.feedPost) {
         this.publishFeedPost(act.feedPost);
       }
       const r = this.residents.get(act.residentId);
       if (!r || r.thinking || r.talkingToName) continue;
+      if (r.profile.id === RIDER_RESIDENT_ID && this.activeDelivery) continue;
       r.currentScheduleKey = `override_${act.overrideLandmarkId}_${act.overrideActivity}`;
       this.planResidentDestination(r, act.overrideLandmarkId, act.overrideActivity);
     }
@@ -368,13 +436,7 @@ export class ResidentEngine {
   }
 
   getClockState(now = Date.now()): TownClockState {
-    return {
-      day: this.day,
-      minuteOfDay: Math.floor(this.minuteOfDay),
-      paused: this.onlineHumanCount <= 0,
-      dormant: this.isDormant(now),
-      isNightByClock: isNightMinute(this.minuteOfDay),
-    };
+    return getSystemTownClock(now, this.isDormant(now));
   }
 
   reloadMap(nextMap: TownMap): void {
@@ -406,6 +468,7 @@ export class ResidentEngine {
         actionPose: r.actionPose,
         moodCue: deriveMoodCue(life),
         talkingToName: r.talkingToName,
+        vehicle: r.vehicle,
       };
     });
   }
@@ -511,18 +574,14 @@ export class ResidentEngine {
     // 0 humans online -> completely paused (zero clock advance, zero movement, zero LLM)
     if (this.onlineHumanCount <= 0) return;
 
-    // Advance virtual town clock
-    const nextClock = advanceTownClock(this.day, this.minuteOfDay, rawDtMs);
+    // Sync 1:1 real-time system town clock
+    const nextClock = getSystemTownClock(now, this.isDormant(now));
     this.day = nextClock.day;
     this.minuteOfDay = nextClock.minuteOfDay;
 
-    if (now - this.lastClockSaveAt >= 30_000) {
-      this.lastClockSaveAt = now;
-      this.db.saveTownClock(this.day, this.minuteOfDay);
-    }
     if (now - this.lastClockEmitAt >= 4_000) {
       this.lastClockEmitAt = now;
-      this.hooks.onClockTick(this.getClockState(now));
+      this.hooks.onClockTick(nextClock);
     }
 
     const dt = rawDtMs / 1000;
@@ -570,7 +629,22 @@ export class ResidentEngine {
       const dy = wp.y - r.y;
       const dist = Math.hypot(dx, dy);
       const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
-      const speedScale = life.bodyCondition === 'limping' ? 0.58 : 1;
+      const isRiderOutdoor =
+        r.profile.id === RIDER_RESIDENT_ID &&
+        r.floor === 1 &&
+        !findBuildingFloorAtPoint(r.x, r.y, this.map);
+      const nextVehicle: 'delivery_scooter' | null =
+        isRiderOutdoor && (this.activeDelivery !== null || r.moving) ? 'delivery_scooter' : null;
+      if (r.vehicle !== nextVehicle) {
+        r.vehicle = nextVehicle;
+        movedAny = true;
+      }
+      const speedScale =
+        r.vehicle === 'delivery_scooter'
+          ? RIDER_SCOOTER_SPEED_SCALE
+          : life.bodyCondition === 'limping'
+            ? 0.58
+            : 1;
       const stepDist = RESIDENT_WALK_SPEED * speedScale * dt;
       const prevIso = screenToIso(r.x, r.y);
       if (dist <= stepDist + 2) {
@@ -593,23 +667,31 @@ export class ResidentEngine {
       movedAny = true;
     }
 
+    if (this.stepDeliveryDispatch(now)) {
+      movedAny = true;
+    }
+
     if (movedAny) {
       this.hooks.onResidentsDirty();
     }
 
-    // Zero-token Life Director + rule-based hourly schedule transitions (0 LLM tokens!)
+    // Zero-token Life Director (paused in dormancy) + rule-based hourly schedule transitions
     if (now - this.lastScheduleCheckAt >= 5_000) {
       this.lastScheduleCheckAt = now;
-      const directorActions = this.director.tick({
-        day: this.day,
-        minuteOfDay: this.minuteOfDay,
-        nowMs: now,
-        getMemory: (id) => this.residents.get(id)?.memory ?? null,
-      });
-      this.applyDirectorActions(directorActions);
+      if (!this.isDormant(now)) {
+        const directorActions = this.director.tick({
+          day: this.day,
+          minuteOfDay: this.minuteOfDay,
+          nowMs: now,
+          getMemory: (id) => this.residents.get(id)?.memory ?? null,
+          activeDeliveryCount: this.db.countActiveDeliveryOrdersGlobal(),
+        });
+        this.applyDirectorActions(directorActions);
+      }
 
       for (const r of this.residents.values()) {
         if (r.thinking || r.talkingToName) continue;
+        if (r.profile.id === RIDER_RESIDENT_ID && this.activeDelivery) continue;
         const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
         if (life.overrideLandmarkId && life.overrideActivity) {
           const overrideKey = `override_${life.overrideLandmarkId}_${life.overrideActivity}`;
@@ -647,6 +729,21 @@ export class ResidentEngine {
       this.lastSocialScanAt = now;
       void this.tryAutonomousNpcChat(now);
     }
+
+    // Track 3 active-only proactive group icebreaker (every 3-5 real min, 0 tokens when dormant)
+    if (this.nextProactiveTopicAt === 0) {
+      this.nextProactiveTopicAt = now + this.nextProactiveDelayMs();
+    } else if (now >= this.nextProactiveTopicAt) {
+      this.nextProactiveTopicAt = now + this.nextProactiveDelayMs();
+      void this.runProactiveGroupTopic(now);
+    }
+  }
+
+  private nextProactiveDelayMs(): number {
+    return (
+      PROACTIVE_GROUP_MIN_INTERVAL_MS +
+      Math.round(Math.random() * (PROACTIVE_GROUP_MAX_INTERVAL_MS - PROACTIVE_GROUP_MIN_INTERVAL_MS))
+    );
   }
 
   private async runMacroHeartbeat(now: number): Promise<void> {
@@ -663,7 +760,7 @@ export class ResidentEngine {
     const decision = await this.llm.generateIdleDecision({
       resident: r.profile,
       retentionDays: r.memory.retentionDays,
-      clockText: formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay }),
+      clockText: formatTownClock(this.getClockState(now)),
       currentArea: r.areaName,
       availablePlaces,
       recentMemories,
@@ -743,7 +840,7 @@ export class ResidentEngine {
     b.talkingUntil = now + 45_000;
 
     const history: Array<{ speaker: string; text: string }> = [];
-    const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
+    const clockText = formatTownClock(this.getClockState(now));
     const lifeA = a.memory.getLifeState(now, this.day, this.minuteOfDay);
     const lifeB = b.memory.getLifeState(now, this.day, this.minuteOfDay);
 
@@ -769,6 +866,7 @@ export class ResidentEngine {
         recentTurns: [],
         lifeState: lifeA,
       });
+      if (this.closed) return;
       a.lastSpokeAt = Date.now();
       history.push({ speaker: a.profile.nickname, text: openDecision.speech });
 
@@ -788,6 +886,7 @@ export class ResidentEngine {
         recentTurns: history,
         lifeState: lifeB,
       });
+      if (this.closed) return;
       b.lastSpokeAt = Date.now();
 
       // Persist full NPC-to-NPC exchange in backend memories so players only learn about it if they ask
@@ -807,30 +906,8 @@ export class ResidentEngine {
       });
 
       // Organic street gossip propagation (0 extra tokens!): salient life twists become secondhand rumors
-      if (lifeA.obsession && lifeA.obsessionImportance >= 7) {
-        const rumor = buildSecondhandGossip(a.profile.nickname, lifeA.obsessionKey, lifeA.obsession);
-        const isGossipHub =
-          b.profile.id === 'res_zhang_niangniang' || b.profile.id === 'res_wang_laoban';
-        b.memory.addGossipIfNew({
-          sourceId: a.profile.id,
-          sourceName: a.profile.nickname,
-          dedupToken: lifeA.obsessionKey ?? rumor.slice(0, 20),
-          summary: rumor,
-          importance: isGossipHub ? 9 : 7,
-        });
-      }
-      if (lifeB.obsession && lifeB.obsessionImportance >= 7) {
-        const rumor = buildSecondhandGossip(b.profile.nickname, lifeB.obsessionKey, lifeB.obsession);
-        const isGossipHub =
-          a.profile.id === 'res_zhang_niangniang' || a.profile.id === 'res_wang_laoban';
-        a.memory.addGossipIfNew({
-          sourceId: b.profile.id,
-          sourceName: b.profile.nickname,
-          dedupToken: lifeB.obsessionKey ?? rumor.slice(0, 20),
-          summary: rumor,
-          importance: isGossipHub ? 9 : 7,
-        });
-      }
+      this.recordSecondhandGossip(b, a, lifeA);
+      this.recordSecondhandGossip(a, b, lifeB);
     } finally {
       a.talkingUntil = Date.now() + 8_000;
       b.talkingUntil = Date.now() + 8_000;
@@ -867,6 +944,25 @@ export class ResidentEngine {
       affinityDelta: decision.affinityDelta,
       faceDelta: decision.faceDelta,
       addFavor: decision.addFavor,
+    });
+  }
+
+  private recordSecondhandGossip(
+    listener: ResidentRuntime,
+    speaker: ResidentRuntime,
+    life: ResidentLifeState,
+  ): void {
+    if (!life.obsession || life.obsessionImportance < 7) return;
+    const rumor = buildSecondhandGossip(speaker.profile.nickname, life.obsessionKey, life.obsession);
+    const isGossipHub =
+      listener.profile.id === 'res_zhang_niangniang' ||
+      listener.profile.id === 'res_wang_laoban';
+    listener.memory.addGossipIfNew({
+      sourceId: speaker.profile.id,
+      sourceName: speaker.profile.nickname,
+      dedupToken: life.obsessionKey ?? rumor.slice(0, 20),
+      summary: rumor,
+      importance: isGossipHub ? 9 : 7,
     });
   }
 
@@ -974,7 +1070,7 @@ export class ResidentEngine {
       const askedBeyondRetention = mentionsBeyondRetention(params.utterance, r.memory.retentionDays);
       const rel = r.memory.getRelationship(params.accountId, params.displayName);
       const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
-      const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
+      const clockText = formatTownClock(this.getClockState(now));
 
       finalDecision = await this.llm.generateDialogue({
         resident: r.profile,
@@ -1348,7 +1444,7 @@ export class ResidentEngine {
           const askedBeyondRetention = mentionsBeyondRetention(content, r.memory.retentionDays);
           const rel = r.memory.getRelationship(accountId, displayName);
           const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
-          const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
+          const clockText = formatTownClock(this.getClockState(now));
 
           let decision = await this.llm.generateDialogue({
             resident: r.profile,
@@ -1389,6 +1485,7 @@ export class ResidentEngine {
               areaName: r.areaName,
               relationship: rel,
               lifeState,
+              phoneMode: true,
             });
           }
 
@@ -1399,17 +1496,16 @@ export class ResidentEngine {
           const familiarity = r.memory.getFamiliarity(accountId);
           this.hooks.onFamiliarityChange?.(accountId, r.profile.id, familiarity);
 
-          const replyMsg = this.db.savePhoneMessage({
-            threadId: thread.id,
-            senderKind: 'resident',
-            senderId: r.profile.id,
-            senderName: r.profile.nickname,
-            content: decision.speech,
-            createdAt: finishedAt,
+          const bubbles =
+            decision.bubbles && decision.bubbles.length > 0 ? decision.bubbles : [decision.speech];
+          await this.emitResidentPhoneBubbles({
+            thread,
+            resident: r,
+            bubbles,
+            targetAccountIds,
+            emitted,
+            rollingTurns,
           });
-          emitted.push(replyMsg);
-          rollingTurns.push({ speaker: r.profile.nickname, text: decision.speech });
-          this.hooks.onPhoneMessage?.(replyMsg, targetAccountIds);
         } finally {
           r.actionPose = null;
           this.hooks.onPhoneTyping?.(
@@ -1441,6 +1537,749 @@ export class ResidentEngine {
     }
   }
 
+  /**
+   * Emit 1-3 human-like chunked phone bubbles sequentially from one resident turn,
+   * keeping `phone:typing` active during the 0.8-2.2s inter-bubble pause (skipped when phoneTypingDelayMs === 0).
+   */
+  private async emitResidentPhoneBubbles(params: {
+    thread: PhoneThread;
+    resident: ResidentRuntime;
+    bubbles: string[];
+    targetAccountIds: string[] | null;
+    emitted: PhoneMessage[];
+    rollingTurns: Array<{ speaker: string; text: string }>;
+  }): Promise<void> {
+    const clean = params.bubbles
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    if (clean.length === 0) return;
+
+    for (let idx = 0; idx < clean.length; idx++) {
+      if (idx > 0 && this.phoneTypingDelayMs > 0) {
+        const pauseMs = Math.round(
+          BUBBLE_PAUSE_MIN_MS + Math.random() * (BUBBLE_PAUSE_MAX_MS - BUBBLE_PAUSE_MIN_MS),
+        );
+        await new Promise((resolve) => setTimeout(resolve, pauseMs));
+      }
+      const msg = this.db.savePhoneMessage({
+        threadId: params.thread.id,
+        senderKind: 'resident',
+        senderId: params.resident.profile.id,
+        senderName: params.resident.profile.nickname,
+        content: clean[idx],
+        createdAt: Date.now(),
+      });
+      params.emitted.push(msg);
+      params.rollingTurns.push({ speaker: params.resident.profile.nickname, text: clean[idx] });
+      this.hooks.onPhoneMessage?.(msg, params.targetAccountIds);
+    }
+  }
+
+  /**
+   * Active-only proactive group icebreaker: picks 1 quiet eligible group (public or online player's custom group),
+   * has 1 resident start a diverse topic (occasionally @mentioning a familiar online player),
+   * then allows 0-2 other group residents to chime in once before auto-stopping.
+   */
+  async runProactiveGroupTopic(
+    now = Date.now(),
+    options?: {
+      threadId?: string;
+      force?: boolean;
+      mentionPlayer?: boolean;
+      replyCount?: number;
+      starterResidentId?: string;
+    },
+  ): Promise<PhoneMessage[]> {
+    if (!options?.force && this.isDormant(now)) return [];
+
+    const onlineAccountIds = this.onlinePlayers.map((p) => p.accountId);
+    const eligibleGroups = this.db.listProactiveEligibleGroups(onlineAccountIds).filter((g) => {
+      if (options?.threadId && g.id !== options.threadId) return false;
+      if (this.activePhoneThreads.has(g.id)) return false;
+      const hasAvailableResident = g.memberIds.some((id) => {
+        const r = this.residents.get(id);
+        return Boolean(r && hasResidentPhone(r.profile) && !r.thinking);
+      });
+      if (!hasAvailableResident) return false;
+      if (!options?.force) {
+        const latest = this.db.getPhoneMessages(g.id, 1);
+        if (latest.length > 0 && now - latest[latest.length - 1].createdAt < PROACTIVE_GROUP_QUIET_MS) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    if (eligibleGroups.length === 0) return [];
+    const thread = eligibleGroups[Math.floor(Math.random() * eligibleGroups.length)];
+    const targetAccountIds = thread.kind === 'public_group' ? null : thread.playerMemberIds;
+
+    this.activePhoneThreads.add(thread.id);
+    const emitted: PhoneMessage[] = [];
+    try {
+      const availableResidents = thread.memberIds
+        .map((id) => this.residents.get(id))
+        .filter((r): r is ResidentRuntime => Boolean(r && hasResidentPhone(r.profile) && !r.thinking));
+      if (availableResidents.length === 0) return [];
+
+      const starter =
+        (options?.starterResidentId
+          ? availableResidents.find((r) => r.profile.id === options.starterResidentId)
+          : undefined) ?? availableResidents[Math.floor(Math.random() * availableResidents.length)];
+
+      const seed = pickProactiveTopicSeed(
+        starter.profile,
+        this.minuteOfDay / 60,
+        this.recentProactiveSeedIds,
+      );
+      this.recentProactiveSeedIds.push(seed.id);
+      if (this.recentProactiveSeedIds.length > 10) {
+        this.recentProactiveSeedIds.splice(0, this.recentProactiveSeedIds.length - 10);
+      }
+
+      // ~25% chance to @mention an online player in this group (preferring familiar players)
+      const groupOnlinePlayers =
+        thread.kind === 'public_group'
+          ? this.onlinePlayers
+          : this.onlinePlayers.filter((p) => thread.playerMemberIds.includes(p.accountId));
+      let mentionPlayerName: string | null = null;
+      const shouldMention =
+        groupOnlinePlayers.length > 0 &&
+        (options?.mentionPlayer === true ||
+          (options?.mentionPlayer !== false && Math.random() < PROACTIVE_MENTION_PLAYER_PROB));
+      if (shouldMention) {
+        const friendly = groupOnlinePlayers
+          .map((p) => ({
+            player: p,
+            familiarity: starter.memory.getFamiliarity(p.accountId),
+            affinity: starter.memory.getRelationship(p.accountId, p.displayName).affinity,
+          }))
+          .filter((entry) => entry.familiarity !== '有点不对付')
+          .sort((a, b) => b.affinity - a.affinity);
+        const pool = friendly.length > 0 ? friendly.slice(0, 3).map((e) => e.player) : groupOnlinePlayers;
+        mentionPlayerName = pool[Math.floor(Math.random() * pool.length)].displayName;
+      }
+
+      const memberNames = thread.memberIds
+        .map((id) => this.residents.get(id)?.profile.nickname)
+        .filter((v): v is string => Boolean(v))
+        .concat((thread.playerMembers ?? []).map((p) => p.displayName));
+
+      const recentMsgs = this.db.getPhoneMessages(thread.id, 6);
+      const rollingTurns: Array<{ speaker: string; text: string }> = recentMsgs.map((m) => ({
+        speaker: m.senderName,
+        text: m.content,
+      }));
+      const clockText = formatTownClock(this.getClockState(now));
+
+      // Step 1: Starter opens the topic (1-2 chunked bubbles)
+      this.hooks.onPhoneTyping?.(
+        {
+          threadId: thread.id,
+          residentId: starter.profile.id,
+          residentName: starter.profile.nickname,
+          typing: true,
+        },
+        targetAccountIds,
+      );
+      starter.actionPose = 'phone';
+      this.hooks.onResidentsDirty();
+      let openerSpeech = '';
+      try {
+        if (this.phoneTypingDelayMs > 0) {
+          const jitter = Math.round(this.phoneTypingDelayMs * (0.6 + Math.random() * 0.6));
+          await new Promise((resolve) => setTimeout(resolve, jitter));
+        }
+        const opener = await this.llm.generateProactiveGroupOpener({
+          resident: starter.profile,
+          retentionDays: starter.memory.retentionDays,
+          threadTitle: thread.title,
+          groupMemberNames: memberNames,
+          clockText,
+          areaName: starter.areaName,
+          activityLabel: starter.activityLabel,
+          topicCategory: seed.category,
+          topicAngle: seed.angle,
+          fallbackBubbles: seed.fallbackBubbles,
+          mentionPlayerName,
+          recentTurns: rollingTurns.slice(-4),
+          lifeState: starter.memory.getLifeState(Date.now(), this.day, this.minuteOfDay),
+        });
+        openerSpeech = opener.bubbles.join(' ');
+        starter.lastSpokeAt = Date.now();
+        starter.memory.addMemory({
+          kind: 'event',
+          summary: opener.memorySummary,
+          importance: 4,
+        });
+        await this.emitResidentPhoneBubbles({
+          thread,
+          resident: starter,
+          bubbles: opener.bubbles,
+          targetAccountIds,
+          emitted,
+          rollingTurns,
+        });
+      } finally {
+        starter.actionPose = null;
+        this.hooks.onPhoneTyping?.(
+          {
+            threadId: thread.id,
+            residentId: starter.profile.id,
+            residentName: starter.profile.nickname,
+            typing: false,
+          },
+          targetAccountIds,
+        );
+        this.hooks.onResidentsDirty();
+      }
+
+      // Step 2: 0-2 other group residents chime in once (strictly bounded, yields immediately if a player joins)
+      const otherResidents = availableResidents.filter((r) => r.profile.id !== starter.profile.id);
+      const desiredReplies =
+        options?.replyCount !== undefined
+          ? Math.max(0, Math.min(2, options.replyCount))
+          : Math.floor(Math.random() * 3);
+      const responders = otherResidents
+        .sort(() => Math.random() - 0.5)
+        .slice(0, Math.min(desiredReplies, otherResidents.length));
+
+      for (const responder of responders) {
+        if (this.pendingPhoneTriggers.has(thread.id)) break;
+        if (!options?.force && this.isDormant(Date.now())) break;
+
+        this.hooks.onPhoneTyping?.(
+          {
+            threadId: thread.id,
+            residentId: responder.profile.id,
+            residentName: responder.profile.nickname,
+            typing: true,
+          },
+          targetAccountIds,
+        );
+        responder.actionPose = 'phone';
+        this.hooks.onResidentsDirty();
+        try {
+          if (this.phoneTypingDelayMs > 0) {
+            const jitter = Math.round(this.phoneTypingDelayMs * (0.8 + Math.random() * 0.8));
+            await new Promise((resolve) => setTimeout(resolve, jitter));
+          }
+          const turnNow = Date.now();
+          const lastSpeaker = rollingTurns[rollingTurns.length - 1]?.speaker ?? starter.profile.nickname;
+          const lastText = rollingTurns[rollingTurns.length - 1]?.text ?? openerSpeech;
+          const rel = responder.memory.getRelationship(starter.profile.id, starter.profile.nickname);
+          const decision = await this.llm.generateDialogue({
+            resident: responder.profile,
+            retentionDays: responder.memory.retentionDays,
+            speakerName: lastSpeaker,
+            speakerIsHuman: false,
+            utterance: lastText,
+            clockText: formatTownClock(this.getClockState(turnNow)),
+            areaName: responder.areaName,
+            activityLabel: responder.activityLabel,
+            relationship: rel,
+            memories: responder.memory.retrieve(lastText, starter.profile.id, 4, turnNow),
+            askedBeyondRetention: false,
+            recentTurns: rollingTurns.slice(-6),
+            lifeState: responder.memory.getLifeState(turnNow, this.day, this.minuteOfDay),
+            allowWebSearch: false,
+            phoneContext: {
+              threadTitle: thread.title,
+              isGroup: true,
+              groupMemberNames: memberNames,
+              urlReading: null,
+            },
+          });
+          responder.lastSpokeAt = Date.now();
+          responder.memory.addMemory({
+            kind: 'conversation',
+            summary: `在「${thread.title}」群里接了${lastSpeaker}的话：${decision.speech.slice(0, 64)}`,
+            partnerId: starter.profile.id,
+            partnerName: starter.profile.nickname,
+            importance: 4,
+          });
+          const replyBubbles =
+            decision.bubbles && decision.bubbles.length > 0 ? decision.bubbles : [decision.speech];
+          await this.emitResidentPhoneBubbles({
+            thread,
+            resident: responder,
+            bubbles: replyBubbles.slice(0, 2),
+            targetAccountIds,
+            emitted,
+            rollingTurns,
+          });
+        } finally {
+          responder.actionPose = null;
+          this.hooks.onPhoneTyping?.(
+            {
+              threadId: thread.id,
+              residentId: responder.profile.id,
+              residentName: responder.profile.nickname,
+              typing: false,
+            },
+            targetAccountIds,
+          );
+          this.hooks.onResidentsDirty();
+        }
+      }
+
+      return emitted;
+    } finally {
+      this.activePhoneThreads.delete(thread.id);
+      const pending = this.pendingPhoneTriggers.get(thread.id);
+      if (pending) {
+        this.pendingPhoneTriggers.delete(thread.id);
+        void this.dispatchPhoneReplies(
+          thread,
+          pending.accountId,
+          pending.displayName,
+          pending.content,
+        );
+      }
+    }
+  }
+
+  /** Create a Town Delivery order (human or NPC self-order) and immediately dispatch rider if idle. */
+  placeDeliveryOrder(params: {
+    orderedByKind: 'player' | 'resident';
+    orderedById: string;
+    itemId: string;
+    recipientKind: DeliveryRecipientKind;
+    recipientId: string;
+    note?: string;
+    nowMs?: number;
+  }): DeliveryOrder {
+    const item = getDeliveryMenuItem(params.itemId);
+    if (!item) throw new Error('菜品不存在');
+
+    const now = params.nowMs ?? Date.now();
+    const cleanNote = String(params.note ?? '').trim().slice(0, DELIVERY_NOTE_MAX_LEN);
+
+    let orderedByName = '';
+    if (params.orderedByKind === 'player') {
+      const acc = this.db.getAccountById(params.orderedById);
+      if (!acc) throw new Error('下单账号不存在');
+      orderedByName = acc.displayName;
+      if (this.db.countActiveDeliveryOrdersByAccount(params.orderedById) >= MAX_ACTIVE_ORDERS_PER_ACCOUNT) {
+        throw new Error(`每人同时最多下 ${MAX_ACTIVE_ORDERS_PER_ACCOUNT} 笔未完成外卖，等阿飞送完再点吧`);
+      }
+      if (this.db.countActiveDeliveryOrdersGlobal() >= MAX_GLOBAL_ACTIVE_ORDERS) {
+        throw new Error('当前爆单啦，稍等阿飞送完一两单再下单');
+      }
+    } else {
+      const res = this.residents.get(params.orderedById);
+      if (!res) throw new Error('下单街坊不存在');
+      if (this.db.countActiveDeliveryOrdersGlobal() > 1) {
+        throw new Error('骑手忙碌，跳过街坊自点');
+      }
+      orderedByName = res.profile.nickname;
+    }
+
+    let recipientName = '';
+    if (params.recipientKind === 'resident') {
+      const target = this.residents.get(params.recipientId);
+      if (!target) throw new Error('收件街坊不存在');
+      recipientName = target.profile.nickname;
+    } else {
+      const acc = this.db.getAccountById(params.recipientId);
+      if (!acc) throw new Error('收件居民不存在');
+      recipientName = acc.displayName;
+    }
+
+    const order = this.db.insertDeliveryOrder({
+      itemId: item.id,
+      itemName: item.name,
+      priceYuan: item.priceYuan,
+      merchantName: item.merchantName,
+      orderedByKind: params.orderedByKind,
+      orderedById: params.orderedById,
+      orderedByName,
+      recipientKind: params.recipientKind,
+      recipientId: params.recipientId,
+      recipientName,
+      note: cleanNote,
+      createdAt: now,
+    });
+    this.hooks.onDeliveryUpdate?.(order);
+
+    if (!this.activeDelivery) {
+      this.startNextDelivery(now);
+    }
+    return this.db.getDeliveryOrder(order.id) ?? order;
+  }
+
+  private resolvePickupPoint(item: DeliveryMenuItem): { x: number; y: number; floor: number; label: string } {
+    if (item.pickupPropId) {
+      const prop = this.map.props.find((p) => p.id === item.pickupPropId);
+      if (prop) return { x: prop.x, y: prop.y, floor: prop.floor, label: item.merchantName };
+    }
+    if (item.pickupLandmarkId) {
+      const lm = this.map.landmarks.find((l) => l.id === item.pickupLandmarkId);
+      if (lm) return { x: lm.x, y: lm.y, floor: lm.floor, label: item.merchantName };
+    }
+    const fallback = this.map.landmarks[0];
+    return { x: fallback?.x ?? 1998, y: fallback?.y ?? 1649, floor: fallback?.floor ?? 1, label: item.merchantName };
+  }
+
+  private resolveRecipientTarget(order: DeliveryOrder): { x: number; y: number; floor: number } | null {
+    if (order.recipientKind === 'resident') {
+      const target = this.residents.get(order.recipientId);
+      return target ? { x: target.x, y: target.y, floor: target.floor } : null;
+    }
+    const onlinePos = this.hooks.getPlayerPosition?.(order.recipientId);
+    if (onlinePos) return { x: onlinePos.x, y: onlinePos.y, floor: onlinePos.floor };
+    const acc = this.db.getAccountById(order.recipientId);
+    return acc ? { x: acc.lastX, y: acc.lastY, floor: acc.lastFloor } : null;
+  }
+
+  private planRiderToPoint(
+    rider: ResidentRuntime,
+    destX: number,
+    destY: number,
+    destFloor: number,
+    activityLabel: string,
+    areaName: string,
+  ): void {
+    this.releaseResidentSeat(rider);
+    rider.pendingSlotId = null;
+    rider.activityLabel = activityLabel;
+    rider.areaName = areaName;
+    const steps = this.navigator.planRoute(
+      { x: rider.x, y: rider.y, floor: rider.floor },
+      { x: destX, y: destY, floor: destFloor },
+    );
+    if (steps && steps.length > 0) {
+      rider.route = [...steps];
+      rider.waypoints = [];
+      const first = rider.route.shift();
+      if (first?.type === 'walk') rider.waypoints = [...first.waypoints];
+      else if (first?.type === 'portal') rider.route.unshift(first);
+      rider.moving = true;
+    } else {
+      rider.route = [];
+      rider.waypoints = [];
+      rider.moving = false;
+    }
+    const outdoor = rider.floor === 1 && !findBuildingFloorAtPoint(rider.x, rider.y, this.map);
+    rider.vehicle = outdoor ? 'delivery_scooter' : null;
+  }
+
+  private startNextDelivery(now: number): boolean {
+    const rider = this.residents.get(RIDER_RESIDENT_ID);
+    if (!rider) return false;
+    const active = this.db.listActiveDeliveryOrders();
+    const next = active[0];
+    if (!next) {
+      if (rider.vehicle) {
+        rider.vehicle = null;
+        return true;
+      }
+      return false;
+    }
+    const item = getDeliveryMenuItem(next.itemId);
+    if (!item) {
+      this.db.updateDeliveryOrderStatus(next.id, 'delivered', now);
+      return false;
+    }
+    // Resume straight to delivering if already picked up prior to restart
+    if (next.status === 'delivering') {
+      const target = this.resolveRecipientTarget(next);
+      if (!target) {
+        this.completeDelivery(next, now);
+        return true;
+      }
+      this.activeDelivery = {
+        orderId: next.id,
+        phase: 'delivering',
+        phaseStartedAt: now,
+        lastRepathAt: now,
+        targetX: target.x,
+        targetY: target.y,
+        targetFloor: target.floor,
+        pickupUntil: 0,
+      };
+      this.planRiderToPoint(
+        rider,
+        target.x,
+        target.y,
+        target.floor,
+        `配送给${next.recipientName}：${next.itemName}`,
+        next.recipientName,
+      );
+      return true;
+    }
+
+    const updated = this.db.updateDeliveryOrderStatus(next.id, 'picking_up') ?? next;
+    const pickup = this.resolvePickupPoint(item);
+    this.activeDelivery = {
+      orderId: updated.id,
+      phase: 'picking_up',
+      phaseStartedAt: now,
+      lastRepathAt: now,
+      targetX: pickup.x,
+      targetY: pickup.y,
+      targetFloor: pickup.floor,
+      pickupUntil: 0,
+    };
+    this.planRiderToPoint(
+      rider,
+      pickup.x,
+      pickup.y,
+      pickup.floor,
+      `去${pickup.label}取餐：${item.name}`,
+      pickup.label,
+    );
+    this.hooks.onDeliveryUpdate?.(updated);
+    return true;
+  }
+
+  private stepDeliveryDispatch(now: number): boolean {
+    const rider = this.residents.get(RIDER_RESIDENT_ID);
+    if (!rider) return false;
+
+    if (!this.activeDelivery) {
+      const outdoor = rider.floor === 1 && !findBuildingFloorAtPoint(rider.x, rider.y, this.map);
+      const nextVehicle: 'delivery_scooter' | null = outdoor && rider.moving ? 'delivery_scooter' : null;
+      let changed = false;
+      if (rider.vehicle !== nextVehicle) {
+        rider.vehicle = nextVehicle;
+        changed = true;
+      }
+      if (this.db.countActiveDeliveryOrdersGlobal() > 0) {
+        return this.startNextDelivery(now) || changed;
+      }
+      return changed;
+    }
+
+    const task = this.activeDelivery;
+    const order = this.db.getDeliveryOrder(task.orderId);
+    if (!order || order.status === 'delivered') {
+      this.activeDelivery = null;
+      return this.startNextDelivery(now);
+    }
+
+    // Update rider scooter visibility continuously (dismount indoors/upstairs)
+    const outdoor = rider.floor === 1 && !findBuildingFloorAtPoint(rider.x, rider.y, this.map);
+    const nextVehicle: 'delivery_scooter' | null = outdoor ? 'delivery_scooter' : null;
+    let dirty = false;
+    if (rider.vehicle !== nextVehicle) {
+      rider.vehicle = nextVehicle;
+      dirty = true;
+    }
+
+    if (task.phase === 'picking_up') {
+      const arrived =
+        (rider.floor === task.targetFloor &&
+          Math.hypot(rider.x - task.targetX, rider.y - task.targetY) <= DELIVERY_ARRIVE_RADIUS_PX) ||
+        (rider.waypoints.length === 0 && rider.route.length === 0) ||
+        now - task.phaseStartedAt >= DELIVERY_TIMEOUT_MS;
+      if (arrived) {
+        rider.route = [];
+        rider.waypoints = [];
+        rider.moving = false;
+        rider.activityLabel = `打包取餐：${order.itemName}`;
+        task.phase = 'waiting_pickup';
+        task.pickupUntil = now + DELIVERY_PICKUP_WAIT_MS;
+        return true;
+      }
+      return dirty;
+    }
+
+    if (task.phase === 'waiting_pickup') {
+      if (now < task.pickupUntil) return dirty;
+      const updated = this.db.updateDeliveryOrderStatus(order.id, 'delivering') ?? order;
+      this.hooks.onDeliveryUpdate?.(updated);
+      const target = this.resolveRecipientTarget(updated);
+      if (!target) {
+        this.completeDelivery(updated, now);
+        return true;
+      }
+      task.phase = 'delivering';
+      task.phaseStartedAt = now;
+      task.lastRepathAt = now;
+      task.targetX = target.x;
+      task.targetY = target.y;
+      task.targetFloor = target.floor;
+      this.planRiderToPoint(
+        rider,
+        target.x,
+        target.y,
+        target.floor,
+        `配送给${updated.recipientName}：${updated.itemName}`,
+        updated.recipientName,
+      );
+      return true;
+    }
+
+    // phase === 'delivering'
+    const target = this.resolveRecipientTarget(order);
+    if (!target) {
+      this.completeDelivery(order, now);
+      return true;
+    }
+    const distToTarget =
+      rider.floor === target.floor ? Math.hypot(rider.x - target.x, rider.y - target.y) : Infinity;
+    const arrived =
+      distToTarget <= DELIVERY_ARRIVE_RADIUS_PX ||
+      now - task.phaseStartedAt >= DELIVERY_TIMEOUT_MS ||
+      (rider.waypoints.length === 0 && rider.route.length === 0 && now - task.phaseStartedAt >= 2000);
+    if (arrived) {
+      this.completeDelivery(order, now);
+      return true;
+    }
+
+    // Dynamic target repath if moving recipient drifted >120px or switched floor
+    if (now - task.lastRepathAt >= DELIVERY_REPATH_INTERVAL_MS) {
+      task.lastRepathAt = now;
+      const drift = Math.hypot(target.x - task.targetX, target.y - task.targetY);
+      if (target.floor !== task.targetFloor || drift > DELIVERY_REPATH_DRIFT_PX) {
+        task.targetX = target.x;
+        task.targetY = target.y;
+        task.targetFloor = target.floor;
+        this.planRiderToPoint(
+          rider,
+          target.x,
+          target.y,
+          target.floor,
+          `配送给${order.recipientName}：${order.itemName}`,
+          order.recipientName,
+        );
+        return true;
+      }
+    }
+
+    return dirty;
+  }
+
+  private completeDelivery(order: DeliveryOrder, now: number): void {
+    const rider = this.residents.get(RIDER_RESIDENT_ID);
+    const done = this.db.updateDeliveryOrderStatus(order.id, 'delivered', now) ?? {
+      ...order,
+      status: 'delivered' as const,
+      deliveredAt: now,
+    };
+    this.activeDelivery = null;
+
+    const hour = Math.floor((this.minuteOfDay % 1440) / 60);
+    const isLateNight = hour >= 23 || hour < 6;
+    const noteSuffix = done.note ? `（备注：${done.note}）` : '';
+    const senderTag =
+      done.orderedByKind === done.recipientKind && done.orderedById === done.recipientId
+        ? ''
+        : `${done.orderedByName}给您点的，`;
+
+    if (rider) {
+      rider.route = [];
+      rider.waypoints = [];
+      rider.moving = false;
+      rider.currentScheduleKey = '';
+      rider.activityLabel = `送达${done.recipientName}的${done.itemName}`;
+      const line = isLateNight
+        ? `大晚上还点「${done.itemName}」啊，${senderTag}热乎送到了，给个五星好评哈！${noteSuffix}`
+        : `您的淘金闪购「${done.itemName}」送到啦！${senderTag}刚出锅还热乎，慢用哈！${noteSuffix}`;
+      this.hooks.onResidentSpeak({
+        residentId: rider.profile.id,
+        displayName: rider.profile.nickname,
+        channel: 'nearby',
+        floor: rider.floor,
+        x: rider.x,
+        y: rider.y,
+        content: line,
+      });
+      rider.memory.addMemory({
+        kind: 'event',
+        summary: `把淘金闪购「${done.itemName}」送到了${done.recipientName}手边${done.note ? `，备注：${done.note}` : ''}`,
+        importance: 5,
+        createdAt: now,
+      });
+    }
+
+    if (done.recipientKind === 'resident') {
+      const target = this.residents.get(done.recipientId);
+      if (target) {
+        const isSelfOrder = done.orderedByKind === 'resident' && done.orderedById === target.profile.id;
+        target.memory.updateLifeState({ mood: 'happy', moodUntilMs: now + 60 * 60_000 }, now);
+        target.memory.addMemory({
+          kind: 'event',
+          summary: isSelfOrder
+            ? `自己点了份淘金闪购「${done.itemName}」，骑手阿飞热乎送到手边，巴适得很`
+            : `${done.orderedByName}在淘金闪购给我点了「${done.itemName}」${done.note ? `，还留了言「${done.note}」` : ''}，骑手阿飞刚送来`,
+          importance: isSelfOrder ? 5 : 8,
+          createdAt: now,
+        });
+
+        if (done.orderedByKind === 'player') {
+          target.memory.applyRelationshipDelta({
+            targetId: done.orderedById,
+            targetName: done.orderedByName,
+            affinityDelta: 8,
+            faceDelta: 4,
+            addFavor: `请我吃了淘金闪购「${done.itemName}」`,
+            nowMs: now,
+          });
+          this.hooks.onFamiliarityChange?.(
+            done.orderedById,
+            target.profile.id,
+            target.memory.getFamiliarity(done.orderedById),
+          );
+        }
+
+        if (!hasResidentPhone(target.profile)) {
+          // Phoneless resident (e.g. Lele): cheerful in-world reaction only, no WeChat DM
+          this.hooks.onResidentSpeak({
+            residentId: target.profile.id,
+            displayName: target.profile.nickname,
+            channel: 'nearby',
+            floor: target.floor,
+            x: target.x,
+            y: target.y,
+            content: `哇！是香喷喷的${done.itemName}！谢谢${isSelfOrder ? '阿飞哥哥' : done.orderedByName}，我最喜欢吃这个啦！`,
+          });
+        } else if (done.orderedByKind === 'player') {
+          this.hooks.onResidentSpeak({
+            residentId: target.profile.id,
+            displayName: target.profile.nickname,
+            channel: 'nearby',
+            floor: target.floor,
+            x: target.x,
+            y: target.y,
+            content: `哎呀谢谢${done.orderedByName}给我点的${done.itemName}，阿飞刚送到还热乎着呢！`,
+          });
+          const dm = this.db.ensureDmThread(done.orderedById, target.profile.id);
+          const thankMsg = this.db.savePhoneMessage({
+            threadId: dm.id,
+            senderKind: 'resident',
+            senderId: target.profile.id,
+            senderName: target.profile.nickname,
+            content: done.note
+              ? `刚收到阿飞送来的「${done.itemName}」啦！看到你写的「${done.note}」，太有心咯，谢谢${done.orderedByName}！`
+              : `刚收到阿飞送来的「${done.itemName}」啦！还热乎着呢，谢谢${done.orderedByName}这么客气！`,
+          });
+          this.hooks.onPhoneMessage?.(thankMsg, [done.orderedById]);
+        } else {
+          this.hooks.onResidentSpeak({
+            residentId: target.profile.id,
+            displayName: target.profile.nickname,
+            channel: 'nearby',
+            floor: target.floor,
+            x: target.x,
+            y: target.y,
+            content: `谢啦阿飞！刚好饿了，这会儿吃份${done.itemName}正巴适。`,
+          });
+        }
+      }
+    } else if (done.recipientKind === 'player') {
+      this.hooks.onDeliveryReceived?.(done.recipientId, {
+        order: done,
+        isSelf: done.orderedByKind === 'player' && done.orderedById === done.recipientId,
+      });
+    }
+
+    this.hooks.onDeliveryUpdate?.(done);
+    this.startNextDelivery(now);
+  }
+
   private hasExplicitResidentMention(thread: PhoneThread, content: string): boolean {
     return thread.memberIds.some((id) => {
       const profile = this.residents.get(id)?.profile;
@@ -1450,8 +2289,8 @@ export class ResidentEngine {
   }
 
   close(): void {
+    this.closed = true;
     if (this.simTimer) clearInterval(this.simTimer);
-    this.db.saveTownClock(this.day, this.minuteOfDay);
     for (const r of this.residents.values()) {
       r.memory.close();
     }

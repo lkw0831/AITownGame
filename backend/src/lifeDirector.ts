@@ -1,4 +1,4 @@
-import type { BodyCondition, MoodKind, StreetFeedCategory } from '@aitown/shared';
+import type { BodyCondition, DeliveryItemId, MoodKind, StreetFeedCategory } from '@aitown/shared';
 import type { TownDatabase } from './db.js';
 import type { ResidentMemoryStore } from './residentMemory.js';
 
@@ -34,7 +34,7 @@ export interface PersonalLifeEventDef {
   importance: number;
 }
 
-export interface ArcParticipantBeat {
+interface ArcParticipantBeat {
   residentId: string;
   mood: MoodKind;
   bodyCondition?: BodyCondition;
@@ -46,7 +46,7 @@ export interface ArcParticipantBeat {
   gossipHook?: string;
 }
 
-export interface MiniArcStageDef {
+interface MiniArcStageDef {
   stageIndex: number;
   summary: string;
   /** Virtual minutes before automatically advancing to next stage (ignored on final stage). */
@@ -63,13 +63,15 @@ export interface MiniArcDef {
 
 export interface LifeDirectorPersistedState {
   lastScheduledDay: number;
+  dailyPersonalCount: number;
+  nextPersonalEventAtMs: number;
+  nextNpcDeliveryAtMs: number;
   recentEventIds: string[];
   recentArcIds: string[];
-  pendingPersonalEvents: Array<{ eventId: string; triggerTotalMinutes: number }>;
   activeArc: {
     arcId: string;
     stageIndex: number;
-    nextAdvanceTotalMinutes: number;
+    nextAdvanceAtMs: number;
   } | null;
 }
 
@@ -78,10 +80,15 @@ export interface DirectorAction {
   overrideLandmarkId: string;
   overrideActivity: string;
   feedPost?: DirectorFeedPost;
+  npcDeliveryOrder?: {
+    residentId: string;
+    itemId: DeliveryItemId;
+    note: string;
+  };
 }
 
 /** 16 authentic Chengdu daily life twists across all 11 residents (0 Token trigger). */
-export const PERSONAL_LIFE_EVENTS: PersonalLifeEventDef[] = [
+const PERSONAL_LIFE_EVENTS: PersonalLifeEventDef[] = [
   {
     id: 'evt_chen_boss_scold',
     residentId: 'res_chen_hao',
@@ -223,6 +230,34 @@ export const PERSONAL_LIFE_EVENTS: PersonalLifeEventDef[] = [
     importance: 8,
   },
   {
+    id: 'evt_chen_hotpot_decompress',
+    residentId: 'res_chen_hao',
+    mood: 'happy',
+    bodyCondition: 'healthy',
+    durationMinutesReal: 90,
+    overrideVirtualMinutes: 30,
+    overrideLandmarkId: 'lm_hotpot_1f_hall',
+    overrideActivity: '去小明重庆老火锅涮毛肚犒劳自己',
+    obsession: '连调三天的线上慢查询终于定位并优化掉了，奖励自己去小明重庆老火锅狠狠涮一顿九宫格毛肚鸭肠',
+    memorySummary: '搞定线上棘手慢查询 Bug，开心得直奔小明重庆老火锅一楼大堂涮毛肚庆祝',
+    gossipHook: '数码大厦的程序员小陈刚把大 Bug 修好，乐呵呵跑去小明重庆老火锅涮毛肚庆祝了',
+    importance: 7,
+  },
+  {
+    id: 'evt_wang_hotpot_vip_treat',
+    residentId: 'res_wang_laoban',
+    mood: 'happy',
+    bodyCondition: 'healthy',
+    durationMinutesReal: 90,
+    overrideVirtualMinutes: 35,
+    overrideLandmarkId: 'lm_hotpot_2f_vip',
+    overrideActivity: '小明重庆老火锅2楼包间摆龙门阵',
+    obsession: '新进的一批蒙顶甘露大获好评，心情好得很，跑去小明重庆老火锅二楼观景包间占个大圆桌喊老街坊一起涮肉喝两杯',
+    memorySummary: '茶馆新茶大卖心情舒畅，去小明重庆老火锅二楼豪华包间点了一桌红锅犒劳自己和老街坊',
+    gossipHook: '老王茶馆的王老板今天心情好得很，跑去小明重庆老火锅二楼豪华包间张罗吃火锅去了',
+    importance: 7,
+  },
+  {
     id: 'evt_wang_boiler_broken',
     residentId: 'res_wang_laoban',
     mood: 'annoyed',
@@ -306,10 +341,38 @@ export const PERSONAL_LIFE_EVENTS: PersonalLifeEventDef[] = [
     gossipHook: '冰粉小宝今天生意火爆提前卖光咯，乐得合不拢嘴',
     importance: 7,
   },
+  {
+    id: 'evt_lufei_low_battery',
+    residentId: 'res_lu_fei',
+    mood: 'annoyed',
+    bodyCondition: 'tired',
+    durationMinutesReal: 90,
+    overrideVirtualMinutes: 90,
+    overrideLandmarkId: 'lm_apt3_2f_home',
+    overrideActivity: '回3号院给电瓶车急充补电',
+    obsession: '昨晚忘了插牢电瓶车充电器，跑完两趟午高峰电量直闪红灯，赶紧先插上充会儿电',
+    memorySummary: '电瓶车忘了插稳充电器，午高峰电量见底差点推车回来',
+    gossipHook: '骑手阿飞电瓶车跑得闪红灯了，刚风风火火回3号院补电去咯',
+    importance: 6,
+  },
+  {
+    id: 'evt_lufei_five_star_tip',
+    residentId: 'res_lu_fei',
+    mood: 'happy',
+    bodyCondition: 'healthy',
+    durationMinutesReal: 100,
+    overrideVirtualMinutes: 90,
+    overrideLandmarkId: 'lm_plaza_center',
+    overrideActivity: '在玉林广场美滋滋刷五星好评',
+    obsession: '刚帮3号院大爷扛大米上楼，收到个大红字五星好评加一瓶冰矿泉水，干劲拉满',
+    memorySummary: '顺手帮街坊扛米上楼收获五星好评和冰水，跑单劲头十足',
+    gossipHook: '骑手阿飞刚顺手帮街坊扛东西上楼拿了个大五星好评，在广场乐得合不拢嘴',
+    importance: 6,
+  },
 ];
 
 /** 4 authentic 3-stage multi-character Chengdu community mini-arcs (0 Token orchestration). */
-export const COMMUNITY_MINI_ARCS: MiniArcDef[] = [
+const COMMUNITY_MINI_ARCS: MiniArcDef[] = [
   {
     id: 'arc_liu_scam',
     title: '刘大爷反诈惊魂',
@@ -606,9 +669,21 @@ function pickWithoutRecent<T extends { id: string }>(items: T[], recentIds: stri
   return pool[Math.floor(Math.random() * pool.length)] ?? null;
 }
 
+const MAX_DAILY_PERSONAL_TWISTS = 4;
+const PERSONAL_TWIST_MIN_GAP_MS = 20 * 60_000;
+const PERSONAL_TWIST_MAX_GAP_MS = 35 * 60_000;
+
+function randomPersonalGapMs(): number {
+  return (
+    PERSONAL_TWIST_MIN_GAP_MS +
+    Math.floor(Math.random() * (PERSONAL_TWIST_MAX_GAP_MS - PERSONAL_TWIST_MIN_GAP_MS + 1))
+  );
+}
+
 /**
  * Zero-Token Local Life Director.
- * Schedules daily authentic Chengdu life events & multi-character 2-3 stage mini-arcs,
+ * Schedules real-time active Chengdu life events (every 20–35 real min, up to 4/day)
+ * & multi-character 2–3 stage mini-arcs (15–25 real min per stage),
  * persisting progress in `town_meta` and updating residents' isolated SQLite `life_state` + memories.
  */
 export class TownLifeDirector {
@@ -617,12 +692,21 @@ export class TownLifeDirector {
 
   constructor(db: TownDatabase) {
     this.db = db;
-    this.state = db.loadJsonMeta<LifeDirectorPersistedState>(META_KEY) ?? {
-      lastScheduledDay: 0,
-      recentEventIds: [],
-      recentArcIds: [],
-      pendingPersonalEvents: [],
-      activeArc: null,
+    const loaded = db.loadJsonMeta<Partial<LifeDirectorPersistedState>>(META_KEY);
+    this.state = {
+      lastScheduledDay: typeof loaded?.lastScheduledDay === 'number' ? loaded.lastScheduledDay : 0,
+      dailyPersonalCount:
+        typeof loaded?.dailyPersonalCount === 'number' ? loaded.dailyPersonalCount : 0,
+      nextPersonalEventAtMs:
+        typeof loaded?.nextPersonalEventAtMs === 'number' ? loaded.nextPersonalEventAtMs : 0,
+      nextNpcDeliveryAtMs:
+        typeof loaded?.nextNpcDeliveryAtMs === 'number' ? loaded.nextNpcDeliveryAtMs : 0,
+      recentEventIds: Array.isArray(loaded?.recentEventIds) ? loaded.recentEventIds : [],
+      recentArcIds: Array.isArray(loaded?.recentArcIds) ? loaded.recentArcIds : [],
+      activeArc:
+        loaded?.activeArc && typeof loaded.activeArc.nextAdvanceAtMs === 'number'
+          ? loaded.activeArc
+          : null,
     };
   }
 
@@ -634,87 +718,75 @@ export class TownLifeDirector {
     this.db.saveJsonMeta(META_KEY, this.state);
   }
 
+  private getActiveArcParticipants(): Set<string> {
+    if (!this.state.activeArc) return new Set();
+    const curArc = COMMUNITY_MINI_ARCS.find((a) => a.id === this.state.activeArc?.arcId);
+    return new Set(curArc?.participantIds ?? []);
+  }
+
   /**
-   * Called periodically by ResidentEngine (0 Token).
-   * Schedules a fresh daily mini-arc + 2 personal life twists on each new virtual day,
-   * fires pending timed twists, and advances active multi-character mini-arc stages.
+   * Called periodically by ResidentEngine ONLY while non-dormant (0 Token).
+   * Uses real-time active pacing: 20–35 real minutes per personal twist (max 4/day),
+   * and 15–25 real minutes per multi-character mini-arc stage.
    */
   tick(params: {
     day: number;
     minuteOfDay: number;
     nowMs: number;
     getMemory: (residentId: string) => ResidentMemoryStore | null;
+    activeDeliveryCount?: number;
   }): DirectorAction[] {
     const actions: DirectorAction[] = [];
-    const totalMinutes = params.day * 1440 + Math.floor(params.minuteOfDay);
 
-    // 1. Schedule fresh daily stories on startup or new virtual day
+    // 1. Fresh calendar day: start 1 mini-arc (if none running) + 1 personal twist, then schedule next in 20–35 min
     if (this.state.lastScheduledDay < params.day) {
       this.state.lastScheduledDay = params.day;
-      this.state.pendingPersonalEvents = [];
+      this.state.dailyPersonalCount = 0;
 
-      // Pick 1 multi-character mini-arc if none is currently running
-      let arcParticipants = new Set<string>();
       if (!this.state.activeArc) {
         const arc = pickWithoutRecent(COMMUNITY_MINI_ARCS, this.state.recentArcIds);
         if (arc) {
-          arcParticipants = new Set(arc.participantIds);
-          actions.push(...this.startArcInternal(arc, params.day, params.minuteOfDay, params.nowMs, params.getMemory));
+          actions.push(
+            ...this.startArcInternal(arc, params.day, params.minuteOfDay, params.nowMs, params.getMemory),
+          );
         }
-      } else {
-        const curArc = COMMUNITY_MINI_ARCS.find((a) => a.id === this.state.activeArc?.arcId);
-        if (curArc) arcParticipants = new Set(curArc.participantIds);
       }
 
-      // Pick 2 personal life twists for residents NOT in the active mini-arc
+      const arcParticipants = this.getActiveArcParticipants();
       const eligible = PERSONAL_LIFE_EVENTS.filter((e) => !arcParticipants.has(e.residentId));
-      const pickedResidents = new Set<string>();
       const first = pickWithoutRecent(eligible, this.state.recentEventIds);
       if (first) {
-        pickedResidents.add(first.residentId);
-        actions.push(...this.applyPersonalEvent(first, params.day, params.minuteOfDay, params.nowMs, params.getMemory));
+        actions.push(
+          ...this.applyPersonalEvent(first, params.day, params.minuteOfDay, params.nowMs, params.getMemory),
+        );
+        this.state.dailyPersonalCount = 1;
       }
-      const secondPool = eligible.filter((e) => !pickedResidents.has(e.residentId));
-      const second = pickWithoutRecent(secondPool, this.state.recentEventIds);
-      if (second) {
-        // Trigger second personal event ~2.5 virtual hours later (~15 real minutes)
-        this.state.pendingPersonalEvents.push({
-          eventId: second.id,
-          triggerTotalMinutes: totalMinutes + 150,
-        });
+      this.state.nextPersonalEventAtMs = params.nowMs + randomPersonalGapMs();
+      this.save();
+    } else if (
+      this.state.dailyPersonalCount < MAX_DAILY_PERSONAL_TWISTS &&
+      this.state.nextPersonalEventAtMs > 0 &&
+      params.nowMs >= this.state.nextPersonalEventAtMs
+    ) {
+      // 2. Real-time active pacing: trigger another personal twist every 20–35 real minutes
+      const arcParticipants = this.getActiveArcParticipants();
+      const eligible = PERSONAL_LIFE_EVENTS.filter((e) => !arcParticipants.has(e.residentId));
+      const nextEvt = pickWithoutRecent(eligible, this.state.recentEventIds);
+      if (nextEvt) {
+        actions.push(
+          ...this.applyPersonalEvent(nextEvt, params.day, params.minuteOfDay, params.nowMs, params.getMemory),
+        );
+        this.state.dailyPersonalCount += 1;
       }
+      this.state.nextPersonalEventAtMs = params.nowMs + randomPersonalGapMs();
       this.save();
     }
 
-    // 2. Fire any scheduled pending personal events whose virtual time has arrived
-    if (this.state.pendingPersonalEvents.length > 0) {
-      const stillPending: typeof this.state.pendingPersonalEvents = [];
-      let changed = false;
-      for (const item of this.state.pendingPersonalEvents) {
-        if (totalMinutes >= item.triggerTotalMinutes) {
-          const evt = PERSONAL_LIFE_EVENTS.find((e) => e.id === item.eventId);
-          if (evt) {
-            actions.push(
-              ...this.applyPersonalEvent(evt, params.day, params.minuteOfDay, params.nowMs, params.getMemory),
-            );
-          }
-          changed = true;
-        } else {
-          stillPending.push(item);
-        }
-      }
-      if (changed) {
-        this.state.pendingPersonalEvents = stillPending;
-        this.save();
-      }
-    }
-
-    // 3. Advance active multi-character mini-arc stage when virtual duration elapses
-    if (this.state.activeArc && totalMinutes >= this.state.activeArc.nextAdvanceTotalMinutes) {
+    // 3. Advance active multi-character mini-arc stage after 15–25 real minutes
+    if (this.state.activeArc && params.nowMs >= this.state.activeArc.nextAdvanceAtMs) {
       const arc = COMMUNITY_MINI_ARCS.find((a) => a.id === this.state.activeArc?.arcId);
       const nextIdx = this.state.activeArc.stageIndex + 1;
       if (!arc || nextIdx >= arc.stages.length) {
-        // Clear arc markers on participants when story wraps up cleanly
         if (arc) {
           for (const pid of arc.participantIds) {
             const mem = params.getMemory(pid);
@@ -729,6 +801,30 @@ export class TownLifeDirector {
         );
         this.save();
       }
+    }
+
+    // 4. 0-Token NPC self-ordering via Town Delivery when queue is light (<= 1 active order)
+    const hour = Math.floor((params.minuteOfDay % 1440) / 60);
+    if (this.state.nextNpcDeliveryAtMs === 0) {
+      this.state.nextNpcDeliveryAtMs = params.nowMs + (8 + Math.floor(Math.random() * 8)) * 60_000;
+      this.save();
+    } else if (
+      params.nowMs >= this.state.nextNpcDeliveryAtMs &&
+      hour >= 9 &&
+      hour <= 22 &&
+      (params.activeDeliveryCount ?? 0) <= 1
+    ) {
+      const orderer = pickNpcSelfOrderer(hour);
+      if (orderer) {
+        actions.push({
+          residentId: orderer.residentId,
+          overrideLandmarkId: '',
+          overrideActivity: '',
+          npcDeliveryOrder: orderer,
+        });
+      }
+      this.state.nextNpcDeliveryAtMs = params.nowMs + (12 + Math.floor(Math.random() * 11)) * 60_000;
+      this.save();
     }
 
     return actions;
@@ -785,15 +881,16 @@ export class TownLifeDirector {
   ): DirectorAction[] {
     const stage = arc.stages[stageIndex];
     if (!stage) return [];
+    const stageRealMinutes = Math.max(15, Math.min(25, Math.round(stage.virtualDurationMinutes / 5)));
     const totalMinutes = day * 1440 + Math.floor(minuteOfDay);
-    const endTotal = totalMinutes + stage.virtualDurationMinutes;
+    const endTotal = totalMinutes + stageRealMinutes;
     const endDay = Math.floor(endTotal / 1440);
     const endMin = endTotal % 1440;
 
     this.state.activeArc = {
       arcId: arc.id,
       stageIndex,
-      nextAdvanceTotalMinutes: endTotal,
+      nextAdvanceAtMs: nowMs + stageRealMinutes * 60_000,
     };
 
     const actions: DirectorAction[] = [];
@@ -863,11 +960,12 @@ export class TownLifeDirector {
     if (!mem) return [];
     this.state.recentEventIds = [...this.state.recentEventIds.filter((id) => id !== evt.id), evt.id].slice(-8);
 
+    const overrideRealMinutes = Math.max(25, Math.min(45, Math.round(evt.overrideVirtualMinutes / 5)));
     const totalMinutes = day * 1440 + Math.floor(minuteOfDay);
-    const endTotal = totalMinutes + evt.overrideVirtualMinutes;
+    const endTotal = totalMinutes + overrideRealMinutes;
     const endDay = Math.floor(endTotal / 1440);
     const endMin = endTotal % 1440;
-    const untilMs = nowMs + evt.durationMinutesReal * 60_000;
+    const untilMs = nowMs + overrideRealMinutes * 60_000;
 
     mem.updateLifeState(
       {
@@ -932,7 +1030,38 @@ const RESIDENT_SHORT_NAMES: Record<string, string> = {
   res_lin_xiaoyu: '小林',
   res_xiaobao: '冰粉小宝',
   res_lele: '乐乐',
+  res_lu_fei: '骑手阿飞',
 };
+
+const NPC_SELF_ORDER_CANDIDATES: Array<{
+  residentId: string;
+  items: DeliveryItemId[];
+  notes: string[];
+}> = [
+  { residentId: 'res_chen_hao', items: ['chuanchuan', 'fresh_cake', 'egg_waffle'], notes: ['放工位边就行，谢啦', '微辣多加点土豆片'] },
+  { residentId: 'res_lin_xiaoyu', items: ['fresh_cake', 'bingfen', 'jasmine_tea'], notes: ['少糖冰一点哈', '谢谢阿飞小哥'] },
+  { residentId: 'res_sun_ting', items: ['jasmine_tea', 'fresh_cake', 'egg_waffle'], notes: ['忙着叫号，直接递过来就行'] },
+  { residentId: 'res_li_daifu', items: ['jasmine_tea', 'egg_waffle'], notes: ['不要放辣椒，清淡点'] },
+  { residentId: 'res_wang_laoban', items: ['egg_waffle', 'chuanchuan'], notes: ['拿来茶馆口，顺便喝口茶'] },
+  { residentId: 'res_zhang_niangniang', items: ['bingfen', 'fresh_cake'], notes: ['给乐乐带一份甜点的'] },
+  { residentId: 'res_zhao_jie', items: ['chuanchuan', 'bingfen'], notes: ['放店门口就好'] },
+  { residentId: 'res_zhou_pianjing', items: ['jasmine_tea', 'egg_waffle'], notes: ['巡逻歇脚解解渴'] },
+];
+
+function pickNpcSelfOrderer(
+  hour: number,
+): { residentId: string; itemId: DeliveryItemId; note: string } | null {
+  const c = NPC_SELF_ORDER_CANDIDATES[Math.floor(Math.random() * NPC_SELF_ORDER_CANDIDATES.length)];
+  if (!c) return null;
+  const preferred: DeliveryItemId =
+    hour >= 18
+      ? (c.items.find((i) => i === 'chuanchuan' || i === 'bingfen') ?? c.items[0])
+      : hour >= 13 && hour < 17
+        ? (c.items.find((i) => i === 'jasmine_tea' || i === 'fresh_cake' || i === 'bingfen') ?? c.items[0])
+        : c.items[Math.floor(Math.random() * c.items.length)];
+  const note = c.notes[Math.floor(Math.random() * c.notes.length)] ?? '';
+  return { residentId: c.residentId, itemId: preferred, note };
+}
 
 const STREET_WITNESSES = [
   { id: 'res_zhang_niangniang', name: '张嬢嬢' },

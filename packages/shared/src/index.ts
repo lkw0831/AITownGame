@@ -6,3 +6,4 @@ export * from './defaultMap.js';
 export * from './multiplayer.js';
 export * from './residents.js';
 export * from './phone.js';
+export * from './delivery.js';

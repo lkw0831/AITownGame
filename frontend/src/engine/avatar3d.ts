@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ResidentActionPose, ResidentAppearance, ResidentMoodCue } from '@aitown/shared';
 
 const AVATAR_MODEL_URL = '/assets/models/avatar_man.glb';
+const SCOOTER_MODEL_URL = '/assets/models/delivery_scooter.glb';
 const TARGET_HEIGHT_M = 1.74;
 
 function drawRoundedLabel(
@@ -98,10 +99,17 @@ export class Avatar3D {
   private rightArmPivot = new THREE.Group();
   private headPivot = new THREE.Group();
   private phoneGroup: THREE.Group | null = null;
+  private scooterGroup: THREE.Group | null = null;
+  private helmetGroup: THREE.Group | null = null;
+  private scooterFrontWheel: THREE.Mesh | null = null;
+  private scooterRearWheel: THREE.Mesh | null = null;
+  private scooterGlbRequested = false;
+  private availableModels?: ReadonlySet<string>;
   private jacketMat: THREE.MeshStandardMaterial;
   private isResident: boolean;
   private actionPose: ResidentActionPose = null;
   private moodCue: ResidentMoodCue = null;
+  private vehicle: 'delivery_scooter' | null = null;
 
   private nameplateSprite: THREE.Sprite | null = null;
   private bubbleSprite: THREE.Sprite | null = null;
@@ -132,6 +140,7 @@ export class Avatar3D {
   ) {
     this.root.name = options?.isResident ? 'resident_3d' : 'avatar_3d';
     this.isResident = Boolean(options?.isResident);
+    this.availableModels = availableModels;
     const topColor = options?.appearance?.topHex ?? options?.outfitHex ?? 0x4b5843;
     this.jacketMat = new THREE.MeshStandardMaterial({
       color: topColor,
@@ -245,6 +254,141 @@ export class Avatar3D {
 
   setMoodCue(cue: ResidentMoodCue): void {
     this.moodCue = cue;
+  }
+
+  setVehicle(vehicle: 'delivery_scooter' | null): void {
+    if (this.vehicle === vehicle) return;
+    this.vehicle = vehicle;
+    if (vehicle === 'delivery_scooter') {
+      if (!this.scooterGroup) this.buildDeliveryScooter();
+      if (!this.helmetGroup) this.buildSafetyHelmet();
+    }
+    if (this.scooterGroup) this.scooterGroup.visible = vehicle === 'delivery_scooter';
+    if (this.helmetGroup) this.helmetGroup.visible = vehicle === 'delivery_scooter';
+  }
+
+  private buildSafetyHelmet(): void {
+    const helmet = new THREE.Group();
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.1 });
+    const visorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2, metalness: 0.3 });
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.145, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.65),
+      shellMat,
+    );
+    shell.position.set(0, 0.155, 0.005);
+    shell.castShadow = true;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.055, 0.08), visorMat);
+    visor.position.set(0, 0.14, 0.105);
+    helmet.add(shell, visor);
+    this.headPivot.add(helmet);
+    this.helmetGroup = helmet;
+  }
+
+  private buildDeliveryScooter(): void {
+    const scooter = new THREE.Group();
+    const cast = (m: THREE.Mesh) => {
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    };
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.42, metalness: 0.15 });
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.72 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.88 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.4 });
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0xfef9c3,
+      emissive: 0xfde047,
+      emissiveIntensity: 0.75,
+    });
+
+    const wheelGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.09, 14);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const frontWheel = cast(new THREE.Mesh(wheelGeo, tireMat));
+    frontWheel.position.set(0, 0.19, 0.56);
+    const rearWheel = cast(new THREE.Mesh(wheelGeo, tireMat));
+    rearWheel.position.set(0, 0.19, -0.5);
+    this.scooterFrontWheel = frontWheel;
+    this.scooterRearWheel = rearWheel;
+
+    const deck = cast(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.92), darkMat));
+    deck.position.set(0, 0.24, 0.02);
+
+    const frontShield = cast(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.58, 0.14), bodyMat));
+    frontShield.position.set(0, 0.56, 0.46);
+    frontShield.rotation.x = -0.18;
+
+    const headlight = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.05), lampMat);
+    headlight.position.set(0, 0.74, 0.54);
+
+    const stem = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.48, 8), darkMat));
+    stem.position.set(0, 0.84, 0.42);
+    const handlebar = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.56, 8), darkMat));
+    handlebar.rotation.z = Math.PI / 2;
+    handlebar.position.set(0, 1.02, 0.39);
+
+    const seatBase = cast(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.46), bodyMat));
+    seatBase.position.set(0, 0.44, -0.14);
+    const saddle = cast(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.09, 0.46), darkMat));
+    saddle.position.set(0, 0.59, -0.12);
+
+    // Iconic insulated yellow Town Delivery tail box behind rider
+    const foodBox = cast(new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.42, 0.42), boxMat));
+    foodBox.position.set(0, 0.78, -0.56);
+    const boxStripe = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.07, 0.43), stripeMat);
+    boxStripe.position.set(0, 0.84, -0.56);
+    const boxLid = cast(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.44), darkMat));
+    boxLid.position.set(0, 1.0, -0.56);
+
+    scooter.add(
+      frontWheel,
+      rearWheel,
+      deck,
+      frontShield,
+      headlight,
+      stem,
+      handlebar,
+      seatBase,
+      saddle,
+      foodBox,
+      boxStripe,
+      boxLid,
+    );
+    this.root.add(scooter);
+    this.scooterGroup = scooter;
+
+    if (!this.scooterGlbRequested && this.availableModels?.has(SCOOTER_MODEL_URL)) {
+      this.scooterGlbRequested = true;
+      void this.tryLoadScooterGlb(scooter);
+    }
+  }
+
+  private async tryLoadScooterGlb(container: THREE.Group): Promise<void> {
+    try {
+      const loader = new GLTFLoader();
+      const gltf = await loader.loadAsync(SCOOTER_MODEL_URL);
+      const model = gltf.scene;
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const scale = 1.55 / Math.max(size.z, size.x, 0.1);
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+      model.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      });
+      container.clear();
+      this.scooterFrontWheel = null;
+      this.scooterRearWheel = null;
+      container.add(model);
+    } catch {
+      // Keep procedural scooter smoothly on load failure
+    }
   }
 
   isSeated(): boolean {
@@ -474,6 +618,27 @@ export class Avatar3D {
 
     this.idlePhase += dt;
     const lerp = Math.min(1, dt * 12);
+
+    if (this.vehicle === 'delivery_scooter') {
+      this.bodyPivot.position.y += (0.68 - this.bodyPivot.position.y) * lerp;
+      this.bodyPivot.rotation.x += (0.14 - this.bodyPivot.rotation.x) * lerp;
+      this.bodyPivot.rotation.z *= 1 - lerp;
+      this.leftLegPivot.rotation.x += (-1.18 - this.leftLegPivot.rotation.x) * lerp;
+      this.rightLegPivot.rotation.x += (-1.18 - this.rightLegPivot.rotation.x) * lerp;
+      this.leftKneePivot.rotation.x += (1.15 - this.leftKneePivot.rotation.x) * lerp;
+      this.rightKneePivot.rotation.x += (1.15 - this.rightKneePivot.rotation.x) * lerp;
+      this.leftArmPivot.rotation.x += (-1.12 - this.leftArmPivot.rotation.x) * lerp;
+      this.rightArmPivot.rotation.x += (-1.12 - this.rightArmPivot.rotation.x) * lerp;
+      this.headPivot.rotation.x += (-0.04 - this.headPivot.rotation.x) * lerp;
+      if (this.scooterGroup) {
+        this.scooterGroup.position.y = moving ? Math.sin(this.idlePhase * 28) * 0.006 : 0;
+      }
+      if (moving) {
+        if (this.scooterFrontWheel) this.scooterFrontWheel.rotation.x += dt * 11;
+        if (this.scooterRearWheel) this.scooterRearWheel.rotation.x += dt * 11;
+      }
+      return;
+    }
 
     if (this.seated) {
       this.bodyPivot.position.y += (0.56 - this.bodyPivot.position.y) * lerp;

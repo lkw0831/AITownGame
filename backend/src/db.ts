@@ -15,6 +15,10 @@ import {
   type AccountProfile,
   type ChatChannel,
   type ChatMessage,
+  type DeliveryItemId,
+  type DeliveryOrder,
+  type DeliveryOrderStatus,
+  type DeliveryRecipientKind,
   type OutfitColorId,
   type PhoneMessage,
   type PhonePlayerContact,
@@ -44,6 +48,30 @@ interface PhoneThreadRow {
   member_ids: string;
   created_at: number;
   updated_at: number;
+}
+
+interface PhoneMessageRow {
+  id: number;
+  thread_id: string;
+  sender_kind: string;
+  sender_id: string;
+  sender_name: string;
+  content: string;
+  landmark_id: string | null;
+  created_at: number;
+}
+
+function rowToPhoneMessage(row: PhoneMessageRow): PhoneMessage {
+  return {
+    id: row.id,
+    threadId: row.thread_id,
+    senderKind: row.sender_kind as PhoneSenderKind,
+    senderId: row.sender_id,
+    senderName: row.sender_name,
+    content: row.content,
+    landmarkId: row.landmark_id,
+    createdAt: row.created_at,
+  };
 }
 
 function rowToProfile(row: AccountRow): AccountProfile {
@@ -189,9 +217,39 @@ export class TownDatabase {
         created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_street_feed_time ON street_feed(created_at DESC);
+      CREATE TABLE IF NOT EXISTS delivery_orders (
+        id TEXT PRIMARY KEY,
+        item_id TEXT NOT NULL,
+        item_name TEXT NOT NULL,
+        price_yuan INTEGER NOT NULL,
+        merchant_name TEXT NOT NULL,
+        ordered_by_kind TEXT NOT NULL,
+        ordered_by_id TEXT NOT NULL,
+        ordered_by_name TEXT NOT NULL,
+        recipient_kind TEXT NOT NULL,
+        recipient_id TEXT NOT NULL,
+        recipient_name TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        acknowledged INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        delivered_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_delivery_orders_status ON delivery_orders(status, created_at ASC);
+      CREATE INDEX IF NOT EXISTS idx_delivery_orders_recipient ON delivery_orders(recipient_kind, recipient_id, created_at DESC);
     `);
     this.ensureChatTargetColumns();
+    this.backfillOwnedPhoneThreadPlayers();
     this.ensurePublicGroup();
+  }
+
+  private backfillOwnedPhoneThreadPlayers(): void {
+    this.db.exec(`
+      INSERT OR IGNORE INTO phone_thread_players (thread_id, account_id, joined_at)
+      SELECT id, owner_account_id, 0
+      FROM phone_threads
+      WHERE kind IN ('dm', 'custom_group') AND owner_account_id IS NOT NULL
+    `);
   }
 
   private ensureChatTargetColumns(): void {
@@ -203,37 +261,6 @@ export class TownDatabase {
     if (!names.has('target_name')) {
       this.db.exec('ALTER TABLE chat_messages ADD COLUMN target_name TEXT');
     }
-  }
-
-  getTownClock(): { day: number; minuteOfDay: number } {
-    const row = this.db
-      .prepare("SELECT value FROM town_meta WHERE key = 'town_clock'")
-      .get() as { value: string } | undefined;
-    if (row) {
-      try {
-        const parsed = JSON.parse(row.value) as { day?: number; minuteOfDay?: number };
-        if (
-          typeof parsed.day === 'number' &&
-          Number.isFinite(parsed.day) &&
-          typeof parsed.minuteOfDay === 'number' &&
-          Number.isFinite(parsed.minuteOfDay)
-        ) {
-          return { day: Math.max(1, Math.floor(parsed.day)), minuteOfDay: parsed.minuteOfDay % 1440 };
-        }
-      } catch {
-        // Fallback to Day 1 09:00
-      }
-    }
-    return { day: 1, minuteOfDay: 9 * 60 };
-  }
-
-  saveTownClock(day: number, minuteOfDay: number): void {
-    this.db
-      .prepare(
-        `INSERT INTO town_meta (key, value) VALUES ('town_clock', ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      )
-      .run(JSON.stringify({ day, minuteOfDay: Math.round(minuteOfDay * 100) / 100 }));
   }
 
   signToken(accountId: string): string {
@@ -423,58 +450,34 @@ export class TownDatabase {
   }
 
   loadLlmConfig(): StoredLlmConfig | null {
-    const row = this.db
-      .prepare(`SELECT value FROM town_meta WHERE key = 'llm_config'`)
-      .get() as { value: string } | undefined;
-    if (!row) return null;
-    try {
-      const parsed = JSON.parse(row.value) as Partial<StoredLlmConfig>;
-      return {
-        baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
-        apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-        model: typeof parsed.model === 'string' ? parsed.model : '',
-      };
-    } catch {
-      return null;
-    }
+    const parsed = this.loadJsonMeta<Partial<StoredLlmConfig>>('llm_config');
+    if (!parsed) return null;
+    return {
+      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      model: typeof parsed.model === 'string' ? parsed.model : '',
+    };
   }
 
   saveLlmConfig(cfg: StoredLlmConfig): void {
-    this.db
-      .prepare(
-        `INSERT INTO town_meta (key, value) VALUES ('llm_config', ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      )
-      .run(JSON.stringify(cfg));
+    this.saveJsonMeta('llm_config', cfg);
   }
 
   loadTtsConfig(): StoredTtsConfig | null {
-    const row = this.db
-      .prepare(`SELECT value FROM town_meta WHERE key = 'tts_config'`)
-      .get() as { value: string } | undefined;
-    if (!row) return null;
-    try {
-      const p = JSON.parse(row.value) as Partial<StoredTtsConfig>;
-      return {
-        enabled: Boolean(p.enabled),
-        baseUrl: typeof p.baseUrl === 'string' ? p.baseUrl : '',
-        apiKey: typeof p.apiKey === 'string' ? p.apiKey : '',
-        model: typeof p.model === 'string' ? p.model : '',
-        dialectPrompt: typeof p.dialectPrompt === 'string' ? p.dialectPrompt : '',
-        defaultVoice: typeof p.defaultVoice === 'string' ? p.defaultVoice : '',
-      };
-    } catch {
-      return null;
-    }
+    const parsed = this.loadJsonMeta<Partial<StoredTtsConfig>>('tts_config');
+    if (!parsed) return null;
+    return {
+      enabled: Boolean(parsed.enabled),
+      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      model: typeof parsed.model === 'string' ? parsed.model : '',
+      dialectPrompt: typeof parsed.dialectPrompt === 'string' ? parsed.dialectPrompt : '',
+      defaultVoice: typeof parsed.defaultVoice === 'string' ? parsed.defaultVoice : '',
+    };
   }
 
   saveTtsConfig(cfg: StoredTtsConfig): void {
-    this.db
-      .prepare(
-        `INSERT INTO town_meta (key, value) VALUES ('tts_config', ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      )
-      .run(JSON.stringify(cfg));
+    this.saveJsonMeta('tts_config', cfg);
   }
 
   loadJsonMeta<T>(key: string): T | null {
@@ -626,6 +629,21 @@ export class TownDatabase {
       .prepare('SELECT * FROM phone_threads WHERE id = ?')
       .get(PUBLIC_GROUP_ID) as PhoneThreadRow | undefined;
     if (existing) {
+      let currentIds: string[] = [];
+      try {
+        const parsed = JSON.parse(existing.member_ids);
+        if (Array.isArray(parsed)) currentIds = parsed.filter((v): v is string => typeof v === 'string');
+      } catch {
+        currentIds = [];
+      }
+      if (allPhoneIds.some((id) => !currentIds.includes(id))) {
+        const merged = Array.from(new Set([...currentIds, ...allPhoneIds]));
+        const nextJson = JSON.stringify(merged);
+        this.db
+          .prepare('UPDATE phone_threads SET member_ids = ? WHERE id = ?')
+          .run(nextJson, PUBLIC_GROUP_ID);
+        return this.mapPhoneThreadRow({ ...existing, member_ids: nextJson }, null);
+      }
       return this.mapPhoneThreadRow(existing, null);
     }
     const now = Date.now();
@@ -681,15 +699,19 @@ export class TownDatabase {
       throw new Error(`${resident.nickname}没有手机，去街上或找张嬢嬢联系吧`);
     }
     const id = dmThreadIdFor(accountId, residentId);
-    const existing = this.getPhoneThreadForAccount(accountId, id);
-    if (existing) return existing;
     const now = Date.now();
     this.db
       .prepare(
-        `INSERT INTO phone_threads (id, kind, title, owner_account_id, member_ids, created_at, updated_at)
+        `INSERT OR IGNORE INTO phone_threads (id, kind, title, owner_account_id, member_ids, created_at, updated_at)
          VALUES (?, 'dm', ?, ?, ?, ?, ?)`,
       )
       .run(id, resident.nickname, accountId, JSON.stringify([residentId]), now, now);
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO phone_thread_players (thread_id, account_id, joined_at)
+         VALUES (?, ?, 0)`,
+      )
+      .run(id, accountId);
     return this.getPhoneThreadForAccount(accountId, id)!;
   }
 
@@ -924,6 +946,21 @@ export class TownDatabase {
       .filter((t) => t.memberIds.includes(residentId));
   }
 
+  /** Returns the official public group plus custom groups that have at least one online human member. */
+  listProactiveEligibleGroups(onlineAccountIds: string[]): PhoneThread[] {
+    const onlineSet = new Set(onlineAccountIds);
+    const rows = this.db
+      .prepare(`SELECT * FROM phone_threads WHERE kind IN ('public_group', 'custom_group')`)
+      .all() as unknown as PhoneThreadRow[];
+    return rows
+      .map((r) => this.mapPhoneThreadRow(r, null))
+      .filter((t) => {
+        if (t.kind === 'public_group') return true;
+        if (onlineSet.size === 0) return false;
+        return t.playerMemberIds.some((id) => onlineSet.has(id));
+      });
+  }
+
   savePhoneMessage(input: {
     threadId: string;
     senderKind: PhoneSenderKind;
@@ -977,62 +1014,31 @@ export class TownDatabase {
   }
 
   getPhoneMessages(threadId: string, limit = 80): PhoneMessage[] {
-    const rows = this.db
-      .prepare(
-        `SELECT id, thread_id, sender_kind, sender_id, sender_name, content, landmark_id, created_at
-         FROM phone_messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?`,
-      )
-      .all(threadId, Math.min(limit, MAX_PHONE_MESSAGES_PER_THREAD)) as Array<{
-      id: number;
-      thread_id: string;
-      sender_kind: string;
-      sender_id: string;
-      sender_name: string;
-      content: string;
-      landmark_id: string | null;
-      created_at: number;
-    }>;
-    return rows.reverse().map((r) => ({
-      id: r.id,
-      threadId: r.thread_id,
-      senderKind: r.sender_kind as PhoneSenderKind,
-      senderId: r.sender_id,
-      senderName: r.sender_name,
-      content: r.content,
-      landmarkId: r.landmark_id,
-      createdAt: r.created_at,
-    }));
+    return this.queryPhoneMessages(threadId, limit);
   }
 
   /** Viewer-aware message list: custom-group members only see messages since they joined. */
   getPhoneMessagesForAccount(accountId: string, threadId: string, limit = 100): PhoneMessage[] {
     const joinedAt = this.getThreadJoinedAt(threadId, accountId);
     if (joinedAt === null) return this.getPhoneMessages(threadId, limit);
+    return this.queryPhoneMessages(threadId, limit, joinedAt);
+  }
+
+  private queryPhoneMessages(threadId: string, limit: number, joinedAt?: number): PhoneMessage[] {
+    const cappedLimit = Math.min(limit, MAX_PHONE_MESSAGES_PER_THREAD);
     const rows = this.db
       .prepare(
         `SELECT id, thread_id, sender_kind, sender_id, sender_name, content, landmark_id, created_at
-         FROM phone_messages WHERE thread_id = ? AND created_at >= ? ORDER BY id DESC LIMIT ?`,
+         FROM phone_messages
+         WHERE thread_id = ?${joinedAt === undefined ? '' : ' AND created_at >= ?'}
+         ORDER BY id DESC LIMIT ?`,
       )
-      .all(threadId, joinedAt, Math.min(limit, MAX_PHONE_MESSAGES_PER_THREAD)) as Array<{
-      id: number;
-      thread_id: string;
-      sender_kind: string;
-      sender_id: string;
-      sender_name: string;
-      content: string;
-      landmark_id: string | null;
-      created_at: number;
-    }>;
-    return rows.reverse().map((r) => ({
-      id: r.id,
-      threadId: r.thread_id,
-      senderKind: r.sender_kind as PhoneSenderKind,
-      senderId: r.sender_id,
-      senderName: r.sender_name,
-      content: r.content,
-      landmarkId: r.landmark_id,
-      createdAt: r.created_at,
-    }));
+      .all(
+        ...(joinedAt === undefined
+          ? [threadId, cappedLimit]
+          : [threadId, joinedAt, cappedLimit]),
+      ) as unknown as PhoneMessageRow[];
+    return rows.reverse().map(rowToPhoneMessage);
   }
 
   addStreetFeedItem(item: StreetFeedItem): void {
@@ -1099,6 +1105,187 @@ export class TownDatabase {
         createdAt: r.created_at,
       };
     });
+  }
+
+  private mapDeliveryRow(r: {
+    id: string;
+    item_id: string;
+    item_name: string;
+    price_yuan: number;
+    merchant_name: string;
+    ordered_by_kind: string;
+    ordered_by_id: string;
+    ordered_by_name: string;
+    recipient_kind: string;
+    recipient_id: string;
+    recipient_name: string;
+    note: string;
+    status: string;
+    acknowledged: number;
+    created_at: number;
+    delivered_at: number | null;
+  }): DeliveryOrder {
+    return {
+      id: r.id,
+      itemId: r.item_id as DeliveryItemId,
+      itemName: r.item_name,
+      priceYuan: r.price_yuan,
+      merchantName: r.merchant_name,
+      orderedByKind: r.ordered_by_kind as 'player' | 'resident',
+      orderedById: r.ordered_by_id,
+      orderedByName: r.ordered_by_name,
+      recipientKind: r.recipient_kind as DeliveryRecipientKind,
+      recipientId: r.recipient_id,
+      recipientName: r.recipient_name,
+      note: r.note,
+      status: r.status as DeliveryOrderStatus,
+      acknowledged: Boolean(r.acknowledged),
+      createdAt: r.created_at,
+      deliveredAt: r.delivered_at ?? null,
+    };
+  }
+
+  insertDeliveryOrder(input: {
+    itemId: DeliveryItemId;
+    itemName: string;
+    priceYuan: number;
+    merchantName: string;
+    orderedByKind: 'player' | 'resident';
+    orderedById: string;
+    orderedByName: string;
+    recipientKind: DeliveryRecipientKind;
+    recipientId: string;
+    recipientName: string;
+    note: string;
+    createdAt?: number;
+  }): DeliveryOrder {
+    const id = `del_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const createdAt = input.createdAt ?? Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO delivery_orders
+          (id, item_id, item_name, price_yuan, merchant_name, ordered_by_kind, ordered_by_id, ordered_by_name,
+           recipient_kind, recipient_id, recipient_name, note, status, acknowledged, created_at, delivered_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, NULL)`,
+      )
+      .run(
+        id,
+        input.itemId,
+        input.itemName,
+        input.priceYuan,
+        input.merchantName,
+        input.orderedByKind,
+        input.orderedById,
+        input.orderedByName,
+        input.recipientKind,
+        input.recipientId,
+        input.recipientName,
+        input.note,
+        createdAt,
+      );
+    return this.getDeliveryOrder(id)!;
+  }
+
+  getDeliveryOrder(id: string): DeliveryOrder | null {
+    const row = this.db.prepare('SELECT * FROM delivery_orders WHERE id = ?').get(id) as
+      | Parameters<TownDatabase['mapDeliveryRow']>[0]
+      | undefined;
+    return row ? this.mapDeliveryRow(row) : null;
+  }
+
+  updateDeliveryOrderStatus(
+    id: string,
+    status: DeliveryOrderStatus,
+    deliveredAt?: number | null,
+  ): DeliveryOrder | null {
+    if (deliveredAt !== undefined) {
+      this.db
+        .prepare('UPDATE delivery_orders SET status = ?, delivered_at = ? WHERE id = ?')
+        .run(status, deliveredAt, id);
+    } else {
+      this.db.prepare('UPDATE delivery_orders SET status = ? WHERE id = ?').run(status, id);
+    }
+    return this.getDeliveryOrder(id);
+  }
+
+  /** Active queue ordered by: already in-progress first, then human orders ahead of NPC self-orders, FIFO. */
+  listActiveDeliveryOrders(): DeliveryOrder[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM delivery_orders
+         WHERE status IN ('queued', 'picking_up', 'delivering')
+         ORDER BY
+           CASE WHEN status IN ('picking_up', 'delivering') THEN 0 ELSE 1 END,
+           CASE WHEN ordered_by_kind = 'player' THEN 0 ELSE 1 END,
+           created_at ASC`,
+      )
+      .all() as Array<Parameters<TownDatabase['mapDeliveryRow']>[0]>;
+    return rows.map((r, idx) => ({ ...this.mapDeliveryRow(r), queuePosition: idx + 1 }));
+  }
+
+  countActiveDeliveryOrdersByAccount(accountId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM delivery_orders
+         WHERE ordered_by_kind = 'player' AND ordered_by_id = ?
+           AND status IN ('queued', 'picking_up', 'delivering')`,
+      )
+      .get(accountId) as { cnt: number };
+    return Number(row?.cnt ?? 0);
+  }
+
+  countActiveDeliveryOrdersGlobal(): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM delivery_orders
+         WHERE status IN ('queued', 'picking_up', 'delivering')`,
+      )
+      .get() as { cnt: number };
+    return Number(row?.cnt ?? 0);
+  }
+
+  listDeliveryOrdersForAccount(accountId: string, limit = 30): DeliveryOrder[] {
+    const active = this.listActiveDeliveryOrders();
+    const queuePos = new Map(active.map((o) => [o.id, o.queuePosition]));
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM delivery_orders
+         WHERE status IN ('queued', 'picking_up', 'delivering')
+            OR (ordered_by_kind = 'player' AND ordered_by_id = ?)
+            OR (recipient_kind = 'player' AND recipient_id = ?)
+         ORDER BY
+           CASE WHEN status IN ('queued', 'picking_up', 'delivering') THEN 0 ELSE 1 END,
+           created_at DESC
+         LIMIT ?`,
+      )
+      .all(accountId, accountId, limit) as Array<Parameters<TownDatabase['mapDeliveryRow']>[0]>;
+    return rows.map((r) => {
+      const o = this.mapDeliveryRow(r);
+      const pos = queuePos.get(o.id);
+      return pos !== undefined ? { ...o, queuePosition: pos } : o;
+    });
+  }
+
+  listUnacknowledgedDeliveriesForPlayer(accountId: string): DeliveryOrder[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM delivery_orders
+         WHERE recipient_kind = 'player' AND recipient_id = ?
+           AND status = 'delivered' AND acknowledged = 0
+         ORDER BY delivered_at ASC, created_at ASC`,
+      )
+      .all(accountId) as Array<Parameters<TownDatabase['mapDeliveryRow']>[0]>;
+    return rows.map((r) => this.mapDeliveryRow(r));
+  }
+
+  acknowledgeDeliveriesForPlayer(accountId: string): void {
+    this.db
+      .prepare(
+        `UPDATE delivery_orders SET acknowledged = 1
+         WHERE recipient_kind = 'player' AND recipient_id = ?
+           AND status = 'delivered' AND acknowledged = 0`,
+      )
+      .run(accountId);
   }
 
   close(): void {

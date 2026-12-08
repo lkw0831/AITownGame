@@ -5,6 +5,7 @@ export const BuildingPresetSchema = z.enum([
   'apt_highrise',
   'office_tower',
   'mall_complex',
+  'hotpot_restaurant',
   'police_station',
   'bank',
   'hospital',

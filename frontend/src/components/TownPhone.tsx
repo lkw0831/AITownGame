@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   BatteryCharging,
+  Bike,
   Check,
   ChevronLeft,
   LogOut,
@@ -26,6 +27,8 @@ import {
   PUBLIC_GROUP_ID,
   formatTownClock,
   hasResidentPhone,
+  type DeliveryOrder,
+  type DeliveryRecipientKind,
   type FamiliarityLabel,
   type PhoneMessage,
   type PhonePlayerContact,
@@ -35,10 +38,11 @@ import {
   type TownClockState,
 } from '@aitown/shared';
 import { ResidentListContent, isResidentEventActive } from './ResidentDirectory.js';
+import { TownDeliveryApp } from './TownDeliveryApp.js';
 
-export type PhoneAppId = 'wechat' | 'directory';
+export type PhoneAppId = 'wechat' | 'directory' | 'delivery';
 
-export interface PhoneAppMeta {
+interface PhoneAppMeta {
   id: PhoneAppId;
   name: string;
   subtitle: string;
@@ -49,7 +53,7 @@ export interface PhoneAppMeta {
  * Extensible Mini-OS App Registry: future Town Phone apps (朋友圈、外卖、银行、菜价等)
  * plug straight into this registry without touching the phone shell.
  */
-export const PHONE_APP_REGISTRY: PhoneAppMeta[] = [
+const PHONE_APP_REGISTRY: PhoneAppMeta[] = [
   {
     id: 'wechat',
     name: '微聊',
@@ -61,6 +65,12 @@ export const PHONE_APP_REGISTRY: PhoneAppMeta[] = [
     name: '街坊通',
     subtitle: '全街动态定位',
     gradient: 'from-amber-500 to-orange-600',
+  },
+  {
+    id: 'delivery',
+    name: '淘金闪购',
+    subtitle: '阿飞全街闪送',
+    gradient: 'from-yellow-400 to-amber-500',
   },
 ];
 
@@ -98,6 +108,15 @@ interface TownPhoneProps {
   onLocateResident: (r: ResidentSnapshot) => void;
   onWalkToResident: (r: ResidentSnapshot) => void;
   onTalkResident: (r: ResidentSnapshot) => void;
+  deliveryOrders: DeliveryOrder[];
+  deliveryUnreadCount: number;
+  onPlaceDeliveryOrder: (payload: {
+    itemId: string;
+    recipientKind: DeliveryRecipientKind;
+    recipientId: string;
+    note?: string;
+  }) => Promise<void>;
+  onAcknowledgeDeliveries: () => void;
 }
 
 const RESIDENT_COLOR_MAP = new Map(
@@ -373,7 +392,12 @@ export function TownPhone(props: TownPhoneProps) {
 
             <div className="grid grid-cols-3 gap-3 pt-1">
               {PHONE_APP_REGISTRY.map((app) => {
-                const badge = app.id === 'wechat' ? totalUnread : activeEventCount;
+                const badge =
+                  app.id === 'wechat'
+                    ? totalUnread
+                    : app.id === 'delivery'
+                      ? props.deliveryUnreadCount
+                      : activeEventCount;
                 const dotOnly = app.id === 'wechat' && badge === 0 && hasPublicUnread;
                 return (
                   <button
@@ -390,6 +414,8 @@ export function TownPhone(props: TownPhoneProps) {
                     >
                       {app.id === 'wechat' ? (
                         <MessageSquare className="w-6 h-6" />
+                      ) : app.id === 'delivery' ? (
+                        <Bike className="w-6 h-6" />
                       ) : (
                         <Users className="w-6 h-6" />
                       )}
@@ -420,6 +446,21 @@ export function TownPhone(props: TownPhoneProps) {
             底部三键：返回 / 主页 / 切换最近应用
           </div>
         </div>
+      )}
+
+      {/* === APP: 淘金闪购 (Town Delivery) === */}
+      {props.activeApp === 'delivery' && (
+        <TownDeliveryApp
+          selfAccountId={props.selfAccountId}
+          residents={props.residents}
+          contacts={props.contacts}
+          orders={props.deliveryOrders}
+          unreadCount={props.deliveryUnreadCount}
+          onBackHome={() => props.onSelectApp('home')}
+          onPlaceOrder={props.onPlaceDeliveryOrder}
+          onAcknowledgeDeliveries={props.onAcknowledgeDeliveries}
+          onLocateResident={props.onLocateResident}
+        />
       )}
 
       {/* === APP: 街坊通 (Synced Resident Directory) === */}
@@ -1097,6 +1138,8 @@ export function TownPhone(props: TownPhoneProps) {
                     >
                       {id === 'wechat' ? (
                         <MessageSquare className="w-4 h-4" />
+                      ) : id === 'delivery' ? (
+                        <Bike className="w-4 h-4" />
                       ) : (
                         <Users className="w-4 h-4" />
                       )}

@@ -95,6 +95,7 @@ function statusTextForLandmark(name: string, kind: Exclude<InteractionType, 'wal
   if (kind === 'bed') return '在家歇脚';
   if (kind === 'counter') return '办事买东西';
   if (name.includes('电影')) return '看电影中';
+  if (name.includes('火锅')) return '涮重庆老火锅';
   if (name.includes('工位')) return '摸鱼办公';
   if (name.includes('医院') || name.includes('中医')) return '候诊看病';
   if (name.includes('调解')) return '喝茶调解';

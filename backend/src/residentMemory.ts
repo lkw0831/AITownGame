@@ -100,7 +100,7 @@ interface LifeStateRow {
 
 const DAY_MS = 86_400_000;
 
-export function formatTimeAgo(createdAt: number, nowMs: number): string {
+function formatTimeAgo(createdAt: number, nowMs: number): string {
   const diffMs = Math.max(0, nowMs - createdAt);
   const mins = Math.floor(diffMs / 60_000);
   if (mins < 3) return '刚刚';

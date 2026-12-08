@@ -30,6 +30,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
     spotOf('锦江国际', 'bldg_apt_highrise'),
     spotOf('数码大厦', 'bldg_office_tower'),
     spotOf('时代天街', 'bldg_mall_complex'),
+    spotOf('小明火锅', 'bldg_hotpot'),
     spotOf('派出所', 'bldg_police_station'),
     spotOf('农商银行', 'bldg_bank'),
     spotOf('社区医院', 'bldg_hospital'),

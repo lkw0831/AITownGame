@@ -182,16 +182,7 @@ export class TownRealtime {
             }
           }
         },
-        onPhoneMessage: (msg, targetAccountIds) => {
-          if (targetAccountIds === null) {
-            this.io.emit('phone:message', msg);
-            return;
-          }
-          for (const accountId of targetAccountIds) {
-            const target = this.players.get(accountId);
-            if (target) this.io.to(target.socketId).emit('phone:message', msg);
-          }
-        },
+        onPhoneMessage: (msg, targetAccountIds) => this.message(msg, targetAccountIds),
         onPhoneTyping: (evt, targetAccountIds) => {
           if (targetAccountIds === null) {
             this.io.emit('phone:typing', evt);
@@ -209,6 +200,19 @@ export class TownRealtime {
           const target = this.players.get(accountId);
           if (target) {
             this.io.to(target.socketId).emit('resident:familiarity', { residentId, familiarity });
+          }
+        },
+        getPlayerPosition: (accountId) => {
+          const p = this.players.get(accountId);
+          return p ? { x: p.x, y: p.y, floor: p.floor, online: true } : null;
+        },
+        onDeliveryUpdate: (order) => {
+          this.io.emit('delivery:order:update', order);
+        },
+        onDeliveryReceived: (accountId, payload) => {
+          const target = this.players.get(accountId);
+          if (target) {
+            this.io.to(target.socketId).emit('delivery:received', payload);
           }
         },
       },
@@ -333,7 +337,7 @@ export class TownRealtime {
       lastMoveAt: Date.now(),
     };
     this.players.set(accountId, player);
-    this.residents.setOnlineHumanCount(this.players.size);
+    this.syncOnlinePlayersToResidents();
     this.residents.markHumanActivity();
 
     socket.emit('world:init', {
@@ -358,6 +362,8 @@ export class TownRealtime {
       phoneThreads: this.db.listPhoneThreadsForAccount(accountId),
       phoneContacts: this.db.listRegisteredPhoneContacts(accountId),
       streetFeed: this.db.getRecentStreetFeed(20),
+      deliveryOrders: this.db.listDeliveryOrdersForAccount(accountId),
+      pendingDeliveries: this.db.listUnacknowledgedDeliveriesForPlayer(accountId),
       cinema: this.getCinemaMarquee?.() ?? { movies: [], updatedAt: 0 },
     });
 
@@ -715,9 +721,18 @@ export class TownRealtime {
       this.db.saveAccountPosition(accountId, cur.x, cur.y, cur.floor);
       this.releaseSeat(cur);
       this.players.delete(accountId);
-      this.residents.setOnlineHumanCount(this.players.size);
+      this.syncOnlinePlayersToResidents();
       this.io.emit('player:left', { accountId });
     });
+  }
+
+  private syncOnlinePlayersToResidents(): void {
+    this.residents.setOnlinePlayers(
+      [...this.players.values()].map((p) => ({
+        accountId: p.accountId,
+        displayName: p.displayName,
+      })),
+    );
   }
 
   close(): void {

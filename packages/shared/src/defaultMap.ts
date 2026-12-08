@@ -169,19 +169,19 @@ export function createDefaultTownMap(): TownMap {
     makeIsoZone('zone_teahouse_yard', '老王茶馆院坝', 'teahouse_yard', 6.5, 55, 24.5, 66.5),
   ];
 
-  // All 7 photorealistic buildings aligned to exact Three.js orthographic projection (yaw=36.5°, pitch=21.5°)
+  // All 8 photorealistic buildings aligned to exact Three.js orthographic projection (yaw=36.5°, pitch=21.5°)
   const buildingSpecs: BuildingPlacement[] = [
     {
       id: 'bldg_office_tower',
       name: '数码大厦·甲级写字楼',
       preset: 'office_tower',
       category: 'office_building',
-      u0: -2.5,
+      u0: -4.6,
       w0: 12.0,
-      u1: 11.5,
+      u1: 8.0,
       w1: 20,
-      width: 720,
-      height: 533,
+      width: 630,
+      height: 466,
       fcRatio: 0.726,
       floors: [1, 2],
       textures: {
@@ -195,12 +195,12 @@ export function createDefaultTownMap(): TownMap {
       name: '时代天街（1F 永辉超市 / 2F 太平洋电影院）',
       preset: 'mall_complex',
       category: 'commercial_complex',
-      u0: 19.0,
+      u0: 13.4,
       w0: 11.0,
-      u1: 36.0,
+      u1: 28.6,
       w1: 20,
-      width: 860,
-      height: 472,
+      width: 740,
+      height: 406,
       fcRatio: 0.683,
       floors: [1, 2],
       textures: {
@@ -210,16 +210,35 @@ export function createDefaultTownMap(): TownMap {
       },
     },
     {
+      id: 'bldg_hotpot',
+      name: '小明重庆老火锅（1F 九宫格大堂 / 2F 豪华观景包间）',
+      preset: 'hotpot_restaurant',
+      category: 'commercial_complex',
+      u0: 36.2,
+      w0: 12.0,
+      u1: 46.4,
+      w1: 20,
+      width: 540,
+      height: 465,
+      fcRatio: 0.657,
+      floors: [1, 2],
+      textures: {
+        exterior: '/assets/realistic/hotpot_ext.webp',
+        interior: null,
+        nightGlow: null,
+      },
+    },
+    {
       id: 'bldg_hospital',
       name: '华西协和社区医院',
       preset: 'hospital',
       category: 'public_service',
-      u0: 46.5,
-      w0: 11.5,
-      u1: 57.5,
+      u0: 52.0,
+      w0: 12.5,
+      u1: 61.6,
       w1: 20,
-      width: 620,
-      height: 480,
+      width: 500,
+      height: 387,
       fcRatio: 0.618,
       floors: [1],
       textures: {
@@ -494,8 +513,8 @@ export function createDefaultTownMap(): TownMap {
       );
     }
   };
-  spawnBikeBay(11.8, 20.4, 3); // 数码大厦东侧共享单车区
-  spawnBikeBay(36.8, 20.4, 4); // 时代天街东侧共享单车区
+  spawnBikeBay(8.6, 20.4, 3); // 数码大厦东侧共享单车区
+  spawnBikeBay(47.2, 20.4, 3); // 小明火锅东侧共享单车区
   spawnBikeBay(24.6, 33.1, 4); // 玉林广场北口共享单车区
   spawnBikeBay(62.2, 62.7, 3); // 锦江国际楼下共享单车区
   spawnBikeBay(53.4, 87.4, 3); // 农商银行/派出所间共享单车区
@@ -512,14 +531,14 @@ export function createDefaultTownMap(): TownMap {
     makeProp('prop_scooter_apt', '茶馆口外卖小电驴', 'delivery_scooter', 25.8, 63.5, 66, 62, '/assets/realistic/delivery_scooter.webp', -6),
 
     // === 2. 幸福路主干道商业带 & 公交生活带 ===
-    makeProp('prop_vending_office', '数码大厦饮料自动售货机', 'vending_machine', 10.3, 20.6, 50, 74, '/assets/realistic/vending_machine.webp', -6),
-    makeProp('prop_scooter_office', '数码大厦外卖小电驴', 'delivery_scooter', 15.2, 20.6, 66, 62, '/assets/realistic/delivery_scooter.webp', -6),
-    makeProp('prop_trash_north_w', '市政分类垃圾桶（商业街西）', 'trash_bin', 17.6, 21.1, 38, 40, '/assets/realistic/trash_bin.webp', 12),
-    makeProp('prop_snack_mall', '时代天街·成都串串小吃摊', 'snack_cart', 19.6, 21.4, 92, 112, '/assets/realistic/snack_cart.webp', 110),
-    makeProp('prop_bus_stop_n', '幸福路公交候车亭（北站）', 'bus_stop', 43.2, 21.0, 148, 140, '/assets/realistic/bus_stop.webp', -8, 1, 0),
-    makeProp('prop_trash_bus_n', '市政分类垃圾桶（公交北站）', 'trash_bin', 45.8, 21.2, 38, 40, '/assets/realistic/trash_bin.webp', -4),
-    makeProp('prop_vending_hosp', '医院门口自动贩卖机', 'vending_machine', 58.6, 20.6, 50, 74, '/assets/realistic/vending_machine.webp', -6),
-    makeProp('prop_bench_hosp', '医院门口休息长椅', 'bench', 61.2, 20.8, 72, 55, '/assets/realistic/park_bench.webp', -5, 1, 0),
+    makeProp('prop_vending_office', '数码大厦饮料自动售货机', 'vending_machine', 6.8, 20.6, 50, 74, '/assets/realistic/vending_machine.webp', -6),
+    makeProp('prop_scooter_office', '数码大厦外卖小电驴', 'delivery_scooter', 9.4, 20.8, 66, 62, '/assets/realistic/delivery_scooter.webp', -6),
+    makeProp('prop_bus_stop_n', '幸福路公交候车亭（北站）', 'bus_stop', 31.8, 21.0, 148, 140, '/assets/realistic/bus_stop.webp', -8, 1, 0),
+    makeProp('prop_trash_north_w', '市政分类垃圾桶（商业街西）', 'trash_bin', 12.6, 21.1, 38, 40, '/assets/realistic/trash_bin.webp', 12),
+    makeProp('prop_snack_mall', '时代天街·成都串串小吃摊', 'snack_cart', 14.5, 21.4, 92, 112, '/assets/realistic/snack_cart.webp', 110),
+    makeProp('prop_trash_bus_n', '市政分类垃圾桶（火锅店西口）', 'trash_bin', 34.6, 21.2, 38, 40, '/assets/realistic/trash_bin.webp', -4),
+    makeProp('prop_vending_hosp', '医院门口自动贩卖机', 'vending_machine', 62.4, 20.6, 50, 74, '/assets/realistic/vending_machine.webp', -6),
+    makeProp('prop_bench_hosp', '医院门口休息长椅', 'bench', 64.8, 20.8, 72, 55, '/assets/realistic/park_bench.webp', -5, 1, 0),
     makeProp('prop_bus_stop_s', '幸福路公交候车亭（南站）', 'bus_stop', 35.8, 32.8, 148, 140, '/assets/realistic/bus_stop.webp', -8, 1, 180),
     makeProp('prop_utility_main', '街头市政配电箱（主干道）', 'utility_box', 28.8, 33.4, 44, 60, '/assets/realistic/utility_box.webp', -5),
     makeProp('prop_hydrant_main', '红色消防栓（主干道）', 'fire_hydrant', 30.2, 33.6, 24, 42, '/assets/realistic/fire_hydrant.webp', -4),
@@ -551,7 +570,7 @@ export function createDefaultTownMap(): TownMap {
     // 成都金黄银杏树 (Golden Ginkgo Trees)
     makeProp('prop_tree_ginkgo_prom', '幸福大道金黄银杏', 'ginkgo_tree', 13.5, 41.0, 172, 326, '/assets/realistic/ginkgo_tree.webp', -10),
     makeProp('prop_tree_ginkgo_plaza', '玉林广场金黄银杏', 'ginkgo_tree', 38.4, 41.2, 172, 326, '/assets/realistic/ginkgo_tree.webp', -10),
-    makeProp('prop_tree_ginkgo_hosp', '医院旁金黄银杏', 'ginkgo_tree', 62.8, 20.0, 172, 326, '/assets/realistic/ginkgo_tree.webp', -10),
+    makeProp('prop_tree_ginkgo_hosp', '医院旁金黄银杏', 'ginkgo_tree', 66.8, 20.0, 172, 326, '/assets/realistic/ginkgo_tree.webp', -10),
     makeProp('prop_tree_ginkgo_south', '南街金黄银杏', 'ginkgo_tree', 64.5, 77.6, 172, 326, '/assets/realistic/ginkgo_tree.webp', -10),
 
     // 成都老黄葛树 / 大香樟 (Old Gnarled Ficus Trees)
@@ -600,7 +619,10 @@ export function createDefaultTownMap(): TownMap {
   // Building cutaway interior walls
   const collisionPolygons: CollisionPolygon[] = [];
   for (const b of buildings) {
-    const doorHalf = b.id === 'bldg_mall_complex' || b.id === 'bldg_office_tower' ? 68 : 54;
+    const doorHalf =
+      b.id === 'bldg_mall_complex' || b.id === 'bldg_office_tower' || b.id === 'bldg_hotpot'
+        ? 68
+        : 54;
     collisionPolygons.push(...buildInteriorWallPolygons(b.id, b.x, b.y, b.floorBounds, doorHalf));
   }
 
@@ -678,6 +700,7 @@ export function createDefaultTownMap(): TownMap {
     ...makePortalPair('highrise', 'bldg_apt_highrise', '锦江国际电梯 1F→2F', '锦江国际电梯 2F→1F'),
     ...makePortalPair('office', 'bldg_office_tower', '数码大厦电梯 1F→2F', '数码大厦电梯 2F→1F'),
     ...makePortalPair('mall', 'bldg_mall_complex', '时代天街扶梯 1F→2F', '时代天街扶梯 2F→1F'),
+    ...makePortalPair('hotpot', 'bldg_hotpot', '小明火锅雕花木梯 1F→2F', '小明火锅雕花木梯 2F→1F'),
   ];
 
   const plazaCenter = isoToScreen(43, 51);
@@ -685,6 +708,7 @@ export function createDefaultTownMap(): TownMap {
   const highrise = byId.get('bldg_apt_highrise')!;
   const office = byId.get('bldg_office_tower')!;
   const mall = byId.get('bldg_mall_complex')!;
+  const hotpot = byId.get('bldg_hotpot')!;
   const police = byId.get('bldg_police_station')!;
   const bank = byId.get('bldg_bank')!;
   const hospital = byId.get('bldg_hospital')!;
@@ -704,6 +728,8 @@ export function createDefaultTownMap(): TownMap {
     { id: 'lm_office_2f_desk', name: '数码大厦 2F 互联网工位', buildingId: office.id, floor: 2, x: office.x + 50, y: office.y - 246, facing: 'up', interactionType: 'seat', capacity: 6 },
     { id: 'lm_mall_1f_supermarket', name: '永辉超市 1F 特价鸡蛋区', buildingId: mall.id, floor: 1, x: mall.x + 50, y: mall.y - 72, facing: 'up', interactionType: 'counter', capacity: 6 },
     { id: 'lm_mall_2f_cinema', name: '太平洋电影院 2F 放映厅', buildingId: mall.id, floor: 2, x: mall.x + 80, y: mall.y - 246, facing: 'right', interactionType: 'seat', capacity: 8 },
+    { id: 'lm_hotpot_1f_hall', name: '小明重庆老火锅 1F 大堂九宫格卡座', buildingId: hotpot.id, floor: 1, x: hotpot.x + 48, y: hotpot.y - 72, facing: 'up', interactionType: 'seat', capacity: 6 },
+    { id: 'lm_hotpot_2f_vip', name: '小明重庆老火锅 2F 豪华观景包间', buildingId: hotpot.id, floor: 2, x: hotpot.x + 56, y: hotpot.y - 246, facing: 'down', interactionType: 'seat', capacity: 6 },
     { id: 'lm_police_mediation', name: '幸福路派出所 调解室', buildingId: police.id, floor: 1, x: police.x + 40, y: police.y - 72, facing: 'down', interactionType: 'seat', capacity: 4 },
     { id: 'lm_bulletin_board', name: '社区失信通报栏', buildingId: null, floor: 1, x: bb.x, y: bb.y + 22, facing: 'up', interactionType: 'walk', capacity: 4 },
     { id: 'lm_bank_counter', name: '成都农商银行 储蓄柜台', buildingId: bank.id, floor: 1, x: bank.x, y: bank.y - 72, facing: 'up', interactionType: 'counter', capacity: 4 },
@@ -726,5 +752,74 @@ export function createDefaultTownMap(): TownMap {
     collisionPolygons,
     landmarks,
     portals,
+  };
+}
+
+/**
+ * Non-destructive startup upgrade: if an existing saved `town_map.json` does not yet contain
+ * `bldg_hotpot` (小明重庆老火锅), merge it and realign the north commercial strip buildings,
+ * portals, landmarks, walls, and sidewalk props cleanly with zero visual overlap.
+ */
+export function ensureHotpotBuildingInMap(existing: TownMap): { map: TownMap; changed: boolean } {
+  if (existing.buildings.some((b) => b.id === 'bldg_hotpot')) {
+    return { map: existing, changed: false };
+  }
+  const canonical = createDefaultTownMap();
+  const northStripIds = new Set([
+    'bldg_office_tower',
+    'bldg_mall_complex',
+    'bldg_hotpot',
+    'bldg_hospital',
+  ]);
+  const canonicalById = new Map(canonical.buildings.map((b) => [b.id, b]));
+  const hotpot = canonicalById.get('bldg_hotpot');
+  if (!hotpot) return { map: existing, changed: false };
+
+  const buildings = [
+    ...existing.buildings.map((b) => (northStripIds.has(b.id) ? (canonicalById.get(b.id) ?? b) : b)),
+    hotpot,
+  ];
+
+  const replacedPropIds = new Set([
+    'prop_vending_office',
+    'prop_scooter_office',
+    'prop_bus_stop_n',
+    'prop_trash_north_w',
+    'prop_snack_mall',
+    'prop_trash_bus_n',
+    'prop_vending_hosp',
+    'prop_bench_hosp',
+    'prop_tree_ginkgo_hosp',
+  ]);
+  const canonicalPropsById = new Map(canonical.props.map((p) => [p.id, p]));
+  const props = existing.props.map((p) =>
+    replacedPropIds.has(p.id) && canonicalPropsById.has(p.id) ? canonicalPropsById.get(p.id)! : p,
+  );
+
+  const collisionPolygons = [
+    ...existing.collisionPolygons.filter((c) => !c.buildingId || !northStripIds.has(c.buildingId)),
+    ...canonical.collisionPolygons.filter((c) => c.buildingId && northStripIds.has(c.buildingId)),
+  ];
+
+  const portals = [
+    ...existing.portals.filter((p) => !p.buildingId || !northStripIds.has(p.buildingId)),
+    ...canonical.portals.filter((p) => p.buildingId && northStripIds.has(p.buildingId)),
+  ];
+
+  const landmarks = [
+    ...existing.landmarks.filter((l) => !l.buildingId || !northStripIds.has(l.buildingId)),
+    ...canonical.landmarks.filter((l) => l.buildingId && northStripIds.has(l.buildingId)),
+  ];
+
+  return {
+    changed: true,
+    map: {
+      ...existing,
+      buildings,
+      props,
+      collisionPolygons,
+      portals,
+      landmarks,
+    },
   };
 }

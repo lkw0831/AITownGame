@@ -59,7 +59,7 @@ export type NearAction =
   | { kind: 'stand'; label: string }
   | null;
 
-export interface LocalMoveEvent {
+interface LocalMoveEvent {
   x: number;
   y: number;
   floor: number;
@@ -846,7 +846,8 @@ export class TownStage {
     }
 
     const stand = new THREE.Group();
-    const standU = 33.2;
+    const mallSe = mall.basePolygon?.[2];
+    const standU = mallSe ? screenToIso(mallSe.x, mallSe.y).u - 2.6 : 26.0;
     const standW = 20.85;
     stand.position.set(standU, groundHeightAt(standU, standW, 1), standW);
 
@@ -1661,12 +1662,7 @@ export class TownStage {
       this.callbacks.onToast('目标位置被阻挡或无法到达');
       return;
     }
-    this.route = [...steps];
-    this.currentWaypoints = [];
-    const first = this.route.shift();
-    if (first?.type === 'walk') this.currentWaypoints = [...first.waypoints];
-    else if (first?.type === 'portal') this.route.unshift(first);
-    this.renderPathMarkers();
+    this.beginRoute(steps);
   }
 
   private requestSitOnSlot(slotId: string): void {
@@ -2050,6 +2046,7 @@ export class TownStage {
       vis.snapshot = s;
       vis.avatar.setActionPose(s.actionPose ?? null);
       vis.avatar.setMoodCue(s.moodCue ?? null);
+      vis.avatar.setVehicle(s.vehicle ?? null);
       vis.avatar.setThinking(s.thinking && !s.actionPose);
       vis.avatar.setSeated(Boolean(s.seatSlotId), s.yawRad);
       if (!s.seatSlotId) vis.avatar.setTargetYawRad(s.yawRad);
@@ -2098,6 +2095,10 @@ export class TownStage {
       else this.finishApproachIfPresent();
       return;
     }
+    this.beginRoute(steps);
+  }
+
+  private beginRoute(steps: RouteStep[]): void {
     this.route = [...steps];
     this.currentWaypoints = [];
     const first = this.route.shift();

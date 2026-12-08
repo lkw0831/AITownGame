@@ -8,6 +8,8 @@ import {
   type Building,
   type ChatMessage,
   type CinemaMarqueeState,
+  type DeliveryOrder,
+  type DeliveryReceivedPayload,
   type FamiliarityLabel,
   type InteractionSlot,
   type NowShowingMovie,
@@ -24,6 +26,7 @@ import {
 } from '@aitown/shared';
 import {
   AUTH_TOKEN_KEY,
+  acknowledgeDeliveriesApi,
   createPhoneGroup,
   deletePhoneGroup,
   fetchCinemaNowShowing,
@@ -36,6 +39,7 @@ import {
   markPhoneThreadRead,
   openPhoneDm,
   openPhonePlayerDm,
+  placeDeliveryOrderApi,
   saveTownMap,
   synthesizeResidentSpeech,
   updateAccountProfile,
@@ -136,6 +140,8 @@ export function App() {
   const [phoneUnreadByThread, setPhoneUnreadByThread] = useState<Record<string, number>>({});
   const [phoneTypingByThread, setPhoneTypingByThread] = useState<Record<string, PhoneTypingEvent[]>>({});
   const [streetFeed, setStreetFeed] = useState<StreetFeedItem[]>([]);
+  const [deliveryOrders, setDeliveryOrders] = useState<DeliveryOrder[]>([]);
+  const [deliveryUnreadCount, setDeliveryUnreadCount] = useState(0);
   const showPhoneRef = useRef(false);
   const phoneAppRef = useRef<PhoneAppId | 'home'>('wechat');
   const activePhoneThreadRef = useRef<string | null>(null);
@@ -453,6 +459,8 @@ export function App() {
         phoneThreads?: PhoneThread[];
         phoneContacts?: PhonePlayerContact[];
         streetFeed?: StreetFeedItem[];
+        deliveryOrders?: DeliveryOrder[];
+        pendingDeliveries?: DeliveryOrder[];
         cinema?: CinemaMarqueeState;
       }) => {
         setMessages([]);
@@ -471,6 +479,18 @@ export function App() {
         }
         if (data.phoneContacts) setPhoneContacts(data.phoneContacts);
         if (data.streetFeed) setStreetFeed(data.streetFeed);
+        if (data.deliveryOrders) setDeliveryOrders(data.deliveryOrders);
+        if (data.pendingDeliveries) {
+          setDeliveryUnreadCount(data.pendingDeliveries.length);
+          if (data.pendingDeliveries.length > 0) {
+            const first = data.pendingDeliveries[0];
+            showToast(
+              data.pendingDeliveries.length === 1
+                ? `你离线期间收到${first.orderedById === first.recipientId ? '自点' : `${first.orderedByName}送`}的「${first.itemName}」外卖！`
+                : `你离线期间收到 ${data.pendingDeliveries.length} 份淘金闪购外卖，点开手机查看！`,
+            );
+          }
+        }
         if (data.cinema?.movies) {
           cinemaMoviesRef.current = data.cinema.movies;
           stageRef.current?.setCinemaMovies(data.cinema.movies);
@@ -512,6 +532,34 @@ export function App() {
     sock.on('cinema:marquee', (state: CinemaMarqueeState) => {
       cinemaMoviesRef.current = state.movies;
       stageRef.current?.setCinemaMovies(state.movies);
+    });
+
+    sock.on('delivery:order:update', (order: DeliveryOrder) => {
+      setDeliveryOrders((prev) => {
+        const next = [order, ...prev.filter((o) => o.id !== order.id)];
+        next.sort((a, b) => {
+          const aAct = a.status === 'delivered' ? 1 : 0;
+          const bAct = b.status === 'delivered' ? 1 : 0;
+          if (aAct !== bAct) return aAct - bAct;
+          return b.createdAt - a.createdAt;
+        });
+        return next.slice(0, 40);
+      });
+    });
+
+    sock.on('delivery:received', (payload: DeliveryReceivedPayload) => {
+      const o = payload.order;
+      const noteHint = o.note ? `（备注：${o.note}）` : '';
+      showToast(
+        payload.isSelf
+          ? `淘金闪购「${o.itemName}」已由骑手阿飞送到你手边！${noteHint}`
+          : `${o.orderedByName}给你点了淘金闪购「${o.itemName}」，阿飞已送到！${noteHint}`,
+      );
+      if (showPhoneRef.current && phoneAppRef.current === 'delivery') {
+        void acknowledgeDeliveriesApi(token);
+      } else {
+        setDeliveryUnreadCount((n) => n + 1);
+      }
     });
 
     sock.on(
@@ -821,23 +869,51 @@ export function App() {
     [token],
   );
 
+  const removePhoneThreadFromUi = useCallback((threadId: string) => {
+    setPhoneThreads((prev) => prev.filter((t) => t.id !== threadId));
+    setPhoneMessagesByThread((prev) => {
+      const next = { ...prev };
+      delete next[threadId];
+      return next;
+    });
+    setPhoneUnreadByThread((prev) => {
+      const next = { ...prev };
+      delete next[threadId];
+      return next;
+    });
+    setPhoneTypingByThread((prev) => {
+      const next = { ...prev };
+      delete next[threadId];
+      return next;
+    });
+    loadedPhoneThreadsRef.current.delete(threadId);
+    if (activePhoneThreadRef.current === threadId) setActivePhoneThreadId(null);
+  }, []);
+
+  const activatePhoneThread = useCallback(
+    (thread: PhoneThread, messages: PhoneMessage[], hideResidentDirectory = false) => {
+      setPhoneThreads((prev) => [thread, ...prev.filter((t) => t.id !== thread.id)]);
+      setPhoneMessagesByThread((prev) => ({ ...prev, [thread.id]: messages }));
+      loadedPhoneThreadsRef.current.add(thread.id);
+      if (hideResidentDirectory) setShowResidents(false);
+      setShowPhone(true);
+      setPhoneApp('wechat');
+      handleSelectPhoneThread(thread.id);
+    },
+    [handleSelectPhoneThread],
+  );
+
   const handleOpenPhoneDm = useCallback(
     async (residentId: string) => {
       if (!token) return;
       try {
         const { thread, messages: msgs } = await openPhoneDm(token, residentId);
-        setPhoneThreads((prev) => [thread, ...prev.filter((t) => t.id !== thread.id)]);
-        setPhoneMessagesByThread((prev) => ({ ...prev, [thread.id]: msgs }));
-        loadedPhoneThreadsRef.current.add(thread.id);
-        setShowResidents(false);
-        setShowPhone(true);
-        setPhoneApp('wechat');
-        handleSelectPhoneThread(thread.id);
+        activatePhoneThread(thread, msgs, true);
       } catch (err) {
         showToast(err instanceof Error ? err.message : '无法打开微聊');
       }
     },
-    [token, handleSelectPhoneThread, showToast],
+    [token, activatePhoneThread, showToast],
   );
 
   const handleCreatePhoneGroup = useCallback(
@@ -879,54 +955,20 @@ export function App() {
     async (threadId: string) => {
       if (!token) return;
       await deletePhoneGroup(token, threadId);
-      setPhoneThreads((prev) => prev.filter((t) => t.id !== threadId));
-      setPhoneMessagesByThread((prev) => {
-        const next = { ...prev };
-        delete next[threadId];
-        return next;
-      });
-      setPhoneUnreadByThread((prev) => {
-        const next = { ...prev };
-        delete next[threadId];
-        return next;
-      });
-      setPhoneTypingByThread((prev) => {
-        const next = { ...prev };
-        delete next[threadId];
-        return next;
-      });
-      loadedPhoneThreadsRef.current.delete(threadId);
-      if (activePhoneThreadRef.current === threadId) setActivePhoneThreadId(null);
+      removePhoneThreadFromUi(threadId);
       showToast('已解散群聊');
     },
-    [token, showToast],
+    [token, removePhoneThreadFromUi, showToast],
   );
 
   const handleLeavePhoneGroup = useCallback(
     async (threadId: string) => {
       if (!token) return;
       await leavePhoneGroup(token, threadId);
-      setPhoneThreads((prev) => prev.filter((t) => t.id !== threadId));
-      setPhoneMessagesByThread((prev) => {
-        const next = { ...prev };
-        delete next[threadId];
-        return next;
-      });
-      setPhoneUnreadByThread((prev) => {
-        const next = { ...prev };
-        delete next[threadId];
-        return next;
-      });
-      setPhoneTypingByThread((prev) => {
-        const next = { ...prev };
-        delete next[threadId];
-        return next;
-      });
-      loadedPhoneThreadsRef.current.delete(threadId);
-      if (activePhoneThreadRef.current === threadId) setActivePhoneThreadId(null);
+      removePhoneThreadFromUi(threadId);
       showToast('已退出群聊');
     },
-    [token, showToast],
+    [token, removePhoneThreadFromUi, showToast],
   );
 
   const handleOpenPhonePlayerDm = useCallback(
@@ -934,17 +976,12 @@ export function App() {
       if (!token) return;
       try {
         const { thread, messages: msgs } = await openPhonePlayerDm(token, playerAccountId);
-        setPhoneThreads((prev) => [thread, ...prev.filter((t) => t.id !== thread.id)]);
-        setPhoneMessagesByThread((prev) => ({ ...prev, [thread.id]: msgs }));
-        loadedPhoneThreadsRef.current.add(thread.id);
-        setShowPhone(true);
-        setPhoneApp('wechat');
-        handleSelectPhoneThread(thread.id);
+        activatePhoneThread(thread, msgs);
       } catch (err) {
         showToast(err instanceof Error ? err.message : '无法发起私聊');
       }
     },
-    [token, handleSelectPhoneThread, showToast],
+    [token, activatePhoneThread, showToast],
   );
 
   const handleSendPhoneMessage = useCallback(
@@ -1152,7 +1189,7 @@ export function App() {
         residentCount={residents.length}
         activeEventCount={activeEventCount}
         showPhone={showPhone}
-        phoneUnreadCount={phoneUnreadCount + (phoneHasPublicUnread ? 1 : 0)}
+        phoneUnreadCount={phoneUnreadCount + (phoneHasPublicUnread ? 1 : 0) + deliveryUnreadCount}
         llmEnabled={llmEnabled}
         cutawayAll={cutawayAll}
         avatar={avatar}
@@ -1300,6 +1337,17 @@ export function App() {
               autoSelectOnArrive: true,
             });
             showToast(`正走去和 ${r.nickname} 当面搭话`);
+          }}
+          deliveryOrders={deliveryOrders}
+          deliveryUnreadCount={deliveryUnreadCount}
+          onPlaceDeliveryOrder={async (payload) => {
+            if (!token) throw new Error('请先登录');
+            const order = await placeDeliveryOrderApi(token, payload);
+            setDeliveryOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)].slice(0, 40));
+          }}
+          onAcknowledgeDeliveries={() => {
+            setDeliveryUnreadCount(0);
+            if (token) void acknowledgeDeliveriesApi(token);
           }}
         />
       )}
