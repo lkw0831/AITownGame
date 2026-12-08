@@ -5,18 +5,50 @@ import {
   MEMORY_RETENTION_DAYS,
   getFamiliarityLabel,
   type AgeGroup,
+  type BodyCondition,
   type FamiliarityLabel,
+  type MoodKind,
+  type ResidentMoodCue,
 } from '@aitown/shared';
 
 export interface MemoryEntry {
   id: number;
-  kind: 'conversation' | 'event' | 'reflection';
+  kind: 'conversation' | 'event' | 'reflection' | 'gossip';
   partnerId: string | null;
   partnerName: string | null;
   summary: string;
   privateNote: string | null;
   importance: number;
   createdAt: number;
+}
+
+export interface ResidentLifeState {
+  mood: MoodKind;
+  moodUntilMs: number;
+  bodyCondition: BodyCondition;
+  bodyUntilMs: number;
+  /** The single salient thing currently on this resident's mind (event / quarrel / arc beat). */
+  obsession: string | null;
+  obsessionKey: string | null;
+  obsessionImportance: number;
+  obsessionUntilMs: number;
+  /** Optional schedule override (e.g., ditching work to sit at teahouse or limping to clinic). */
+  overrideLandmarkId: string | null;
+  overrideActivity: string | null;
+  overrideUntilDay: number;
+  overrideUntilMinute: number;
+  /** Optional active multi-character mini-arc context injected cleanly into dialogue prompt. */
+  activeArcId: string | null;
+  activeArcSummary: string | null;
+  updatedAt: number;
+}
+
+export function deriveMoodCue(state: ResidentLifeState): ResidentMoodCue {
+  if (state.bodyCondition === 'limping' || state.bodyCondition === 'cut_finger' || state.bodyCondition === 'cold') {
+    return 'injured';
+  }
+  if (state.mood === 'calm') return null;
+  return state.mood;
 }
 
 export interface SocialRelationship {
@@ -45,6 +77,24 @@ interface RelationshipRow {
   affinity: number;
   face: number;
   favors_json: string;
+  updated_at: number;
+}
+
+interface LifeStateRow {
+  mood: string;
+  mood_until_ms: number;
+  body_condition: string;
+  body_until_ms: number;
+  obsession: string | null;
+  obsession_key: string | null;
+  obsession_importance: number;
+  obsession_until_ms: number;
+  override_landmark_id: string | null;
+  override_activity: string | null;
+  override_until_day: number;
+  override_until_minute: number;
+  active_arc_id: string | null;
+  active_arc_summary: string | null;
   updated_at: number;
 }
 
@@ -115,7 +165,169 @@ export class ResidentMemoryStore {
         favors_json TEXT NOT NULL DEFAULT '[]',
         updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS life_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        mood TEXT NOT NULL DEFAULT 'calm',
+        mood_until_ms INTEGER NOT NULL DEFAULT 0,
+        body_condition TEXT NOT NULL DEFAULT 'healthy',
+        body_until_ms INTEGER NOT NULL DEFAULT 0,
+        obsession TEXT,
+        obsession_key TEXT,
+        obsession_importance INTEGER NOT NULL DEFAULT 0,
+        obsession_until_ms INTEGER NOT NULL DEFAULT 0,
+        override_landmark_id TEXT,
+        override_activity TEXT,
+        override_until_day INTEGER NOT NULL DEFAULT 0,
+        override_until_minute INTEGER NOT NULL DEFAULT 0,
+        active_arc_id TEXT,
+        active_arc_summary TEXT,
+        updated_at INTEGER NOT NULL DEFAULT 0
+      );
     `);
+  }
+
+  getLifeState(nowMs = Date.now(), virtualDay?: number, virtualMinute?: number): ResidentLifeState {
+    const row = this.db
+      .prepare('SELECT * FROM life_state WHERE id = 1')
+      .get() as LifeStateRow | undefined;
+    if (!row) {
+      return {
+        mood: 'calm',
+        moodUntilMs: 0,
+        bodyCondition: 'healthy',
+        bodyUntilMs: 0,
+        obsession: null,
+        obsessionKey: null,
+        obsessionImportance: 0,
+        obsessionUntilMs: 0,
+        overrideLandmarkId: null,
+        overrideActivity: null,
+        overrideUntilDay: 0,
+        overrideUntilMinute: 0,
+        activeArcId: null,
+        activeArcSummary: null,
+        updatedAt: 0,
+      };
+    }
+
+    const validMoods: MoodKind[] = ['happy', 'calm', 'annoyed', 'upset', 'angry', 'exhausted'];
+    const validBodies: BodyCondition[] = ['healthy', 'limping', 'cut_finger', 'tired', 'cold'];
+    const rawMood = validMoods.includes(row.mood as MoodKind) ? (row.mood as MoodKind) : 'calm';
+    const rawBody = validBodies.includes(row.body_condition as BodyCondition)
+      ? (row.body_condition as BodyCondition)
+      : 'healthy';
+
+    const moodActive = rawMood !== 'calm' && (row.mood_until_ms === 0 || nowMs < row.mood_until_ms);
+    const bodyActive =
+      rawBody !== 'healthy' && (row.body_until_ms === 0 || nowMs < row.body_until_ms);
+    const obsActive =
+      Boolean(row.obsession) && (row.obsession_until_ms === 0 || nowMs < row.obsession_until_ms);
+
+    let overrideActive = Boolean(row.override_landmark_id);
+    if (
+      overrideActive &&
+      virtualDay !== undefined &&
+      virtualMinute !== undefined &&
+      row.override_until_day > 0
+    ) {
+      const curTotal = virtualDay * 1440 + virtualMinute;
+      const endTotal = row.override_until_day * 1440 + row.override_until_minute;
+      if (curTotal >= endTotal) overrideActive = false;
+    }
+
+    return {
+      mood: moodActive ? rawMood : 'calm',
+      moodUntilMs: moodActive ? row.mood_until_ms : 0,
+      bodyCondition: bodyActive ? rawBody : 'healthy',
+      bodyUntilMs: bodyActive ? row.body_until_ms : 0,
+      obsession: obsActive ? row.obsession : null,
+      obsessionKey: obsActive ? row.obsession_key : null,
+      obsessionImportance: obsActive ? row.obsession_importance : 0,
+      obsessionUntilMs: obsActive ? row.obsession_until_ms : 0,
+      overrideLandmarkId: overrideActive ? row.override_landmark_id : null,
+      overrideActivity: overrideActive ? row.override_activity : null,
+      overrideUntilDay: overrideActive ? row.override_until_day : 0,
+      overrideUntilMinute: overrideActive ? row.override_until_minute : 0,
+      activeArcId: row.active_arc_id ?? null,
+      activeArcSummary: row.active_arc_summary ?? null,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  updateLifeState(patch: Partial<ResidentLifeState>, nowMs = Date.now()): ResidentLifeState {
+    const cur = this.getLifeState(nowMs);
+    const next: ResidentLifeState = {
+      ...cur,
+      ...patch,
+      updatedAt: nowMs,
+    };
+    this.db
+      .prepare(
+        `INSERT INTO life_state (
+           id, mood, mood_until_ms, body_condition, body_until_ms,
+           obsession, obsession_key, obsession_importance, obsession_until_ms,
+           override_landmark_id, override_activity, override_until_day, override_until_minute,
+           active_arc_id, active_arc_summary, updated_at
+         ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           mood = excluded.mood,
+           mood_until_ms = excluded.mood_until_ms,
+           body_condition = excluded.body_condition,
+           body_until_ms = excluded.body_until_ms,
+           obsession = excluded.obsession,
+           obsession_key = excluded.obsession_key,
+           obsession_importance = excluded.obsession_importance,
+           obsession_until_ms = excluded.obsession_until_ms,
+           override_landmark_id = excluded.override_landmark_id,
+           override_activity = excluded.override_activity,
+           override_until_day = excluded.override_until_day,
+           override_until_minute = excluded.override_until_minute,
+           active_arc_id = excluded.active_arc_id,
+           active_arc_summary = excluded.active_arc_summary,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        next.mood,
+        next.moodUntilMs,
+        next.bodyCondition,
+        next.bodyUntilMs,
+        next.obsession,
+        next.obsessionKey,
+        next.obsessionImportance,
+        next.obsessionUntilMs,
+        next.overrideLandmarkId,
+        next.overrideActivity,
+        next.overrideUntilDay,
+        next.overrideUntilMinute,
+        next.activeArcId,
+        next.activeArcSummary,
+        next.updatedAt,
+      );
+    return next;
+  }
+
+  /** Record a secondhand street gossip memory if not already known recently (deduped by key snippet). */
+  addGossipIfNew(input: {
+    sourceId: string;
+    sourceName: string;
+    dedupToken: string;
+    summary: string;
+    importance?: number;
+    nowMs?: number;
+  }): boolean {
+    const existing = this.db
+      .prepare('SELECT id FROM memories WHERE summary LIKE ? LIMIT 1')
+      .get(`%${input.dedupToken.slice(0, 24)}%`) as { id: number } | undefined;
+    if (existing) return false;
+    this.addMemory({
+      kind: 'gossip',
+      partnerId: input.sourceId,
+      partnerName: input.sourceName,
+      summary: input.summary,
+      importance: input.importance ?? 7,
+      createdAt: input.nowMs,
+    });
+    return true;
   }
 
   /** Delete episodic & conversation rows older than `retentionDays` real calendar days. */
@@ -195,7 +407,9 @@ export class ResidentMemoryStore {
     return scored.slice(0, limit).map(({ row }) => ({
       id: row.id,
       kind:
-        row.kind === 'reflection' || row.kind === 'event' ? row.kind : 'conversation',
+        row.kind === 'reflection' || row.kind === 'event' || row.kind === 'gossip'
+          ? row.kind
+          : 'conversation',
       partnerId: row.partner_id,
       partnerName: row.partner_name,
       summary: row.summary,
@@ -308,6 +522,7 @@ export class ResidentMemoryStore {
     return {
       residentId: this.residentId,
       retentionDays: this.retentionDays,
+      lifeState: this.getLifeState(nowMs),
       memoryCount: memories.length,
       memories: memories.map((r) => ({
         id: r.id,

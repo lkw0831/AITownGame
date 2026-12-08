@@ -1,30 +1,51 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import {
   CHAT_NEARBY_RADIUS_PX,
   CHAT_WHISPER_RADIUS_PX,
   DEFAULT_RESIDENTS,
   IDLE_DORMANCY_MS,
+  MAX_MENTION_RESPONDERS,
   MultiFloorNavigator,
+  PUBLIC_GROUP_ID,
   advanceTownClock,
+  extractFirstHttpUrl,
   formatTownClock,
   getActiveScheduleBlock,
+  hasResidentPhone,
   isNightMinute,
   resolveResidentLandmark,
   screenToIso,
   type ChatChannel,
   type FamiliarityLabel,
   type InteractionSlot,
+  type PhoneMessage,
+  type PhoneThread,
+  type PhoneTypingEvent,
   type Point,
   type ResidentActionPose,
   type ResidentProfile,
   type ResidentSnapshot,
   type RouteStep,
+  type StreetFeedItem,
   type TownClockState,
   type TownMap,
 } from '@aitown/shared';
 import type { TownDatabase } from './db.js';
-import { ResidentLlmClient, type LlmConfig } from './llmClient.js';
-import { ResidentMemoryStore, mentionsBeyondRetention } from './residentMemory.js';
+import {
+  TownLifeDirector,
+  buildResolvedFeedPost,
+  buildSecondhandGossip,
+  type DirectorAction,
+  type DirectorFeedPost,
+} from './lifeDirector.js';
+import { ResidentLlmClient, type DialogueDecision, type LlmConfig } from './llmClient.js';
+import {
+  ResidentMemoryStore,
+  deriveMoodCue,
+  mentionsBeyondRetention,
+} from './residentMemory.js';
+import { fetchUrlForResident, type UrlReadResult, type UrlReaderFn } from './urlReader.js';
 import { searchWebLive, type WebSearchFn } from './webSearch.js';
 
 interface ResidentRuntime {
@@ -67,6 +88,10 @@ export interface ResidentEngineHooks {
     targetAccountId?: string;
     targetName?: string;
   }) => void;
+  onPhoneMessage?: (msg: PhoneMessage, targetAccountId: string | null) => void;
+  onPhoneTyping?: (evt: PhoneTypingEvent, targetAccountId: string | null) => void;
+  onStreetFeed?: (item: StreetFeedItem) => void;
+  onFamiliarityChange?: (accountId: string, residentId: string, familiarity: FamiliarityLabel) => void;
 }
 
 export interface ResidentEngineOptions {
@@ -76,6 +101,8 @@ export interface ResidentEngineOptions {
   hooks: ResidentEngineHooks;
   llmConfig?: LlmConfig;
   webSearch?: WebSearchFn;
+  urlReader?: UrlReaderFn;
+  phoneTypingDelayMs?: number;
   disableTimers?: boolean;
 }
 
@@ -90,6 +117,10 @@ export class ResidentEngine {
   private hooks: ResidentEngineHooks;
   private llm: ResidentLlmClient;
   private webSearch: WebSearchFn;
+  private urlReader: UrlReaderFn;
+  private phoneTypingDelayMs: number;
+  private director: TownLifeDirector;
+  private activePhoneThreads = new Set<string>();
   private residents = new Map<string, ResidentRuntime>();
   private residentOrder: string[] = [];
 
@@ -115,6 +146,9 @@ export class ResidentEngine {
     this.hooks = options.hooks;
     this.llm = new ResidentLlmClient(options.llmConfig);
     this.webSearch = options.webSearch ?? searchWebLive;
+    this.urlReader = options.urlReader ?? fetchUrlForResident;
+    this.phoneTypingDelayMs = options.phoneTypingDelayMs ?? 1500;
+    this.director = new TownLifeDirector(options.db);
 
     const savedClock = this.db.getTownClock();
     this.day = savedClock.day;
@@ -180,6 +214,21 @@ export class ResidentEngine {
       this.residentOrder.push(profile.id);
     }
 
+    if (this.db.getRecentStreetFeed(1).length === 0) {
+      this.db.addStreetFeedItem({
+        id: 'feed_seed_police_tip',
+        category: 'police_tip',
+        authorId: 'res_zhou_pianjing',
+        authorName: '周片警',
+        content: '【幸福路派出所便民提醒】近期冒充亲戚借钱、高息保健品理财骗局抬头，各位大爷嬢嬢转账前一定先核实，有事随时到农商行旁派出所找我！',
+        landmarkId: 'lm_bulletin_board',
+        landmarkName: '社区失信通报栏',
+        residentIds: ['res_zhou_pianjing'],
+        createdAt: Date.now(),
+        clockText: formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay }),
+      });
+    }
+
     if (!options.disableTimers) {
       this.simTimer = setInterval(() => this.step(Date.now()), 100);
     }
@@ -212,6 +261,100 @@ export class ResidentEngine {
     return this.llm;
   }
 
+  getDirector(): TownLifeDirector {
+    return this.director;
+  }
+
+  triggerLifeEvent(eventId: string, nowMs = Date.now()): DirectorAction[] {
+    const actions = this.director.triggerPersonalEventById(
+      eventId,
+      this.day,
+      this.minuteOfDay,
+      nowMs,
+      (id) => this.residents.get(id)?.memory ?? null,
+    );
+    this.applyDirectorActions(actions);
+    return actions;
+  }
+
+  startMiniArc(arcId: string, nowMs = Date.now()): DirectorAction[] {
+    const actions = this.director.startArcById(
+      arcId,
+      this.day,
+      this.minuteOfDay,
+      nowMs,
+      (id) => this.residents.get(id)?.memory ?? null,
+    );
+    this.applyDirectorActions(actions);
+    return actions;
+  }
+
+  private publishFeedPost(post: DirectorFeedPost): void {
+    const now = Date.now();
+    const lm = post.landmarkId
+      ? this.map.landmarks.find((l) => l.id === post.landmarkId) ?? null
+      : null;
+    const item: StreetFeedItem = {
+      id: `feed_${crypto.randomBytes(6).toString('hex')}`,
+      category: post.category,
+      authorId: post.authorId,
+      authorName: post.authorName,
+      content: post.content,
+      landmarkId: post.landmarkId,
+      landmarkName: lm?.name ?? null,
+      residentIds: post.residentIds,
+      createdAt: now,
+      clockText: formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay }),
+    };
+    this.db.addStreetFeedItem(item);
+    this.hooks.onStreetFeed?.(item);
+
+    // Push into server-wide official group "幸福巷一家亲" (0 LLM tokens!)
+    const pubMsg = this.db.savePhoneMessage({
+      threadId: PUBLIC_GROUP_ID,
+      senderKind: 'resident',
+      senderId: post.authorId,
+      senderName: post.authorName,
+      content: post.content,
+      landmarkId: post.landmarkId,
+      createdAt: now,
+    });
+    this.hooks.onPhoneMessage?.(pubMsg, null);
+
+    // Q8: Also drop a 0-token private venting line in any player's custom group containing this resident
+    if (post.privateVent) {
+      const vent = post.privateVent;
+      const groups = this.db.listCustomGroupsContainingResident(vent.residentId);
+      for (const grp of groups) {
+        const ventMsg = this.db.savePhoneMessage({
+          threadId: grp.id,
+          senderKind: 'resident',
+          senderId: vent.residentId,
+          senderName: vent.residentName,
+          content: vent.content,
+          landmarkId: post.landmarkId,
+          createdAt: now + 5,
+        });
+        this.hooks.onPhoneMessage?.(ventMsg, grp.ownerAccountId);
+      }
+    }
+  }
+
+  private applyDirectorActions(actions: DirectorAction[]): void {
+    for (const act of actions) {
+      if (act.feedPost) {
+        this.publishFeedPost(act.feedPost);
+      }
+      const r = this.residents.get(act.residentId);
+      if (!r || r.thinking || r.talkingToName) continue;
+      r.currentScheduleKey = `override_${act.overrideLandmarkId}_${act.overrideActivity}`;
+      this.planResidentDestination(r, act.overrideLandmarkId, act.overrideActivity);
+    }
+    if (actions.length > 0) {
+      this.hooks.onResidentsDirty();
+    }
+  }
+
   getClockState(now = Date.now()): TownClockState {
     return {
       day: this.day,
@@ -228,8 +371,10 @@ export class ResidentEngine {
   }
 
   getSnapshots(): ResidentSnapshot[] {
+    const now = Date.now();
     return this.residentOrder.map((id) => {
       const r = this.residents.get(id)!;
+      const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
       return {
         residentId: r.profile.id,
         name: r.profile.name,
@@ -247,6 +392,7 @@ export class ResidentEngine {
         areaName: r.areaName,
         thinking: r.thinking,
         actionPose: r.actionPose,
+        moodCue: deriveMoodCue(life),
         talkingToName: r.talkingToName,
       };
     });
@@ -411,7 +557,9 @@ export class ResidentEngine {
       const dx = wp.x - r.x;
       const dy = wp.y - r.y;
       const dist = Math.hypot(dx, dy);
-      const stepDist = RESIDENT_WALK_SPEED * dt;
+      const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+      const speedScale = life.bodyCondition === 'limping' ? 0.58 : 1;
+      const stepDist = RESIDENT_WALK_SPEED * speedScale * dt;
       const prevIso = screenToIso(r.x, r.y);
       if (dist <= stepDist + 2) {
         r.x = wp.x;
@@ -437,11 +585,28 @@ export class ResidentEngine {
       this.hooks.onResidentsDirty();
     }
 
-    // Rule-based hourly schedule transitions (0 LLM tokens!)
+    // Zero-token Life Director + rule-based hourly schedule transitions (0 LLM tokens!)
     if (now - this.lastScheduleCheckAt >= 5_000) {
       this.lastScheduleCheckAt = now;
+      const directorActions = this.director.tick({
+        day: this.day,
+        minuteOfDay: this.minuteOfDay,
+        nowMs: now,
+        getMemory: (id) => this.residents.get(id)?.memory ?? null,
+      });
+      this.applyDirectorActions(directorActions);
+
       for (const r of this.residents.values()) {
         if (r.thinking || r.talkingToName) continue;
+        const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+        if (life.overrideLandmarkId && life.overrideActivity) {
+          const overrideKey = `override_${life.overrideLandmarkId}_${life.overrideActivity}`;
+          if (overrideKey !== r.currentScheduleKey) {
+            r.currentScheduleKey = overrideKey;
+            this.planResidentDestination(r, life.overrideLandmarkId, life.overrideActivity);
+          }
+          continue;
+        }
         const block = getActiveScheduleBlock(r.profile, this.minuteOfDay);
         const key = `${block.startHour}_${block.landmarkId}`;
         if (key !== r.currentScheduleKey) {
@@ -459,8 +624,8 @@ export class ResidentEngine {
     // Dormant guard: NO LLM calls when all humans are idle > 5 min!
     if (this.isDormant(now)) return;
 
-    // Track 1 staggered macro LLM decision (1 resident every 24 seconds)
-    if (now - this.lastMacroLlmAt >= 24_000) {
+    // Track 1 low-frequency macro LLM decision (1 resident every 90s; saves >75% idle tokens!)
+    if (now - this.lastMacroLlmAt >= 90_000) {
       this.lastMacroLlmAt = now;
       void this.runMacroHeartbeat(now);
     }
@@ -477,6 +642,9 @@ export class ResidentEngine {
     const id = this.residentOrder[this.macroCursor++ % this.residentOrder.length];
     const r = this.residents.get(id);
     if (!r || r.moving || r.thinking || r.talkingToName) return;
+    // Skip routine idle LLM calls while resident is already acting out a 0-token Life Event or Mini-Arc
+    const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+    if (life.overrideLandmarkId) return;
 
     const recentMemories = r.memory.retrieve(r.areaName, null, 4, now);
     const availablePlaces = this.map.landmarks.map((l) => l.name);
@@ -564,17 +732,22 @@ export class ResidentEngine {
 
     const history: Array<{ speaker: string; text: string }> = [];
     const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
+    const lifeA = a.memory.getLifeState(now, this.day, this.minuteOfDay);
+    const lifeB = b.memory.getLifeState(now, this.day, this.minuteOfDay);
 
     // Background NPC-to-NPC exchange never sets r.thinking so it never leaks a fake
     // "正在想怎么回你…" state to players or blocks direct human talk.
     try {
-      // Turn 1: A opens casually to B
+      // Turn 1: A opens casually to B (vents about hot life event / mini-arc when present!)
+      const openPrompt = lifeA.obsession
+        ? `（你们正好在${a.areaName}碰面，主动和${b.profile.nickname}打声招呼，顺口聊聊你此刻正挂念的事）`
+        : `（你们正好在${a.areaName}碰面，主动和${b.profile.nickname}打声招呼聊两句）`;
       const openDecision = await this.llm.generateDialogue({
         resident: a.profile,
         retentionDays: a.memory.retentionDays,
         speakerName: b.profile.nickname,
         speakerIsHuman: false,
-        utterance: `（你们正好在${a.areaName}碰面，主动和${b.profile.nickname}打声招呼聊两句）`,
+        utterance: openPrompt,
         clockText,
         areaName: a.areaName,
         activityLabel: a.activityLabel,
@@ -582,6 +755,7 @@ export class ResidentEngine {
         memories: a.memory.retrieve(b.profile.nickname, b.profile.id, 4),
         askedBeyondRetention: false,
         recentTurns: [],
+        lifeState: lifeA,
       });
       a.lastSpokeAt = Date.now();
       history.push({ speaker: a.profile.nickname, text: openDecision.speech });
@@ -600,6 +774,7 @@ export class ResidentEngine {
         memories: b.memory.retrieve(openDecision.speech, a.profile.id, 4),
         askedBeyondRetention: false,
         recentTurns: history,
+        lifeState: lifeB,
       });
       b.lastSpokeAt = Date.now();
 
@@ -618,6 +793,32 @@ export class ResidentEngine {
         ...replyDecision,
         memorySummary: bSummary,
       });
+
+      // Organic street gossip propagation (0 extra tokens!): salient life twists become secondhand rumors
+      if (lifeA.obsession && lifeA.obsessionImportance >= 7) {
+        const rumor = buildSecondhandGossip(a.profile.nickname, lifeA.obsessionKey, lifeA.obsession);
+        const isGossipHub =
+          b.profile.id === 'res_zhang_niangniang' || b.profile.id === 'res_wang_laoban';
+        b.memory.addGossipIfNew({
+          sourceId: a.profile.id,
+          sourceName: a.profile.nickname,
+          dedupToken: lifeA.obsessionKey ?? rumor.slice(0, 20),
+          summary: rumor,
+          importance: isGossipHub ? 9 : 7,
+        });
+      }
+      if (lifeB.obsession && lifeB.obsessionImportance >= 7) {
+        const rumor = buildSecondhandGossip(b.profile.nickname, lifeB.obsessionKey, lifeB.obsession);
+        const isGossipHub =
+          a.profile.id === 'res_zhang_niangniang' || a.profile.id === 'res_wang_laoban';
+        a.memory.addGossipIfNew({
+          sourceId: b.profile.id,
+          sourceName: b.profile.nickname,
+          dedupToken: lifeB.obsessionKey ?? rumor.slice(0, 20),
+          summary: rumor,
+          importance: isGossipHub ? 9 : 7,
+        });
+      }
     } finally {
       a.talkingUntil = Date.now() + 8_000;
       b.talkingUntil = Date.now() + 8_000;
@@ -655,6 +856,57 @@ export class ResidentEngine {
       faceDelta: decision.faceDelta,
       addFavor: decision.addFavor,
     });
+  }
+
+  private applyDialogueLifeEffect(
+    r: ResidentRuntime,
+    decision: DialogueDecision,
+    nowMs: number,
+    helperName?: string,
+  ): void {
+    if (!decision.moodShift && !decision.resolveObsession) return;
+    if (decision.resolveObsession) {
+      const prevLife = r.memory.getLifeState(nowMs, this.day, this.minuteOfDay);
+      const hadObsession = Boolean(prevLife.obsession);
+      const prevLandmark = prevLife.overrideLandmarkId;
+      r.memory.updateLifeState(
+        {
+          mood: decision.moodShift ?? 'happy',
+          moodUntilMs: nowMs + 90 * 60_000,
+          obsession: null,
+          obsessionKey: null,
+          obsessionImportance: 0,
+          obsessionUntilMs: 0,
+          overrideLandmarkId: null,
+          overrideActivity: null,
+          overrideUntilDay: 0,
+          overrideUntilMinute: 0,
+        },
+        nowMs,
+      );
+      r.currentScheduleKey = '';
+      if (hadObsession && helperName) {
+        this.publishFeedPost(
+          buildResolvedFeedPost(
+            r.profile.id,
+            r.profile.nickname,
+            helperName,
+            r.areaName,
+            prevLandmark,
+          ),
+        );
+      }
+      return;
+    }
+    if (decision.moodShift) {
+      r.memory.updateLifeState(
+        {
+          mood: decision.moodShift,
+          moodUntilMs: decision.moodShift === 'calm' ? 0 : nowMs + 90 * 60_000,
+        },
+        nowMs,
+      );
+    }
   }
 
   /**
@@ -703,12 +955,13 @@ export class ResidentEngine {
     r.talkingUntil = Date.now() + 45_000;
     this.hooks.onResidentsDirty();
 
-    let finalDecision;
+    let finalDecision: DialogueDecision;
     try {
       const now = Date.now();
       const memories = r.memory.retrieve(params.utterance, params.accountId, 6, now);
       const askedBeyondRetention = mentionsBeyondRetention(params.utterance, r.memory.retentionDays);
       const rel = r.memory.getRelationship(params.accountId, params.displayName);
+      const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
       const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
 
       finalDecision = await this.llm.generateDialogue({
@@ -724,6 +977,7 @@ export class ResidentEngine {
         memories,
         askedBeyondRetention,
         recentTurns: r.recentTurns.slice(-4),
+        lifeState,
         allowWebSearch: r.profile.cognitive.lookupStyle !== 'no_phone',
       });
 
@@ -765,6 +1019,7 @@ export class ResidentEngine {
           clockText,
           areaName: r.areaName,
           relationship: rel,
+          lifeState,
         });
       }
     } finally {
@@ -773,14 +1028,16 @@ export class ResidentEngine {
       this.hooks.onResidentsDirty();
     }
 
-    r.lastSpokeAt = Date.now();
-    r.talkingUntil = Date.now() + 45_000;
+    const finishedAt = Date.now();
+    r.lastSpokeAt = finishedAt;
+    r.talkingUntil = finishedAt + 45_000;
     r.recentTurns = [
       ...r.recentTurns.slice(-4),
       { speaker: params.displayName, text: params.utterance },
       { speaker: r.profile.nickname, text: finalDecision.speech },
     ];
 
+    this.applyDialogueLifeEffect(r, finalDecision, finishedAt, params.displayName);
     this.recordOutcome(r, params.accountId, params.displayName, finalDecision);
     const familiarity = r.memory.getFamiliarity(params.accountId);
 
@@ -833,6 +1090,294 @@ export class ResidentEngine {
       speakerFloor: params.floor,
       channel: 'nearby',
     });
+  }
+
+  /**
+   * 0-Token natural group chat router:
+   * - Explicit @mention or name call -> guaranteed reply (capped at MAX_MENTION_RESPONDERS = 3)
+   * - Otherwise score members by active life events, expertise keywords, chatty hub role, & recent speakers
+   *   and pick 1~2 natural responders so group chats never turn into 10-bot spam.
+   */
+  selectPhoneResponders(
+    thread: PhoneThread,
+    content: string,
+    recentMsgs: PhoneMessage[],
+    nowMs = Date.now(),
+  ): { responderIds: string[]; explicitMentions: string[] } {
+    const candidates = thread.memberIds
+      .map((id) => this.residents.get(id))
+      .filter((r): r is ResidentRuntime => Boolean(r && hasResidentPhone(r.profile)));
+
+    if (candidates.length === 0) return { responderIds: [], explicitMentions: [] };
+    if (thread.kind === 'dm') {
+      return { responderIds: [candidates[0].profile.id], explicitMentions: [candidates[0].profile.id] };
+    }
+
+    const explicit: string[] = [];
+    for (const r of candidates) {
+      const nick = r.profile.nickname;
+      const name = r.profile.name;
+      const shortAlias = nick.length >= 4 ? nick.slice(-2) : null;
+      if (
+        content.includes(`@${nick}`) ||
+        content.includes(`@${name}`) ||
+        content.includes(nick) ||
+        content.includes(name) ||
+        (shortAlias && (content.includes(`@${shortAlias}`) || content.includes(shortAlias)))
+      ) {
+        explicit.push(r.profile.id);
+      }
+    }
+    if (explicit.length > 0) {
+      return {
+        responderIds: explicit.slice(0, MAX_MENTION_RESPONDERS),
+        explicitMentions: explicit.slice(0, MAX_MENTION_RESPONDERS),
+      };
+    }
+
+    const recentSpeakerIds = new Set(
+      recentMsgs
+        .slice(-4)
+        .filter((m) => m.senderKind === 'resident')
+        .map((m) => m.senderId),
+    );
+    const hasUrl = Boolean(extractFirstHttpUrl(content));
+
+    const scored = candidates.map((r) => {
+      let score = Math.random() * 12;
+      const life = r.memory.getLifeState(nowMs, this.day, this.minuteOfDay);
+      if (life.obsession) score += 28;
+      if (recentSpeakerIds.has(r.profile.id)) score += 18;
+      if (
+        r.profile.id === 'res_zhang_niangniang' ||
+        r.profile.id === 'res_wang_laoban' ||
+        r.profile.id === 'res_xiaobao'
+      ) {
+        score += 14;
+      }
+      // Keyword affinity against occupation & cognitive domain expertise
+      const expertiseTokens = `${r.profile.occupation} ${r.profile.cognitive.domainExpertise}`
+        .split(/[、，。,\s()（）/]+/)
+        .filter((w) => w.length >= 2);
+      for (const tok of expertiseTokens) {
+        if (content.includes(tok)) {
+          score += 24;
+          break;
+        }
+      }
+      // Tech/code links naturally attract Xiao Chen
+      if (hasUrl && /github|arxiv|docs|ai|code|技术|代码|框架/i.test(content) && r.profile.id === 'res_chen_hao') {
+        score += 35;
+      }
+      if (hasUrl && /银行|存款|利率|理财|防诈|骗/i.test(content) && (r.profile.id === 'res_sun_ting' || r.profile.id === 'res_zhou_pianjing')) {
+        score += 30;
+      }
+      if (hasUrl && /医|药|养生|体检|病|健康/i.test(content) && r.profile.id === 'res_li_daifu') {
+        score += 30;
+      }
+      return { id: r.profile.id, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    const wantTwo = !hasUrl && scored.length >= 2 && (content.length >= 10 || Math.random() < 0.45);
+    return {
+      responderIds: scored.slice(0, wantTwo ? 2 : 1).map((s) => s.id),
+      explicitMentions: [],
+    };
+  }
+
+  /**
+   * Handle sending a Town Phone message (public group, custom group, or 1v1 DM).
+   * Persists immediately and triggers natural staggered resident replies (incl. live SSRF-safe URL reading).
+   */
+  handlePhoneSendMessage(params: {
+    accountId: string;
+    displayName: string;
+    threadId: string;
+    content: string;
+  }): {
+    ok: boolean;
+    error?: string;
+    message?: PhoneMessage;
+    repliesDone?: Promise<PhoneMessage[]>;
+  } {
+    const trimmed = params.content.trim();
+    if (!trimmed) return { ok: false, error: '消息不能为空' };
+
+    const thread = this.db.getPhoneThreadForAccount(params.accountId, params.threadId);
+    if (!thread) return { ok: false, error: '会话不存在或无权访问' };
+
+    this.markHumanActivity();
+    const targetAccountId = thread.kind === 'public_group' ? null : params.accountId;
+
+    const saved = this.db.savePhoneMessage({
+      threadId: thread.id,
+      senderKind: 'player',
+      senderId: params.accountId,
+      senderName: params.displayName,
+      content: trimmed,
+    });
+    this.hooks.onPhoneMessage?.(saved, targetAccountId);
+
+    const repliesDone = this.dispatchPhoneReplies(thread, params.accountId, params.displayName, trimmed, targetAccountId);
+    return { ok: true, message: saved, repliesDone };
+  }
+
+  private async dispatchPhoneReplies(
+    thread: PhoneThread,
+    accountId: string,
+    displayName: string,
+    content: string,
+    targetAccountId: string | null,
+  ): Promise<PhoneMessage[]> {
+    // Prevent overlapping reply bursts in the exact same thread
+    if (this.activePhoneThreads.has(thread.id)) return [];
+    this.activePhoneThreads.add(thread.id);
+
+    const emitted: PhoneMessage[] = [];
+    try {
+      const recentMsgs = this.db.getPhoneMessages(thread.id, 10);
+      const { responderIds } = this.selectPhoneResponders(thread, content, recentMsgs);
+      if (responderIds.length === 0) return [];
+
+      // Live, zero-cache URL read ONCE per message (shared across responders in group)
+      const url = extractFirstHttpUrl(content);
+      let urlReading: UrlReadResult | null = null;
+      if (url) {
+        const firstRes = this.residents.get(responderIds[0]);
+        if (firstRes) {
+          this.hooks.onPhoneTyping?.(
+            {
+              threadId: thread.id,
+              residentId: firstRes.profile.id,
+              residentName: firstRes.profile.nickname,
+              typing: true,
+            },
+            targetAccountId,
+          );
+          firstRes.actionPose = 'phone';
+          this.hooks.onResidentsDirty();
+        }
+        urlReading = await this.urlReader(url);
+      }
+
+      const memberNames = thread.memberIds
+        .map((id) => this.residents.get(id)?.profile.nickname)
+        .filter((v): v is string => Boolean(v));
+
+      const rollingTurns: Array<{ speaker: string; text: string }> = recentMsgs
+        .slice(-6)
+        .map((m) => ({ speaker: m.senderName, text: m.content }));
+
+      for (let i = 0; i < responderIds.length; i++) {
+        const resId = responderIds[i];
+        const r = this.residents.get(resId);
+        if (!r || !hasResidentPhone(r.profile)) continue;
+
+        this.hooks.onPhoneTyping?.(
+          {
+            threadId: thread.id,
+            residentId: r.profile.id,
+            residentName: r.profile.nickname,
+            typing: true,
+          },
+          targetAccountId,
+        );
+        r.actionPose = 'phone';
+        this.hooks.onResidentsDirty();
+
+        try {
+          if (this.phoneTypingDelayMs > 0) {
+            const jitter = Math.round(this.phoneTypingDelayMs * (0.7 + Math.random() * 0.7));
+            await new Promise((resolve) => setTimeout(resolve, jitter));
+          }
+
+          const now = Date.now();
+          const memories = r.memory.retrieve(content, accountId, 6, now);
+          const askedBeyondRetention = mentionsBeyondRetention(content, r.memory.retentionDays);
+          const rel = r.memory.getRelationship(accountId, displayName);
+          const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+          const clockText = formatTownClock({ day: this.day, minuteOfDay: this.minuteOfDay });
+
+          let decision = await this.llm.generateDialogue({
+            resident: r.profile,
+            retentionDays: r.memory.retentionDays,
+            speakerName: displayName,
+            speakerIsHuman: true,
+            utterance: content,
+            clockText,
+            areaName: r.areaName,
+            activityLabel: r.activityLabel,
+            relationship: rel,
+            memories,
+            askedBeyondRetention,
+            recentTurns: rollingTurns.slice(-6),
+            lifeState,
+            allowWebSearch: !urlReading,
+            phoneContext: {
+              threadTitle: thread.title,
+              isGroup: thread.kind !== 'dm',
+              groupMemberNames: memberNames,
+              urlReading,
+            },
+          });
+
+          if (!urlReading && decision.needSearch && decision.searchQuery) {
+            const holdLine = decision.speech;
+            const searchResults = await this.webSearch(decision.searchQuery, 4).catch(() => []);
+            decision = await this.llm.generatePostSearchDialogue({
+              resident: r.profile,
+              retentionDays: r.memory.retentionDays,
+              speakerName: displayName,
+              utterance: content,
+              holdLine,
+              searchQuery: decision.searchQuery,
+              lookupMode: 'phone',
+              results: searchResults,
+              clockText,
+              areaName: r.areaName,
+              relationship: rel,
+              lifeState,
+            });
+          }
+
+          const finishedAt = Date.now();
+          r.lastSpokeAt = finishedAt;
+          this.applyDialogueLifeEffect(r, decision, finishedAt, displayName);
+          this.recordOutcome(r, accountId, displayName, decision);
+          const familiarity = r.memory.getFamiliarity(accountId);
+          this.hooks.onFamiliarityChange?.(accountId, r.profile.id, familiarity);
+
+          const replyMsg = this.db.savePhoneMessage({
+            threadId: thread.id,
+            senderKind: 'resident',
+            senderId: r.profile.id,
+            senderName: r.profile.nickname,
+            content: decision.speech,
+            createdAt: finishedAt,
+          });
+          emitted.push(replyMsg);
+          rollingTurns.push({ speaker: r.profile.nickname, text: decision.speech });
+          this.hooks.onPhoneMessage?.(replyMsg, targetAccountId);
+        } finally {
+          r.actionPose = null;
+          this.hooks.onPhoneTyping?.(
+            {
+              threadId: thread.id,
+              residentId: r.profile.id,
+              residentName: r.profile.nickname,
+              typing: false,
+            },
+            targetAccountId,
+          );
+          this.hooks.onResidentsDirty();
+        }
+      }
+
+      return emitted;
+    } finally {
+      this.activePhoneThreads.delete(thread.id);
+    }
   }
 
   close(): void {

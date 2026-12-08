@@ -8,6 +8,7 @@ import {
   Moon,
   Redo2,
   Save,
+  Smartphone,
   Sparkles,
   Sun,
   Undo2,
@@ -35,11 +36,15 @@ interface TopBarProps {
   clock: TownClockState | null;
   showResidents: boolean;
   residentCount: number;
+  activeEventCount: number;
+  showPhone: boolean;
+  phoneUnreadCount: number;
   llmEnabled: boolean;
   cutawayAll: boolean;
   avatar: AvatarState;
   account: AccountProfile | null;
   muted: boolean;
+  voiceEnabled: boolean;
   volume: number;
   dirty: boolean;
   saving: boolean;
@@ -48,9 +53,11 @@ interface TopBarProps {
   onToggleMode: () => void;
   onCycleLighting: () => void;
   onToggleResidents: () => void;
+  onTogglePhone: () => void;
   onOpenLlmSettings: () => void;
   onToggleCutawayAll: () => void;
   onToggleMute: () => void;
+  onToggleVoice: () => void;
   onVolumeChange: (v: number) => void;
   onChangeOutfit: (color: OutfitColorId) => void;
   onLogout: () => void;
@@ -89,13 +96,36 @@ export function TopBar(props: TopBarProps) {
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
+        {/* NPC Voice Playback Toggle (default ON) */}
+        <button
+          type="button"
+          onClick={props.onToggleVoice}
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border font-medium transition ${
+            props.voiceEnabled
+              ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-200 hover:bg-emerald-900/60'
+              : 'bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700'
+          }`}
+          title={
+            props.voiceEnabled
+              ? '点击关闭街坊语音播报（50岁以上四川话，50岁以下普通话）'
+              : '点击开启街坊语音播报（50岁以上四川话，50岁以下普通话）'
+          }
+        >
+          {props.voiceEnabled ? (
+            <Volume2 className="w-3.5 h-3.5 text-emerald-300" />
+          ) : (
+            <VolumeX className="w-3.5 h-3.5 text-slate-500" />
+          )}
+          <span>{props.voiceEnabled ? '语音开' : '语音关'}</span>
+        </button>
+
         {/* Quiet Ambient Sound Control */}
         <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 border border-slate-700">
           <button
             type="button"
             onClick={props.onToggleMute}
             className="text-slate-300 hover:text-white"
-            title={props.muted ? '开启轻量环境声' : '静音'}
+            title={props.muted ? '开启轻量环境声' : '静音环境声'}
           >
             {props.muted ? <VolumeX className="w-3.5 h-3.5 text-slate-500" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-300" />}
           </button>
@@ -113,12 +143,34 @@ export function TopBar(props: TopBarProps) {
           )}
         </div>
 
+        {/* Town Phone Toggle (Mini-OS) */}
+        {props.mode === 'explore' && (
+          <button
+            type="button"
+            onClick={props.onTogglePhone}
+            className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
+              props.showPhone
+                ? 'bg-emerald-600/90 border-emerald-400 text-white'
+                : 'bg-slate-800 border-slate-700 text-emerald-300 hover:bg-slate-700'
+            }`}
+            title="打开/收起幸福巷手机 (快捷键 P)"
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>手机</span>
+            {props.phoneUnreadCount > 0 && (
+              <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {props.phoneUnreadCount > 99 ? '99+' : props.phoneUnreadCount}
+              </span>
+            )}
+          </button>
+        )}
+
         {/* Find AI Residents Directory Toggle */}
         {props.mode === 'explore' && (
           <button
             type="button"
             onClick={props.onToggleResidents}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
+            className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
               props.showResidents
                 ? 'bg-amber-600/90 border-amber-400 text-slate-950'
                 : 'bg-slate-800 border-slate-700 text-amber-200 hover:bg-slate-700'
@@ -126,6 +178,12 @@ export function TopBar(props: TopBarProps) {
           >
             <Users className="w-3.5 h-3.5" />
             <span>找街坊 ({props.residentCount})</span>
+            {props.activeEventCount > 0 && !props.showResidents && (
+              <span
+                className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"
+                title={`当前有 ${props.activeEventCount} 位街坊有新鲜事`}
+              />
+            )}
           </button>
         )}
 

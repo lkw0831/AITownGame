@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
   CHAT_WHISPER_RADIUS_PX,
+  PUBLIC_GROUP_ID,
   createDefaultTownMap,
   type AccountProfile,
   type Building,
@@ -9,28 +10,39 @@ import {
   type FamiliarityLabel,
   type InteractionSlot,
   type OutfitColorId,
+  type PhoneMessage,
+  type PhoneThread,
+  type PhoneTypingEvent,
   type PlayerSnapshot,
   type ResidentSnapshot,
+  type StreetFeedItem,
   type TownClockState,
   type TownMap,
 } from '@aitown/shared';
 import {
   AUTH_TOKEN_KEY,
+  createPhoneGroup,
+  deletePhoneGroup,
   fetchCurrentAccount,
   fetchLlmConfig,
+  fetchPhoneMessages,
   fetchTownMap,
   fetchTtsStatus,
+  openPhoneDm,
   saveTownMap,
   synthesizeResidentSpeech,
   updateAccountProfile,
+  updatePhoneGroup,
   uploadTextureFile,
 } from './api.js';
 import { AuthGate } from './components/AuthGate.js';
+import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
 import { LlmSettingsModal } from './components/LlmSettingsModal.js';
 import { Minimap } from './components/Minimap.js';
-import { ResidentDirectory } from './components/ResidentDirectory.js';
+import { ResidentDirectory, isResidentEventActive } from './components/ResidentDirectory.js';
 import { TopBar, type LightingMode } from './components/TopBar.js';
+import { TownPhone, type PhoneAppId } from './components/TownPhone.js';
 import { EditorSidebar } from './editor/EditorSidebar.js';
 import { InspectorPanel } from './editor/InspectorPanel.js';
 import {
@@ -48,6 +60,8 @@ import {
   type NearAction,
   type SelectionTarget,
 } from './engine/TownStage.js';
+
+const VOICE_ENABLED_KEY = 'aitown_npc_voice_enabled_v1';
 
 function isInputFocused(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -82,6 +96,9 @@ export function App() {
   const [clock, setClock] = useState<TownClockState | null>(null);
   const [cutawayAll, setCutawayAll] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(
+    () => localStorage.getItem(VOICE_ENABLED_KEY) !== 'false',
+  );
   const [volume, setVolume] = useState(0.25);
   const [showGhost, setShowGhost] = useState(true);
   const [ghostSide, setGhostSide] = useState<'left' | 'right'>('right');
@@ -99,12 +116,28 @@ export function App() {
   const [familiarity, setFamiliarity] = useState<Record<string, FamiliarityLabel>>({});
   const [showResidents, setShowResidents] = useState(false);
   const [showLlmSettings, setShowLlmSettings] = useState(false);
+  const [showBulletinBoard, setShowBulletinBoard] = useState(false);
+
+  // Town Phone (Mini-OS) & Public Street Feed state
+  const [showPhone, setShowPhone] = useState(false);
+  const [phoneApp, setPhoneApp] = useState<PhoneAppId | 'home'>('wechat');
+  const [phoneThreads, setPhoneThreads] = useState<PhoneThread[]>([]);
+  const [activePhoneThreadId, setActivePhoneThreadId] = useState<string | null>(null);
+  const [phoneMessagesByThread, setPhoneMessagesByThread] = useState<Record<string, PhoneMessage[]>>({});
+  const [phoneUnreadByThread, setPhoneUnreadByThread] = useState<Record<string, number>>({});
+  const [phoneTypingByThread, setPhoneTypingByThread] = useState<Record<string, PhoneTypingEvent[]>>({});
+  const [streetFeed, setStreetFeed] = useState<StreetFeedItem[]>([]);
+  const showPhoneRef = useRef(false);
+  const phoneAppRef = useRef<PhoneAppId | 'home'>('wechat');
+  const activePhoneThreadRef = useRef<string | null>(null);
+  const loadedPhoneThreadsRef = useRef<Set<string>>(new Set());
   const [llmEnabled, setLlmEnabled] = useState(false);
   const [ttsReady, setTtsReady] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget>({ kind: 'nearby' });
   const [chatFocusSignal, setChatFocusSignal] = useState(0);
   const ttsReadyRef = useRef(false);
   const mutedRef = useRef(false);
+  const voiceEnabledRef = useRef(voiceEnabled);
   const volumeRef = useRef(0.25);
   const avatarRef = useRef<AvatarState>(avatar);
   const residentsRef = useRef<ResidentSnapshot[]>([]);
@@ -208,6 +241,14 @@ export function App() {
     if (muted) activeVoiceAudioRef.current?.pause();
   }, [muted]);
   useEffect(() => {
+    voiceEnabledRef.current = voiceEnabled;
+    localStorage.setItem(VOICE_ENABLED_KEY, String(voiceEnabled));
+    if (!voiceEnabled) {
+      activeVoiceAudioRef.current?.pause();
+      activeVoiceAudioRef.current = null;
+    }
+  }, [voiceEnabled]);
+  useEffect(() => {
     volumeRef.current = volume;
   }, [volume]);
   useEffect(() => {
@@ -216,10 +257,30 @@ export function App() {
   useEffect(() => {
     residentsRef.current = residents;
   }, [residents]);
+  useEffect(() => {
+    showPhoneRef.current = showPhone;
+  }, [showPhone]);
+  useEffect(() => {
+    phoneAppRef.current = phoneApp;
+  }, [phoneApp]);
+  useEffect(() => {
+    activePhoneThreadRef.current = activePhoneThreadId;
+  }, [activePhoneThreadId]);
+
+  const activeEventCount = useMemo(
+    () => residents.filter(isResidentEventActive).length,
+    [residents],
+  );
+  const phoneUnreadCount = useMemo(
+    () => Object.values(phoneUnreadByThread).reduce((sum, n) => sum + n, 0),
+    [phoneUnreadByThread],
+  );
 
   const playSpatialResidentSpeech = useCallback(
     async (residentId: string, content: string, authToken: string, isWhisper: boolean) => {
-      if (!ttsReadyRef.current || mutedRef.current || !content.trim()) return;
+      if (!voiceEnabledRef.current || !ttsReadyRef.current || mutedRef.current || !content.trim()) {
+        return;
+      }
       const res = residentsRef.current.find((r) => r.residentId === residentId);
       let distanceGain = 1;
       if (!isWhisper) {
@@ -230,7 +291,7 @@ export function App() {
       }
       try {
         const blob = await synthesizeResidentSpeech(authToken, residentId, content);
-        if (!blob || mutedRef.current) return;
+        if (!blob || mutedRef.current || !voiceEnabledRef.current) return;
         const url = URL.createObjectURL(blob);
         activeVoiceAudioRef.current?.pause();
         const audio = new Audio(url);
@@ -316,6 +377,9 @@ export function App() {
         setChatTarget({ kind: 'resident', id: resident.residentId });
         setChatFocusSignal((n) => n + 1);
       },
+      onOpenBulletinBoard: () => {
+        setShowBulletinBoard(true);
+      },
     }).then((stage) => {
       if (disposed) {
         stage.destroy();
@@ -359,12 +423,19 @@ export function App() {
         familiarity?: Record<string, FamiliarityLabel>;
         clock?: TownClockState;
         occupiedSlots: Record<string, string>;
+        phoneThreads?: PhoneThread[];
+        streetFeed?: StreetFeedItem[];
       }) => {
         setMessages([]);
         setSendingTalk(false);
         setRemotePlayers(data.players);
         if (data.clock) setClock(data.clock);
         if (data.familiarity) setFamiliarity(data.familiarity);
+        if (data.phoneThreads) {
+          setPhoneThreads(data.phoneThreads);
+          loadedPhoneThreadsRef.current.clear();
+        }
+        if (data.streetFeed) setStreetFeed(data.streetFeed);
         if (data.residents) {
           setResidents(data.residents);
           stageRef.current?.syncResidents(data.residents);
@@ -439,6 +510,58 @@ export function App() {
       }
     });
 
+    sock.on('phone:message', (msg: PhoneMessage) => {
+      setPhoneMessagesByThread((prev) => {
+        const list = prev[msg.threadId] ?? [];
+        if (list.some((m) => m.id === msg.id)) return prev;
+        return { ...prev, [msg.threadId]: [...list.slice(-199), msg] };
+      });
+      setPhoneThreads((prev) => {
+        const updated = prev.map((t) =>
+          t.id === msg.threadId
+            ? {
+                ...t,
+                updatedAt: msg.createdAt,
+                lastMessageAt: msg.createdAt,
+                lastMessagePreview: `${msg.senderName}: ${msg.content.slice(0, 40)}`,
+              }
+            : t,
+        );
+        return [...updated].sort((a, b) => {
+          if (a.id === PUBLIC_GROUP_ID) return -1;
+          if (b.id === PUBLIC_GROUP_ID) return 1;
+          return (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt);
+        });
+      });
+
+      const viewingThisThread =
+        showPhoneRef.current &&
+        phoneAppRef.current === 'wechat' &&
+        activePhoneThreadRef.current === msg.threadId;
+      const isOwnEcho = msg.senderKind === 'player' && msg.senderId === account.id;
+      if (!viewingThisThread && !isOwnEcho) {
+        setPhoneUnreadByThread((prev) => ({
+          ...prev,
+          [msg.threadId]: (prev[msg.threadId] ?? 0) + 1,
+        }));
+      }
+    });
+
+    sock.on('phone:typing', (evt: PhoneTypingEvent) => {
+      setPhoneTypingByThread((prev) => {
+        const cur = prev[evt.threadId] ?? [];
+        const filtered = cur.filter((item) => item.residentId !== evt.residentId);
+        return {
+          ...prev,
+          [evt.threadId]: evt.typing ? [...filtered, evt] : filtered,
+        };
+      });
+    });
+
+    sock.on('street:feed', (item: StreetFeedItem) => {
+      setStreetFeed((prev) => [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 25));
+    });
+
     sock.on('disconnect', () => {
       setSendingTalk(false);
     });
@@ -466,6 +589,7 @@ export function App() {
     if (mode === 'explore') setSelection(null);
     if (mode === 'editor') {
       setShowResidents(false);
+      setShowPhone(false);
     }
   }, [mode]);
 
@@ -523,6 +647,15 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isInputFocused(e.target)) return;
+      if (mode === 'explore' && e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setShowPhone((v) => {
+          const next = !v;
+          if (next) setShowResidents(false);
+          return next;
+        });
+        return;
+      }
       if (mode !== 'editor') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -566,8 +699,128 @@ export function App() {
     setAccount(null);
     setMessages([]);
     setRemotePlayers([]);
+    setPhoneThreads([]);
+    setPhoneMessagesByThread({});
+    setPhoneUnreadByThread({});
+    setPhoneTypingByThread({});
+    setActivePhoneThreadId(null);
+    setShowPhone(false);
     setChatTarget({ kind: 'nearby' });
   };
+
+  const handleSelectPhoneThread = useCallback(
+    (threadId: string | null) => {
+      setActivePhoneThreadId(threadId);
+      if (!threadId) return;
+      setPhoneUnreadByThread((prev) => {
+        if (!prev[threadId]) return prev;
+        const next = { ...prev };
+        delete next[threadId];
+        return next;
+      });
+      if (token && !loadedPhoneThreadsRef.current.has(threadId)) {
+        loadedPhoneThreadsRef.current.add(threadId);
+        fetchPhoneMessages(token, threadId)
+          .then((msgs) => {
+            setPhoneMessagesByThread((prev) => ({ ...prev, [threadId]: msgs }));
+          })
+          .catch(() => {
+            loadedPhoneThreadsRef.current.delete(threadId);
+          });
+      }
+    },
+    [token],
+  );
+
+  const handleOpenPhoneDm = useCallback(
+    async (residentId: string) => {
+      if (!token) return;
+      try {
+        const { thread, messages: msgs } = await openPhoneDm(token, residentId);
+        setPhoneThreads((prev) => [thread, ...prev.filter((t) => t.id !== thread.id)]);
+        setPhoneMessagesByThread((prev) => ({ ...prev, [thread.id]: msgs }));
+        loadedPhoneThreadsRef.current.add(thread.id);
+        setShowResidents(false);
+        setShowPhone(true);
+        setPhoneApp('wechat');
+        handleSelectPhoneThread(thread.id);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '无法打开微聊');
+      }
+    },
+    [token, handleSelectPhoneThread, showToast],
+  );
+
+  const handleCreatePhoneGroup = useCallback(
+    async (title: string, memberIds: string[]) => {
+      if (!token) return;
+      const { thread, messages: msgs } = await createPhoneGroup(token, title, memberIds);
+      setPhoneThreads((prev) => {
+        const pub = prev.find((t) => t.id === PUBLIC_GROUP_ID);
+        const others = prev.filter((t) => t.id !== PUBLIC_GROUP_ID && t.id !== thread.id);
+        return pub ? [pub, thread, ...others] : [thread, ...others];
+      });
+      setPhoneMessagesByThread((prev) => ({ ...prev, [thread.id]: msgs }));
+      loadedPhoneThreadsRef.current.add(thread.id);
+      handleSelectPhoneThread(thread.id);
+      showToast(`已创建群聊「${thread.title}」`);
+    },
+    [token, handleSelectPhoneThread, showToast],
+  );
+
+  const handleUpdatePhoneGroup = useCallback(
+    async (threadId: string, patch: { title?: string; memberIds?: string[] }) => {
+      if (!token) return;
+      const updated = await updatePhoneGroup(token, threadId, patch);
+      setPhoneThreads((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      showToast(`已更新群聊「${updated.title}」`);
+    },
+    [token, showToast],
+  );
+
+  const handleDeletePhoneGroup = useCallback(
+    async (threadId: string) => {
+      if (!token) return;
+      await deletePhoneGroup(token, threadId);
+      setPhoneThreads((prev) => prev.filter((t) => t.id !== threadId));
+      setPhoneMessagesByThread((prev) => {
+        const next = { ...prev };
+        delete next[threadId];
+        return next;
+      });
+      showToast('已解散群聊');
+    },
+    [token, showToast],
+  );
+
+  const handleSendPhoneMessage = useCallback(
+    (threadId: string, content: string) => {
+      const sock = socketRef.current;
+      if (!sock?.connected) {
+        showToast('网络未连接，消息发送失败');
+        return;
+      }
+      sock.emit(
+        'phone:send',
+        { threadId, content },
+        (res: { ok: boolean; error?: string }) => {
+          if (!res.ok && res.error) showToast(res.error);
+        },
+      );
+    },
+    [showToast],
+  );
+
+  const handleGoToLandmark = useCallback(
+    (landmarkId: string) => {
+      const lm = history.present.landmarks.find((l) => l.id === landmarkId);
+      if (!lm) return;
+      stageRef.current?.walkToTarget(lm.x, lm.y, lm.floor);
+      stageRef.current?.focusWorldPoint(lm.x, lm.y);
+      showToast(`正寻路前往 ${lm.name} 瞅瞅`);
+    },
+    [history.present.landmarks, showToast],
+  );
 
   const handleChangeOutfit = async (outfitColor: OutfitColorId) => {
     if (!token || !account) return;
@@ -743,11 +996,15 @@ export function App() {
         clock={clock}
         showResidents={showResidents}
         residentCount={residents.length}
+        activeEventCount={activeEventCount}
+        showPhone={showPhone}
+        phoneUnreadCount={phoneUnreadCount}
         llmEnabled={llmEnabled}
         cutawayAll={cutawayAll}
         avatar={avatar}
         account={account}
         muted={muted}
+        voiceEnabled={voiceEnabled}
         volume={volume}
         dirty={history.dirty}
         saving={saving}
@@ -755,10 +1012,24 @@ export function App() {
         canRedo={history.canRedo}
         onToggleMode={() => setMode((m) => (m === 'explore' ? 'editor' : 'explore'))}
         onCycleLighting={handleCycleLighting}
-        onToggleResidents={() => setShowResidents((v) => !v)}
+        onToggleResidents={() =>
+          setShowResidents((v) => {
+            const next = !v;
+            if (next) setShowPhone(false);
+            return next;
+          })
+        }
+        onTogglePhone={() =>
+          setShowPhone((v) => {
+            const next = !v;
+            if (next) setShowResidents(false);
+            return next;
+          })
+        }
         onOpenLlmSettings={() => setShowLlmSettings(true)}
         onToggleCutawayAll={() => setCutawayAll((c) => !c)}
         onToggleMute={() => setMuted((m) => !m)}
+        onToggleVoice={() => setVoiceEnabled((v) => !v)}
         onVolumeChange={(v) => setVolume(v)}
         onChangeOutfit={(c) => void handleChangeOutfit(c)}
         onLogout={handleLogout}
@@ -831,6 +1102,56 @@ export function App() {
               showToast(`离 ${r.nickname} 有点远，先走过去`);
             }
           }}
+          onOpenDm={(r) => void handleOpenPhoneDm(r.residentId)}
+        />
+      )}
+
+      {mode === 'explore' && account && (
+        <TownPhone
+          open={showPhone}
+          clock={clock}
+          selfAccountId={account.id}
+          residents={residents}
+          familiarity={familiarity}
+          threads={phoneThreads}
+          activeApp={phoneApp}
+          activeThreadId={activePhoneThreadId}
+          messagesByThread={phoneMessagesByThread}
+          unreadByThread={phoneUnreadByThread}
+          typingByThread={phoneTypingByThread}
+          onClose={() => setShowPhone(false)}
+          onSelectApp={(app) => setPhoneApp(app)}
+          onSelectThread={handleSelectPhoneThread}
+          onSendMessage={handleSendPhoneMessage}
+          onOpenDm={(rid) => void handleOpenPhoneDm(rid)}
+          onCreateGroup={handleCreatePhoneGroup}
+          onUpdateGroup={handleUpdatePhoneGroup}
+          onDeleteGroup={handleDeletePhoneGroup}
+          onGoToLandmark={handleGoToLandmark}
+          onLocateResident={(r) => {
+            stageRef.current?.focusWorldPoint(r.x, r.y);
+            showToast(`视角已定位至 ${r.nickname}（${r.floor}F · ${r.areaName}）`);
+          }}
+          onWalkToResident={(r) => {
+            stageRef.current?.walkToTarget(r.x, r.y, r.floor);
+            showToast(`正自动寻路去找 ${r.nickname}`);
+          }}
+          onTalkResident={(r) => {
+            stageRef.current?.approachPerson(r.x, r.y, r.floor, {
+              kind: 'resident',
+              id: r.residentId,
+              autoSelectOnArrive: true,
+            });
+            showToast(`正走去和 ${r.nickname} 当面搭话`);
+          }}
+        />
+      )}
+
+      {showBulletinBoard && (
+        <BulletinBoardModal
+          items={streetFeed}
+          onClose={() => setShowBulletinBoard(false)}
+          onGoToLandmark={handleGoToLandmark}
         />
       )}
 
@@ -853,6 +1174,7 @@ export function App() {
           <span className="text-sky-300 font-semibold">点地/空椅/街坊</span> 寻路搭话 ·{' '}
           <span className="text-emerald-300 font-semibold">左键拖屏</span> 浏览全景 ·{' '}
           <span className="text-amber-200 font-semibold">E</span> 互动/切楼层 ·{' '}
+          <span className="text-emerald-200 font-semibold">P</span> 手机 ·{' '}
           <span className="text-sky-200 font-semibold">Enter</span> 聊天
         </div>
       )}

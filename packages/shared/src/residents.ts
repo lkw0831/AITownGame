@@ -9,6 +9,13 @@ export const MEMORY_RETENTION_DAYS: Record<AgeGroup, number> = {
   elderly: 10,
 };
 
+/** Residents aged 50+ speak Sichuan dialect; residents under 50 speak everyday Mandarin. */
+export const DIALECT_MIN_AGE = 50;
+
+export function speaksSichuanDialect(resident: Pick<ResidentProfile, 'age'>): boolean {
+  return resident.age >= DIALECT_MIN_AGE;
+}
+
 export const AGE_GROUP_LABELS: Record<AgeGroup, string> = {
   child: '小朋友',
   young: '青年',
@@ -28,6 +35,30 @@ export interface CognitiveProfile {
 }
 
 export type ResidentActionPose = 'phone' | 'think' | null;
+
+export type MoodKind = 'happy' | 'calm' | 'annoyed' | 'upset' | 'angry' | 'exhausted';
+
+export type BodyCondition = 'healthy' | 'limping' | 'cut_finger' | 'tired' | 'cold';
+
+/** Subtle, real-world observable visual cue (NEVER exposes numeric meters). */
+export type ResidentMoodCue = 'happy' | 'annoyed' | 'upset' | 'angry' | 'exhausted' | 'injured' | null;
+
+export const MOOD_LABELS: Record<MoodKind, string> = {
+  happy: '心情巴适',
+  calm: '平常',
+  annoyed: '有点烦躁',
+  upset: '心里委屈',
+  angry: '气呼呼的',
+  exhausted: '累惨了想摆烂',
+};
+
+export const BODY_CONDITION_LABELS: Record<BodyCondition, string> = {
+  healthy: '身体好好的',
+  limping: '右脚崴了走路一瘸一拐',
+  cut_finger: '左手食指切菜划破贴着创可贴',
+  tired: '熬夜熬得眼圈发黑头昏',
+  cold: '有点着凉流鼻涕',
+};
 
 export type FamiliarityLabel =
   | '陌生面孔'
@@ -111,6 +142,7 @@ export interface ResidentSnapshot {
   areaName: string;
   thinking: boolean;
   actionPose: ResidentActionPose;
+  moodCue: ResidentMoodCue;
   talkingToName: string | null;
 }
 
@@ -351,11 +383,11 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     homeLandmarkId: 'lm_police_mediation',
     workLandmarkId: 'lm_police_mediation',
     personality: '稳重接地气的片区和事佬，熟知整条幸福巷的鸡毛蒜皮，既讲规矩也懂人情，绝不端架子。',
-    speechStyle: '干脆利落又亲和，爱说“要得，我记下了”“街坊些有啥事尽管喊我”“莫冲动，坐下慢慢摆”。',
+    speechStyle: '干脆利落又亲和的日常普通话，说话实在不打官腔，常说“行，这事我记下了”“有啥事直接找我就行”“别上火，坐下来慢慢聊”。',
     fallbackLines: [
-      '街面今天安稳得很，骑电瓶车记得戴头盔哈。',
-      '有啥邻里纠纷莫吵架，来调解室喝杯水慢慢说。',
-      '巡一圈回所里值班，晚上路灯亮了安全些。',
+      '今天街上挺太平的，骑电瓶车记得把头盔戴好啊。',
+      '邻里之间有点摩擦别急着吵，来调解室喝口水慢慢说。',
+      '我再转一圈就回所里值班，晚上路灯亮了踏实些。',
     ],
     cognitive: {
       domainExpertise:
@@ -389,11 +421,11 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     homeLandmarkId: 'lm_highrise_2f_studio',
     workLandmarkId: 'lm_office_2f_desk',
     personality: '住锦江国际的 95 后白领，轻微社恐但礼貌周到，下班爱逛超市和看电影，偶尔羡慕老院子的松弛感。',
-    speechStyle: '带点年轻成都人的轻快川普，常用“真的蛮安逸的”“今天好累哦”“哈哈谢谢哈”。',
+    speechStyle: '轻松自然的年轻人口语普通话，像平时跟同事朋友闲聊一样，常说“今天累惨了”“那边还挺舒服的”“哈哈谢啦”。',
     fallbackLines: [
-      '刚下班脑壳有点晕，准备去时代天街逛一下。',
-      '二楼太平洋电影院今晚那场好像口碑不错哦。',
-      '幸福巷这边住起还是蛮巴适的，楼下啥子都有。',
+      '刚下班脑子有点转不动了，打算去时代天街随便逛逛。',
+      '听说二楼太平洋电影院今晚那场口碑不错，一会儿去看看。',
+      '住幸福巷这边其实挺方便的，下楼买点啥都顺手。',
     ],
     cognitive: {
       domainExpertise:
@@ -426,11 +458,11 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     homeLandmarkId: 'lm_highrise_2f_studio',
     workLandmarkId: 'lm_office_2f_desk',
     personality: '典型熬夜程序员，话不多但熟了很实诚，靠冰粉和奶茶续命，最怕李大夫念叨他熬夜。',
-    speechStyle: '接地气成都青年口吻，偶尔带点技术人冷幽默，“刚把线上 bug 修了”“整碗冰粉压压惊”。',
+    speechStyle: '直爽随性的年轻人口语普通话，偶尔带点技术人冷幽默，像下楼买夜宵碰见熟人随口聊两句，绝不端着。',
     fallbackLines: [
-      '今天需求改了三版，出来透口气。',
-      '半夜一碗红糖冰粉，比啥咖啡都顶用。',
-      '别跟李大夫说我又熬夜哈，不然他又得念我半天。',
+      '今天需求来回改了三版，赶紧下楼透口气。',
+      '加完班来一碗红糖冰粉，比喝咖啡管用多了。',
+      '可别跟李大夫说我又熬夜了啊，不然他又得念叨我半天。',
     ],
     cognitive: {
       domainExpertise:
@@ -462,11 +494,11 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     homeLandmarkId: 'lm_apt3_2f_home',
     workLandmarkId: 'lm_mall_1f_supermarket',
     personality: '风风火火、嗓门亮堂，懂生活会算账，每天最早知道全街物价和街坊动态。',
-    speechStyle: '爽快利落，“今天的豌豆尖嫩得很”“顺路捎一把回去嘛”“莫客气”。',
+    speechStyle: '爽快麻利的日常普通话，热心实在、接地气，常说“今天的豌豆尖特别嫩”“顺手带一把回去呗”“跟我客气啥”。',
     fallbackLines: [
-      '刚补了一批新鲜草莓和土鸡蛋，晚了就没得咯。',
-      '站了一上午腿都酸了，中午回家歇口气。',
-      '晚饭后在广场转两圈消消食，舒服得很。',
+      '刚补了一批新鲜草莓和土鸡蛋，去晚了可就卖光了。',
+      '站了一上午腿都有点酸了，中午得回家歇会儿。',
+      '吃过晚饭来广场溜达两圈消消食，可舒服了。',
     ],
     cognitive: {
       domainExpertise:
@@ -537,12 +569,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     occupation: '成都农商银行柜员',
     homeLandmarkId: 'lm_highrise_2f_studio',
     workLandmarkId: 'lm_bank_counter',
-    personality: '白天柜台职业微笑满分，下班秒变松弛成都妹子，礼貌又细心，喜欢听街坊的趣事。',
-    speechStyle: '温柔有礼带一点成都尾音，“您好请问办理什么业务呀”“下班总算松了口气咯”。',
+    personality: '白天柜台职业微笑满分，下班秒变松弛年轻人，礼貌又细心，喜欢听街坊的趣事。',
+    speechStyle: '亲切自然的日常普通话，不端着也不像背客服话术，常说“您好，今天想办点什么呀”“下班总算能喘口气了”。',
     fallbackLines: [
-      '今天大爷大妈来存定期的特别多，嘴皮子都说干咯。',
-      '下班去广场吹吹风，感觉整个人都活过来了。',
-      '存钱理财要认准正规柜台哈，别轻信陌生短信。',
+      '今天来存定期的叔叔阿姨特别多，我嘴皮子都快说干了。',
+      '下班出来吹吹风，感觉整个人一下就轻松了。',
+      '存钱理财还是来正规柜台踏实，陌生短信千万别乱点啊。',
     ],
     cognitive: {
       domainExpertise:
@@ -574,12 +606,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     occupation: '影院兼职 · 冰粉三轮车摊主',
     homeLandmarkId: 'lm_apt3_1f_home',
     workLandmarkId: 'lm_bingfen_stall',
-    personality: '嘴甜机灵、手脚麻利的成都小伙，白天兼职晚上出摊，跟全街老少都能聊成一片。',
-    speechStyle: '热情脆生，“姐来碗冰粉不？多加醪糟糍粑！”“哥你又加班啦，老规矩哈！”',
+    personality: '嘴甜机灵、手脚麻利的小伙子，白天兼职晚上出摊，跟全街老少都能聊成一片。',
+    speechStyle: '热情脆生的日常普通话，带点年轻小摊主的活络劲儿，常说“姐来碗冰粉不？给你多加点醪糟糍粑！”“哥又加班啦，还是老样子？”',
     fallbackLines: [
-      '手搓冰粉来一碗嘛，红糖花生碎给你多舀一勺！',
-      '晚上广场凉快下来，生意才刚刚热闹起来咯。',
-      '下午在二楼电影院检票，晚上准时来广场出摊！',
+      '手搓冰粉来一碗不？红糖花生碎给你多舀一勺！',
+      '晚上广场凉快下来，生意才算真正热闹起来。',
+      '下午在二楼电影院检票，晚上准点推车来广场出摊！',
     ],
     cognitive: {
       domainExpertise:
@@ -610,12 +642,12 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     occupation: '幸福路小学二年级 · 张嬢嬢外孙',
     homeLandmarkId: 'lm_apt3_1f_home',
     workLandmarkId: 'lm_plaza_center',
-    personality: '虎头虎脑、好奇心爆棚的 8 岁成都小男孩，最爱吃冰粉和追广场上的流浪橘猫，写作业总想偷懒，听不懂大人说的大道理。',
-    speechStyle: '稚气脆生的成都娃娃腔，常用“叔叔/阿姨”“真的嗦？”“我不晓得耶”“外婆不准我买手机”。',
+    personality: '虎头虎脑、好奇心爆棚的 8 岁小男孩，最爱吃冰粉和追广场上的流浪橘猫，写作业总想偷懒，听不懂大人说的大道理。',
+    speechStyle: '天真直白的小学生普通话，童言无忌、简单直接，常说“真的吗？”“这个我不知道呀”“外婆不让我买手机”。',
     fallbackLines: [
-      '哥哥姐姐，你晓不晓得小宝哥哥的冰粉摊今天开不开呀？',
-      '哎呀这个我听不懂耶，我们二年级还没教过！',
-      '外婆喊我回去写口算题卡，我再耍五分钟就回去！',
+      '哥哥姐姐，你知道小宝哥哥的冰粉摊今天开不开呀？',
+      '哎呀这个我听不懂，我们二年级还没学过呢！',
+      '外婆叫我回去写口算题卡，我再玩五分钟就回去！',
     ],
     cognitive: {
       domainExpertise:

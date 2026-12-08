@@ -15,6 +15,7 @@ import {
 import type { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
 import { ResidentEngine } from './residentEngine.js';
+import type { UrlReaderFn } from './urlReader.js';
 import type { WebSearchFn } from './webSearch.js';
 
 interface OnlinePlayer extends PlayerSnapshot {
@@ -41,6 +42,8 @@ export class TownRealtime {
       dataDir: string;
       llmConfig?: LlmConfig;
       webSearch?: WebSearchFn;
+      urlReader?: UrlReaderFn;
+      phoneTypingDelayMs?: number;
       disableResidentTimers?: boolean;
     },
   ) {
@@ -58,6 +61,8 @@ export class TownRealtime {
       initialMap,
       llmConfig: options.llmConfig,
       webSearch: options.webSearch,
+      urlReader: options.urlReader,
+      phoneTypingDelayMs: options.phoneTypingDelayMs,
       disableTimers: options.disableResidentTimers,
       hooks: {
         findFreeSlot: (prefixOrLandmarkId, floor, refX, refY) => {
@@ -129,6 +134,35 @@ export class TownRealtime {
             if (inRange) {
               this.io.to(p.socketId).emit('chat:message', msg);
             }
+          }
+        },
+        onPhoneMessage: (msg, targetAccountId) => {
+          if (targetAccountId === null) {
+            this.io.emit('phone:message', msg);
+            return;
+          }
+          const target = this.players.get(targetAccountId);
+          if (target) {
+            this.io.to(target.socketId).emit('phone:message', msg);
+          }
+        },
+        onPhoneTyping: (evt, targetAccountId) => {
+          if (targetAccountId === null) {
+            this.io.emit('phone:typing', evt);
+            return;
+          }
+          const target = this.players.get(targetAccountId);
+          if (target) {
+            this.io.to(target.socketId).emit('phone:typing', evt);
+          }
+        },
+        onStreetFeed: (item) => {
+          this.io.emit('street:feed', item);
+        },
+        onFamiliarityChange: (accountId, residentId, familiarity) => {
+          const target = this.players.get(accountId);
+          if (target) {
+            this.io.to(target.socketId).emit('resident:familiarity', { residentId, familiarity });
           }
         },
       },
@@ -271,6 +305,8 @@ export class TownRealtime {
       familiarity: this.residents.getFamiliarityMap(accountId),
       clock: this.residents.getClockState(),
       occupiedSlots: Object.fromEntries(this.slotOccupants),
+      phoneThreads: this.db.listPhoneThreadsForAccount(accountId),
+      streetFeed: this.db.getRecentStreetFeed(20),
     });
 
     socket.broadcast.emit('player:joined', {
@@ -570,6 +606,30 @@ export class TownRealtime {
           floor: cur.floor,
         });
         ack?.({ ok: true });
+      },
+    );
+
+    socket.on(
+      'phone:send',
+      (
+        payload: { threadId?: unknown; content?: unknown },
+        ack?: (res: { ok: boolean; error?: string }) => void,
+      ) => {
+        const cur = this.players.get(accountId);
+        if (!cur || cur.socketId !== socket.id) return;
+        const threadId = typeof payload?.threadId === 'string' ? payload.threadId : '';
+        const content = typeof payload?.content === 'string' ? payload.content.trim() : '';
+        if (!threadId || content.length === 0 || content.length > 800) {
+          ack?.({ ok: false, error: '消息长度需为 1~800 字' });
+          return;
+        }
+        const res = this.residents.handlePhoneSendMessage({
+          accountId: cur.accountId,
+          displayName: cur.displayName,
+          threadId,
+          content,
+        });
+        ack?.({ ok: res.ok, error: res.error });
       },
     );
 

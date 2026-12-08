@@ -13,6 +13,7 @@ import {
 } from '@aitown/shared';
 import { createTownServer } from '../app.js';
 import { ResidentLlmClient } from '../llmClient.js';
+import { ResidentTtsClient } from '../ttsClient.js';
 import { ResidentMemoryStore, mentionsBeyondRetention } from '../residentMemory.js';
 import { parseBingHtml, parseDuckDuckGoHtml } from '../webSearch.js';
 
@@ -384,6 +385,30 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     const st1 = (await (await fetch(`${baseUrl}/api/tts/status`)).json()) as { ready: boolean };
     expect(st1.ready).toBe(true);
     expect(srv.db.loadTtsConfig()?.model).toBe('FunAudioLLM/CosyVoice2-0.5B');
+
+    // Verify 50+ residents use Sichuan dialect prefix while <50 residents synthesize plain Mandarin
+    const seenInputs: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).includes('/audio/speech')) {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as { input?: string };
+        seenInputs.push(payload.input ?? '');
+        return new Response(Buffer.alloc(128, 1), {
+          status: 200,
+          headers: { 'content-type': 'audio/mpeg' },
+        });
+      }
+      return origFetch(url as RequestInfo | URL, init);
+    }) as typeof fetch;
+    cleanups.push(async () => {
+      globalThis.fetch = origFetch;
+    });
+
+    const ttsClient = new ResidentTtsClient(srv.db.loadTtsConfig() ?? undefined);
+    await ttsClient.synthesize({ residentId: 'res_zhang_niangniang', text: '今天鸡蛋划算得很' });
+    await ttsClient.synthesize({ residentId: 'res_chen_hao', text: '刚把线上bug修完' });
+    expect(seenInputs[0]).toBe('用四川话说这句话<|endofprompt|>今天鸡蛋划算得很');
+    expect(seenInputs[1]).toBe('刚把线上bug修完');
   });
 
   it('sends disable-thinking parameters by default and falls back cleanly on strict 400 gateways', async () => {
@@ -629,5 +654,161 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     expect(queriesSeen).toHaveLength(1);
     expect(srv.realtime.residents.getResidentDebug('res_lele')!.retentionDays).toBe(7);
     expect(llmStage).toBeGreaterThanOrEqual(3);
+  });
+
+  it('drives 0-token life twists, 3-stage multi-NPC mini-arcs, gossip propagation, and player intervention', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'aitown-life-'));
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).includes('/chat/completions')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          messages: Array<{ role: string; content: string }>;
+        };
+        const usr = body.messages[1]?.content ?? '';
+        // Verify life state & obsession were injected cleanly into prompt
+        if (usr.includes('安慰') || usr.includes('别气')) {
+          expect(usr).toContain('【你此刻的真实心境与近况】');
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      speech: '听你这么一说心里舒坦多咯，算了莫跟傻逼需求较劲，明天继续干！',
+                      privateNote: '这朋友会劝人，记个人情',
+                      memorySummary: '小罗安慰了我，气消了决定回去好好上班',
+                      importance: 8,
+                      affinityDelta: 5,
+                      addFavor: '低谷时安慰了我',
+                      moodShift: 'happy',
+                      resolveObsession: true,
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    speech: '哎呀今天真是邪门咯，气死我了！',
+                    memorySummary: '在茶馆碰面摆了会儿龙门阵',
+                    importance: 5,
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return origFetch(url as RequestInfo, init);
+    }) as typeof fetch;
+
+    const srv = await createTownServer({
+      dataDir: tmpDir,
+      authSecret: 'm3-life-engine-secret-0123456789012345',
+      llmConfig: { baseUrl: 'https://mock.local/v1', apiKey: 'sk-mock', model: 'mock-flash' },
+      disableResidentTimers: true,
+    });
+    await new Promise<void>((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
+    const port = (srv.httpServer.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    cleanups.push(async () => {
+      globalThis.fetch = origFetch;
+      await srv.close();
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    });
+
+    // 1) Personal life twist (0 Token): Xiao Chen snaps at boss -> ditches work to teahouse!
+    const chenActs = srv.realtime.residents.triggerLifeEvent('evt_chen_boss_scold');
+    expect(chenActs).toHaveLength(1);
+    expect(chenActs[0].overrideLandmarkId).toBe('lm_teahouse_mj1');
+    const chenSnap = srv.realtime.residents
+      .getSnapshots()
+      .find((r) => r.residentId === 'res_chen_hao')!;
+    expect(chenSnap.moodCue).toBe('angry');
+    expect(chenSnap.activityLabel).toContain('请假');
+
+    // 2) Multi-character 3-stage Mini-Arc (`arc_liu_scam`, 0 Token): Stage 1 -> Stage 2 -> Stage 3
+    const arcActs1 = srv.realtime.residents.startMiniArc('arc_liu_scam');
+    expect(arcActs1.map((a) => a.residentId)).toEqual(['res_liu_daye']);
+    expect(arcActs1[0].overrideLandmarkId).toBe('lm_bank_counter');
+
+    // Advance virtual clock +95 virtual minutes to trigger Stage 2 (Liu + Xiao Sun + Zhou converge at bank!)
+    const director = srv.realtime.residents.getDirector();
+    const curClock = srv.realtime.residents.getClockState();
+    const stage2Acts = director.tick({
+      day: curClock.day,
+      minuteOfDay: curClock.minuteOfDay + 95,
+      nowMs: Date.now(),
+      getMemory: (id) => srv.realtime.residents.getMemoryStore(id),
+    });
+    const bankActs = stage2Acts.filter((a) => a.overrideLandmarkId === 'lm_bank_counter');
+    expect(bankActs.map((a) => a.residentId).sort()).toEqual([
+      'res_liu_daye',
+      'res_sun_ting',
+      'res_zhou_pianjing',
+    ]);
+
+    // 3) Gossip propagation: Liu Daye meets Boss Wang -> Boss Wang automatically stores secondhand gossip
+    await srv.realtime.residents.runNpcEncounterBetween('res_liu_daye', 'res_wang_laoban');
+    const wangDebug = srv.realtime.residents.getResidentDebug('res_wang_laoban')!;
+    expect(wangDebug.memories.some((m) => m.kind === 'gossip' && m.summary.includes('刘大爷'))).toBe(
+      true,
+    );
+
+    // 4) Player intervention: comforting Xiao Chen resolves obsession & flips mood to happy (0 extra LLM calls!)
+    const reg = (await (
+      await origFetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: 'comforter',
+          password: 'password123',
+          displayName: '小罗',
+          outfitColor: 'olive',
+        }),
+      })
+    ).json()) as { token: string };
+    const sock = ioc(baseUrl, { auth: { token: reg.token }, transports: ['websocket'] });
+    cleanups.push(async () => {
+      sock.disconnect();
+    });
+    await waitEvent(sock, 'world:init');
+
+    const chenPos = srv.realtime.residents
+      .getSnapshots()
+      .find((r) => r.residentId === 'res_chen_hao')!;
+    sock.emit('player:move', {
+      x: chenPos.x,
+      y: chenPos.y + 16,
+      floor: chenPos.floor,
+      yawRad: 0,
+      moving: false,
+      sprinting: false,
+      teleport: true,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    const talkRes = await new Promise<{ ok: boolean; speech?: string }>((resolve) =>
+      sock.emit(
+        'resident:talk',
+        { residentId: 'res_chen_hao', content: '小陈别气啦，安慰你一下，喝口热茶缓一缓嘛！' },
+        resolve,
+      ),
+    );
+    expect(talkRes.ok).toBe(true);
+    expect(talkRes.speech).toContain('舒坦');
+
+    const chenLifeAfter = srv.realtime.residents.getResidentDebug('res_chen_hao')!.lifeState;
+    expect(chenLifeAfter.mood).toBe('happy');
+    expect(chenLifeAfter.obsession).toBeNull();
+    expect(chenLifeAfter.overrideLandmarkId).toBeNull();
   });
 });

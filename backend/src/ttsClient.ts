@@ -1,4 +1,4 @@
-import { DEFAULT_RESIDENTS } from '@aitown/shared';
+import { DEFAULT_RESIDENTS, speaksSichuanDialect } from '@aitown/shared';
 
 export interface TtsConfig {
   enabled: boolean;
@@ -96,7 +96,9 @@ export class ResidentTtsClient {
     const voicePreset = defaultVoice || resident?.voice.preset || 'charles';
     const speed = resident?.voice.speed ?? 1.0;
     const voice = resolveVoiceParam(model, voicePreset);
-    const input = dialectPrompt ? `${dialectPrompt}${cleanText}` : cleanText;
+    // 50+ residents use Sichuan dialect prompt; under-50 residents speak everyday Mandarin.
+    const useDialect = !resident || speaksSichuanDialect(resident);
+    const input = useDialect && dialectPrompt ? `${dialectPrompt}${cleanText}` : cleanText;
 
     const cacheKey = `${baseUrl}|${model}|${voice}|${speed}|${input}`;
     if (!params.override) {

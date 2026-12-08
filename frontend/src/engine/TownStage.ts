@@ -54,6 +54,7 @@ export type NearAction =
   | { kind: 'portal'; portal: Portal; label: string }
   | { kind: 'slot'; slot: InteractionSlot; label: string }
   | { kind: 'resident'; resident: ResidentSnapshot; label: string }
+  | { kind: 'bulletin'; label: string }
   | { kind: 'stand'; label: string }
   | null;
 
@@ -79,6 +80,7 @@ export interface StageCallbacks {
   onSitRequest?: (slotId: string) => void;
   onStandRequest?: () => void;
   onResidentInteract?: (resident: ResidentSnapshot) => void;
+  onOpenBulletinBoard?: () => void;
 }
 
 interface BuildingVisual {
@@ -1074,6 +1076,14 @@ export class TownStage {
           nextAction = { kind: 'resident', resident: s, label: `摆龙门阵 · ${s.nickname}` };
         }
       }
+      for (const prop of this.map.props) {
+        if (prop.preset !== 'bulletin_board' || prop.floor !== this.avatarFloor) continue;
+        const d = Math.hypot(prop.x - this.avatarX, prop.y - this.avatarY);
+        if (d <= 92 && d < bestDist) {
+          bestDist = d;
+          nextAction = { kind: 'bulletin', label: '查看社区今日街面通报栏' };
+        }
+      }
     }
 
     const actionKey = (a: NearAction) =>
@@ -1085,7 +1095,9 @@ export class TownStage {
             ? `s:${a.slot.id}`
             : a.kind === 'resident'
               ? `r:${a.resident.residentId}`
-              : 'stand';
+              : a.kind === 'bulletin'
+                ? 'bulletin'
+                : 'stand';
 
     if (actionKey(this.nearAction) !== actionKey(nextAction)) {
       this.nearAction = nextAction;
@@ -1761,9 +1773,19 @@ export class TownStage {
 
   syncResidents(residents: ResidentSnapshot[]): void {
     const seen = new Set<string>();
+    const MOOD_ICON: Record<string, string> = {
+      injured: '🩹 ',
+      angry: '😤 ',
+      annoyed: '😒 ',
+      upset: '😔 ',
+      exhausted: '😮‍💨 ',
+      happy: '😄 ',
+    };
+
     for (const s of residents) {
       seen.add(s.residentId);
       let vis = this.residentAvatars.get(s.residentId);
+      const moodPrefix = s.moodCue ? (MOOD_ICON[s.moodCue] ?? '') : '';
       const subText =
         s.actionPose === 'phone'
           ? '低头看手机查资料…'
@@ -1771,7 +1793,7 @@ export class TownStage {
             ? '正琢磨着…'
             : s.talkingToName
               ? `与${s.talkingToName}聊天`
-              : s.activityLabel;
+              : `${moodPrefix}${s.activityLabel}`;
       const labelKey = `${s.nickname}|${subText}`;
       if (!vis) {
         const av = new Avatar3D(this.availableModels, {
@@ -1791,6 +1813,7 @@ export class TownStage {
       }
       vis.snapshot = s;
       vis.avatar.setActionPose(s.actionPose ?? null);
+      vis.avatar.setMoodCue(s.moodCue ?? null);
       vis.avatar.setThinking(s.thinking && !s.actionPose);
       vis.avatar.setSeated(Boolean(s.seatSlotId), s.yawRad);
       if (!s.seatSlotId) vis.avatar.setTargetYawRad(s.yawRad);
@@ -1982,6 +2005,10 @@ export class TownStage {
       const r = this.nearAction.resident;
       this.approachPerson(r.x, r.y, r.floor, { kind: 'resident', id: r.residentId });
       this.callbacks.onResidentInteract?.(r);
+      return;
+    }
+    if (this.nearAction.kind === 'bulletin') {
+      this.callbacks.onOpenBulletinBoard?.();
       return;
     }
     const portal = this.nearAction.portal;

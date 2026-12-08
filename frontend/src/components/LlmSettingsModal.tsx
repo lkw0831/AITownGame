@@ -480,7 +480,7 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
         ) : (
           <form onSubmit={(e) => void handleSaveTts(e)} className="space-y-3">
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              默认适配硅基流动 <code className="text-emerald-300">CosyVoice2-0.5B</code>，自动按 10 位街坊男女老少分配不同声线，仅为你附近或对话中的街坊发声并带缓存省额度。
+              默认适配硅基流动 <code className="text-emerald-300">CosyVoice2-0.5B</code>，自动按 11 位街坊年龄与声线区分：50 岁及以上说四川方言，50 岁以下说生活化普通话，仅为你附近或对话中的街坊发声并带缓存省额度。
             </p>
 
             {ttsLoading ? (
@@ -491,7 +491,7 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
             ) : (
               <div className="space-y-2.5">
                 <label className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-800/80 border border-slate-700/80 cursor-pointer">
-                  <span className="text-slate-200 font-medium">启用街坊四川话语音播报</span>
+                  <span className="text-slate-200 font-medium">启用街坊语音播报（50岁+四川话 / 50岁下普通话）</span>
                   <input
                     type="checkbox"
                     checked={ttsEnabled}
@@ -570,7 +570,7 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
                 </div>
 
                 <label className="block space-y-1">
-                  <span className="text-slate-300 font-medium">方言控制前缀（CosyVoice2）</span>
+                  <span className="text-slate-300 font-medium">50岁+方言控制前缀（CosyVoice2，50岁以下自动说普通话）</span>
                   <input
                     type="text"
                     value={ttsDialectPrompt}

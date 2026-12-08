@@ -1,6 +1,20 @@
-import type { ResidentProfile } from '@aitown/shared';
-import type { MemoryEntry, SocialRelationship } from './residentMemory.js';
+import {
+  BODY_CONDITION_LABELS,
+  MOOD_LABELS,
+  speaksSichuanDialect,
+  type MoodKind,
+  type ResidentProfile,
+} from '@aitown/shared';
+import type { MemoryEntry, ResidentLifeState, SocialRelationship } from './residentMemory.js';
+import type { UrlReadResult } from './urlReader.js';
 import type { WebSearchResult } from './webSearch.js';
+
+export interface PhoneDialogueContext {
+  threadTitle: string;
+  isGroup: boolean;
+  groupMemberNames?: string[];
+  urlReading?: UrlReadResult | null;
+}
 
 export interface LlmConfig {
   baseUrl?: string;
@@ -22,6 +36,43 @@ export interface DialogueDecision {
   needSearch?: boolean;
   searchQuery?: string | null;
   lookupMode?: 'phone' | 'think' | null;
+  moodShift?: MoodKind | null;
+  resolveObsession?: boolean;
+}
+
+const VALID_MOODS: ReadonlySet<string> = new Set<MoodKind>([
+  'happy',
+  'calm',
+  'annoyed',
+  'upset',
+  'angry',
+  'exhausted',
+]);
+
+function parseMoodShift(raw: unknown): MoodKind | null {
+  return typeof raw === 'string' && VALID_MOODS.has(raw.trim()) ? (raw.trim() as MoodKind) : null;
+}
+
+function formatLifeStateBlock(lifeState?: ResidentLifeState | null): string {
+  if (!lifeState) return '';
+  const parts: string[] = [];
+  if (lifeState.mood !== 'calm') {
+    parts.push(`此刻心境：${MOOD_LABELS[lifeState.mood]}`);
+  }
+  if (lifeState.bodyCondition !== 'healthy') {
+    parts.push(`身体状况：${BODY_CONDITION_LABELS[lifeState.bodyCondition]}`);
+  }
+  if (lifeState.obsession) {
+    parts.push(`当前心头大事：${lifeState.obsession}`);
+  }
+  if (lifeState.activeArcSummary) {
+    parts.push(`街坊正在发生：${lifeState.activeArcSummary}`);
+  }
+  if (parts.length === 0) return '';
+  return [
+    `【你此刻的真实心境与近况】${parts.join(' ｜ ')}`,
+    `演出要求：说话语气与内容请自然流露你此刻的情绪和近况（哪怕对方只是打招呼，你也可以顺口吐槽或倾诉）；若对方真心安慰、劝解或帮你解决麻烦，可在 JSON 中通过 moodShift（happy/calm/annoyed/upset/angry/exhausted）改变心情，心结解开时设 resolveObsession:true。`,
+  ].join('\n');
 }
 
 export interface IdleDecision {
@@ -251,6 +302,11 @@ export class ResidentLlmClient {
   }
 
   private buildSystemPrompt(resident: ResidentProfile, retentionDays: number): string {
+    const isDialect = speaksSichuanDialect(resident);
+    const languageRule = isDialect
+      ? `1. 语言与口语化要求：你今年 ${resident.age} 岁（50岁及以上），统一说地道自然的四川方言（自然融入“要得、巴适、莫急嘛、搞啥子、摆龙门阵”等，不要生硬堆砌）。基本逻辑要通畅清楚，但尽量口语化、生活化，像真人在巷子里拉家常一样随口说出来，严禁文绉绉的书面语、播音腔、欧美翻译腔和敷衍客服腔。`
+      : `1. 语言与口语化要求：你今年 ${resident.age} 岁（50岁以下），统一说自然接地气的普通话（不要刻意说四川方言或堆砌川普词）。基本逻辑要通畅清楚，但别文绉绉的，尽量口语化、生活化，像平时跟熟人朋友面对面聊天一样自然顺口，严禁书面语、官腔、欧美翻译腔和敷衍客服腔。`;
+
     const lookupRule =
       resident.cognitive.lookupStyle === 'no_phone'
         ? '你没有手机也不会上网搜资料；遇到你不懂的大人专业词或最新时事，请直接童言无忌地说听不懂、瞎猜或转移话题，绝不假装懂。'
@@ -266,10 +322,10 @@ export class ResidentLlmClient {
       `你的认知盲区（不懂/容易犯迷糊的领域）：${resident.cognitive.blindSpots}`,
       `查证习惯：${lookupRule}`,
       `《川渝街坊人情与认知宪法》：`,
-      `1. 彻底像真实成都人说话（自然融入“要得、巴适、莫急嘛、搞啥子、摆龙门阵”等，严禁欧美翻译腔和敷衍客服腔）。`,
+      languageRule,
       `2. 谈吐必须严格匹配你的认知：问到你专业精通域里的业务或知识时，必须像真实从业者一样直接给出准确、有实操细节的回答，严禁说“你可以去问专业人士/去银行问问”这类片汤话；问到认知盲区时，严禁直接当百科全书背答案。`,
       `3. 讲究中国人情世故：表面客气留三分面子，心里有本账；若对方失礼或让你丢面子，嘴上可打圆场或绵里藏针，但在 privateNote 里记下真实想法并扣减 faceDelta/affinityDelta。`,
-      `4. 你的记忆期限只有最近 ${retentionDays} 天：若记忆里没有对方提到的超期往事，绝不瞎编，自然回答“时间太久了，有点搞忘了”。`,
+      `4. 你的记忆期限只有最近 ${retentionDays} 天：若记忆里没有对方提到的超期往事，绝不瞎编，自然回答记不清或忘了。`,
       `5. 严格只返回一个合法 JSON 对象，禁止输出代码块或额外说明。`,
     ].join('\n');
   }
@@ -287,14 +343,16 @@ export class ResidentLlmClient {
     memories: Array<MemoryEntry & { timeAgo: string }>;
     askedBeyondRetention: boolean;
     recentTurns: Array<{ speaker: string; text: string }>;
+    lifeState?: ResidentLifeState | null;
     allowWebSearch?: boolean;
+    phoneContext?: PhoneDialogueContext | null;
   }): Promise<DialogueDecision> {
     const memLines =
       params.memories.length > 0
         ? params.memories
             .map(
               (m) =>
-                `- [${m.timeAgo}] ${m.summary}${m.privateNote ? `（内心记着：${m.privateNote}）` : ''}`,
+                `- [${m.timeAgo}${m.kind === 'gossip' ? '·听街坊说' : ''}] ${m.summary}${m.privateNote ? `（内心记着：${m.privateNote}）` : ''}`,
             )
             .join('\n')
         : '（暂无相关近期记忆）';
@@ -310,30 +368,77 @@ export class ResidentLlmClient {
         : '';
 
     const todayStr = new Date().toISOString().slice(0, 10);
+    const isDialect = speaksSichuanDialect(params.resident);
+    const holdExample = isDialect ? '等哈儿，我掏手机查一下哈…' : '稍等一下，我掏手机帮你搜一下…';
+    const hasUrlReading = Boolean(params.phoneContext?.urlReading);
     const canSearch = Boolean(
-      params.allowWebSearch && params.resident.cognitive.lookupStyle !== 'no_phone',
+      !hasUrlReading &&
+        params.allowWebSearch &&
+        params.resident.cognitive.lookupStyle !== 'no_phone',
     );
+    const lifeBlock = formatLifeStateBlock(params.lifeState);
 
-    const searchInstruction = canSearch
-      ? [
-          `联网查证规则：仅当对方问到「最新时事/今天天气/最近新闻/实时利率金价/近期热映电影」或「在你认知盲区里但你愿意掏手机搜一下的陌生概念」时，把 needSearch 设为 true，searchQuery 填简短精准中文搜索词（如“成都今天天气”“MCP 协议 简介”），lookupMode 填 "phone"（掏手机查）或 "think"（装模作样琢磨下再答），且此时 speech 只说一句自然过渡语（10~28字，如“等哈儿，我掏手机查一下哈…”），千万别提前编答案！`,
-          `若属于你专业精通域里的常规业务或日常闲聊，保持 needSearch 为 false，并直接给出扎实具体的回答（专业业务问题可说到 50~115 字讲清楚，绝不说片汤话）。`,
-        ].join('\n')
-      : `若属于你专业精通域里的常规业务，请直接给出扎实具体的回答（可说到 50~115 字讲透）；若在你认知盲区内，请按你身份自然表现不懂。`;
+    let phoneBlock = '';
+    if (params.phoneContext) {
+      const pc = params.phoneContext;
+      const sceneLine = pc.isGroup
+        ? `【微信群聊场景】你正在手机微信群「${pc.threadTitle}」里看消息（群里有：${(pc.groupMemberNames ?? []).join('、')}）。请像真人在微信群里打字接茬一样自然简短，可以接前面街坊的话茬或互相调侃，不要像机器人总结汇报。`
+        : `【微信单聊场景】你正在手机上跟 ${params.speakerName} 一对一发微信，语气比街上偶遇更随性自然。`;
+
+      let urlBlock = '';
+      if (pc.urlReading) {
+        if (pc.urlReading.ok) {
+          urlBlock = [
+            `【对方发来一个网页链接，你手机点开看到了真实内容】`,
+            `网址：${pc.urlReading.finalUrl}`,
+            `网页标题：${pc.urlReading.title}`,
+            `网页正文摘录：\n${pc.urlReading.excerpt}`,
+            `阅读回复要求：请务必结合你自己的职业认知水平、脾气和${isDialect ? '四川方言口语' : '生活化普通话'}，把网页到底讲了啥、重点是什么给对方总结清楚（逻辑通顺、别文绉绉，可说到 60~220 字）；遇到你认知盲区里的硬核术语，按你的人设真实吐槽或用大白话转述，绝不编造网页里没有的内容。`,
+          ].join('\n');
+        } else {
+          urlBlock = [
+            `【对方发来一个网页链接，但你手机点开失败了】`,
+            `网址：${pc.urlReading.url}`,
+            `失败原因：${pc.urlReading.reason}`,
+            `回复要求：绝对不能编造网页内容！直接用你自己的口吻老实说手机点不开（例如需要登录/白屏/加载失败），让对方把重点文字复制发给你看。`,
+          ].join('\n');
+        }
+      }
+      phoneBlock = [sceneLine, urlBlock].filter(Boolean).join('\n\n');
+    }
+
+    const speechHint = hasUrlReading
+      ? isDialect
+        ? '你嘴上或微信里发的四川方言口语总结(逻辑清楚且生活化,60~220字,真实总结链接内容或说明打不开)'
+        : '你嘴上或微信里发的生活化普通话口语总结(逻辑清楚别文绉绉,60~220字,真实总结链接内容或说明打不开)'
+      : isDialect
+        ? '你嘴上说的四川方言口语(逻辑通顺且生活化,日常12~50字,专业讲解可到115字)'
+        : '你嘴上说的生活化普通话口语(逻辑通顺别文绉绉,日常12~50字,专业讲解可到115字)';
+
+    const searchInstruction = hasUrlReading
+      ? `网页已由你手机直接打开，请根据上方网页正文（或打不开的原因）直接回复，绝不编造未读到的内容。`
+      : canSearch
+        ? [
+            `联网查证规则：仅当对方问到「最新时事/今天天气/最近新闻/实时利率金价/近期热映电影」或「在你认知盲区里但你愿意掏手机搜一下的陌生概念」时，把 needSearch 设为 true，searchQuery 填简短精准中文搜索词（如“成都今天天气”“MCP 协议 简介”），lookupMode 填 "phone"（掏手机查）或 "think"（装模作样琢磨下再答），且此时 speech 只说一句自然过渡语（10~28字，如“${holdExample}”），千万别提前编答案！`,
+            `若属于你专业精通域里的常规业务或日常闲聊，保持 needSearch 为 false，并直接给出扎实具体的回答（专业业务问题可说到 50~115 字讲清楚，绝不说片汤话）。`,
+          ].join('\n')
+        : `若属于你专业精通域里的常规业务，请直接给出扎实具体的回答（可说到 50~115 字讲透）；若在你认知盲区内，请按你身份自然表现不懂。`;
 
     const jsonSchemaHint = canSearch
-      ? `{"needSearch":false,"searchQuery":"","lookupMode":"phone","speech":"你嘴上说的川渝口语(日常12~50字,专业讲解可到115字)","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"","endConversation":false}`
-      : `{"speech":"你嘴上说的川渝口语(日常12~50字,专业讲解可到115字)","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"","endConversation":false}`;
+      ? `{"needSearch":false,"searchQuery":"","lookupMode":"phone","speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"","moodShift":"","resolveObsession":false,"endConversation":false}`
+      : `{"speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"","moodShift":"","resolveObsession":false,"endConversation":false}`;
 
     const userPrompt = [
       `现实日期：${todayStr} | 小镇时间：${params.clockText} | 你正在：${params.areaName}（${params.activityLabel}）`,
+      lifeBlock,
+      phoneBlock,
       `对话对象：${params.speakerName}（与你关系：亲密度 ${params.relationship.affinity}/100，面子值 ${params.relationship.face}/100，人情账：${favorsText}）`,
-      `你的近期相关记忆（仅保留最近 ${params.retentionDays} 天）：\n${memLines}`,
+      `你的近期相关记忆与听来的街坊八卦（仅保留最近 ${params.retentionDays} 天）：\n${memLines}`,
       params.askedBeyondRetention
-        ? `提示：对方提到了超过你 ${params.retentionDays} 天记忆期限的往事，如上面没有记录，请自然表示“时间太久了，有点搞忘了”。`
+        ? `提示：对方提到了超过你 ${params.retentionDays} 天记忆期限的往事，如上面没有记录，请自然表示时间太久记不清了。`
         : '',
       turnsText ? `刚才的几句对话：\n${turnsText}` : '',
-      `${params.speakerName} 刚对你说：「${params.utterance}」`,
+      `${params.speakerName} 刚${params.phoneContext ? '在手机里发消息' : '对你说'}：「${params.utterance}」`,
       searchInstruction,
       `请返回 JSON：\n${jsonSchemaHint}`,
     ]
@@ -358,7 +463,7 @@ export class ResidentLlmClient {
           : 'phone'
         : null;
       return {
-        speech: json.speech.trim().slice(0, 130),
+        speech: json.speech.trim().slice(0, hasUrlReading ? 260 : 130),
         privateNote: typeof json.privateNote === 'string' ? json.privateNote.trim() || null : null,
         memorySummary:
           typeof json.memorySummary === 'string'
@@ -372,15 +477,30 @@ export class ResidentLlmClient {
         needSearch,
         searchQuery: needSearch ? String(json.searchQuery).trim().slice(0, 80) : null,
         lookupMode,
+        moodShift: parseMoodShift(json.moodShift),
+        resolveObsession: Boolean(json.resolveObsession),
       };
     }
 
     // Graceful local Sichuan fallback (never stuck on "…")
-    const fallback = params.askedBeyondRetention
-      ? '哎呀，那都隔了好久咯，我这记性有点搞忘了哟。'
-      : params.resident.fallbackLines[
+    let fallback: string;
+    if (params.phoneContext?.urlReading) {
+      const ur = params.phoneContext.urlReading;
+      fallback = ur.ok
+        ? `我点开看了下你发的「${ur.title}」，里头大概讲的是：${ur.excerpt.replace(/\s+/g, ' ').slice(0, 95)}…`
+        : `刚点你发的那个链接没刷出来（${ur.reason}），要不你直接把文字发给我看嘛。`;
+    } else if (params.askedBeyondRetention) {
+      fallback = isDialect
+        ? '哎呀，那都隔了好久咯，我这记性有点搞忘了哟。'
+        : '哎呀，那都过去好久了，我真有点记不清了。';
+    } else if (params.lifeState?.obsession) {
+      fallback = `哎，别提了，${params.lifeState.obsession.slice(0, 38)}…`;
+    } else {
+      fallback =
+        params.resident.fallbackLines[
           Math.floor(Math.random() * params.resident.fallbackLines.length)
         ];
+    }
     return {
       speech: fallback,
       privateNote: null,
@@ -393,6 +513,8 @@ export class ResidentLlmClient {
       needSearch: false,
       searchQuery: null,
       lookupMode: null,
+      moodShift: null,
+      resolveObsession: false,
     };
   }
 
@@ -411,32 +533,41 @@ export class ResidentLlmClient {
     clockText: string;
     areaName: string;
     relationship: SocialRelationship;
+    lifeState?: ResidentLifeState | null;
   }): Promise<DialogueDecision> {
     const todayStr = new Date().toISOString().slice(0, 10);
+    const isDialect = speaksSichuanDialect(params.resident);
+    const speechLabel = isDialect
+      ? '你查完后接着说出口的四川方言口语(逻辑清楚、生活化,25~115字)'
+      : '你查完后接着说出口的生活化普通话口语(逻辑清楚、别文绉绉,25~115字)';
     const hasResults = params.results.length > 0;
     const resultBlock = hasResults
       ? params.results
           .map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ` — ${r.snippet}` : ''}`)
           .join('\n')
       : '（手机信号差，没刷出有效结果）';
+    const lifeBlock = formatLifeStateBlock(params.lifeState);
 
     const styleGuidance = !hasResults
-      ? '这次没查到内容，请按你的性格自然抱怨一句信号撇或没搜到，别胡编事实（15~40字）。'
+      ? '这次没查到内容，请按你的性格和说话方式自然抱怨一句信号差或没搜到，别胡编事实（15~40字）。'
       : params.resident.cognitive.lookupStyle === 'phone_slow'
-        ? '你刚戴上老花镜在手机上搜到了上面内容。你是长辈，遇到专业名词或英文请带点磕绊照屏念出来（如“这上面写的是啥子…嗯…某某协议…”），再用自己接地气的生活大白话吐槽或转述，自然川渝口语 28~95 字。'
+        ? `你刚戴上老花镜在手机上搜到了上面内容。你是长辈，遇到专业名词或英文请带点磕绊照屏念出来（如“这上面写的是啥子…嗯…某某协议…”），再用自己接地气的${isDialect ? '四川话' : '大白话'}吐槽或转述，逻辑清楚、口语自然，28~95 字。`
         : params.lookupMode === 'think'
-          ? '你刚才装模作样琢磨了一下（其实顺手核对了最新消息），请自然接茬把查到的关键事实用你的身份口吻讲清楚（25~110 字），别生硬照念网页标题。'
-          : '你刚在手机/终端上快速查到了上面内容，请消化后结合你自己的职业视角和成都口吻把要点说清楚（25~110 字），别生硬念标题。';
+          ? `你刚才琢磨了一下（其实顺手核对了最新消息），请自然接茬把查到的关键事实用你的口吻讲清楚（${isDialect ? '四川话' : '生活化普通话，别文绉绉'}，25~110 字），别生硬照念网页标题。`
+          : `你刚在手机/终端上快速查到了上面内容，请消化后结合你的职业视角用${isDialect ? '地道四川话' : '生活化普通话'}把要点说清楚（逻辑通顺别文绉绉，25~110 字），别生硬念标题。`;
 
     const userPrompt = [
       `现实日期：${todayStr} | 小镇时间：${params.clockText} | 地点：${params.areaName}`,
+      lifeBlock,
       `对方（${params.speakerName}，亲密度 ${params.relationship.affinity}/100）刚问你：「${params.utterance}」`,
       `你刚才已经对他说了过渡句：「${params.holdLine}」`,
       `你刚刚搜索「${params.searchQuery}」查到的实时网页摘要：\n${resultBlock}`,
       styleGuidance,
       `请返回 JSON：`,
-      `{"speech":"你查完后接着说出口的川渝口语(25~115字)","privateNote":"心里记下的想法(15字内)","memorySummary":"把刚查到的核心新知浓缩成一句话记住(35字内)","importance":6,"affinityDelta":1,"faceDelta":0,"addFavor":"","endConversation":false}`,
-    ].join('\n\n');
+      `{"speech":"${speechLabel}","privateNote":"心里记下的想法(15字内)","memorySummary":"把刚查到的核心新知浓缩成一句话记住(35字内)","importance":6,"affinityDelta":1,"faceDelta":0,"addFavor":"","moodShift":"","resolveObsession":false,"endConversation":false}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
     const json = await this.chatJson(
       this.buildSystemPrompt(params.resident, params.retentionDays),
@@ -457,14 +588,18 @@ export class ResidentLlmClient {
         faceDelta: Number.isFinite(Number(json.faceDelta)) ? Number(json.faceDelta) : 0,
         addFavor: typeof json.addFavor === 'string' && json.addFavor.trim() ? json.addFavor.trim() : null,
         endConversation: Boolean(json.endConversation),
+        moodShift: parseMoodShift(json.moodShift),
+        resolveObsession: Boolean(json.resolveObsession),
       };
     }
 
     const fallbackSpeech = hasResults
       ? params.resident.cognitive.lookupStyle === 'phone_slow'
         ? `哎呀字太小咯，手机上大概写的是：${params.results[0].title.slice(0, 32)}，你自己回头再细看嘛。`
-        : `刚查到了，最新消息说的是：${params.results[0].title.slice(0, 36)}。`
-      : '哎呀这边信号撇得很，手机转半天没刷出来，改天再看嘛。';
+        : `刚帮你搜到了，最新消息说的是：${params.results[0].title.slice(0, 36)}。`
+      : isDialect
+        ? '哎呀这边信号撇得很，手机转半天没刷出来，改天再看嘛。'
+        : '哎呀这边信号不太好，手机转半天没刷出来，回头再看吧。';
 
     return {
       speech: fallbackSpeech,
@@ -493,12 +628,13 @@ export class ResidentLlmClient {
         ? params.recentMemories.map((m) => `- [${m.timeAgo}] ${m.summary}`).join('\n')
         : '（无特别记挂的事）';
 
+    const isDialect = speaksSichuanDialect(params.resident);
     const userPrompt = [
       `当前时间：${params.clockText} | 你目前在：${params.currentArea}`,
       `近期记忆：\n${memText}`,
       `街区可去地点：${params.availablePlaces.join('、')}`,
       `决定接下来半小时你想留在原地还是去哪个地点干嘛（只能从上面地点选，不许编造地名）。`,
-      `返回 JSON：{"goToPlace":"地点名或空字符串表示留原地","activityLabel":"简短状态(6~10字)","mutter":"偶尔自言自语一句川话或空字符串"}`,
+      `返回 JSON：{"goToPlace":"地点名或空字符串表示留原地","activityLabel":"简短状态(6~10字)","mutter":"${isDialect ? '偶尔自言自语一句四川话或空字符串' : '偶尔自言自语一句生活化普通话或空字符串'}"}`,
     ].join('\n\n');
 
     const json = await this.chatJson(

@@ -3,11 +3,24 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  DEFAULT_RESIDENTS,
+  MAX_CUSTOM_GROUPS_PER_ACCOUNT,
+  MAX_PHONE_MESSAGES_PER_THREAD,
+  PUBLIC_GROUP_ID,
+  PUBLIC_GROUP_NAME,
+  dmThreadIdFor,
+  hasResidentPhone,
   isValidOutfitColor,
   type AccountProfile,
   type ChatChannel,
   type ChatMessage,
   type OutfitColorId,
+  type PhoneMessage,
+  type PhoneSenderKind,
+  type PhoneThread,
+  type PhoneThreadKind,
+  type StreetFeedCategory,
+  type StreetFeedItem,
 } from '@aitown/shared';
 
 interface AccountRow {
@@ -115,8 +128,43 @@ export class TownDatabase {
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS phone_threads (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        owner_account_id TEXT,
+        member_ids TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_phone_threads_owner ON phone_threads(owner_account_id, updated_at DESC);
+      CREATE TABLE IF NOT EXISTS phone_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        thread_id TEXT NOT NULL,
+        sender_kind TEXT NOT NULL,
+        sender_id TEXT NOT NULL,
+        sender_name TEXT NOT NULL,
+        content TEXT NOT NULL,
+        landmark_id TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_phone_messages_thread ON phone_messages(thread_id, id DESC);
+      CREATE TABLE IF NOT EXISTS street_feed (
+        id TEXT PRIMARY KEY,
+        category TEXT NOT NULL,
+        author_id TEXT NOT NULL,
+        author_name TEXT NOT NULL,
+        content TEXT NOT NULL,
+        landmark_id TEXT,
+        landmark_name TEXT,
+        resident_ids TEXT NOT NULL,
+        clock_text TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_street_feed_time ON street_feed(created_at DESC);
     `);
     this.ensureChatTargetColumns();
+    this.ensurePublicGroup();
   }
 
   private ensureChatTargetColumns(): void {
@@ -400,6 +448,428 @@ export class TownDatabase {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(JSON.stringify(cfg));
+  }
+
+  loadJsonMeta<T>(key: string): T | null {
+    const row = this.db
+      .prepare('SELECT value FROM town_meta WHERE key = ?')
+      .get(key) as { value: string } | undefined;
+    if (!row) return null;
+    try {
+      return JSON.parse(row.value) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  saveJsonMeta(key: string, value: unknown): void {
+    this.db
+      .prepare(
+        `INSERT INTO town_meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(key, JSON.stringify(value));
+  }
+
+  // === Town Phone (Threads, Messages) & Public Street Feed ===
+
+  private static sanitizePhoneResidentIds(ids: string[]): string[] {
+    const valid = new Set(
+      DEFAULT_RESIDENTS.filter((r) => hasResidentPhone(r)).map((r) => r.id),
+    );
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const id of ids) {
+      if (valid.has(id) && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }
+
+  private mapPhoneThreadRow(row: {
+    id: string;
+    kind: string;
+    title: string;
+    owner_account_id: string | null;
+    member_ids: string;
+    created_at: number;
+    updated_at: number;
+  }): PhoneThread {
+    let memberIds: string[] = [];
+    try {
+      const parsed = JSON.parse(row.member_ids);
+      if (Array.isArray(parsed)) memberIds = parsed.filter((v): v is string => typeof v === 'string');
+    } catch {
+      memberIds = [];
+    }
+    const last = this.db
+      .prepare(
+        `SELECT sender_name, content, created_at FROM phone_messages
+         WHERE thread_id = ? ORDER BY id DESC LIMIT 1`,
+      )
+      .get(row.id) as { sender_name: string; content: string; created_at: number } | undefined;
+
+    return {
+      id: row.id,
+      kind: row.kind as PhoneThreadKind,
+      title: row.title,
+      ownerAccountId: row.owner_account_id,
+      memberIds,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      lastMessagePreview: last ? `${last.sender_name}: ${last.content.slice(0, 40)}` : undefined,
+      lastMessageAt: last?.created_at ?? row.updated_at,
+    };
+  }
+
+  ensurePublicGroup(): PhoneThread {
+    const allPhoneIds = DEFAULT_RESIDENTS.filter((r) => hasResidentPhone(r)).map((r) => r.id);
+    const existing = this.db
+      .prepare('SELECT * FROM phone_threads WHERE id = ?')
+      .get(PUBLIC_GROUP_ID) as
+      | {
+          id: string;
+          kind: string;
+          title: string;
+          owner_account_id: string | null;
+          member_ids: string;
+          created_at: number;
+          updated_at: number;
+        }
+      | undefined;
+    if (existing) {
+      return this.mapPhoneThreadRow(existing);
+    }
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO phone_threads (id, kind, title, owner_account_id, member_ids, created_at, updated_at)
+         VALUES (?, 'public_group', ?, NULL, ?, ?, ?)`,
+      )
+      .run(PUBLIC_GROUP_ID, PUBLIC_GROUP_NAME, JSON.stringify(allPhoneIds), now, now);
+    // Seed a warm welcome note in the official group so players immediately feel the vibe
+    this.savePhoneMessage({
+      threadId: PUBLIC_GROUP_ID,
+      senderKind: 'resident',
+      senderId: 'res_wang_laoban',
+      senderName: '王老板',
+      content: '各位街坊进群咯！街面上有啥新鲜事、摆龙门阵、约茶局都在群里吼一声哈！',
+      landmarkId: 'lm_teahouse_mj1',
+    });
+    return this.ensurePublicGroup();
+  }
+
+  listPhoneThreadsForAccount(accountId: string): PhoneThread[] {
+    this.ensurePublicGroup();
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM phone_threads
+         WHERE kind = 'public_group' OR owner_account_id = ?
+         ORDER BY CASE WHEN kind = 'public_group' THEN 0 ELSE 1 END, updated_at DESC`,
+      )
+      .all(accountId) as Array<{
+      id: string;
+      kind: string;
+      title: string;
+      owner_account_id: string | null;
+      member_ids: string;
+      created_at: number;
+      updated_at: number;
+    }>;
+    return rows.map((r) => this.mapPhoneThreadRow(r));
+  }
+
+  getPhoneThreadForAccount(accountId: string, threadId: string): PhoneThread | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM phone_threads
+         WHERE id = ? AND (kind = 'public_group' OR owner_account_id = ?)`,
+      )
+      .get(threadId, accountId) as
+      | {
+          id: string;
+          kind: string;
+          title: string;
+          owner_account_id: string | null;
+          member_ids: string;
+          created_at: number;
+          updated_at: number;
+        }
+      | undefined;
+    return row ? this.mapPhoneThreadRow(row) : null;
+  }
+
+  ensureDmThread(accountId: string, residentId: string): PhoneThread {
+    const resident = DEFAULT_RESIDENTS.find((r) => r.id === residentId);
+    if (!resident) throw new Error('没找到这位街坊');
+    if (!hasResidentPhone(resident)) {
+      throw new Error(`${resident.nickname}没有手机，去街上或找张嬢嬢联系吧`);
+    }
+    const id = dmThreadIdFor(accountId, residentId);
+    const existing = this.getPhoneThreadForAccount(accountId, id);
+    if (existing) return existing;
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO phone_threads (id, kind, title, owner_account_id, member_ids, created_at, updated_at)
+         VALUES (?, 'dm', ?, ?, ?, ?, ?)`,
+      )
+      .run(id, resident.nickname, accountId, JSON.stringify([residentId]), now, now);
+    return this.getPhoneThreadForAccount(accountId, id)!;
+  }
+
+  createCustomGroup(accountId: string, rawTitle: string, rawMemberIds: string[]): PhoneThread {
+    const countRow = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM phone_threads
+         WHERE kind = 'custom_group' AND owner_account_id = ?`,
+      )
+      .get(accountId) as { cnt: number };
+    if (countRow.cnt >= MAX_CUSTOM_GROUPS_PER_ACCOUNT) {
+      throw new Error(`每人最多创建 ${MAX_CUSTOM_GROUPS_PER_ACCOUNT} 个自建群，可以先解散不用的群`);
+    }
+
+    const memberIds = TownDatabase.sanitizePhoneResidentIds(rawMemberIds);
+    if (memberIds.length === 0) {
+      throw new Error('请至少邀请 1 位有手机的街坊进群');
+    }
+
+    const defaultTitle = memberIds
+      .slice(0, 3)
+      .map((id) => DEFAULT_RESIDENTS.find((r) => r.id === id)?.nickname ?? id)
+      .join('、');
+    const title = (rawTitle.trim() || defaultTitle).slice(0, 24);
+    const id = `grp_${crypto.randomBytes(6).toString('hex')}`;
+    const now = Date.now();
+
+    this.db
+      .prepare(
+        `INSERT INTO phone_threads (id, kind, title, owner_account_id, member_ids, created_at, updated_at)
+         VALUES (?, 'custom_group', ?, ?, ?, ?, ?)`,
+      )
+      .run(id, title, accountId, JSON.stringify(memberIds), now, now);
+
+    const names = memberIds
+      .map((mid) => DEFAULT_RESIDENTS.find((r) => r.id === mid)?.nickname ?? mid)
+      .join('、');
+    this.savePhoneMessage({
+      threadId: id,
+      senderKind: 'system',
+      senderId: 'system',
+      senderName: '系统',
+      content: `你邀请了 ${names} 加入群聊`,
+    });
+
+    return this.getPhoneThreadForAccount(accountId, id)!;
+  }
+
+  updateCustomGroup(
+    accountId: string,
+    threadId: string,
+    patch: { title?: string; memberIds?: string[] },
+  ): PhoneThread {
+    const existing = this.getPhoneThreadForAccount(accountId, threadId);
+    if (!existing || existing.kind !== 'custom_group') {
+      throw new Error('只能修改自己创建的群聊');
+    }
+
+    const nextTitle =
+      patch.title !== undefined
+        ? (patch.title.trim() || existing.title).slice(0, 24)
+        : existing.title;
+    const nextMembers =
+      patch.memberIds !== undefined
+        ? TownDatabase.sanitizePhoneResidentIds(patch.memberIds)
+        : existing.memberIds;
+
+    if (nextMembers.length === 0) {
+      throw new Error('群里至少需要保留 1 位有手机的街坊');
+    }
+
+    const now = Date.now();
+    this.db
+      .prepare(
+        `UPDATE phone_threads SET title = ?, member_ids = ?, updated_at = ?
+         WHERE id = ? AND owner_account_id = ?`,
+      )
+      .run(nextTitle, JSON.stringify(nextMembers), now, threadId, accountId);
+
+    return this.getPhoneThreadForAccount(accountId, threadId)!;
+  }
+
+  deleteCustomGroup(accountId: string, threadId: string): boolean {
+    const existing = this.getPhoneThreadForAccount(accountId, threadId);
+    if (!existing || existing.kind !== 'custom_group') return false;
+    this.db.prepare('DELETE FROM phone_messages WHERE thread_id = ?').run(threadId);
+    const info = this.db
+      .prepare(`DELETE FROM phone_threads WHERE id = ? AND owner_account_id = ?`)
+      .run(threadId, accountId);
+    return Number(info.changes) > 0;
+  }
+
+  listCustomGroupsContainingResident(residentId: string): PhoneThread[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM phone_threads WHERE kind = 'custom_group'`)
+      .all() as Array<{
+      id: string;
+      kind: string;
+      title: string;
+      owner_account_id: string | null;
+      member_ids: string;
+      created_at: number;
+      updated_at: number;
+    }>;
+    return rows
+      .map((r) => this.mapPhoneThreadRow(r))
+      .filter((t) => t.memberIds.includes(residentId));
+  }
+
+  savePhoneMessage(input: {
+    threadId: string;
+    senderKind: PhoneSenderKind;
+    senderId: string;
+    senderName: string;
+    content: string;
+    landmarkId?: string | null;
+    createdAt?: number;
+  }): PhoneMessage {
+    const createdAt = input.createdAt ?? Date.now();
+    const content = input.content.trim().slice(0, 800);
+    const info = this.db
+      .prepare(
+        `INSERT INTO phone_messages (thread_id, sender_kind, sender_id, sender_name, content, landmark_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.threadId,
+        input.senderKind,
+        input.senderId,
+        input.senderName,
+        content,
+        input.landmarkId ?? null,
+        createdAt,
+      );
+
+    this.db
+      .prepare('UPDATE phone_threads SET updated_at = ? WHERE id = ?')
+      .run(createdAt, input.threadId);
+
+    // Keep at most MAX_PHONE_MESSAGES_PER_THREAD messages per thread
+    this.db
+      .prepare(
+        `DELETE FROM phone_messages
+         WHERE thread_id = ? AND id NOT IN (
+           SELECT id FROM phone_messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?
+         )`,
+      )
+      .run(input.threadId, input.threadId, MAX_PHONE_MESSAGES_PER_THREAD);
+
+    return {
+      id: Number(info.lastInsertRowid),
+      threadId: input.threadId,
+      senderKind: input.senderKind,
+      senderId: input.senderId,
+      senderName: input.senderName,
+      content,
+      landmarkId: input.landmarkId ?? null,
+      createdAt,
+    };
+  }
+
+  getPhoneMessages(threadId: string, limit = 80): PhoneMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, thread_id, sender_kind, sender_id, sender_name, content, landmark_id, created_at
+         FROM phone_messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?`,
+      )
+      .all(threadId, Math.min(limit, MAX_PHONE_MESSAGES_PER_THREAD)) as Array<{
+      id: number;
+      thread_id: string;
+      sender_kind: string;
+      sender_id: string;
+      sender_name: string;
+      content: string;
+      landmark_id: string | null;
+      created_at: number;
+    }>;
+    return rows.reverse().map((r) => ({
+      id: r.id,
+      threadId: r.thread_id,
+      senderKind: r.sender_kind as PhoneSenderKind,
+      senderId: r.sender_id,
+      senderName: r.sender_name,
+      content: r.content,
+      landmarkId: r.landmark_id,
+      createdAt: r.created_at,
+    }));
+  }
+
+  addStreetFeedItem(item: StreetFeedItem): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO street_feed
+          (id, category, author_id, author_name, content, landmark_id, landmark_name, resident_ids, clock_text, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        item.id,
+        item.category,
+        item.authorId,
+        item.authorName,
+        item.content,
+        item.landmarkId,
+        item.landmarkName,
+        JSON.stringify(item.residentIds),
+        item.clockText,
+        item.createdAt,
+      );
+    this.db
+      .prepare(
+        `DELETE FROM street_feed WHERE id NOT IN (
+           SELECT id FROM street_feed ORDER BY created_at DESC LIMIT 40
+         )`,
+      )
+      .run();
+  }
+
+  getRecentStreetFeed(limit = 20): StreetFeedItem[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM street_feed ORDER BY created_at DESC LIMIT ?`)
+      .all(limit) as Array<{
+      id: string;
+      category: string;
+      author_id: string;
+      author_name: string;
+      content: string;
+      landmark_id: string | null;
+      landmark_name: string | null;
+      resident_ids: string;
+      clock_text: string;
+      created_at: number;
+    }>;
+    return rows.map((r) => {
+      let residentIds: string[] = [];
+      try {
+        const p = JSON.parse(r.resident_ids);
+        if (Array.isArray(p)) residentIds = p.filter((v): v is string => typeof v === 'string');
+      } catch {
+        residentIds = [];
+      }
+      return {
+        id: r.id,
+        category: r.category as StreetFeedCategory,
+        authorId: r.author_id,
+        authorName: r.author_name,
+        content: r.content,
+        landmarkId: r.landmark_id,
+        landmarkName: r.landmark_name,
+        residentIds,
+        clockText: r.clock_text,
+        createdAt: r.created_at,
+      };
+    });
   }
 
   close(): void {

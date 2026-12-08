@@ -2,6 +2,9 @@ import {
   TownMapSchema,
   type AccountProfile,
   type OutfitColorId,
+  type PhoneMessage,
+  type PhoneThread,
+  type StreetFeedItem,
   type TownMap,
 } from '@aitown/shared';
 
@@ -279,4 +282,122 @@ export async function synthesizeResidentSpeech(
   });
   if (res.status === 204 || !res.ok) return null;
   return await res.blob();
+}
+
+// === Town Phone & Street Feed API ===
+
+export async function fetchPhoneThreads(
+  token: string,
+): Promise<{ threads: PhoneThread[]; streetFeed: StreetFeedItem[] }> {
+  const res = await fetch('/api/phone/threads', {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const body = (await res.json()) as {
+    ok: boolean;
+    threads?: PhoneThread[];
+    streetFeed?: StreetFeedItem[];
+    error?: string;
+  };
+  if (!res.ok || !body.ok) {
+    throw new Error(body.error ?? '读取手机会话失败');
+  }
+  return { threads: body.threads ?? [], streetFeed: body.streetFeed ?? [] };
+}
+
+export async function fetchPhoneMessages(
+  token: string,
+  threadId: string,
+): Promise<PhoneMessage[]> {
+  const res = await fetch(`/api/phone/threads/${encodeURIComponent(threadId)}/messages`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const body = (await res.json()) as {
+    ok: boolean;
+    messages?: PhoneMessage[];
+    error?: string;
+  };
+  if (!res.ok || !body.ok) {
+    throw new Error(body.error ?? '读取聊天记录失败');
+  }
+  return body.messages ?? [];
+}
+
+export async function openPhoneDm(
+  token: string,
+  residentId: string,
+): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
+  const res = await fetch('/api/phone/dm', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ residentId }),
+  });
+  const body = (await res.json()) as {
+    ok: boolean;
+    thread?: PhoneThread;
+    messages?: PhoneMessage[];
+    error?: string;
+  };
+  if (!res.ok || !body.ok || !body.thread) {
+    throw new Error(body.error ?? '发起微聊失败');
+  }
+  return { thread: body.thread, messages: body.messages ?? [] };
+}
+
+export async function createPhoneGroup(
+  token: string,
+  title: string,
+  memberIds: string[],
+): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
+  const res = await fetch('/api/phone/groups', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ title, memberIds }),
+  });
+  const body = (await res.json()) as {
+    ok: boolean;
+    thread?: PhoneThread;
+    messages?: PhoneMessage[];
+    error?: string;
+  };
+  if (!res.ok || !body.ok || !body.thread) {
+    throw new Error(body.error ?? '创建群聊失败');
+  }
+  return { thread: body.thread, messages: body.messages ?? [] };
+}
+
+export async function updatePhoneGroup(
+  token: string,
+  threadId: string,
+  patch: { title?: string; memberIds?: string[] },
+): Promise<PhoneThread> {
+  const res = await fetch(`/api/phone/groups/${encodeURIComponent(threadId)}`, {
+    method: 'PATCH',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(patch),
+  });
+  const body = (await res.json()) as { ok: boolean; thread?: PhoneThread; error?: string };
+  if (!res.ok || !body.ok || !body.thread) {
+    throw new Error(body.error ?? '修改群聊失败');
+  }
+  return body.thread;
+}
+
+export async function deletePhoneGroup(token: string, threadId: string): Promise<void> {
+  const res = await fetch(`/api/phone/groups/${encodeURIComponent(threadId)}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+  if (!res.ok || !body.ok) {
+    throw new Error(body.error ?? '解散群聊失败');
+  }
 }

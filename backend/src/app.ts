@@ -13,6 +13,7 @@ import { loadOrSeedMap, saveMapAtomically } from './mapStore.js';
 import { TownRealtime } from './realtime.js';
 import { createWriteGuard, detectImageFormat } from './security.js';
 import { DEFAULT_TTS_CONFIG, ResidentTtsClient } from './ttsClient.js';
+import type { UrlReaderFn } from './urlReader.js';
 import type { WebSearchFn } from './webSearch.js';
 
 export interface AppOptions {
@@ -23,6 +24,8 @@ export interface AppOptions {
   authSecret?: string;
   llmConfig?: LlmConfig;
   webSearch?: WebSearchFn;
+  urlReader?: UrlReaderFn;
+  phoneTypingDelayMs?: number;
   disableResidentTimers?: boolean;
   db?: TownDatabase;
   onMapSaved?: (map: TownMap) => void;
@@ -180,6 +183,98 @@ export function createApp(options: AppOptions) {
     } catch (err) {
       res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '更新失败' });
     }
+  });
+
+  // === Town Phone (Groups, DMs, Messages) & Public Street Feed API ===
+
+  const requireAuthAccountId = (req: Request, res: Response): string | null => {
+    const token = extractBearerToken(req);
+    const accId = token ? db.verifyToken(token) : null;
+    if (!accId) {
+      res.status(401).json({ ok: false, error: '未登录或登录已过期' });
+      return null;
+    }
+    return accId;
+  };
+
+  app.get('/api/phone/threads', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    res.json({
+      ok: true,
+      threads: db.listPhoneThreadsForAccount(accId),
+      streetFeed: db.getRecentStreetFeed(20),
+    });
+  });
+
+  app.get('/api/phone/threads/:id/messages', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    const thread = db.getPhoneThreadForAccount(accId, String(req.params.id ?? ''));
+    if (!thread) {
+      res.status(404).json({ ok: false, error: '会话不存在或无权访问' });
+      return;
+    }
+    res.json({
+      ok: true,
+      thread,
+      messages: db.getPhoneMessages(thread.id, 100),
+    });
+  });
+
+  app.post('/api/phone/dm', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    try {
+      const residentId = String((req.body as { residentId?: unknown })?.residentId ?? '');
+      const thread = db.ensureDmThread(accId, residentId);
+      res.json({ ok: true, thread, messages: db.getPhoneMessages(thread.id, 100) });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '创建私聊失败' });
+    }
+  });
+
+  app.post('/api/phone/groups', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    try {
+      const body = (req.body ?? {}) as { title?: unknown; memberIds?: unknown };
+      const memberIds = Array.isArray(body.memberIds)
+        ? body.memberIds.filter((v): v is string => typeof v === 'string')
+        : [];
+      const thread = db.createCustomGroup(accId, String(body.title ?? ''), memberIds);
+      res.status(201).json({ ok: true, thread, messages: db.getPhoneMessages(thread.id, 50) });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '建群失败' });
+    }
+  });
+
+  app.patch('/api/phone/groups/:id', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    try {
+      const body = (req.body ?? {}) as { title?: unknown; memberIds?: unknown };
+      const patch: { title?: string; memberIds?: string[] } = {};
+      if (typeof body.title === 'string') patch.title = body.title;
+      if (Array.isArray(body.memberIds)) {
+        patch.memberIds = body.memberIds.filter((v): v is string => typeof v === 'string');
+      }
+      const thread = db.updateCustomGroup(accId, String(req.params.id ?? ''), patch);
+      res.json({ ok: true, thread });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '更新群聊失败' });
+    }
+  });
+
+  app.delete('/api/phone/groups/:id', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    const deleted = db.deleteCustomGroup(accId, String(req.params.id ?? ''));
+    if (!deleted) {
+      res.status(404).json({ ok: false, error: '群聊不存在或不可解散' });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   // === Map & Asset Manifests ===
@@ -519,6 +614,8 @@ export async function createTownServer(options: AppOptions): Promise<{
     dataDir: options.dataDir,
     llmConfig: initialLlmConfig,
     webSearch: options.webSearch,
+    urlReader: options.urlReader,
+    phoneTypingDelayMs: options.phoneTypingDelayMs,
     disableResidentTimers: options.disableResidentTimers,
   });
   realtimeRef = realtime;

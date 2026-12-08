@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { ResidentActionPose, ResidentAppearance } from '@aitown/shared';
+import type { ResidentActionPose, ResidentAppearance, ResidentMoodCue } from '@aitown/shared';
 
 const AVATAR_MODEL_URL = '/assets/models/avatar_man.glb';
 const TARGET_HEIGHT_M = 1.74;
@@ -101,6 +101,7 @@ export class Avatar3D {
   private jacketMat: THREE.MeshStandardMaterial;
   private isResident: boolean;
   private actionPose: ResidentActionPose = null;
+  private moodCue: ResidentMoodCue = null;
 
   private nameplateSprite: THREE.Sprite | null = null;
   private bubbleSprite: THREE.Sprite | null = null;
@@ -240,6 +241,10 @@ export class Avatar3D {
     if (this.phoneGroup) {
       this.phoneGroup.visible = pose === 'phone';
     }
+  }
+
+  setMoodCue(cue: ResidentMoodCue): void {
+    this.moodCue = cue;
   }
 
   isSeated(): boolean {
@@ -489,40 +494,54 @@ export class Avatar3D {
     }
 
     if (moving) {
-      const freq = sprinting ? 11.2 : 7.6;
-      const stride = sprinting ? 0.68 : 0.46;
-      const armSwing = sprinting ? 0.72 : 0.42;
+      const limping = this.moodCue === 'injured';
+      const angry = this.moodCue === 'angry';
+      const freq = limping ? 5.2 : sprinting ? 11.2 : angry ? 8.8 : 7.6;
+      const stride = limping ? 0.3 : sprinting ? 0.68 : 0.46;
+      const armSwing = limping ? 0.25 : sprinting ? 0.72 : angry ? 0.58 : 0.42;
       this.walkPhase += dt * freq;
 
       const s = Math.sin(this.walkPhase);
       this.leftLegPivot.rotation.x = s * stride;
-      this.rightLegPivot.rotation.x = -s * stride;
+      this.rightLegPivot.rotation.x = -s * stride * (limping ? 0.55 : 1);
       this.leftKneePivot.rotation.x = Math.max(0, -Math.cos(this.walkPhase)) * (sprinting ? 0.75 : 0.45);
-      this.rightKneePivot.rotation.x = Math.max(0, Math.cos(this.walkPhase)) * (sprinting ? 0.75 : 0.45);
+      this.rightKneePivot.rotation.x = Math.max(0, Math.cos(this.walkPhase)) * (limping ? 0.22 : sprinting ? 0.75 : 0.45);
       this.leftArmPivot.rotation.x = -s * armSwing;
       this.rightArmPivot.rotation.x = s * armSwing;
-      this.headPivot.rotation.x *= 1 - lerp;
-      this.bodyPivot.position.y = 0.88 + Math.abs(Math.cos(this.walkPhase)) * (sprinting ? 0.055 : 0.032);
-      this.bodyPivot.rotation.x = sprinting ? 0.14 : 0.05;
+      const headBias = this.moodCue === 'upset' || this.moodCue === 'exhausted' ? 0.2 : 0;
+      this.headPivot.rotation.x += (headBias - this.headPivot.rotation.x) * lerp;
+      this.bodyPivot.position.y =
+        0.88 +
+        (limping ? Math.max(0, s) * 0.045 : Math.abs(Math.cos(this.walkPhase)) * (sprinting ? 0.055 : 0.032));
+      this.bodyPivot.rotation.x = sprinting ? 0.14 : angry ? 0.1 : 0.05;
+      this.bodyPivot.rotation.z = limping ? s * 0.08 : 0;
     } else {
       this.leftLegPivot.rotation.x *= 1 - lerp;
       this.rightLegPivot.rotation.x *= 1 - lerp;
       this.leftKneePivot.rotation.x *= 1 - lerp;
       this.rightKneePivot.rotation.x *= 1 - lerp;
+      this.bodyPivot.rotation.z *= 1 - lerp;
       const targetLeftArm = this.actionPose === 'phone' ? -0.78 : 0;
       const targetRightArm =
         this.actionPose === 'phone' ? -1.05 : this.actionPose === 'think' ? -1.65 : 0;
+      const moodHeadPitch =
+        this.moodCue === 'upset' || this.moodCue === 'exhausted'
+          ? 0.24
+          : this.moodCue === 'angry'
+            ? -0.06
+            : 0;
       const targetHeadPitch =
         this.actionPose === 'phone'
           ? 0.36
           : this.actionPose === 'think'
             ? -0.08 + Math.sin(this.idlePhase * 3.5) * 0.05
-            : 0;
+            : moodHeadPitch;
       this.leftArmPivot.rotation.x += (targetLeftArm - this.leftArmPivot.rotation.x) * lerp;
       this.rightArmPivot.rotation.x += (targetRightArm - this.rightArmPivot.rotation.x) * lerp;
       this.headPivot.rotation.x += (targetHeadPitch - this.headPivot.rotation.x) * lerp;
       this.bodyPivot.rotation.x *= 1 - lerp;
-      this.bodyPivot.position.y += (0.88 + Math.sin(this.idlePhase * 2.2) * 0.008 - this.bodyPivot.position.y) * lerp;
+      const idleAmp = this.moodCue === 'happy' ? 0.016 : 0.008;
+      this.bodyPivot.position.y += (0.88 + Math.sin(this.idlePhase * 2.2) * idleAmp - this.bodyPivot.position.y) * lerp;
     }
   }
 
