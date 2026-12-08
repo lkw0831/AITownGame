@@ -6,6 +6,24 @@ import {
 } from '@aitown/shared';
 
 export const AUTH_TOKEN_KEY = 'aitown_auth_token';
+export const EDITOR_TOKEN_KEY = 'aitown_editor_token';
+
+export function getEditorToken(): string {
+  return localStorage.getItem(EDITOR_TOKEN_KEY) ?? '';
+}
+
+export function setEditorToken(token: string): void {
+  const clean = token.trim();
+  if (clean) localStorage.setItem(EDITOR_TOKEN_KEY, clean);
+  else localStorage.removeItem(EDITOR_TOKEN_KEY);
+}
+
+function editorHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const token = getEditorToken();
+  if (token) headers['x-editor-token'] = token;
+  return headers;
+}
 
 export async function fetchTownMap(): Promise<TownMap> {
   const res = await fetch('/api/map');
@@ -16,7 +34,7 @@ export async function fetchTownMap(): Promise<TownMap> {
 export async function saveTownMap(map: TownMap): Promise<TownMap> {
   const res = await fetch('/api/map', {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers: editorHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify(map),
   });
   const body = (await res.json()) as { ok: boolean; map?: TownMap; error?: string };
@@ -29,7 +47,11 @@ export async function saveTownMap(map: TownMap): Promise<TownMap> {
 export async function uploadTextureFile(file: File): Promise<string> {
   const form = new FormData();
   form.append('file', file);
-  const res = await fetch('/api/uploads', { method: 'POST', body: form });
+  const res = await fetch('/api/uploads', {
+    method: 'POST',
+    headers: editorHeaders(),
+    body: form,
+  });
   const body = (await res.json()) as { ok: boolean; url?: string; error?: string };
   if (!res.ok || !body.ok || !body.url) {
     throw new Error(body.error ?? `上传失败 (${res.status})`);
@@ -125,8 +147,11 @@ export interface LlmConfigView {
 }
 
 export async function fetchLlmConfig(): Promise<LlmConfigView> {
-  const res = await fetch('/api/llm-config');
-  if (!res.ok) throw new Error(`读取模型配置失败 (${res.status})`);
+  const res = await fetch('/api/llm-config', { headers: editorHeaders() });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `读取模型配置失败 (${res.status})`);
+  }
   return (await res.json()) as LlmConfigView;
 }
 
@@ -138,7 +163,7 @@ export async function saveLlmConfig(payload: {
 }): Promise<LlmConfigView> {
   const res = await fetch('/api/llm-config', {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers: editorHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify(payload),
   });
   const body = (await res.json()) as LlmConfigView & { ok?: boolean; error?: string };
@@ -152,17 +177,23 @@ export async function testLlmConfig(payload: {
   baseUrl?: string;
   model?: string;
   apiKey?: string;
-}): Promise<{ ok: boolean; latencyMs: number; preview?: string; error?: string }> {
+}): Promise<{ ok: boolean; latencyMs?: number; preview?: string; error?: string }> {
   const res = await fetch('/api/llm-config/test', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: editorHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify(payload),
   });
-  return (await res.json()) as {
-    ok: boolean;
-    latencyMs: number;
+  const body = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    latencyMs?: number;
     preview?: string;
     error?: string;
+  };
+  return {
+    ok: Boolean(res.ok && body.ok),
+    latencyMs: typeof body.latencyMs === 'number' ? body.latencyMs : undefined,
+    preview: body.preview,
+    error: body.error ?? (res.ok ? undefined : `请求失败 (${res.status})`),
   };
 }
 
@@ -178,8 +209,11 @@ export interface TtsConfigView {
 }
 
 export async function fetchTtsConfig(): Promise<TtsConfigView> {
-  const res = await fetch('/api/tts-config');
-  if (!res.ok) throw new Error(`读取语音配置失败 (${res.status})`);
+  const res = await fetch('/api/tts-config', { headers: editorHeaders() });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `读取语音配置失败 (${res.status})`);
+  }
   return (await res.json()) as TtsConfigView;
 }
 
@@ -194,7 +228,7 @@ export async function saveTtsConfig(payload: {
 }): Promise<TtsConfigView> {
   const res = await fetch('/api/tts-config', {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
+    headers: editorHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify(payload),
   });
   const body = (await res.json()) as TtsConfigView & { ok?: boolean; error?: string };
@@ -214,7 +248,7 @@ export async function previewTtsAudio(payload: {
 }): Promise<Blob> {
   const res = await fetch('/api/tts-config/preview', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: editorHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {

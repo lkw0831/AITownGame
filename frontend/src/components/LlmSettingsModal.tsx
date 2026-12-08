@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   PlugZap,
   Save,
@@ -14,9 +15,11 @@ import {
 import {
   fetchLlmConfig,
   fetchTtsConfig,
+  getEditorToken,
   previewTtsAudio,
   saveLlmConfig,
   saveTtsConfig,
+  setEditorToken,
   testLlmConfig,
   type LlmConfigView,
   type TtsConfigView,
@@ -37,6 +40,13 @@ type SettingsTab = 'llm' | 'tts';
 export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('llm');
 
+  const isRemoteHost =
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1';
+  const [adminToken, setAdminToken] = useState(() => getEditorToken());
+  const [showAdminToken, setShowAdminToken] = useState(false);
+
   // --- LLM tab state ---
   const [llmLoading, setLlmLoading] = useState(true);
   const [baseUrl, setBaseUrl] = useState('');
@@ -50,7 +60,7 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
   const [llmError, setLlmError] = useState<string | null>(null);
   const [llmTestResult, setLlmTestResult] = useState<{
     ok: boolean;
-    latencyMs: number;
+    latencyMs?: number;
     preview?: string;
     error?: string;
   } | null>(null);
@@ -73,11 +83,14 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
   const [ttsOkHint, setTtsOkHint] = useState<string | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
-  useEffect(() => {
-    let active = true;
+  const loadConfigs = useCallback(() => {
+    setLlmLoading(true);
+    setTtsLoading(true);
+    setLlmError(null);
+    setTtsError(null);
+
     fetchLlmConfig()
       .then((cfg) => {
-        if (!active) return;
         setBaseUrl(cfg.baseUrl);
         setModel(cfg.model);
         setHasApiKey(cfg.hasApiKey);
@@ -85,14 +98,12 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
         setLlmLoading(false);
       })
       .catch((err) => {
-        if (!active) return;
-        setLlmError(err instanceof Error ? err.message : '读取配置失败（仅限本机或授权编辑者访问）');
+        setLlmError(err instanceof Error ? err.message : '读取配置失败（请先填写管理员口令）');
         setLlmLoading(false);
       });
 
     fetchTtsConfig()
       .then((cfg) => {
-        if (!active) return;
         setTtsEnabled(cfg.enabled || !cfg.hasApiKey);
         setTtsBaseUrl(cfg.baseUrl || 'https://api.siliconflow.cn/v1');
         setTtsModel(cfg.model || 'FunAudioLLM/CosyVoice2-0.5B');
@@ -103,16 +114,22 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
         setTtsLoading(false);
       })
       .catch((err) => {
-        if (!active) return;
-        setTtsError(err instanceof Error ? err.message : '读取语音配置失败');
+        setTtsError(err instanceof Error ? err.message : '读取语音配置失败（请先填写管理员口令）');
         setTtsLoading(false);
       });
+  }, []);
 
+  useEffect(() => {
+    loadConfigs();
     return () => {
-      active = false;
       previewAudioRef.current?.pause();
     };
-  }, []);
+  }, [loadConfigs]);
+
+  const handleAdminTokenChange = (next: string) => {
+    setAdminToken(next);
+    setEditorToken(next);
+  };
 
   const handleTestLlm = async () => {
     setLlmTesting(true);
@@ -271,6 +288,40 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
           </button>
         </div>
 
+        {isRemoteHost && (
+          <div className="p-2.5 rounded-xl bg-slate-800/70 border border-slate-700/80 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-300 font-medium flex items-center gap-1">
+                <KeyRound className="w-3.5 h-3.5 text-amber-300" />
+                <span>管理员口令（服务器 .env 中的 EDITOR_TOKEN）</span>
+              </span>
+              <button
+                type="button"
+                onClick={loadConfigs}
+                className="text-[10px] text-sky-300 hover:underline shrink-0"
+              >
+                重新读取配置
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                type={showAdminToken ? 'text' : 'password'}
+                value={adminToken}
+                onChange={(e) => handleAdminTokenChange(e.target.value)}
+                placeholder="粘贴 EDITOR_TOKEN（仅保存在本浏览器）"
+                className="w-full pl-2.5 pr-8 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-amber-400 outline-none font-mono text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowAdminToken((v) => !v)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200"
+              >
+                {showAdminToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Tabs */}
         <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-800/90 border border-slate-700/70">
           <button
@@ -392,8 +443,8 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
                 <div className="space-y-0.5 min-w-0">
                   <div className="font-semibold">
                     {llmTestResult.ok
-                      ? `连通成功（${llmTestResult.latencyMs}ms）`
-                      : `连通失败（${llmTestResult.latencyMs}ms）`}
+                      ? `连通成功${typeof llmTestResult.latencyMs === 'number' ? `（${llmTestResult.latencyMs}ms）` : ''}`
+                      : `连通失败${typeof llmTestResult.latencyMs === 'number' && llmTestResult.latencyMs > 0 ? `（${llmTestResult.latencyMs}ms）` : ''}`}
                   </div>
                   <div className="opacity-90 break-all">
                     {llmTestResult.ok ? `模型回复：“${llmTestResult.preview}”` : llmTestResult.error}
