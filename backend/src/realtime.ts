@@ -2,11 +2,11 @@ import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import {
   CHAT_NEARBY_RADIUS_PX,
+  CHAT_WHISPER_RADIUS_PX,
   INTERACT_RADIUS_PX,
   MAX_MOVE_SPEED_PX_S,
   deriveInteractionSlots,
   resolveCircleMovement,
-  type ChatChannel,
   type InteractionSlot,
   type OutfitColorId,
   type PlayerSnapshot,
@@ -98,19 +98,28 @@ export class TownRealtime {
             id: -Date.now() - Math.floor(Math.random() * 1000),
             accountId: payload.residentId,
             displayName: payload.displayName,
-            channel: 'nearby' as const,
+            channel: payload.channel,
+            targetId: payload.channel === 'whisper' ? (payload.targetAccountId ?? null) : null,
+            targetName: payload.channel === 'whisper' ? (payload.targetName ?? null) : null,
             floor: payload.floor,
             x: Math.round(payload.x),
             y: Math.round(payload.y),
             content: payload.content,
             createdAt: Date.now(),
           };
+          if (payload.channel === 'whisper') {
+            if (!payload.targetAccountId) return;
+            const target = this.players.get(payload.targetAccountId);
+            if (target) {
+              this.io.to(target.socketId).emit('chat:message', msg);
+            }
+            return;
+          }
           for (const p of this.players.values()) {
-            const isTarget = payload.targetAccountId && p.accountId === payload.targetAccountId;
             const inRange =
               p.floor === payload.floor &&
               Math.hypot(p.x - payload.x, p.y - payload.y) <= CHAT_NEARBY_RADIUS_PX;
-            if (isTarget || inRange) {
+            if (inRange) {
               this.io.to(p.socketId).emit('chat:message', msg);
             }
           }
@@ -255,7 +264,6 @@ export class TownRealtime {
       familiarity: this.residents.getFamiliarityMap(accountId),
       clock: this.residents.getClockState(),
       occupiedSlots: Object.fromEntries(this.slotOccupants),
-      recentChat: this.db.getRecentAllChat(30),
     });
 
     socket.broadcast.emit('player:joined', {
@@ -422,24 +430,37 @@ export class TownRealtime {
           ack?.({ ok: false, error: '说点什么再发吧（1~200字）' });
           return;
         }
-        // Echo player's own spoken line to nearby listeners & own chat log
+        const snap = this.residents.getSnapshots().find((r) => r.residentId === residentId);
+        if (!snap) {
+          ack?.({ ok: false, error: '没找到这位街坊' });
+          return;
+        }
+        if (snap.floor !== cur.floor) {
+          ack?.({ ok: false, error: `${snap.nickname}在 ${snap.floor}F，先上楼再聊吧` });
+          return;
+        }
+        if (Math.hypot(snap.x - cur.x, snap.y - cur.y) > CHAT_WHISPER_RADIUS_PX) {
+          ack?.({ ok: false, error: `离${snap.nickname}有点远，再走近点吧` });
+          return;
+        }
+        if (snap.thinking) {
+          ack?.({ ok: false, error: `${snap.nickname}正在想怎么回你呢` });
+          return;
+        }
+
+        // Whisper to resident: only the speaking player hears their own line and the resident's reply
         const msg = this.db.insertChatMessage({
           accountId: cur.accountId,
           displayName: cur.displayName,
-          channel: 'nearby',
+          channel: 'whisper',
+          targetId: snap.residentId,
+          targetName: snap.nickname,
           floor: cur.floor,
           x: cur.x,
           y: cur.y,
           content,
         });
-        for (const p of this.players.values()) {
-          if (
-            p.accountId === cur.accountId ||
-            (p.floor === cur.floor && Math.hypot(p.x - cur.x, p.y - cur.y) <= CHAT_NEARBY_RADIUS_PX)
-          ) {
-            this.io.to(p.socketId).emit('chat:message', msg);
-          }
-        }
+        socket.emit('chat:message', msg);
 
         const res = await this.residents.handleHumanTalk({
           accountId: cur.accountId,
@@ -449,6 +470,7 @@ export class TownRealtime {
           speakerX: cur.x,
           speakerY: cur.y,
           speakerFloor: cur.floor,
+          channel: 'whisper',
         });
         if (res.ok && res.familiarity) {
           socket.emit('resident:familiarity', {
@@ -463,50 +485,76 @@ export class TownRealtime {
     socket.on(
       'chat:send',
       (
-        payload: { channel?: unknown; content?: unknown },
+        payload: { channel?: unknown; targetId?: unknown; content?: unknown },
         ack?: (res: { ok: boolean; error?: string }) => void,
       ) => {
         const cur = this.players.get(accountId);
         if (!cur || cur.socketId !== socket.id) return;
-        const channel: ChatChannel = payload?.channel === 'all' ? 'all' : 'nearby';
         const content = typeof payload?.content === 'string' ? payload.content.trim() : '';
         if (content.length === 0 || content.length > 200) {
           ack?.({ ok: false, error: '消息长度需为 1~200 字' });
           return;
         }
         this.residents.markHumanActivity();
+
+        if (payload?.channel === 'whisper') {
+          const targetId = typeof payload?.targetId === 'string' ? payload.targetId : '';
+          const target = targetId && targetId !== cur.accountId ? this.players.get(targetId) : undefined;
+          if (!target) {
+            ack?.({ ok: false, error: '对方已离开或不在线' });
+            return;
+          }
+          if (
+            target.floor !== cur.floor ||
+            Math.hypot(target.x - cur.x, target.y - cur.y) > CHAT_WHISPER_RADIUS_PX
+          ) {
+            ack?.({ ok: false, error: `离${target.displayName}太远了，走近点再小声说` });
+            return;
+          }
+          const msg = this.db.insertChatMessage({
+            accountId: cur.accountId,
+            displayName: cur.displayName,
+            channel: 'whisper',
+            targetId: target.accountId,
+            targetName: target.displayName,
+            floor: cur.floor,
+            x: cur.x,
+            y: cur.y,
+            content,
+          });
+          this.io.to(cur.socketId).emit('chat:message', msg);
+          this.io.to(target.socketId).emit('chat:message', msg);
+          ack?.({ ok: true });
+          return;
+        }
+
         const msg = this.db.insertChatMessage({
           accountId: cur.accountId,
           displayName: cur.displayName,
-          channel,
+          channel: 'nearby',
           floor: cur.floor,
           x: cur.x,
           y: cur.y,
           content,
         });
-
-        if (channel === 'all') {
-          this.io.emit('chat:message', msg);
-        } else {
-          for (const p of this.players.values()) {
-            const isSelf = p.accountId === cur.accountId;
-            const inRange =
-              p.floor === cur.floor &&
-              Math.hypot(p.x - cur.x, p.y - cur.y) <= CHAT_NEARBY_RADIUS_PX;
-            if (isSelf || inRange) {
-              this.io.to(p.socketId).emit('chat:message', msg);
-            }
+        for (const p of this.players.values()) {
+          const isSelf = p.accountId === cur.accountId;
+          const inRange =
+            p.floor === cur.floor &&
+            Math.hypot(p.x - cur.x, p.y - cur.y) <= CHAT_NEARBY_RADIUS_PX;
+          if (isSelf || inRange) {
+            this.io.to(p.socketId).emit('chat:message', msg);
           }
-          // Nearby idle residents within ~8m may naturally chime in
-          void this.residents.handleHumanNearbyChat({
-            accountId: cur.accountId,
-            displayName: cur.displayName,
-            content,
-            x: cur.x,
-            y: cur.y,
-            floor: cur.floor,
-          });
         }
+        // Nearby loud speech (~13m) lets at most 1 closest idle resident naturally chime in
+        void this.residents.handleHumanNearbyChat({
+          accountId: cur.accountId,
+          displayName: cur.displayName,
+          content,
+          x: cur.x,
+          y: cur.y,
+          floor: cur.floor,
+        });
         ack?.({ ok: true });
       },
     );

@@ -45,6 +45,21 @@ export interface ScheduleBlock {
   activityLabel: string;
 }
 
+export type TtsVoicePreset =
+  | 'alex'
+  | 'benjamin'
+  | 'charles'
+  | 'david'
+  | 'anna'
+  | 'bella'
+  | 'claire'
+  | 'diana';
+
+export interface ResidentVoiceProfile {
+  preset: TtsVoicePreset;
+  speed: number;
+}
+
 export interface ResidentProfile {
   id: string;
   name: string;
@@ -58,6 +73,7 @@ export interface ResidentProfile {
   speechStyle: string;
   fallbackLines: string[];
   appearance: ResidentAppearance;
+  voice: ResidentVoiceProfile;
   schedule: ScheduleBlock[];
 }
 
@@ -197,6 +213,7 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
 export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   {
     id: 'res_zhang_niangniang',
+    voice: { preset: 'claire', speed: 0.95 },
     name: '张淑芬',
     nickname: '张嬢嬢',
     age: 58,
@@ -228,6 +245,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_wang_laoban',
+    voice: { preset: 'charles', speed: 1.0 },
     name: '王建国',
     nickname: '王老板',
     age: 54,
@@ -258,6 +276,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_li_daifu',
+    voice: { preset: 'benjamin', speed: 0.96 },
     name: '李明远',
     nickname: '李大夫',
     age: 64,
@@ -288,6 +307,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_zhou_pianjing',
+    voice: { preset: 'david', speed: 1.0 },
     name: '周明',
     nickname: '周片警',
     age: 36,
@@ -319,6 +339,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_lin_xiaoyu',
+    voice: { preset: 'diana', speed: 1.05 },
     name: '林晓雨',
     nickname: '晓雨',
     age: 26,
@@ -349,6 +370,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_chen_hao',
+    voice: { preset: 'alex', speed: 1.06 },
     name: '陈浩',
     nickname: '程序员小陈',
     age: 29,
@@ -378,6 +400,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_zhao_jie',
+    voice: { preset: 'anna', speed: 1.04 },
     name: '赵敏',
     nickname: '赵姐',
     age: 41,
@@ -409,6 +432,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_liu_daye',
+    voice: { preset: 'benjamin', speed: 0.88 },
     name: '刘强',
     nickname: '刘大爷',
     age: 67,
@@ -440,6 +464,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_sun_ting',
+    voice: { preset: 'bella', speed: 0.98 },
     name: '孙婷',
     nickname: '小孙柜员',
     age: 24,
@@ -470,6 +495,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_wu_xiaobao',
+    voice: { preset: 'alex', speed: 1.12 },
     name: '吴小宝',
     nickname: '冰粉小宝',
     age: 21,

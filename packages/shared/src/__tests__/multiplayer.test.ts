@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHAT_APPROACH_MAX_METERS,
+  computeApproachPoint,
   createDefaultTownMap,
   deriveInteractionSlots,
   getOutfitHex,
   isValidOutfitColor,
+  isoToScreenExact,
+  screenToIso,
 } from '../index.js';
 
 describe('multiplayer shared helpers', () => {
@@ -33,5 +37,24 @@ describe('multiplayer shared helpers', () => {
     expect(isValidOutfitColor('neon_pink')).toBe(false);
     expect(getOutfitHex('brick')).toBe(0x8c3b32);
     expect(getOutfitHex('unknown')).toBe(0x4b5843);
+  });
+
+  it('computes a face-to-face approach point strictly within 1 meter without overlapping', () => {
+    const target = isoToScreenExact(10, 10);
+    const farFrom = isoToScreenExact(16, 10); // 6 meters away
+    const res = computeApproachPoint(farFrom, target);
+    expect(res.distMeters).toBeCloseTo(6, 1);
+
+    const stopIso = screenToIso(res.point.x, res.point.y);
+    const targetIso = screenToIso(target.x, target.y);
+    const finalDistM = Math.hypot(stopIso.u - targetIso.u, stopIso.w - targetIso.w);
+    expect(finalDistM).toBeLessThanOrEqual(CHAT_APPROACH_MAX_METERS);
+    expect(finalDistM).toBeGreaterThan(0.6);
+
+    // Already within 1 meter -> keep current spot
+    const nearFrom = isoToScreenExact(10.7, 10);
+    const nearRes = computeApproachPoint(nearFrom, target);
+    expect(nearRes.distMeters).toBeLessThanOrEqual(CHAT_APPROACH_MAX_METERS);
+    expect(nearRes.point).toEqual({ x: nearFrom.x, y: nearFrom.y });
   });
 });

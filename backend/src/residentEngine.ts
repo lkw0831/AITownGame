@@ -1,5 +1,7 @@
 import path from 'node:path';
 import {
+  CHAT_NEARBY_RADIUS_PX,
+  CHAT_WHISPER_RADIUS_PX,
   DEFAULT_RESIDENTS,
   IDLE_DORMANCY_MS,
   MultiFloorNavigator,
@@ -9,6 +11,7 @@ import {
   isNightMinute,
   resolveResidentLandmark,
   screenToIso,
+  type ChatChannel,
   type FamiliarityLabel,
   type InteractionSlot,
   type Point,
@@ -53,11 +56,13 @@ export interface ResidentEngineHooks {
   onResidentSpeak: (payload: {
     residentId: string;
     displayName: string;
+    channel: ChatChannel;
     floor: number;
     x: number;
     y: number;
     content: string;
     targetAccountId?: string;
+    targetName?: string;
   }) => void;
 }
 
@@ -493,13 +498,11 @@ export class ResidentEngine {
     }
     if (decision.mutter && now - r.lastSpokeAt >= 45_000) {
       r.lastSpokeAt = now;
-      this.hooks.onResidentSpeak({
-        residentId: r.profile.id,
-        displayName: r.profile.nickname,
-        floor: r.floor,
-        x: r.x,
-        y: r.y,
-        content: decision.mutter,
+      // Record autonomous resident thoughts/events in private memory only; never push unsolicited to players
+      r.memory.addMemory({
+        kind: 'event',
+        summary: `在${r.areaName}${r.activityLabel}时念叨：“${decision.mutter}”`,
+        importance: 4,
       });
     }
   }
@@ -534,6 +537,15 @@ export class ResidentEngine {
     if (!b.seatSlotId) b.yawRad = Math.atan2(isoA.u - isoB.u, isoA.w - isoB.w);
   }
 
+  /** Trigger a background NPC-to-NPC conversation (recorded to both residents' memories, never pushed to players). */
+  async runNpcEncounterBetween(idA: string, idB: string): Promise<boolean> {
+    const a = this.residents.get(idA);
+    const b = this.residents.get(idB);
+    if (!a || !b || a === b) return false;
+    await this.runNpcConversation(a, b);
+    return true;
+  }
+
   private async runNpcConversation(a: ResidentRuntime, b: ResidentRuntime): Promise<void> {
     this.faceEachOther(a, b);
     const now = Date.now();
@@ -565,15 +577,6 @@ export class ResidentEngine {
     a.thinking = false;
     a.lastSpokeAt = Date.now();
     history.push({ speaker: a.profile.nickname, text: openDecision.speech });
-    this.recordOutcome(a, b.profile.id, b.profile.nickname, openDecision);
-    this.hooks.onResidentSpeak({
-      residentId: a.profile.id,
-      displayName: a.profile.nickname,
-      floor: a.floor,
-      x: a.x,
-      y: a.y,
-      content: openDecision.speech,
-    });
     this.hooks.onResidentsDirty();
 
     // Turn 2: B replies to A
@@ -595,14 +598,21 @@ export class ResidentEngine {
     });
     b.thinking = false;
     b.lastSpokeAt = Date.now();
-    this.recordOutcome(b, a.profile.id, a.profile.nickname, replyDecision);
-    this.hooks.onResidentSpeak({
-      residentId: b.profile.id,
-      displayName: b.profile.nickname,
-      floor: b.floor,
-      x: b.x,
-      y: b.y,
-      content: replyDecision.speech,
+
+    // Persist full NPC-to-NPC exchange in backend memories so players only learn about it if they ask
+    const aSummary =
+      openDecision.memorySummary ??
+      `在${a.areaName}遇到${b.profile.nickname}聊了几句：我说“${openDecision.speech.slice(0, 50)}”，${b.profile.nickname}回“${replyDecision.speech.slice(0, 50)}”`;
+    const bSummary =
+      replyDecision.memorySummary ??
+      `在${b.areaName}遇到${a.profile.nickname}聊了几句：${a.profile.nickname}说“${openDecision.speech.slice(0, 50)}”，我回“${replyDecision.speech.slice(0, 50)}”`;
+    this.recordOutcome(a, b.profile.id, b.profile.nickname, {
+      ...openDecision,
+      memorySummary: aSummary,
+    });
+    this.recordOutcome(b, a.profile.id, a.profile.nickname, {
+      ...replyDecision,
+      memorySummary: bSummary,
     });
 
     a.talkingUntil = Date.now() + 8_000;
@@ -654,6 +664,7 @@ export class ResidentEngine {
     speakerX: number;
     speakerY: number;
     speakerFloor: number;
+    channel?: ChatChannel;
   }): Promise<{
     ok: boolean;
     error?: string;
@@ -661,12 +672,14 @@ export class ResidentEngine {
     familiarity?: FamiliarityLabel;
   }> {
     this.markHumanActivity();
+    const channel: ChatChannel = params.channel ?? 'whisper';
+    const maxRange = channel === 'nearby' ? CHAT_NEARBY_RADIUS_PX : CHAT_WHISPER_RADIUS_PX;
     const r = this.residents.get(params.residentId);
     if (!r) return { ok: false, error: '没找到这位街坊' };
     if (r.floor !== params.speakerFloor) {
       return { ok: false, error: `${r.profile.nickname}在 ${r.floor}F，先上楼再聊吧` };
     }
-    if (Math.hypot(r.x - params.speakerX, r.y - params.speakerY) > 360) {
+    if (Math.hypot(r.x - params.speakerX, r.y - params.speakerY) > maxRange) {
       return { ok: false, error: `离${r.profile.nickname}有点远，再走近点吧` };
     }
     if (r.thinking) {
@@ -720,18 +733,20 @@ export class ResidentEngine {
     this.hooks.onResidentSpeak({
       residentId: r.profile.id,
       displayName: r.profile.nickname,
+      channel,
       floor: r.floor,
       x: r.x,
       y: r.y,
       content: decision.speech,
       targetAccountId: params.accountId,
+      targetName: params.displayName,
     });
     this.hooks.onResidentsDirty();
 
     return { ok: true, speech: decision.speech, familiarity };
   }
 
-  /** Nearby human chat (~8m / 320px) naturally triggers at most 1 closest idle resident to chime in. */
+  /** Nearby loud human chat (~13m) naturally triggers at most 1 closest idle resident to chime in. */
   async handleHumanNearbyChat(params: {
     accountId: string;
     displayName: string;
@@ -743,7 +758,7 @@ export class ResidentEngine {
     this.markHumanActivity();
     const now = Date.now();
     let best: ResidentRuntime | null = null;
-    let bestDist = 320;
+    let bestDist = CHAT_NEARBY_RADIUS_PX;
     for (const r of this.residents.values()) {
       if (r.floor !== params.floor || r.thinking) continue;
       if (now - r.lastSpokeAt < NEARBY_REPLY_COOLDOWN_MS) continue;
@@ -762,6 +777,7 @@ export class ResidentEngine {
       speakerX: params.x,
       speakerY: params.y,
       speakerFloor: params.floor,
+      channel: 'nearby',
     });
   }
 

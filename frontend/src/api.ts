@@ -165,3 +165,84 @@ export async function testLlmConfig(payload: {
     error?: string;
   };
 }
+
+export interface TtsConfigView {
+  enabled: boolean;
+  baseUrl: string;
+  model: string;
+  dialectPrompt: string;
+  defaultVoice: string;
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  ready: boolean;
+}
+
+export async function fetchTtsConfig(): Promise<TtsConfigView> {
+  const res = await fetch('/api/tts-config');
+  if (!res.ok) throw new Error(`读取语音配置失败 (${res.status})`);
+  return (await res.json()) as TtsConfigView;
+}
+
+export async function saveTtsConfig(payload: {
+  enabled: boolean;
+  baseUrl: string;
+  model: string;
+  dialectPrompt: string;
+  defaultVoice: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+}): Promise<TtsConfigView> {
+  const res = await fetch('/api/tts-config', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = (await res.json()) as TtsConfigView & { ok?: boolean; error?: string };
+  if (!res.ok || !body.ok) {
+    throw new Error(body.error ?? `保存语音配置失败 (${res.status})`);
+  }
+  return body;
+}
+
+export async function previewTtsAudio(payload: {
+  text?: string;
+  baseUrl?: string;
+  model?: string;
+  dialectPrompt?: string;
+  defaultVoice?: string;
+  apiKey?: string;
+}): Promise<Blob> {
+  const res = await fetch('/api/tts-config/preview', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `语音试听失败 (${res.status})`);
+  }
+  return await res.blob();
+}
+
+export async function fetchTtsStatus(): Promise<{ ready: boolean }> {
+  const res = await fetch('/api/tts/status');
+  if (!res.ok) return { ready: false };
+  return (await res.json()) as { ready: boolean };
+}
+
+export async function synthesizeResidentSpeech(
+  token: string,
+  residentId: string,
+  text: string,
+): Promise<Blob | null> {
+  const res = await fetch('/api/tts/speak', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ residentId, text }),
+  });
+  if (res.status === 204 || !res.ok) return null;
+  return await res.blob();
+}

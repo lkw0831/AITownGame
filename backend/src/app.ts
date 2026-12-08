@@ -6,12 +6,13 @@ import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { ZodError } from 'zod';
-import type { TownMap } from '@aitown/shared';
+import { DEFAULT_RESIDENTS, type TownMap } from '@aitown/shared';
 import { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
 import { loadOrSeedMap, saveMapAtomically } from './mapStore.js';
 import { TownRealtime } from './realtime.js';
 import { createWriteGuard, detectImageFormat } from './security.js';
+import { DEFAULT_TTS_CONFIG, ResidentTtsClient } from './ttsClient.js';
 
 export interface AppOptions {
   dataDir: string;
@@ -34,6 +35,7 @@ export interface AppOptions {
       model?: string;
     }) => Promise<{ ok: boolean; latencyMs: number; preview?: string; error?: string }>;
   } | null;
+  ttsClient?: ResidentTtsClient;
 }
 
 function maskApiKey(key: string): string {
@@ -57,6 +59,7 @@ export function createApp(options: AppOptions) {
   const uploadsDir = path.join(options.dataDir, 'uploads');
   const writeGuard = createWriteGuard(options.editorToken);
   const db = options.db ?? new TownDatabase(options.dataDir, { authSecret: options.authSecret });
+  const tts = options.ttsClient ?? new ResidentTtsClient(db.loadTtsConfig() ?? undefined);
 
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -272,6 +275,135 @@ export function createApp(options: AppOptions) {
       model: typeof body.model === 'string' ? body.model : undefined,
     });
     res.json(result);
+  });
+
+  // Localhost / EDITOR_TOKEN runtime Sichuan TTS config (hot-reloaded + persisted in SQLite town_meta)
+  app.get('/api/tts-config', writeGuard, (_req, res) => {
+    const cfg = tts.getConfig();
+    res.json({
+      enabled: cfg.enabled,
+      baseUrl: cfg.baseUrl,
+      model: cfg.model,
+      dialectPrompt: cfg.dialectPrompt,
+      defaultVoice: cfg.defaultVoice,
+      hasApiKey: Boolean(cfg.apiKey),
+      apiKeyMasked: maskApiKey(cfg.apiKey),
+      ready: tts.ready,
+    });
+  });
+
+  app.put('/api/tts-config', writeGuard, (req, res) => {
+    const body = (req.body ?? {}) as {
+      enabled?: unknown;
+      baseUrl?: unknown;
+      apiKey?: unknown;
+      model?: unknown;
+      dialectPrompt?: unknown;
+      defaultVoice?: unknown;
+      clearApiKey?: unknown;
+    };
+    const prev = tts.getConfig();
+    const incomingKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+    const nextCfg = {
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : prev.enabled,
+      baseUrl:
+        typeof body.baseUrl === 'string'
+          ? body.baseUrl.trim() || DEFAULT_TTS_CONFIG.baseUrl
+          : prev.baseUrl,
+      apiKey: body.clearApiKey === true ? '' : incomingKey || prev.apiKey,
+      model:
+        typeof body.model === 'string'
+          ? body.model.trim() || DEFAULT_TTS_CONFIG.model
+          : prev.model,
+      dialectPrompt:
+        typeof body.dialectPrompt === 'string' ? body.dialectPrompt : prev.dialectPrompt,
+      defaultVoice:
+        typeof body.defaultVoice === 'string' ? body.defaultVoice.trim() : prev.defaultVoice,
+    };
+    tts.updateConfig(nextCfg);
+    db.saveTtsConfig(nextCfg);
+    res.json({
+      ok: true,
+      enabled: nextCfg.enabled,
+      baseUrl: nextCfg.baseUrl,
+      model: nextCfg.model,
+      dialectPrompt: nextCfg.dialectPrompt,
+      defaultVoice: nextCfg.defaultVoice,
+      hasApiKey: Boolean(nextCfg.apiKey),
+      apiKeyMasked: maskApiKey(nextCfg.apiKey),
+      ready: tts.ready,
+    });
+  });
+
+  app.post('/api/tts-config/preview', writeGuard, async (req, res) => {
+    const body = (req.body ?? {}) as {
+      text?: unknown;
+      baseUrl?: unknown;
+      apiKey?: unknown;
+      model?: unknown;
+      dialectPrompt?: unknown;
+      defaultVoice?: unknown;
+    };
+    try {
+      const audio = await tts.synthesize({
+        text:
+          typeof body.text === 'string' && body.text.trim()
+            ? body.text.trim()
+            : '今天的鸡蛋，相因得很哦，来买撒！',
+        override: {
+          baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+          apiKey: typeof body.apiKey === 'string' ? body.apiKey : undefined,
+          model: typeof body.model === 'string' ? body.model : undefined,
+          dialectPrompt: typeof body.dialectPrompt === 'string' ? body.dialectPrompt : undefined,
+          defaultVoice: typeof body.defaultVoice === 'string' ? body.defaultVoice : undefined,
+        },
+      });
+      res.setHeader('content-type', 'audio/mpeg');
+      res.setHeader('cache-control', 'no-store');
+      res.send(audio);
+    } catch (err) {
+      res.status(400).json({
+        ok: false,
+        error: err instanceof Error ? err.message : '语音试听失败',
+      });
+    }
+  });
+
+  // Public status check so logged-in players know whether to request resident speech audio
+  app.get('/api/tts/status', (_req, res) => {
+    res.json({ ready: tts.ready });
+  });
+
+  // Authenticated player endpoint to synthesize a resident's spoken line (cached & voice-mapped)
+  app.post('/api/tts/speak', async (req, res) => {
+    const token = extractBearerToken(req);
+    const accountId = token ? db.verifyToken(token) : null;
+    if (!accountId) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    if (!tts.ready) {
+      res.status(204).end();
+      return;
+    }
+    const body = (req.body ?? {}) as { residentId?: unknown; text?: unknown };
+    const residentId = typeof body.residentId === 'string' ? body.residentId : '';
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!DEFAULT_RESIDENTS.some((r) => r.id === residentId) || !text) {
+      res.status(400).json({ ok: false, error: '无效的街坊或语音文本' });
+      return;
+    }
+    try {
+      const audio = await tts.synthesize({ residentId, text });
+      res.setHeader('content-type', 'audio/mpeg');
+      res.setHeader('cache-control', 'private, max-age=300');
+      res.send(audio);
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : '语音合成失败',
+      });
+    }
   });
 
   // Localhost / EDITOR_TOKEN diagnostic-only inspection of a resident's private SQLite memory DB

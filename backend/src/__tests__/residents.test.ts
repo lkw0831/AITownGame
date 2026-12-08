@@ -12,6 +12,7 @@ import {
   type TownClockState,
 } from '@aitown/shared';
 import { createTownServer } from '../app.js';
+import { ResidentLlmClient } from '../llmClient.js';
 import { ResidentMemoryStore, mentionsBeyondRetention } from '../residentMemory.js';
 
 function waitEvent<T>(socket: Socket, event: string, timeoutMs = 4000): Promise<T> {
@@ -171,18 +172,42 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     srv.realtime.residents.markHumanActivity(afterSixMin);
     expect(srv.realtime.residents.isDormant(afterSixMin)).toBe(false);
 
-    // Move next to Zhang Niangniang and ask about a forgotten event beyond 10 days
-    const zhang = init.residents.find((r) => r.residentId === 'res_zhang_niangniang')!;
-    sock.emit('player:move', {
-      x: zhang.x,
-      y: zhang.y + 18,
-      floor: zhang.floor,
-      yawRad: 0,
-      moving: false,
-      sprinting: false,
-      teleport: true,
+    // Register & connect a second bystander player standing right next to Zhang Niangniang
+    const reg2 = (await (
+      await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: 'bystander_li',
+          password: 'password123',
+          displayName: '旁听小李',
+          outfitColor: 'navy',
+        }),
+      })
+    ).json()) as { token: string };
+    const sock2 = ioc(baseUrl, { auth: { token: reg2.token }, transports: ['websocket'] });
+    cleanups.push(async () => {
+      sock2.disconnect();
     });
+    await waitEvent(sock2, 'world:init');
+
+    // Move both players next to Zhang Niangniang and have sock1 whisper to her
+    const zhang = init.residents.find((r) => r.residentId === 'res_zhang_niangniang')!;
+    for (const s of [sock, sock2]) {
+      s.emit('player:move', {
+        x: zhang.x,
+        y: zhang.y + 18,
+        floor: zhang.floor,
+        yawRad: 0,
+        moving: false,
+        sprinting: false,
+        teleport: true,
+      });
+    }
     await new Promise((r) => setTimeout(r, 40));
+
+    const bystanderMessages: unknown[] = [];
+    sock2.on('chat:message', (m) => bystanderMessages.push(m));
 
     const talkRes = await new Promise<{
       ok: boolean;
@@ -199,6 +224,32 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     expect(talkRes.ok).toBe(true);
     expect(talkRes.speech).toContain('搞忘了');
     expect(talkRes.privateNote).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 60));
+    // Whisper with a resident must NEVER be leaked to other nearby players
+    expect(bystanderMessages).toHaveLength(0);
+
+    // Autonomous NPC-to-NPC conversation must be persisted in both residents' backend memories
+    // while emitting ZERO chat:message events to players
+    const player1Messages: unknown[] = [];
+    sock.on('chat:message', (m) => player1Messages.push(m));
+    const partner = init.residents.find((r) => r.residentId !== zhang.residentId)!;
+    const beforeZhang = srv.realtime.residents.getResidentDebug(zhang.residentId)!.memoryCount;
+    const beforePartner = srv.realtime.residents.getResidentDebug(partner.residentId)!.memoryCount;
+
+    const ran = await srv.realtime.residents.runNpcEncounterBetween(
+      zhang.residentId,
+      partner.residentId,
+    );
+    expect(ran).toBe(true);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(player1Messages).toHaveLength(0);
+    expect(bystanderMessages).toHaveLength(0);
+    expect(srv.realtime.residents.getResidentDebug(zhang.residentId)!.memoryCount).toBeGreaterThan(
+      beforeZhang,
+    );
+    expect(srv.realtime.residents.getResidentDebug(partner.residentId)!.memoryCount).toBeGreaterThan(
+      beforePartner,
+    );
 
     // Localhost diagnostic endpoint can inspect Zhang Niangniang's isolated SQLite memory DB
     const debugRes = (await (
@@ -206,7 +257,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     ).json()) as { ok: boolean; resident: { retentionDays: number; memoryCount: number } };
     expect(debugRes.ok).toBe(true);
     expect(debugRes.resident.retentionDays).toBe(10);
-    expect(debugRes.resident.memoryCount).toBeGreaterThanOrEqual(1);
+    expect(debugRes.resident.memoryCount).toBeGreaterThanOrEqual(2);
   });
 
   it('supports runtime LLM config GET/PUT with API key masking, preserve-on-blank, SQLite persistence, and hot reload', async () => {
@@ -271,5 +322,90 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     };
     expect(fetched.apiKey).toBeUndefined();
     expect(fetched.apiKeyMasked).toBe('sk-tes••••abcd');
+  });
+
+  it('supports runtime Sichuan TTS config GET/PUT, masking, SQLite persistence, and CosyVoice2 voice synthesis payload', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'aitown-ttscfg-'));
+    const srv = await createTownServer({
+      dataDir: tmpDir,
+      authSecret: 'm3-tts-config-test-secret-0123456789',
+      llmConfig: { baseUrl: '', apiKey: '', model: '' },
+      disableResidentTimers: true,
+    });
+    await new Promise<void>((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
+    const port = (srv.httpServer.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    cleanups.push(async () => {
+      await srv.close();
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    });
+
+    // Default status: not ready until user provides SiliconFlow API key
+    const st0 = (await (await fetch(`${baseUrl}/api/tts/status`)).json()) as { ready: boolean };
+    expect(st0.ready).toBe(false);
+
+    // Save SiliconFlow CosyVoice2 config
+    const saved = (await (
+      await fetch(`${baseUrl}/api/tts-config`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          enabled: true,
+          baseUrl: 'https://api.siliconflow.cn/v1',
+          apiKey: 'sk-sf-9876543210wxyz',
+          model: 'FunAudioLLM/CosyVoice2-0.5B',
+          dialectPrompt: '用四川话说这句话<|endofprompt|>',
+          defaultVoice: '',
+        }),
+      })
+    ).json()) as { ok: boolean; ready: boolean; apiKeyMasked: string; apiKey?: unknown };
+    expect(saved.ok).toBe(true);
+    expect(saved.ready).toBe(true);
+    expect(saved.apiKeyMasked).toBe('sk-sf-••••wxyz');
+    expect(saved.apiKey).toBeUndefined();
+
+    // Public status now reports ready, and SQLite persisted it
+    const st1 = (await (await fetch(`${baseUrl}/api/tts/status`)).json()) as { ready: boolean };
+    expect(st1.ready).toBe(true);
+    expect(srv.db.loadTtsConfig()?.model).toBe('FunAudioLLM/CosyVoice2-0.5B');
+  });
+
+  it('sends disable-thinking parameters by default and falls back cleanly on strict 400 gateways', async () => {
+    const seenBodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      seenBodies.push(body);
+      if ('enable_thinking' in body) {
+        return new Response(JSON.stringify({ error: 'unknown field' }), { status: 400 });
+      }
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: '要得嘛！' } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof fetch;
+    cleanups.push(async () => {
+      globalThis.fetch = origFetch;
+    });
+
+    const client = new ResidentLlmClient({
+      baseUrl: 'https://strict.example.com/v1',
+      apiKey: 'sk-test',
+      model: 'strict-model',
+    });
+    const res1 = await client.testConnection();
+    expect(res1.ok).toBe(true);
+    expect(res1.preview).toBe('要得嘛！');
+    expect(seenBodies).toHaveLength(2);
+    expect(seenBodies[0].thinking).toEqual({ type: 'disabled' });
+    expect(seenBodies[0].enable_thinking).toBe(false);
+    expect(seenBodies[0].reasoning_effort).toBe('none');
+    expect('thinking' in seenBodies[1]).toBe(false);
+
+    // Subsequent call remembers strict gateway and sends clean payload directly
+    const res2 = await client.testConnection();
+    expect(res2.ok).toBe(true);
+    expect(seenBodies).toHaveLength(3);
+    expect('thinking' in seenBodies[2]).toBe(false);
   });
 });

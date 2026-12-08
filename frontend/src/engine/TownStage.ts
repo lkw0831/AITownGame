@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
+  CHAT_APPROACH_MAX_METERS,
+  CHAT_WHISPER_RADIUS_PX,
   INTERACT_RADIUS_PX,
   ISO_GRID,
   MultiFloorNavigator,
+  computeApproachPoint,
   deriveInteractionSlots,
   findBuildingFloorAtPoint,
   getBuildingBounds,
@@ -382,6 +385,12 @@ export class TownStage {
   private avatarFacing: AvatarState['facing'] = 'down';
   private seatedSlot: InteractionSlot | null = null;
   private pendingSitSlotId: string | null = null;
+  private approachTarget: {
+    x: number;
+    y: number;
+    floor: number;
+    track?: { kind: 'resident' | 'player'; id: string; autoSelectOnArrive?: boolean };
+  } | null = null;
   private nearAction: NearAction = null;
 
   private route: RouteStep[] = [];
@@ -1112,6 +1121,7 @@ export class TownStage {
       if (sx !== 0 || sy !== 0) {
         if (this.seatedSlot) this.standUpLocally(true);
         this.pendingSitSlotId = null;
+        this.approachTarget = null;
         this.route = [];
         this.currentWaypoints = [];
         this.pathGroup.clear();
@@ -1163,7 +1173,7 @@ export class TownStage {
 
     // 15Hz local state emission to Socket.io when changed
     if (this.callbacks.onLocalMove && now - this.lastNetSync >= 66) {
-      const key = `${Math.round(this.avatarX)},${Math.round(this.avatarY)},${this.avatarFloor},${moving ? 1 : 0},${sprinting ? 1 : 0}`;
+      const key = `${Math.round(this.avatarX)},${Math.round(this.avatarY)},${this.avatarFloor},${Math.round(this.avatar.getYawRad() * 10)},${moving ? 1 : 0},${sprinting ? 1 : 0}`;
       if (key !== this.lastNetKey) {
         this.lastNetKey = key;
         this.lastNetSync = now;
@@ -1186,7 +1196,60 @@ export class TownStage {
     this.renderer.render(this.scene, this.camera);
   };
 
+  private resolveApproachCoords(): { x: number; y: number; floor: number } | null {
+    if (!this.approachTarget) return null;
+    const tr = this.approachTarget.track;
+    if (tr?.kind === 'resident') {
+      const res = this.residentAvatars.get(tr.id);
+      if (res) return { x: res.curX, y: res.curY, floor: res.snapshot.floor };
+    } else if (tr?.kind === 'player') {
+      const pl = this.remoteAvatars.get(tr.id);
+      if (pl) return { x: pl.curX, y: pl.curY, floor: pl.floor };
+    }
+    return { x: this.approachTarget.x, y: this.approachTarget.y, floor: this.approachTarget.floor };
+  }
+
+  private faceWorldPoint(x: number, y: number): void {
+    const isoSelf = screenToIso(this.avatarX, this.avatarY);
+    const isoTarget = screenToIso(x, y);
+    const du = isoTarget.u - isoSelf.u;
+    const dw = isoTarget.w - isoSelf.w;
+    if (Math.hypot(du, dw) > 1e-4) {
+      this.avatar.setMoveDirection(du, dw);
+      this.updateFacing(x - this.avatarX, y - this.avatarY);
+    }
+  }
+
+  private finishApproachIfPresent(): void {
+    if (!this.approachTarget) return;
+    const target = this.approachTarget;
+    const live = this.resolveApproachCoords();
+    this.approachTarget = null;
+    if (live && live.floor === this.avatarFloor) {
+      this.faceWorldPoint(live.x, live.y);
+    }
+    if (target.track?.kind === 'resident' && target.track.autoSelectOnArrive) {
+      const res = this.residentAvatars.get(target.track.id);
+      if (res) this.callbacks.onResidentInteract?.(res.snapshot);
+    }
+  }
+
   private stepRoute(dt: number, sprinting: boolean): boolean {
+    if (this.approachTarget) {
+      const live = this.resolveApproachCoords();
+      if (live && live.floor === this.avatarFloor) {
+        const isoSelf = screenToIso(this.avatarX, this.avatarY);
+        const isoLive = screenToIso(live.x, live.y);
+        if (Math.hypot(isoLive.u - isoSelf.u, isoLive.w - isoSelf.w) <= 0.95) {
+          this.route = [];
+          this.currentWaypoints = [];
+          this.pathGroup.clear();
+          this.finishApproachIfPresent();
+          return false;
+        }
+      }
+    }
+
     if (this.currentWaypoints.length === 0) {
       const nextStep = this.route.shift();
       if (!nextStep) {
@@ -1196,6 +1259,7 @@ export class TownStage {
           this.pendingSitSlotId = null;
           this.requestSitOnSlot(slotId);
         }
+        this.finishApproachIfPresent();
         return false;
       }
       if (nextStep.type === 'portal') {
@@ -1301,14 +1365,24 @@ export class TownStage {
     }
     if (clickedResident) {
       const s = clickedResident.snapshot;
-      if (s.floor === this.avatarFloor && Math.hypot(s.x - this.avatarX, s.y - this.avatarY) <= 320) {
+      if (
+        s.floor === this.avatarFloor &&
+        Math.hypot(s.x - this.avatarX, s.y - this.avatarY) <= CHAT_WHISPER_RADIUS_PX
+      ) {
+        this.approachPerson(s.x, s.y, s.floor, { kind: 'resident', id: s.residentId });
         this.callbacks.onResidentInteract?.(s);
         return;
       }
-      this.walkToTarget(s.x, s.y, s.floor);
+      this.approachPerson(s.x, s.y, s.floor, {
+        kind: 'resident',
+        id: s.residentId,
+        autoSelectOnArrive: true,
+      });
       this.callbacks.onToast(`正走过去找 ${s.nickname}`);
       return;
     }
+
+    this.approachTarget = null;
 
     const floorHit = findBuildingFloorAtPoint(world.x, world.y, this.map, this.activeCutawayIds);
     const targetFloor = floorHit ? floorHit.floor : 1;
@@ -1743,16 +1817,18 @@ export class TownStage {
     this.camY = y - 36;
   }
 
-  walkToTarget(x: number, y: number, floor: number): void {
+  walkToTarget(x: number, y: number, floor: number, keepApproach = false): void {
     this.cameraFree = false;
     if (this.seatedSlot) this.standUpLocally(true);
     this.pendingSitSlotId = null;
+    if (!keepApproach) this.approachTarget = null;
     const steps = this.navigator.planRoute(
       { x: this.avatarX, y: this.avatarY, floor: this.avatarFloor },
       { x, y, floor },
     );
     if (!steps || steps.length === 0) {
-      this.callbacks.onToast('暂时无法规划过去的路径');
+      if (!keepApproach) this.callbacks.onToast('暂时无法规划过去的路径');
+      else this.finishApproachIfPresent();
       return;
     }
     this.route = [...steps];
@@ -1763,9 +1839,30 @@ export class TownStage {
     this.renderPathMarkers();
   }
 
+  /** Walk naturally to within 1 meter of a selected person and turn to face them. */
+  approachPerson(
+    x: number,
+    y: number,
+    floor: number,
+    track?: { kind: 'resident' | 'player'; id: string; autoSelectOnArrive?: boolean },
+  ): void {
+    const approach = computeApproachPoint({ x: this.avatarX, y: this.avatarY }, { x, y });
+    if (floor === this.avatarFloor && approach.distMeters <= CHAT_APPROACH_MAX_METERS) {
+      this.route = [];
+      this.currentWaypoints = [];
+      this.pathGroup.clear();
+      this.approachTarget = null;
+      this.faceWorldPoint(x, y);
+      return;
+    }
+    this.approachTarget = { x, y, floor, track };
+    this.walkToTarget(approach.point.x, approach.point.y, floor, true);
+  }
+
   confirmSeatedSlot(slot: InteractionSlot): void {
     this.seatedSlot = slot;
     this.pendingSitSlotId = null;
+    this.approachTarget = null;
     this.route = [];
     this.currentWaypoints = [];
     this.pathGroup.clear();
@@ -1874,7 +1971,9 @@ export class TownStage {
       return;
     }
     if (this.nearAction.kind === 'resident') {
-      this.callbacks.onResidentInteract?.(this.nearAction.resident);
+      const r = this.nearAction.resident;
+      this.approachPerson(r.x, r.y, r.floor, { kind: 'resident', id: r.residentId });
+      this.callbacks.onResidentInteract?.(r);
       return;
     }
     const portal = this.nearAction.portal;
@@ -1885,6 +1984,7 @@ export class TownStage {
     this.avatarFloor = dest.floor;
     this.avatarX = dest.x;
     this.avatarY = dest.y;
+    this.approachTarget = null;
     this.route = [];
     this.currentWaypoints = [];
     this.pathGroup.clear();
@@ -1902,6 +2002,7 @@ export class TownStage {
     this.camX = x;
     this.camY = y - 36;
     this.cameraFree = false;
+    this.approachTarget = null;
     this.route = [];
     this.currentWaypoints = [];
     this.pathGroup.clear();

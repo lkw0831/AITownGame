@@ -21,7 +21,7 @@ export function isValidOutfitColor(id: string): id is OutfitColorId {
   return OUTFIT_COLORS.some((c) => c.id === id);
 }
 
-export type ChatChannel = 'nearby' | 'all';
+export type ChatChannel = 'nearby' | 'whisper';
 
 export interface AccountProfile {
   id: string;
@@ -52,6 +52,8 @@ export interface ChatMessage {
   accountId: string;
   displayName: string;
   channel: ChatChannel;
+  targetId?: string | null;
+  targetName?: string | null;
   floor: number;
   x: number;
   y: number;
@@ -75,6 +77,9 @@ export interface InteractionSlot {
 }
 
 export const CHAT_NEARBY_RADIUS_PX = 480;
+export const CHAT_WHISPER_RADIUS_PX = 360;
+export const CHAT_APPROACH_MAX_METERS = 1.0;
+export const CHAT_APPROACH_STOP_METERS = 0.85;
 export const INTERACT_RADIUS_PX = 76;
 export const MAX_MOVE_SPEED_PX_S = 320;
 
@@ -102,6 +107,37 @@ function statusTextForLandmark(name: string, kind: Exclude<InteractionType, 'wal
  * - Every `mahjong_table` prop auto-derives 4 rotated seats (东/南/西/北) facing inward.
  * - Every interactive `Landmark` (`seat | counter | bed | mahjong`) derives up to `capacity` discrete slots.
  */
+export interface ApproachResult {
+  point: { x: number; y: number };
+  distMeters: number;
+}
+
+/**
+ * Compute a natural face-to-face standing point within 1 meter of a target person
+ * (default 0.85m along the line toward the speaker so avatars stand close without overlapping).
+ */
+export function computeApproachPoint(
+  from: { x: number; y: number },
+  target: { x: number; y: number },
+  stopMeters = CHAT_APPROACH_STOP_METERS,
+): ApproachResult {
+  const isoFrom = screenToIso(from.x, from.y);
+  const isoTarget = screenToIso(target.x, target.y);
+  const du = isoFrom.u - isoTarget.u;
+  const dw = isoFrom.w - isoTarget.w;
+  const distMeters = Math.hypot(du, dw);
+  if (distMeters <= CHAT_APPROACH_MAX_METERS) {
+    return { point: { x: from.x, y: from.y }, distMeters };
+  }
+  const dirU = distMeters > 1e-4 ? du / distMeters : 0;
+  const dirW = distMeters > 1e-4 ? dw / distMeters : 1;
+  const pt = isoToScreenExact(isoTarget.u + dirU * stopMeters, isoTarget.w + dirW * stopMeters);
+  return {
+    point: { x: Math.round(pt.x), y: Math.round(pt.y) },
+    distMeters,
+  };
+}
+
 export function deriveInteractionSlots(map: TownMap): InteractionSlot[] {
   const slots: InteractionSlot[] = [];
 

@@ -123,7 +123,7 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
     expect(me.account.outfitColor).toBe('navy');
   });
 
-  it('enforces single active session, authoritative seat locks, nearby vs all chat persistence, and position resume', async () => {
+  it('enforces single active session, authoritative seat locks, nearby vs whisper chat privacy, and position resume', async () => {
     const { baseUrl } = await bootServer();
 
     const register = async (username: string, displayName: string) => {
@@ -137,6 +137,7 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
 
     const a = await register('zhang_嬢嬢', '张嬢嬢');
     const b = await register('li_daye', '李大爷');
+    const c = await register('wang_erwa2', '王二娃');
 
     const mapRes = await (await fetch(`${baseUrl}/api/map`)).json();
     const benchSlot = deriveInteractionSlots(mapRes).find(
@@ -145,32 +146,35 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
 
     const sockA = ioc(baseUrl, { auth: { token: a.token }, transports: ['websocket'] });
     const sockB = ioc(baseUrl, { auth: { token: b.token }, transports: ['websocket'] });
+    const sockC = ioc(baseUrl, { auth: { token: c.token }, transports: ['websocket'] });
     cleanups.push(async () => {
       sockA.disconnect();
       sockB.disconnect();
+      sockC.disconnect();
     });
 
-    await Promise.all([waitEvent(sockA, 'world:init'), waitEvent(sockB, 'world:init')]);
+    await Promise.all([
+      waitEvent(sockA, 'world:init'),
+      waitEvent(sockB, 'world:init'),
+      waitEvent(sockC, 'world:init'),
+    ]);
 
-    // Move both players next to the north plaza bench
-    sockA.emit('player:move', {
-      x: benchSlot.x,
-      y: benchSlot.y + 12,
-      floor: 1,
-      yawRad: 0,
-      moving: false,
-      sprinting: false,
-      teleport: true,
-    });
-    sockB.emit('player:move', {
-      x: benchSlot.x + 12,
-      y: benchSlot.y + 12,
-      floor: 1,
-      yawRad: 0,
-      moving: false,
-      sprinting: false,
-      teleport: true,
-    });
+    // Move all three players next to the north plaza bench
+    for (const [sock, dx] of [
+      [sockA, 0],
+      [sockB, 12],
+      [sockC, 24],
+    ] as const) {
+      sock.emit('player:move', {
+        x: benchSlot.x + dx,
+        y: benchSlot.y + 12,
+        floor: 1,
+        yawRad: 0,
+        moving: false,
+        sprinting: false,
+        teleport: true,
+      });
+    }
 
     // Player A sits on benchSlot -> succeeds
     const sitA = await new Promise<{ ok: boolean }>((resolve) =>
@@ -192,16 +196,39 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
     );
     expect(sitB2.ok).toBe(true);
 
-    // Nearby chat reaches close player B, and All-street chat persists to SQLite
+    // Nearby loud chat reaches close players B and C
     const msgPromise = waitEvent<ChatMessage>(sockB, 'chat:message');
     await new Promise((resolve) =>
       sockA.emit('chat:send', { channel: 'nearby', content: '茶馆巴适得板！' }, resolve),
     );
     const received = await msgPromise;
     expect(received.content).toBe('茶馆巴适得板！');
+    expect(received.channel).toBe('nearby');
     expect(received.displayName).toBe('张嬢嬢');
 
-    // Move Player B far away (> 480px) -> nearby chat MUST NOT reach B, but 'all' MUST
+    // Whisper to B reaches ONLY A & B, NEVER bystander C standing right beside them
+    let cHeardWhisper = false;
+    const onCWhisper = (m: ChatMessage) => {
+      if (m.content === '只给你一个人说') cHeardWhisper = true;
+    };
+    sockC.on('chat:message', onCWhisper);
+    const whisperPromise = waitEvent<ChatMessage>(sockB, 'chat:message');
+    const whisperAck = await new Promise<{ ok: boolean }>((resolve) =>
+      sockA.emit(
+        'chat:send',
+        { channel: 'whisper', targetId: b.account.id, content: '只给你一个人说' },
+        resolve,
+      ),
+    );
+    expect(whisperAck.ok).toBe(true);
+    const whisperMsg = await whisperPromise;
+    expect(whisperMsg.channel).toBe('whisper');
+    expect(whisperMsg.targetId).toBe(b.account.id);
+    await new Promise((r) => setTimeout(r, 60));
+    sockC.off('chat:message', onCWhisper);
+    expect(cHeardWhisper).toBe(false);
+
+    // Move Player B far away (> 480px) -> neither nearby nor whisper reaches B (no global 'all' broadcast)
     sockB.emit('player:move', {
       x: 500,
       y: 500,
@@ -212,24 +239,29 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
       teleport: true,
     });
     await new Promise((r) => setTimeout(r, 40));
-    let bGotFarNearby = false;
+    const farWhisperAck = await new Promise<{ ok: boolean; error?: string }>((resolve) =>
+      sockA.emit(
+        'chat:send',
+        { channel: 'whisper', targetId: b.account.id, content: '隔太远听不到' },
+        resolve,
+      ),
+    );
+    expect(farWhisperAck.ok).toBe(false);
+
+    let bGotFarMessage = false;
     const onFar = (m: ChatMessage) => {
-      if (m.content === '悄悄话') bGotFarNearby = true;
+      if (m.content === '大声喊话' || m.content === '旧全街尝试') bGotFarMessage = true;
     };
     sockB.on('chat:message', onFar);
     await new Promise((resolve) =>
-      sockA.emit('chat:send', { channel: 'nearby', content: '悄悄话' }, resolve),
+      sockA.emit('chat:send', { channel: 'nearby', content: '大声喊话' }, resolve),
+    );
+    await new Promise((resolve) =>
+      sockA.emit('chat:send', { channel: 'all', content: '旧全街尝试' }, resolve),
     );
     await new Promise((r) => setTimeout(r, 60));
     sockB.off('chat:message', onFar);
-    expect(bGotFarNearby).toBe(false);
-
-    const allPromise = waitEvent<ChatMessage>(sockB, 'chat:message');
-    await new Promise((resolve) =>
-      sockA.emit('chat:send', { channel: 'all', content: '永辉超市鸡蛋打折咯！' }, resolve),
-    );
-    const allMsg = await allPromise;
-    expect(allMsg.channel).toBe('all');
+    expect(bGotFarMessage).toBe(false);
 
     // Single-session enforcement: opening a second connection for A kicks the first socket
     const kickedPromise = waitEvent<{ reason: string }>(sockA, 'session:kicked');
@@ -239,11 +271,11 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
     });
     const [kicked, init2] = await Promise.all([
       kickedPromise,
-      waitEvent<{ recentChat: ChatMessage[]; self: { x: number; y: number } }>(sockA2, 'world:init'),
+      waitEvent<{ recentChat?: unknown; self: { x: number; y: number } }>(sockA2, 'world:init'),
     ]);
     expect(kicked.reason).toContain('别处登录');
-    // Recent all-channel chat persisted in SQLite is replayed on reconnect
-    expect(init2.recentChat.some((m) => m.content === '永辉超市鸡蛋打折咯！')).toBe(true);
+    // No global street chat history replayed on login
+    expect(init2.recentChat).toBeUndefined();
 
     // Position saved on disconnect & restored on next login
     sockA2.emit('player:move', {

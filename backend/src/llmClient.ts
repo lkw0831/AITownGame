@@ -50,11 +50,17 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
+const DISABLE_THINKING_FIELDS = {
+  thinking: { type: 'disabled' },
+  enable_thinking: false,
+  reasoning_effort: 'none',
+} as const;
+
 /**
  * OpenAI-compatible LLM client with:
  * - Priority concurrency queue (max 2 concurrent; human conversations jump the queue)
+ * - Thinking disabled globally across providers (with automatic 400/422 fallback for strict gateways)
  * - Stable per-resident system prompt prefix (maximizes upstream prompt-cache hits)
- * - Clean JSON parsing for reasoning models like `hy4flash-free` (`max_tokens: 768`)
  * - Graceful Sichuan local fallback on missing key, timeout, or 429 rate-limit
  */
 export class ResidentLlmClient {
@@ -65,6 +71,7 @@ export class ResidentLlmClient {
   private timeoutMs: number;
   private activeCount = 0;
   private queue: Array<QueuedTask<unknown>> = [];
+  private strictNoExtraKeys = new Set<string>();
 
   constructor(config?: LlmConfig) {
     this.baseUrl = (config?.baseUrl ?? process.env.LLM_BASE_URL ?? '').replace(/\/+$/, '');
@@ -86,6 +93,42 @@ export class ResidentLlmClient {
     this.baseUrl = next.baseUrl.trim().replace(/\/+$/, '');
     this.apiKey = next.apiKey.trim();
     this.model = next.model.trim();
+    this.strictNoExtraKeys.clear();
+  }
+
+  /**
+   * Sends an OpenAI-compatible chat completion with thinking disabled across all major providers
+   * (`thinking: { type: 'disabled' }`, `enable_thinking: false`, `reasoning_effort: 'none'`).
+   * If a strict gateway rejects unknown fields with 400/422, transparently retries clean and caches that behavior.
+   */
+  private async postChatCompletion(
+    baseUrl: string,
+    apiKey: string,
+    payload: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    const cacheKey = `${baseUrl}|${String(payload.model ?? '')}`;
+    const send = (body: Record<string, unknown>) =>
+      fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal,
+      });
+
+    if (this.strictNoExtraKeys.has(cacheKey)) {
+      return send(payload);
+    }
+
+    const res = await send({ ...payload, ...DISABLE_THINKING_FIELDS });
+    if (res.status === 400 || res.status === 422) {
+      this.strictNoExtraKeys.add(cacheKey);
+      return send(payload);
+    }
+    return res;
   }
 
   async testConnection(override?: {
@@ -103,20 +146,17 @@ export class ResidentLlmClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.max(this.timeoutMs, 15_000));
     try {
-      const res = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
+      const res = await this.postChatCompletion(
+        baseUrl,
+        apiKey,
+        {
           model,
           temperature: 0.3,
-          max_tokens: 256,
+          max_tokens: 128,
           messages: [{ role: 'user', content: '用一句简短成都话打个招呼（不超过15字）。' }],
-        }),
-        signal: controller.signal,
-      });
+        },
+        controller.signal,
+      );
       const latencyMs = Date.now() - start;
       if (!res.ok) {
         const body = await res.text().catch(() => '');
@@ -178,23 +218,20 @@ export class ResidentLlmClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       try {
-        const res = await fetch(`${this.baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            authorization: `Bearer ${this.apiKey}`,
-          },
-          body: JSON.stringify({
+        const res = await this.postChatCompletion(
+          this.baseUrl,
+          this.apiKey,
+          {
             model: this.model,
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },
             ],
             temperature: 0.72,
-            max_tokens: 768,
-          }),
-          signal: controller.signal,
-        });
+            max_tokens: 512,
+          },
+          controller.signal,
+        );
         if (!res.ok) return null;
         const data = (await res.json()) as {
           choices?: Array<{ message?: { content?: string } }>;

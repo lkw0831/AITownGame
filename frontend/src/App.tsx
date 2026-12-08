@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
+  CHAT_WHISPER_RADIUS_PX,
   createDefaultTownMap,
   type AccountProfile,
   type Building,
-  type ChatChannel,
   type ChatMessage,
   type FamiliarityLabel,
   type InteractionSlot,
@@ -19,16 +19,17 @@ import {
   fetchCurrentAccount,
   fetchLlmConfig,
   fetchTownMap,
+  fetchTtsStatus,
   saveTownMap,
+  synthesizeResidentSpeech,
   updateAccountProfile,
   uploadTextureFile,
 } from './api.js';
 import { AuthGate } from './components/AuthGate.js';
-import { ChatPanel } from './components/ChatPanel.js';
+import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
 import { LlmSettingsModal } from './components/LlmSettingsModal.js';
 import { Minimap } from './components/Minimap.js';
 import { ResidentDirectory } from './components/ResidentDirectory.js';
-import { ResidentTalkBar } from './components/ResidentTalkBar.js';
 import { TopBar, type LightingMode } from './components/TopBar.js';
 import { EditorSidebar } from './editor/EditorSidebar.js';
 import { InspectorPanel } from './editor/InspectorPanel.js';
@@ -93,13 +94,21 @@ export function App() {
   });
   const [nearAction, setNearAction] = useState<NearAction>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [remotePlayers, setRemotePlayers] = useState<PlayerSnapshot[]>([]);
   const [residents, setResidents] = useState<ResidentSnapshot[]>([]);
   const [familiarity, setFamiliarity] = useState<Record<string, FamiliarityLabel>>({});
   const [showResidents, setShowResidents] = useState(false);
   const [showLlmSettings, setShowLlmSettings] = useState(false);
   const [llmEnabled, setLlmEnabled] = useState(false);
-  const [talkingResidentId, setTalkingResidentId] = useState<string | null>(null);
-  const [lastResidentReply, setLastResidentReply] = useState<Record<string, string>>({});
+  const [ttsReady, setTtsReady] = useState(false);
+  const [chatTarget, setChatTarget] = useState<ChatTarget>({ kind: 'nearby' });
+  const [chatFocusSignal, setChatFocusSignal] = useState(0);
+  const ttsReadyRef = useRef(false);
+  const mutedRef = useRef(false);
+  const volumeRef = useRef(0.25);
+  const avatarRef = useRef<AvatarState>(avatar);
+  const residentsRef = useRef<ResidentSnapshot[]>([]);
+  const activeVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const [sendingTalk, setSendingTalk] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -112,10 +121,49 @@ export function App() {
         ? false
         : Boolean(clock?.isNightByClock);
 
-  const talkingResident = useMemo(
-    () => residents.find((r) => r.residentId === talkingResidentId) ?? null,
-    [residents, talkingResidentId],
-  );
+  const nearbyTargets = useMemo<ChatTargetOption[]>(() => {
+    const items: Array<ChatTargetOption & { dist: number }> = [];
+    for (const r of residents) {
+      if (r.floor !== avatar.floor) continue;
+      const dist = Math.hypot(r.x - avatar.x, r.y - avatar.y);
+      if (dist <= CHAT_WHISPER_RADIUS_PX) {
+        items.push({
+          kind: 'resident',
+          id: r.residentId,
+          name: r.nickname,
+          badge: familiarity[r.residentId] ?? '陌生面孔',
+          thinking: r.thinking,
+          dist,
+        });
+      }
+    }
+    for (const p of remotePlayers) {
+      if (p.accountId === account?.id || p.floor !== avatar.floor) continue;
+      const dist = Math.hypot(p.x - avatar.x, p.y - avatar.y);
+      if (dist <= CHAT_WHISPER_RADIUS_PX) {
+        items.push({
+          kind: 'player',
+          id: p.accountId,
+          name: p.displayName,
+          badge: '玩家',
+          dist,
+        });
+      }
+    }
+    items.sort((a, b) => a.dist - b.dist);
+    return items.map(({ dist: _d, ...rest }) => rest);
+  }, [residents, remotePlayers, avatar.floor, avatar.x, avatar.y, familiarity, account?.id]);
+
+  // Reset whisper target back to 'nearby' if the target moves out of range or leaves
+  useEffect(() => {
+    if (chatTarget.kind === 'nearby' || sendingTalk) return;
+    const stillNear = nearbyTargets.some(
+      (t) => t.kind === chatTarget.kind && t.id === chatTarget.id,
+    );
+    if (!stillNear) {
+      setChatTarget({ kind: 'nearby' });
+    }
+  }, [chatTarget, nearbyTargets, sendingTalk]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -151,12 +199,64 @@ export function App() {
     };
   }, []);
 
-  // Load persisted town_map.json & initial LLM status on boot
+  useEffect(() => {
+    ttsReadyRef.current = ttsReady;
+  }, [ttsReady]);
+  useEffect(() => {
+    mutedRef.current = muted;
+    if (muted) activeVoiceAudioRef.current?.pause();
+  }, [muted]);
+  useEffect(() => {
+    volumeRef.current = volume;
+  }, [volume]);
+  useEffect(() => {
+    avatarRef.current = avatar;
+  }, [avatar]);
+  useEffect(() => {
+    residentsRef.current = residents;
+  }, [residents]);
+
+  const playSpatialResidentSpeech = useCallback(
+    async (residentId: string, content: string, authToken: string, isWhisper: boolean) => {
+      if (!ttsReadyRef.current || mutedRef.current || !content.trim()) return;
+      const res = residentsRef.current.find((r) => r.residentId === residentId);
+      let distanceGain = 1;
+      if (!isWhisper) {
+        if (!res || res.floor !== avatarRef.current.floor) return;
+        const dist = Math.hypot(res.x - avatarRef.current.x, res.y - avatarRef.current.y);
+        if (dist > 480) return;
+        distanceGain = Math.max(0.28, 1 - dist / 520);
+      }
+      try {
+        const blob = await synthesizeResidentSpeech(authToken, residentId, content);
+        if (!blob || mutedRef.current) return;
+        const url = URL.createObjectURL(blob);
+        activeVoiceAudioRef.current?.pause();
+        const audio = new Audio(url);
+        // Spoken voice stays clearly audible relative to quiet ambient volume
+        audio.volume = Math.min(1, Math.max(0.18, volumeRef.current * 2.4) * distanceGain);
+        activeVoiceAudioRef.current = audio;
+        audio.onended = () => URL.revokeObjectURL(url);
+        audio.onerror = () => URL.revokeObjectURL(url);
+        void audio.play().catch(() => URL.revokeObjectURL(url));
+      } catch {
+        // Silent fallback to text bubble
+      }
+    },
+    [],
+  );
+
+  // Load persisted town_map.json & initial LLM/TTS status on boot
   useEffect(() => {
     let active = true;
     fetchLlmConfig()
       .then((cfg) => {
         if (active) setLlmEnabled(cfg.enabled);
+      })
+      .catch(() => {});
+    fetchTtsStatus()
+      .then((st) => {
+        if (active) setTtsReady(st.ready);
       })
       .catch(() => {});
     fetchTownMap()
@@ -212,7 +312,8 @@ export function App() {
         socketRef.current?.emit('interact:stand');
       },
       onResidentInteract: (resident) => {
-        setTalkingResidentId(resident.residentId);
+        setChatTarget({ kind: 'resident', id: resident.residentId });
+        setChatFocusSignal((n) => n + 1);
       },
     }).then((stage) => {
       if (disposed) {
@@ -257,9 +358,9 @@ export function App() {
         familiarity?: Record<string, FamiliarityLabel>;
         clock?: TownClockState;
         occupiedSlots: Record<string, string>;
-        recentChat: ChatMessage[];
       }) => {
-        setMessages(data.recentChat);
+        setMessages([]);
+        setRemotePlayers(data.players);
         if (data.clock) setClock(data.clock);
         if (data.familiarity) setFamiliarity(data.familiarity);
         if (data.residents) {
@@ -283,6 +384,7 @@ export function App() {
         residents?: ResidentSnapshot[];
         occupiedSlots: Record<string, string>;
       }) => {
+        setRemotePlayers(data.players);
         stageRef.current?.syncRemotePlayers(data.players, data.occupiedSlots);
         if (data.residents) {
           setResidents(data.residents);
@@ -303,10 +405,18 @@ export function App() {
     );
 
     sock.on('player:joined', (data: { player?: PlayerSnapshot }) => {
-      if (data.player) showToast(`${data.player.displayName} 走进了幸福巷`);
+      if (data.player) {
+        const joined = data.player;
+        setRemotePlayers((prev) => [
+          ...prev.filter((p) => p.accountId !== joined.accountId),
+          joined,
+        ]);
+        showToast(`${joined.displayName} 走进了幸福巷`);
+      }
     });
 
     sock.on('player:left', (data: { accountId: string }) => {
+      setRemotePlayers((prev) => prev.filter((p) => p.accountId !== data.accountId));
       stageRef.current?.removeRemotePlayer(data.accountId);
     });
 
@@ -318,7 +428,12 @@ export function App() {
       setMessages((prev) => [...prev.slice(-79), msg]);
       stageRef.current?.showPlayerChatBubble(msg.accountId, msg.content);
       if (msg.accountId.startsWith('res_')) {
-        setLastResidentReply((prev) => ({ ...prev, [msg.accountId]: msg.content }));
+        void playSpatialResidentSpeech(
+          msg.accountId,
+          msg.content,
+          token,
+          msg.channel === 'whisper',
+        );
       }
     });
 
@@ -345,7 +460,6 @@ export function App() {
     if (mode === 'explore') setSelection(null);
     if (mode === 'editor') {
       setShowResidents(false);
-      setTalkingResidentId(null);
     }
   }, [mode]);
 
@@ -445,7 +559,8 @@ export function App() {
     setToken(null);
     setAccount(null);
     setMessages([]);
-    setTalkingResidentId(null);
+    setRemotePlayers([]);
+    setChatTarget({ kind: 'nearby' });
   };
 
   const handleChangeOutfit = async (outfitColor: OutfitColorId) => {
@@ -463,40 +578,67 @@ export function App() {
     }
   };
 
-  const handleSendChat = (channel: ChatChannel, content: string) => {
-    socketRef.current?.emit(
+  const handleSelectChatTarget = useCallback(
+    (target: ChatTarget) => {
+      setChatTarget(target);
+      if (target.kind === 'resident') {
+        const r = residents.find((item) => item.residentId === target.id);
+        if (r) {
+          stageRef.current?.approachPerson(r.x, r.y, r.floor, {
+            kind: 'resident',
+            id: r.residentId,
+          });
+        }
+      } else if (target.kind === 'player') {
+        const p = remotePlayers.find((item) => item.accountId === target.id);
+        if (p) {
+          stageRef.current?.approachPerson(p.x, p.y, p.floor, {
+            kind: 'player',
+            id: p.accountId,
+          });
+        }
+      }
+    },
+    [residents, remotePlayers],
+  );
+
+  const handleSendChat = (content: string) => {
+    const sock = socketRef.current;
+    if (!sock?.connected) return;
+    if (chatTarget.kind === 'resident') {
+      const residentId = chatTarget.id;
+      setSendingTalk(true);
+      sock.emit(
+        'resident:talk',
+        { residentId, content },
+        (res: { ok: boolean; error?: string; speech?: string; familiarity?: FamiliarityLabel }) => {
+          setSendingTalk(false);
+          if (!res.ok) {
+            showToast(res.error ?? '暂时没搭上话');
+            return;
+          }
+          if (res.familiarity) {
+            setFamiliarity((prev) => ({ ...prev, [residentId]: res.familiarity! }));
+          }
+        },
+      );
+      return;
+    }
+    if (chatTarget.kind === 'player') {
+      sock.emit(
+        'chat:send',
+        { channel: 'whisper', targetId: chatTarget.id, content },
+        (res: { ok: boolean; error?: string }) => {
+          if (!res.ok && res.error) showToast(res.error);
+        },
+      );
+      return;
+    }
+    sock.emit(
       'chat:send',
-      { channel, content },
+      { channel: 'nearby', content },
       (res: { ok: boolean; error?: string }) => {
         if (!res.ok && res.error) showToast(res.error);
-      },
-    );
-  };
-
-  const handleTalkToResident = (content: string) => {
-    if (!talkingResident || !socketRef.current?.connected) return;
-    setSendingTalk(true);
-    socketRef.current.emit(
-      'resident:talk',
-      { residentId: talkingResident.residentId, content },
-      (res: { ok: boolean; error?: string; speech?: string; familiarity?: FamiliarityLabel }) => {
-        setSendingTalk(false);
-        if (!res.ok) {
-          showToast(res.error ?? '暂时没搭上话');
-          return;
-        }
-        if (res.speech) {
-          setLastResidentReply((prev) => ({
-            ...prev,
-            [talkingResident.residentId]: res.speech!,
-          }));
-        }
-        if (res.familiarity) {
-          setFamiliarity((prev) => ({
-            ...prev,
-            [talkingResident.residentId]: res.familiarity!,
-          }));
-        }
       },
     );
   };
@@ -657,29 +799,39 @@ export function App() {
             showToast(`正自动寻路去找 ${r.nickname}`);
           }}
           onTalk={(r) => {
-            if (r.floor === avatar.floor && Math.hypot(r.x - avatar.x, r.y - avatar.y) <= 320) {
-              setTalkingResidentId(r.residentId);
+            if (
+              r.floor === avatar.floor &&
+              Math.hypot(r.x - avatar.x, r.y - avatar.y) <= CHAT_WHISPER_RADIUS_PX
+            ) {
+              setChatTarget({ kind: 'resident', id: r.residentId });
+              setChatFocusSignal((n) => n + 1);
+              stageRef.current?.approachPerson(r.x, r.y, r.floor, {
+                kind: 'resident',
+                id: r.residentId,
+              });
             } else {
-              stageRef.current?.walkToTarget(r.x, r.y, r.floor);
+              stageRef.current?.approachPerson(r.x, r.y, r.floor, {
+                kind: 'resident',
+                id: r.residentId,
+                autoSelectOnArrive: true,
+              });
               showToast(`离 ${r.nickname} 有点远，先走过去`);
             }
           }}
         />
       )}
 
-      {mode === 'explore' && talkingResident && (
-        <ResidentTalkBar
-          resident={talkingResident}
-          familiarity={familiarity[talkingResident.residentId] ?? '陌生面孔'}
-          lastSpokenLine={lastResidentReply[talkingResident.residentId] ?? null}
-          sending={sendingTalk}
-          onSend={handleTalkToResident}
-          onClose={() => setTalkingResidentId(null)}
-        />
-      )}
-
       {mode === 'explore' && account && (
-        <ChatPanel messages={messages} selfAccountId={account.id} onSend={handleSendChat} />
+        <ChatPanel
+          messages={messages}
+          selfAccountId={account.id}
+          nearbyTargets={nearbyTargets}
+          selectedTarget={chatTarget}
+          sending={sendingTalk}
+          focusSignal={chatFocusSignal}
+          onSelectTarget={handleSelectChatTarget}
+          onSend={handleSendChat}
+        />
       )}
 
       {mode === 'explore' && (
@@ -692,7 +844,7 @@ export function App() {
         </div>
       )}
 
-      {mode === 'explore' && nearAction && !talkingResident && (
+      {mode === 'explore' && nearAction && (
         <button
           type="button"
           onClick={() => stageRef.current?.triggerNearAction()}
@@ -719,12 +871,20 @@ export function App() {
       {showLlmSettings && (
         <LlmSettingsModal
           onClose={() => setShowLlmSettings(false)}
-          onSaved={(cfg) => {
+          onLlmSaved={(cfg) => {
             setLlmEnabled(cfg.enabled);
             showToast(
               cfg.enabled
                 ? `已切换大模型为 ${cfg.model}（实时生效）`
                 : '已保存配置（当前未完整配置，使用本地川渝兜底台词）',
+            );
+          }}
+          onTtsSaved={(cfg) => {
+            setTtsReady(cfg.ready);
+            showToast(
+              cfg.ready
+                ? `四川话语音已启用（${cfg.model}）`
+                : '四川话语音已关闭或未填写 Key（仅文字气泡）',
             );
           }}
         />

@@ -21,18 +21,6 @@ interface AccountRow {
   last_floor: number;
 }
 
-interface ChatRow {
-  id: number;
-  account_id: string;
-  display_name: string;
-  channel: string;
-  floor: number;
-  x: number;
-  y: number;
-  content: string;
-  created_at: number;
-}
-
 function rowToProfile(row: AccountRow): AccountProfile {
   return {
     id: row.id,
@@ -78,6 +66,15 @@ export interface StoredLlmConfig {
   model: string;
 }
 
+export interface StoredTtsConfig {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  dialectPrompt: string;
+  defaultVoice: string;
+}
+
 export class TownDatabase {
   private db: DatabaseSync;
   private authSecret: string;
@@ -105,6 +102,8 @@ export class TownDatabase {
         account_id TEXT NOT NULL,
         display_name TEXT NOT NULL,
         channel TEXT NOT NULL,
+        target_id TEXT,
+        target_name TEXT,
         floor INTEGER NOT NULL,
         x REAL NOT NULL,
         y REAL NOT NULL,
@@ -117,6 +116,18 @@ export class TownDatabase {
         value TEXT NOT NULL
       );
     `);
+    this.ensureChatTargetColumns();
+  }
+
+  private ensureChatTargetColumns(): void {
+    const cols = this.db.prepare('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>;
+    const names = new Set(cols.map((c) => c.name));
+    if (!names.has('target_id')) {
+      this.db.exec('ALTER TABLE chat_messages ADD COLUMN target_id TEXT');
+    }
+    if (!names.has('target_name')) {
+      this.db.exec('ALTER TABLE chat_messages ADD COLUMN target_name TEXT');
+    }
   }
 
   getTownClock(): { day: number; minuteOfDay: number } {
@@ -293,22 +304,28 @@ export class TownDatabase {
     accountId: string;
     displayName: string;
     channel: ChatChannel;
+    targetId?: string | null;
+    targetName?: string | null;
     floor: number;
     x: number;
     y: number;
     content: string;
   }): ChatMessage {
     const createdAt = Date.now();
+    const targetId = input.targetId ?? null;
+    const targetName = input.targetName ?? null;
     const res = this.db
       .prepare(
         `INSERT INTO chat_messages
-          (account_id, display_name, channel, floor, x, y, content, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          (account_id, display_name, channel, target_id, target_name, floor, x, y, content, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.accountId,
         input.displayName,
         input.channel,
+        targetId,
+        targetName,
         input.floor,
         Math.round(input.x),
         Math.round(input.y),
@@ -320,31 +337,14 @@ export class TownDatabase {
       accountId: input.accountId,
       displayName: input.displayName,
       channel: input.channel,
+      targetId,
+      targetName,
       floor: input.floor,
       x: Math.round(input.x),
       y: Math.round(input.y),
       content: input.content,
       createdAt,
     };
-  }
-
-  getRecentAllChat(limit = 30): ChatMessage[] {
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM chat_messages WHERE channel = 'all' ORDER BY id DESC LIMIT ?`,
-      )
-      .all(limit) as unknown as ChatRow[];
-    return rows.reverse().map((r) => ({
-      id: r.id,
-      accountId: r.account_id,
-      displayName: r.display_name,
-      channel: r.channel === 'nearby' ? 'nearby' : 'all',
-      floor: r.floor,
-      x: r.x,
-      y: r.y,
-      content: r.content,
-      createdAt: r.created_at,
-    }));
   }
 
   loadLlmConfig(): StoredLlmConfig | null {
@@ -368,6 +368,35 @@ export class TownDatabase {
     this.db
       .prepare(
         `INSERT INTO town_meta (key, value) VALUES ('llm_config', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(JSON.stringify(cfg));
+  }
+
+  loadTtsConfig(): StoredTtsConfig | null {
+    const row = this.db
+      .prepare(`SELECT value FROM town_meta WHERE key = 'tts_config'`)
+      .get() as { value: string } | undefined;
+    if (!row) return null;
+    try {
+      const p = JSON.parse(row.value) as Partial<StoredTtsConfig>;
+      return {
+        enabled: Boolean(p.enabled),
+        baseUrl: typeof p.baseUrl === 'string' ? p.baseUrl : '',
+        apiKey: typeof p.apiKey === 'string' ? p.apiKey : '',
+        model: typeof p.model === 'string' ? p.model : '',
+        dialectPrompt: typeof p.dialectPrompt === 'string' ? p.dialectPrompt : '',
+        defaultVoice: typeof p.defaultVoice === 'string' ? p.defaultVoice : '',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  saveTtsConfig(cfg: StoredTtsConfig): void {
+    this.db
+      .prepare(
+        `INSERT INTO town_meta (key, value) VALUES ('tts_config', ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(JSON.stringify(cfg));
