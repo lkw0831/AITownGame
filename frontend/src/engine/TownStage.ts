@@ -33,7 +33,9 @@ import {
 } from '@aitown/shared';
 import { AmbientAudio } from './audio.js';
 import { Avatar3D } from './avatar3d.js';
+import { buildChengduBuilding3D, type Building3DHandle } from './buildings3d.js';
 import { buildChengduGround3D } from './ground3d.js';
+import { buildChengduStreetscape3D } from './streetscape3d.js';
 
 export type AppMode = 'explore' | 'editor';
 export type EditorTool = 'select' | 'draw_polygon' | 'add_landmark' | 'add_portal';
@@ -86,13 +88,7 @@ export interface StageCallbacks {
   onOpenBulletinBoard?: () => void;
 }
 
-interface BuildingVisual {
-  group: THREE.Group;
-  extMat: THREE.MeshBasicMaterial;
-  intMesh: THREE.Mesh | null;
-  intMat: THREE.MeshBasicMaterial | null;
-  extAlpha: number;
-}
+type BuildingVisual = Building3DHandle;
 
 interface PropVisual {
   group: THREE.Group;
@@ -393,6 +389,7 @@ export class TownStage {
   private fillLight: THREE.DirectionalLight;
 
   private groundGroup: THREE.Group | null = null;
+  private streetscapeGroup: THREE.Group | null = null;
   private entityGroup = new THREE.Group();
   private remoteGroup = new THREE.Group();
   private nightLightsGroup = new THREE.Group();
@@ -501,7 +498,8 @@ export class TownStage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -511,7 +509,32 @@ export class TownStage {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x9ca79d);
+    this.scene.background = new THREE.Color(0xc2ccd4);
+
+    // Lightweight procedural Sky-Ground IBL environment map so PBR materials catch bright natural sky bounce on iGPUs
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(20, 16, 12),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        uniforms: {},
+        vertexShader: `varying vec3 vPos; void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `varying vec3 vPos; void main() {
+          float h = clamp(normalize(vPos).y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 ground = vec3(0.55, 0.56, 0.57);
+          vec3 horizon = vec3(0.84, 0.87, 0.90);
+          vec3 zenith = vec3(0.66, 0.78, 0.92);
+          vec3 col = h < 0.48 ? mix(ground, horizon, h / 0.48) : mix(horizon, zenith, (h - 0.48) / 0.52);
+          gl_FragColor = vec4(col, 1.0);
+        }`,
+      }),
+    );
+    envScene.add(skyDome);
+    this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+    skyDome.geometry.dispose();
+    (skyDome.material as THREE.Material).dispose();
+    pmrem.dispose();
 
     this.camera = new THREE.OrthographicCamera(-20, 20, 12, -12, -400, 900);
 
@@ -523,13 +546,14 @@ export class TownStage {
     this.sunLight.target.position.set(38, 0, 50);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.left = -82;
-    this.sunLight.shadow.camera.right = 82;
-    this.sunLight.shadow.camera.top = 82;
-    this.sunLight.shadow.camera.bottom = -82;
+    this.sunLight.shadow.camera.left = -105;
+    this.sunLight.shadow.camera.right = 105;
+    this.sunLight.shadow.camera.top = 105;
+    this.sunLight.shadow.camera.bottom = -105;
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 360;
-    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.camera.far = 380;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
     this.updateCameraProjection();
@@ -698,9 +722,12 @@ export class TownStage {
 
   private rebuildGround(): void {
     if (this.groundGroup) this.scene.remove(this.groundGroup);
-    const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
+    if (this.streetscapeGroup) this.scene.remove(this.streetscapeGroup);
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.groundGroup = buildChengduGround3D(this.map, maxAniso);
+    this.streetscapeGroup = buildChengduStreetscape3D(this.map);
     this.scene.add(this.groundGroup);
+    this.scene.add(this.streetscapeGroup);
   }
 
   private rebuildNightLights(): void {
@@ -730,27 +757,26 @@ export class TownStage {
 
   private applyLighting(): void {
     if (this.isNight) {
-      this.scene.background = new THREE.Color(0x1b2840);
+      this.scene.background = new THREE.Color(0x182336);
       this.hemiLight.color.setHex(0x4b689c);
-      this.hemiLight.groundColor.setHex(0x233044);
-      this.hemiLight.intensity = 0.78;
+      this.hemiLight.groundColor.setHex(0x1f2b3d);
+      this.hemiLight.intensity = 0.72;
       this.sunLight.color.setHex(0x9bc0f0);
-      this.sunLight.intensity = 0.65;
-      this.fillLight.intensity = 0.24;
+      this.sunLight.intensity = 0.62;
+      this.fillLight.intensity = 0.22;
     } else {
-      this.scene.background = new THREE.Color(0xc4cbc2);
-      this.hemiLight.color.setHex(0xffffff);
-      this.hemiLight.groundColor.setHex(0xbab4a8);
-      this.hemiLight.intensity = 1.45;
-      this.sunLight.color.setHex(0xfff9ed);
-      this.sunLight.intensity = 2.15;
-      this.fillLight.intensity = 0.72;
+      this.scene.background = new THREE.Color(0xc2ccd4);
+      this.hemiLight.color.setHex(0xeaf2fa);
+      this.hemiLight.groundColor.setHex(0xa8acb0);
+      this.hemiLight.intensity = 1.55;
+      this.sunLight.color.setHex(0xfff8ec);
+      this.sunLight.intensity = 1.95;
+      this.fillLight.intensity = 0.76;
     }
     this.nightLightsGroup.visible = this.isNight;
     const tint = this.isNight ? new THREE.Color(0x7d92b8) : new THREE.Color(0xffffff);
     for (const vis of this.buildingVisuals.values()) {
-      vis.extMat.color.copy(tint);
-      if (vis.intMat) vis.intMat.color.setHex(this.isNight ? 0xffe4bd : 0xffffff);
+      vis.setNight(this.isNight);
     }
     for (const vis of this.propVisuals.values()) {
       vis.cardMat.color.copy(tint);
@@ -761,61 +787,13 @@ export class TownStage {
     this.entityGroup.clear();
     this.buildingVisuals.clear();
     this.propVisuals.clear();
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
     for (const b of this.map.buildings) {
-      const group = new THREE.Group();
-      const iso = screenToIso(b.x, b.y);
-      const wM = (b.width * b.scale) / ISO_GRID.orthoScalePxPerMeter;
-      const hM = (b.height * b.scale) / ISO_GRID.pxPerMeter;
-
-      let depthShift = 0;
-      if (b.basePolygon && b.basePolygon.length >= 4) {
-        const ne = screenToIso(b.basePolygon[1].x, b.basePolygon[1].y);
-        const sw = screenToIso(b.basePolygon[3].x, b.basePolygon[3].y);
-        const midU = (ne.u + sw.u) / 2;
-        const midW = (ne.w + sw.w) / 2;
-        const anchorVec = new THREE.Vector3(iso.u, 0, iso.w);
-        const midVec = new THREE.Vector3(midU, 0, midW);
-        depthShift = midVec.sub(anchorVec).dot(CAM_DIR);
-      }
-
-      group.position.set(iso.u, 0.02, iso.w).addScaledVector(CAM_DIR, depthShift);
-
-      const extUrl = b.textures.exterior ?? '/assets/realistic/apt_old_3_ext.webp';
-      const extTex = getCachedTexture(extUrl);
-      const extGeo = new THREE.PlaneGeometry(wM, hM);
-      extGeo.translate(0, hM / 2, 0);
-      const extMat = new THREE.MeshBasicMaterial({
-        map: extTex,
-        transparent: true,
-        alphaTest: 0.08,
-        side: THREE.DoubleSide,
-      });
-      const extMesh = new THREE.Mesh(extGeo, extMat);
-      extMesh.rotation.y = YAW_RAD;
-      group.add(extMesh);
-
-      let intMesh: THREE.Mesh | null = null;
-      let intMat: THREE.MeshBasicMaterial | null = null;
-      if (b.textures.interior) {
-        const intTex = getCachedTexture(b.textures.interior);
-        const intGeo = new THREE.PlaneGeometry(wM * 1.04, hM * 0.86);
-        intGeo.translate(0, (hM * 0.86) / 2, 0);
-        intMat = new THREE.MeshBasicMaterial({
-          map: intTex,
-          transparent: true,
-          alphaTest: 0.08,
-          side: THREE.DoubleSide,
-        });
-        intMesh = new THREE.Mesh(intGeo, intMat);
-        intMesh.rotation.y = YAW_RAD;
-        intMesh.position.addScaledVector(CAM_DIR, -6.5);
-        intMesh.visible = false;
-        group.add(intMesh);
-      }
-
-      this.entityGroup.add(group);
-      this.buildingVisuals.set(b.id, { group, extMat, intMesh, intMat, extAlpha: 1 });
+      const handle = buildChengduBuilding3D(b, maxAniso);
+      handle.setNight(this.isNight);
+      this.entityGroup.add(handle.group);
+      this.buildingVisuals.set(b.id, handle);
     }
 
     for (const p of this.map.props) {
@@ -1311,7 +1289,7 @@ export class TownStage {
     }
   }
 
-  private updateCutawayAndInteractions(dt: number): void {
+  private updateCutawayAndInteractions(_dt: number): void {
     const nextActive = new Set<string>();
     for (const b of this.map.buildings) {
       if (this.cutawayAll || isPointInCutaway(this.avatarX, this.avatarY, this.avatarFloor, b)) {
@@ -1320,11 +1298,7 @@ export class TownStage {
       const vis = this.buildingVisuals.get(b.id);
       if (!vis) continue;
       const open = nextActive.has(b.id) && b.enterable !== false && b.hasInteriorCutaway;
-      const targetAlpha = open ? (vis.intMesh ? 0.08 : 0.35) : 1.0;
-      vis.extAlpha += (targetAlpha - vis.extAlpha) * Math.min(1, dt * 8);
-      vis.extMat.opacity = vis.extAlpha;
-      vis.extMat.depthWrite = vis.extAlpha > 0.6;
-      if (vis.intMesh) vis.intMesh.visible = open;
+      vis.setCutaway(open);
     }
 
     for (const vis of this.propVisuals.values()) {

@@ -105,15 +105,13 @@ interface BuildingPlacement {
   name: string;
   preset: Building['preset'];
   category: Building['category'];
-  /** Exact isometric ground footprint in meters: front-bottom corner sits at (u1, w1). */
+  /** Exact 1:1 isometric ground footprint in meters [u0..u1, w0..w1]. */
   u0: number;
   w0: number;
   u1: number;
   w1: number;
-  width: number;
-  height: number;
-  /** Exact horizontal fraction [0..1] of the building's front-bottom corner inside the sprite. */
-  fcRatio: number;
+  /** Number of stories (drives real 3D architectural height = stories * 3.1m + plinth/roof). */
+  stories: number;
   floors: number[];
   enterable?: boolean;
   compoundId?: string | null;
@@ -122,16 +120,26 @@ interface BuildingPlacement {
 
 function makeIsoBuilding(spec: BuildingPlacement): Building {
   const enterable = spec.enterable ?? true;
-  const fc = isoToScreen(spec.u1, spec.w1);
-  const x = Math.round(fc.x - (spec.fcRatio - 0.5) * spec.width);
-  const y = fc.y;
-  const f1W = Math.round(spec.width * 0.84);
+  const cu = (spec.u0 + spec.u1) / 2;
+  const cw = (spec.w0 + spec.w1) / 2;
+  const doorScreen = isoToScreen(cu, spec.w1);
+  const centerScreen = isoToScreen(cu, cw);
+  const su = spec.u1 - spec.u0;
+  const widthPx = Math.round(su * 36);
+  const heightPx = Math.round(spec.stories * 124);
+
+  const x = doorScreen.x;
+  const y = doorScreen.y;
+  const f1W = Math.max(220, Math.min(540, Math.round(su * 24)));
   const f1H = 148;
+  const centerDy = centerScreen.y - doorScreen.y; // negative (north of front door)
+  const f1OffsetY = Math.round(Math.min(-148, centerDy - f1H / 2));
+
   const floorBounds: Building['floorBounds'] = {
-    '1': { offsetX: -Math.round(f1W / 2), offsetY: -158, w: f1W, h: f1H },
+    '1': { offsetX: -Math.round(f1W / 2), offsetY: f1OffsetY, w: f1W, h: f1H },
   };
   if (enterable && spec.floors.includes(2)) {
-    floorBounds['2'] = { offsetX: -Math.round(f1W / 2), offsetY: -332, w: f1W, h: f1H };
+    floorBounds['2'] = { offsetX: -Math.round(f1W / 2), offsetY: f1OffsetY - 174, w: f1W, h: f1H };
   }
   return {
     id: spec.id,
@@ -140,8 +148,8 @@ function makeIsoBuilding(spec: BuildingPlacement): Building {
     category: spec.category,
     x,
     y,
-    width: spec.width,
-    height: spec.height,
+    width: widthPx,
+    height: heightPx,
     scale: 1,
     floors: enterable ? spec.floors : [1],
     occlusionBaselineOffsetY: -10,
@@ -150,9 +158,9 @@ function makeIsoBuilding(spec: BuildingPlacement): Building {
     compoundId: spec.compoundId ?? null,
     cutawayTriggerRect: {
       offsetX: -Math.round(f1W / 2),
-      offsetY: -158,
+      offsetY: f1OffsetY,
       w: f1W,
-      h: 192,
+      h: Math.abs(f1OffsetY) + 34,
     },
     floorBounds,
     basePolygon: isoRect(spec.u0, spec.w0, spec.u1, spec.w1),
@@ -161,648 +169,302 @@ function makeIsoBuilding(spec: BuildingPlacement): Building {
 }
 
 /**
- * 1:1 real-scale Chengdu Yulin core neighborhood (`365m x 360m`, `u in [0..365]`, `w in [0..360]`),
- * anchored to real OpenStreetMap roads & ESRI satellite morphology:
- * - Perimeter roads: 玉林西路/玉林东路 (north), 玉林中路 (west), 玉林街 (east), 玉林中横巷/玉林横街 (south)
- * - Interior alleys: 玉林七巷, 玉林西街, 玉林四巷, 玉林上横巷, 玉林内横巷
- * - 12 enterable Buildings (4 residential compounds + 8 civic/commercial landmarks) + 26 Scenery Buildings
+ * 1:1 real-scale Chengdu Yulin core neighborhood (`365m x 360m`, `v0.4.0` True 3D Urban Fabric):
+ * - 4 main perimeter avenues + 8 interior Yulin alleys carving tight 55-90m Chengdu city blocks
+ * - 56 true 3D buildings (12 enterable civic/commercial/compound buildings + 44 long realistic 1990s Yulin slabs & shops)
+ * - Enclosed walled residential compounds, Yulin Primary School 200m track, Yulin Lane 7 Fitness Square, basketball court
  */
 export function createDefaultTownMap(): TownMap {
   const zones: Zone[] = [
-    // 4 real perimeter main roads
-    makeIsoZone('zone_yulin_north_road', '玉林西路·玉林东路', 'road', -14, 12, 384, 22),
-    makeIsoZone('zone_yulin_mid_road', '玉林中路', 'road', 10, -14, 20, 376),
+    // 4 real perimeter main avenues (10m asphalt + 3m raised granite sidewalks each side)
+    makeIsoZone('zone_yulin_north_road', '玉林西路·玉林东路', 'road', -14, 10, 384, 20),
+    makeIsoZone('zone_yulin_mid_road', '玉林中路', 'road', 8, -14, 18, 376),
     makeIsoZone('zone_yulin_east_road', '玉林街', 'road', 344, -14, 354, 376),
-    makeIsoZone('zone_yulin_south_road', '玉林中横巷·玉林横街', 'road', -14, 338, 384, 348),
-    // 5 real interior lanes
-    makeIsoZone('zone_yulin_lane_7', '玉林七巷', 'lane', 94, 22, 101, 338),
-    makeIsoZone('zone_yulin_west_st', '玉林西街', 'lane', 196, 22, 203, 338),
-    makeIsoZone('zone_yulin_lane_4', '玉林四巷', 'lane', 274, 22, 281, 338),
-    makeIsoZone('zone_yulin_upper_cross', '玉林上横巷', 'lane', 20, 138, 344, 144),
-    makeIsoZone('zone_yulin_lower_cross', '玉林内横巷', 'lane', 20, 244, 344, 250),
+    makeIsoZone('zone_yulin_south_road', '玉林中横巷·玉林横街', 'road', -14, 340, 384, 350),
+
+    // 8 interior Chengdu Yulin alleys (6m weathered asphalt + 1.8m sidewalks each side)
+    makeIsoZone('zone_yulin_lane_7', '玉林七巷', 'lane', 94, 20, 100, 340),
+    makeIsoZone('zone_yulin_west_st', '玉林西街', 'lane', 192, 20, 198, 340),
+    makeIsoZone('zone_yulin_lane_4', '玉林四巷', 'lane', 272, 20, 278, 340),
+    makeIsoZone('zone_yulin_north_cross_w', '玉林北横巷·西段', 'lane', 18, 84, 94, 90),
+    makeIsoZone('zone_yulin_north_cross_e', '玉林北横巷·东段', 'lane', 198, 84, 344, 90),
+    makeIsoZone('zone_yulin_upper_cross', '玉林上横巷', 'lane', 18, 136, 344, 142),
+    makeIsoZone('zone_yulin_lower_cross', '玉林内横巷', 'lane', 18, 246, 344, 252),
+    makeIsoZone('zone_yulin_south_cross_e', '玉林南横巷', 'lane', 198, 286, 344, 292),
+
     // 4 real Yulin signature outdoor micro-scenes
-    makeIsoZone('zone_school_track', '成都市玉林小学操场', 'school_track', 128, 48, 178, 124),
-    makeIsoZone('zone_yulin_plaza', '玉林七巷健身小广场（成都迪士尼）', 'fitness_square', 103, 168, 144, 206),
-    makeIsoZone('zone_teahouse_yard', '关爱苑老茶馆院坝', 'teahouse_yard', 54, 168, 92, 206),
-    makeIsoZone('zone_basketball_court', '玉林综合市场社区篮球场', 'basketball_court', 106, 284, 148, 318),
-    // 4 real residential compound courtyards
-    makeIsoZone('zone_compound_guanai', '关爱苑院落', 'courtyard', 24, 148, 92, 240),
-    makeIsoZone('zone_compound_guihua', '桂花园院落', 'courtyard', 206, 148, 272, 240),
-    makeIsoZone('zone_compound_wenxin', '温馨苑院落', 'courtyard', 24, 252, 92, 334),
-    makeIsoZone('zone_compound_highrise', '玉林东路电梯公寓院落', 'courtyard', 284, 148, 342, 240),
+    makeIsoZone('zone_school_track', '成都市玉林小学操场', 'school_track', 126, 48, 184, 124),
+    makeIsoZone('zone_yulin_plaza', '玉林七巷健身小广场（成都迪士尼）', 'fitness_square', 104, 168, 148, 208),
+    makeIsoZone('zone_teahouse_yard', '关爱苑老茶馆院坝', 'teahouse_yard', 42, 168, 90, 208),
+    makeIsoZone('zone_basketball_court', '玉林综合市场社区篮球场', 'basketball_court', 106, 280, 146, 314),
+
+    // 4 enclosed residential compound courtyards
+    makeIsoZone('zone_compound_guanai', '关爱苑院落', 'courtyard', 22, 146, 90, 242),
+    makeIsoZone('zone_compound_guihua', '桂花园院落', 'courtyard', 202, 146, 268, 242),
+    makeIsoZone('zone_compound_wenxin', '温馨苑院落', 'courtyard', 22, 256, 90, 336),
+    makeIsoZone('zone_compound_highrise', '玉林东路电梯公寓院落', 'courtyard', 282, 146, 340, 242),
   ];
 
-  // 12 Enterable Buildings (4 residential compound main buildings + 8 civic/commercial landmarks)
+  // 12 Enterable Hero & Residential Compound Buildings (true 1:1 footprints)
   const enterableSpecs: BuildingPlacement[] = [
     {
       id: 'bldg_yulin_tavern',
       name: '玉林西路小酒馆',
       preset: 'yulin_tavern',
       category: 'commercial_complex',
-      u0: 26,
-      w0: 27,
-      u1: 37,
-      w1: 35,
-      width: 560,
-      height: 355,
-      fcRatio: 0.61,
+      u0: 24, w0: 25, u1: 40, w1: 36,
+      stories: 2,
       floors: [1],
-      textures: {
-        exterior: '/assets/realistic/yulin_tavern_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/yulin_tavern_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_hospital',
       name: '玉林北路社区卫生服务站',
       preset: 'hospital',
       category: 'public_service',
-      u0: 26,
-      w0: 72,
-      u1: 36,
-      w1: 80,
-      width: 500,
-      height: 387,
-      fcRatio: 0.618,
+      u0: 24, w0: 56, u1: 42, w1: 68,
+      stories: 3,
       floors: [1],
-      textures: {
-        exterior: '/assets/realistic/hospital_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/hospital_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_mall_complex',
       name: '玉林生活广场（1F 永辉超市 / 2F 太平洋电影院）',
       preset: 'mall_complex',
       category: 'commercial_complex',
-      u0: 208,
-      w0: 26,
-      u1: 224,
-      w1: 35,
-      width: 740,
-      height: 416,
-      fcRatio: 0.683,
+      u0: 204, w0: 25, u1: 232, w1: 39,
+      stories: 4,
       floors: [1, 2],
-      textures: {
-        exterior: '/assets/realistic/mall_complex_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/mall_complex_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_hotpot',
       name: '玉林老火锅（1F 九宫格大堂 / 2F 观景包间）',
       preset: 'hotpot_restaurant',
       category: 'commercial_complex',
-      u0: 244,
-      w0: 27,
-      u1: 255,
-      w1: 35,
-      width: 540,
-      height: 465,
-      fcRatio: 0.657,
+      u0: 238, w0: 25, u1: 264, w1: 37,
+      stories: 3,
       floors: [1, 2],
-      textures: {
-        exterior: '/assets/realistic/hotpot_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/hotpot_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_office_tower',
       name: '玉林文创办公楼',
       preset: 'office_tower',
       category: 'office_building',
-      u0: 292,
-      w0: 26,
-      u1: 305,
-      w1: 35,
-      width: 620,
-      height: 466,
-      fcRatio: 0.7,
+      u0: 286, w0: 25, u1: 314, w1: 38,
+      stories: 7,
       floors: [1, 2],
-      textures: {
-        exterior: '/assets/realistic/office_tower_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/office_tower_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_apt_old_3',
       name: '关爱苑 1栋（玉林七巷老步梯房）',
       preset: 'apt_old_3',
       category: 'low_rise_residential',
-      u0: 32,
-      w0: 168,
-      u1: 42,
-      w1: 174,
-      width: 603,
-      height: 840,
-      fcRatio: 0.674,
+      u0: 25, w0: 150, u1: 54, w1: 162,
+      stories: 6,
       floors: [1, 2],
       compoundId: 'compound_guanai',
-      textures: {
-        exterior: '/assets/realistic/apt_old_3_ext.webp',
-        interior: '/assets/realistic/apt_old_3_int.webp',
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/apt_old_3_ext.webp', interior: '/assets/realistic/apt_old_3_int.webp', nightGlow: null },
     },
     {
       id: 'bldg_apt_guihua',
       name: '桂花园 1栋（玉林四巷微更新小区）',
       preset: 'apt_guihua',
       category: 'low_rise_residential',
-      u0: 214,
-      w0: 168,
-      u1: 226,
-      w1: 175,
-      width: 590,
-      height: 760,
-      fcRatio: 0.66,
+      u0: 206, w0: 150, u1: 234, w1: 162,
+      stories: 6,
       floors: [1, 2],
       compoundId: 'compound_guihua',
-      textures: {
-        exterior: '/assets/realistic/apt_guihua_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/apt_guihua_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_apt_highrise',
       name: '玉林东路电梯公寓 1栋',
       preset: 'apt_highrise',
       category: 'high_rise_residential',
-      u0: 292,
-      w0: 170,
-      u1: 301,
-      w1: 176,
-      width: 464,
-      height: 680,
-      fcRatio: 0.628,
+      u0: 286, w0: 150, u1: 310, w1: 164,
+      stories: 11,
       floors: [1, 2],
       compoundId: 'compound_highrise',
-      textures: {
-        exterior: '/assets/realistic/apt_highrise_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/apt_highrise_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_apt_wenxin',
       name: '温馨苑 1栋（综合市场旁宿舍楼）',
       preset: 'apt_wenxin',
       category: 'low_rise_residential',
-      u0: 30,
-      w0: 262,
-      u1: 42,
-      w1: 269,
-      width: 590,
-      height: 760,
-      fcRatio: 0.66,
+      u0: 25, w0: 260, u1: 54, w1: 272,
+      stories: 6,
       floors: [1, 2],
       compoundId: 'compound_wenxin',
-      textures: {
-        exterior: '/assets/realistic/apt_wenxin_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/apt_wenxin_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_yulin_market',
       name: '玉林综合市场',
       preset: 'yulin_market',
       category: 'commercial_complex',
-      u0: 58,
-      w0: 308,
-      u1: 76,
-      w1: 319,
-      width: 720,
-      height: 410,
-      fcRatio: 0.67,
+      u0: 52, w0: 300, u1: 88, w1: 318,
+      stories: 2,
       floors: [1],
-      textures: {
-        exterior: '/assets/realistic/yulin_market_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/yulin_market_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_police_station',
       name: '玉林派出所',
       preset: 'police_station',
       category: 'public_service',
-      u0: 162,
-      w0: 296,
-      u1: 170,
-      w1: 302,
-      width: 429,
-      height: 498,
-      fcRatio: 0.691,
+      u0: 156, w0: 294, u1: 182, w1: 308,
+      stories: 3,
       floors: [1],
-      textures: {
-        exterior: '/assets/realistic/police_station_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/police_station_ext.webp', interior: null, nightGlow: null },
     },
     {
       id: 'bldg_bank',
       name: '成都农商银行（玉林支行）',
       preset: 'bank',
       category: 'public_service',
-      u0: 306,
-      w0: 298,
-      u1: 317,
-      w1: 305,
-      width: 538,
-      height: 432,
-      fcRatio: 0.71,
+      u0: 288, w0: 302, u1: 314, w1: 316,
+      stories: 3,
       floors: [1],
-      textures: {
-        exterior: '/assets/realistic/bank_ext.webp',
-        interior: null,
-        nightGlow: null,
-      },
+      textures: { exterior: '/assets/realistic/bank_ext.webp', interior: null, nightGlow: null },
     },
   ];
 
-  // 26 Scenery Buildings (风貌建筑, enterable: false) matching real OSM parallel east-west Yulin blocks
+  // 44 True-3D Scenery Slab Buildings & Streetfront Shops forming dense authentic Yulin city blocks
+  const sc = (
+    id: string,
+    name: string,
+    preset: Building['preset'],
+    category: Building['category'],
+    u0: number,
+    w0: number,
+    u1: number,
+    w1: number,
+    stories: number,
+    compoundId: string | null = null,
+  ): BuildingPlacement => ({
+    id,
+    name,
+    preset,
+    category,
+    u0,
+    w0,
+    u1,
+    w1,
+    stories,
+    floors: [1],
+    enterable: false,
+    compoundId,
+    textures: { exterior: null, interior: null, nightGlow: null },
+  });
+
   const scenerySpecs: BuildingPlacement[] = [
-    // NW block (玉林西路 / 互助苑 / 携手苑)
-    {
-      id: 'scenery_nw_wenxin',
-      name: '玉林西路临街商住楼',
-      preset: 'apt_wenxin',
-      category: 'low_rise_residential',
-      u0: 62, w0: 27, u1: 74, w1: 34,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_wenxin_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_huzhu_1',
-      name: '互助苑 1栋',
-      preset: 'apt_guihua',
-      category: 'low_rise_residential',
-      u0: 62, w0: 70, u1: 74, w1: 77,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_guihua_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_xieshou_1',
-      name: '携手苑 1栋',
-      preset: 'apt_old_3',
-      category: 'low_rise_residential',
-      u0: 30, w0: 112, u1: 40, w1: 118,
-      width: 570, height: 780, fcRatio: 0.674, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_old_3_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_xieshou_2',
-      name: '携手苑 2栋',
-      preset: 'apt_guihua',
-      category: 'low_rise_residential',
-      u0: 62, w0: 112, u1: 74, w1: 119,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_guihua_ext.webp', interior: null, nightGlow: null },
-    },
-    // North-Center: 成都市玉林小学教学楼 & 玉林东路北沿街
-    {
-      id: 'scenery_yulin_school_1',
-      name: '成都市玉林小学教学楼',
-      preset: 'yulin_school',
-      category: 'public_service',
-      u0: 106, w0: 66, u1: 120, w1: 74,
-      width: 600, height: 470, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/yulin_school_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_north_shop_1',
-      name: '玉林东路老街底商楼',
-      preset: 'apt_wenxin',
-      category: 'low_rise_residential',
-      u0: 122, w0: 27, u1: 134, w1: 34,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_wenxin_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_yulin_school_2',
-      name: '玉林小学实验楼',
-      preset: 'yulin_school',
-      category: 'public_service',
-      u0: 162, w0: 27, u1: 176, w1: 35,
-      width: 590, height: 460, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/yulin_school_ext.webp', interior: null, nightGlow: null },
-    },
-    // NE block: 枇杷园 & 玉林四巷文创街
-    {
-      id: 'scenery_pipa_1',
-      name: '枇杷园 1栋',
-      preset: 'apt_guihua',
-      category: 'low_rise_residential',
-      u0: 212, w0: 74, u1: 224, w1: 81,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_guihua_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_lane4_shops',
-      name: '玉林四巷·长野书局与爱转角咖啡',
-      preset: 'yulin_scenery_shops',
-      category: 'commercial_complex',
-      u0: 252, w0: 74, u1: 264, w1: 81,
-      width: 540, height: 400, fcRatio: 0.67, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/yulin_scenery_shops_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_pipa_2',
-      name: '枇杷园 2栋',
-      preset: 'apt_old_3',
-      category: 'low_rise_residential',
-      u0: 212, w0: 114, u1: 222, w1: 120,
-      width: 570, height: 780, fcRatio: 0.674, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_old_3_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_lane4_res',
-      name: '玉林四巷微更新居民楼',
-      preset: 'apt_guihua',
-      category: 'low_rise_residential',
-      u0: 250, w0: 114, u1: 262, w1: 121,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_guihua_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_east_res_1',
-      name: '玉林街北段商住楼',
-      preset: 'apt_wenxin',
-      category: 'low_rise_residential',
-      u0: 294, w0: 74, u1: 306, w1: 81,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_wenxin_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_east_res_2',
-      name: '玉林街中段老住宅',
-      preset: 'apt_guihua',
-      category: 'low_rise_residential',
-      u0: 294, w0: 114, u1: 306, w1: 121,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_guihua_ext.webp', interior: null, nightGlow: null },
-    },
-    // Center-West: 关爱苑 & 爱心苑围合楼
-    {
-      id: 'scenery_guanai_2',
-      name: '关爱苑 2栋',
-      preset: 'apt_old_3',
-      category: 'low_rise_residential',
-      u0: 32, w0: 218, u1: 42, w1: 224,
-      width: 570, height: 780, fcRatio: 0.674, floors: [1], enterable: false, compoundId: 'compound_guanai',
-      textures: { exterior: '/assets/realistic/apt_old_3_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_aixin_1',
-      name: '爱心苑 1栋',
-      preset: 'apt_guihua',
-      category: 'low_rise_residential',
-      u0: 66, w0: 218, u1: 78, w1: 225,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false, compoundId: 'compound_guanai',
-      textures: { exterior: '/assets/realistic/apt_guihua_ext.webp', interior: null, nightGlow: null },
-    },
-    // Center: 玉林西街老单位宿舍
-    {
-      id: 'scenery_westst_1',
-      name: '玉林西街老宿舍 1栋',
-      preset: 'apt_old_3',
-      category: 'low_rise_residential',
-      u0: 162, w0: 168, u1: 172, w1: 174,
-      width: 570, height: 780, fcRatio: 0.674, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_old_3_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_westst_2',
-      name: '玉林西街老宿舍 2栋',
-      preset: 'apt_wenxin',
-      category: 'low_rise_residential',
-      u0: 162, w0: 216, u1: 174, w1: 223,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_wenxin_ext.webp', interior: null, nightGlow: null },
-    },
-    // Center-East: 桂花园 / 樱花园 / 紫荆园围合院落
-    {
-      id: 'scenery_guihua_2',
-      name: '桂花园 2栋',
-      preset: 'apt_guihua',
-      category: 'low_rise_residential',
-      u0: 250, w0: 168, u1: 262, w1: 175,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false, compoundId: 'compound_guihua',
-      textures: { exterior: '/assets/realistic/apt_guihua_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_yinghua_1',
-      name: '樱花园 1栋',
-      preset: 'apt_old_3',
-      category: 'low_rise_residential',
-      u0: 214, w0: 218, u1: 224, w1: 224,
-      width: 570, height: 780, fcRatio: 0.674, floors: [1], enterable: false, compoundId: 'compound_guihua',
-      textures: { exterior: '/assets/realistic/apt_old_3_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_zijing_1',
-      name: '紫荆园 1栋',
-      preset: 'apt_wenxin',
-      category: 'low_rise_residential',
-      u0: 250, w0: 218, u1: 262, w1: 225,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false, compoundId: 'compound_guihua',
-      textures: { exterior: '/assets/realistic/apt_wenxin_ext.webp', interior: null, nightGlow: null },
-    },
-    // East: 玉林东路电梯公寓 2栋 & 玉林街牛肉面底商
-    {
-      id: 'scenery_highrise_2',
-      name: '玉林东路电梯公寓 2栋',
-      preset: 'apt_highrise',
-      category: 'high_rise_residential',
-      u0: 292, w0: 218, u1: 301, w1: 224,
-      width: 464, height: 680, fcRatio: 0.628, floors: [1], enterable: false, compoundId: 'compound_highrise',
-      textures: { exterior: '/assets/realistic/apt_highrise_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_east_noodle_shop',
-      name: '玉林街·皇城坝坝牛肉面与咖啡馆',
-      preset: 'yulin_scenery_shops',
-      category: 'commercial_complex',
-      u0: 322, w0: 174, u1: 334, w1: 181,
-      width: 520, height: 390, fcRatio: 0.67, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/yulin_scenery_shops_ext.webp', interior: null, nightGlow: null },
-    },
-    // SW: 温馨苑 2栋 & 亲和苑
-    {
-      id: 'scenery_wenxin_2',
-      name: '温馨苑 2栋',
-      preset: 'apt_wenxin',
-      category: 'low_rise_residential',
-      u0: 66, w0: 262, u1: 78, w1: 269,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false, compoundId: 'compound_wenxin',
-      textures: { exterior: '/assets/realistic/apt_wenxin_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_qinhe_1',
-      name: '亲和苑 1栋',
-      preset: 'apt_old_3',
-      category: 'low_rise_residential',
-      u0: 28, w0: 310, u1: 38, w1: 316,
-      width: 570, height: 780, fcRatio: 0.674, floors: [1], enterable: false, compoundId: 'compound_wenxin',
-      textures: { exterior: '/assets/realistic/apt_old_3_ext.webp', interior: null, nightGlow: null },
-    },
-    // SE: 玉林横街 & 玉林四巷南口
-    {
-      id: 'scenery_se_guihua',
-      name: '玉林横街老居民楼',
-      preset: 'apt_guihua',
-      category: 'low_rise_residential',
-      u0: 216, w0: 274, u1: 228, w1: 281,
-      width: 570, height: 730, fcRatio: 0.66, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/apt_guihua_ext.webp', interior: null, nightGlow: null },
-    },
-    {
-      id: 'scenery_se_shops',
-      name: '玉林四巷南口文创小铺',
-      preset: 'yulin_scenery_shops',
-      category: 'commercial_complex',
-      u0: 254, w0: 298, u1: 266, w1: 305,
-      width: 520, height: 390, fcRatio: 0.67, floors: [1], enterable: false,
-      textures: { exterior: '/assets/realistic/yulin_scenery_shops_ext.webp', interior: null, nightGlow: null },
-    },
+    // Col 1 North (玉林西路 / 互助苑 / 携手苑)
+    sc('scenery_nw_wenxin', '玉林西路老街商住楼', 'apt_wenxin', 'low_rise_residential', 44, 25, 66, 36, 5),
+    sc('scenery_nw_shop_2', '玉林西路临街住宅', 'apt_guihua', 'low_rise_residential', 70, 25, 89, 36, 6),
+    sc('scenery_huzhu_1', '互助苑 1栋', 'apt_guihua', 'low_rise_residential', 48, 56, 88, 68, 6),
+    sc('scenery_xieshou_1', '携手苑 1栋', 'apt_old_3', 'low_rise_residential', 24, 96, 54, 108, 6),
+    sc('scenery_xieshou_2', '携手苑 2栋', 'apt_guihua', 'low_rise_residential', 58, 96, 88, 108, 6),
+    sc('scenery_xieshou_3', '携手苑 3栋', 'apt_wenxin', 'low_rise_residential', 24, 118, 54, 130, 6),
+    sc('scenery_xieshou_4', '携手苑 4栋', 'apt_old_3', 'low_rise_residential', 58, 118, 88, 130, 6),
+
+    // Col 2 North (玉林东路沿街 & 成都市玉林小学)
+    sc('scenery_north_shop_1', '玉林东路老街底商楼', 'apt_wenxin', 'low_rise_residential', 106, 25, 138, 36, 6),
+    sc('scenery_yulin_school_2', '玉林小学实验楼', 'yulin_school', 'public_service', 144, 25, 186, 38, 4),
+    sc('scenery_yulin_school_1', '成都市玉林小学教学楼', 'yulin_school', 'public_service', 105, 50, 121, 118, 4),
+
+    // Col 3 North (枇杷园 & 玉林四巷文创街)
+    sc('scenery_pipa_1', '枇杷园 1栋', 'apt_guihua', 'low_rise_residential', 204, 62, 234, 74, 6),
+    sc('scenery_lane4_shops', '玉林四巷·长野书局与爱转角咖啡', 'yulin_scenery_shops', 'commercial_complex', 240, 62, 266, 74, 2),
+    sc('scenery_pipa_2', '枇杷园 2栋', 'apt_old_3', 'low_rise_residential', 204, 102, 234, 114, 6),
+    sc('scenery_lane4_res', '玉林四巷微更新居民楼', 'apt_guihua', 'low_rise_residential', 240, 102, 266, 114, 6),
+
+    // Col 4 North (玉林街北段商住楼)
+    sc('scenery_east_corner', '玉林东路转角商住楼', 'apt_wenxin', 'low_rise_residential', 320, 25, 338, 46, 6),
+    sc('scenery_east_res_1', '玉林街北段商住楼', 'apt_wenxin', 'low_rise_residential', 286, 62, 336, 74, 6),
+    sc('scenery_east_res_2', '玉林街中段老住宅', 'apt_guihua', 'low_rise_residential', 286, 102, 336, 114, 6),
+
+    // Col 1 Mid (关爱苑 & 爱心苑围合院落)
+    sc('scenery_guanai_north', '关爱苑 3栋', 'apt_guihua', 'low_rise_residential', 58, 150, 88, 162, 6, 'compound_guanai'),
+    sc('scenery_guanai_west', '关爱苑西厢楼', 'apt_old_3', 'low_rise_residential', 24, 174, 36, 206, 6, 'compound_guanai'),
+    sc('scenery_guanai_2', '关爱苑 2栋', 'apt_old_3', 'low_rise_residential', 25, 222, 54, 234, 6, 'compound_guanai'),
+    sc('scenery_aixin_1', '爱心苑 1栋', 'apt_guihua', 'low_rise_residential', 58, 222, 88, 234, 6, 'compound_guanai'),
+
+    // Col 2 Mid (玉林七巷健身小广场南北围合 & 玉林西街老宿舍，含熊猫壁画山墙)
+    sc('scenery_plaza_north', '玉林七巷北院楼', 'apt_wenxin', 'low_rise_residential', 105, 148, 146, 160, 6),
+    sc('scenery_plaza_south', '玉林七巷南院楼', 'apt_guihua', 'low_rise_residential', 105, 222, 146, 234, 6),
+    sc('scenery_westst_1', '玉林西街老宿舍 1栋', 'apt_old_3', 'low_rise_residential', 156, 150, 186, 162, 6),
+    sc('scenery_westst_panda', '玉林熊猫壁画楼', 'apt_old_3', 'low_rise_residential', 156, 182, 186, 196, 7),
+    sc('scenery_westst_2', '玉林西街老宿舍 2栋', 'apt_wenxin', 'low_rise_residential', 156, 222, 186, 234, 6),
+
+    // Col 3 Mid (桂花园小区)
+    sc('scenery_guihua_2', '桂花园 2栋', 'apt_guihua', 'low_rise_residential', 240, 150, 266, 162, 6, 'compound_guihua'),
+    sc('scenery_guihua_3', '桂花园 3栋', 'apt_wenxin', 'low_rise_residential', 206, 192, 234, 204, 6, 'compound_guihua'),
+    sc('scenery_guihua_4', '桂花园 4栋', 'apt_old_3', 'low_rise_residential', 240, 192, 266, 204, 6, 'compound_guihua'),
+    sc('scenery_guihua_5', '桂花园南院楼', 'apt_guihua', 'low_rise_residential', 206, 224, 266, 236, 6, 'compound_guihua'),
+
+    // Col 4 Mid (玉林东路电梯公寓小区)
+    sc('scenery_highrise_2', '玉林东路电梯公寓 2栋', 'apt_highrise', 'high_rise_residential', 318, 150, 338, 164, 11, 'compound_highrise'),
+    sc('scenery_highrise_3', '玉林东路电梯公寓 3栋', 'apt_highrise', 'high_rise_residential', 286, 214, 310, 228, 10, 'compound_highrise'),
+    sc('scenery_highrise_4', '玉林东路电梯公寓 4栋', 'apt_highrise', 'high_rise_residential', 318, 214, 338, 228, 10, 'compound_highrise'),
+
+    // Col 1 South (温馨苑 & 玉林中横巷)
+    sc('scenery_wenxin_2', '温馨苑 2栋', 'apt_guihua', 'low_rise_residential', 58, 260, 88, 272, 6, 'compound_wenxin'),
+    sc('scenery_wenxin_3', '温馨苑 3栋', 'apt_old_3', 'low_rise_residential', 24, 294, 46, 306, 6, 'compound_wenxin'),
+    sc('scenery_south_shop_w', '玉林中横巷临街楼', 'apt_wenxin', 'low_rise_residential', 24, 320, 46, 332, 5),
+
+    // Col 2 South (篮球场周边 & 派出所北)
+    sc('scenery_court_north', '玉林南巷居民楼 1栋', 'apt_old_3', 'low_rise_residential', 105, 258, 146, 270, 6),
+    sc('scenery_police_north', '玉林南巷居民楼 2栋', 'apt_wenxin', 'low_rise_residential', 156, 258, 186, 270, 6),
+    sc('scenery_south_mid', '玉林横街西段商住楼', 'apt_guihua', 'low_rise_residential', 106, 320, 146, 332, 5),
+
+    // Col 3 South (樱花园 & 紫荆园)
+    sc('scenery_south_e1', '樱花园 1栋', 'apt_guihua', 'low_rise_residential', 204, 260, 234, 272, 6),
+    sc('scenery_south_e2', '樱花园 2栋', 'apt_old_3', 'low_rise_residential', 240, 260, 266, 272, 6),
+    sc('scenery_south_e3', '紫荆园 1栋', 'apt_wenxin', 'low_rise_residential', 204, 304, 234, 316, 6),
+    sc('scenery_south_e4', '紫荆园 2栋', 'apt_guihua', 'low_rise_residential', 240, 304, 266, 316, 6),
+
+    // Col 4 South (玉林街南段)
+    sc('scenery_bank_north', '玉林街南段住宅 1栋', 'apt_guihua', 'low_rise_residential', 286, 260, 336, 272, 6),
+    sc('scenery_east_south', '玉林街转角商住楼', 'apt_wenxin', 'low_rise_residential', 320, 302, 338, 332, 6),
   ];
 
   const buildings: Building[] = [...enterableSpecs, ...scenerySpecs].map(makeIsoBuilding);
   const byId = new Map(buildings.map((b) => [b.id, b]));
-
-  const DEFAULT_MODEL_URL: Partial<Record<Prop['preset'], string>> = {
-    bus_stop: '/assets/models/bus_stop.glb',
-    police_car: '/assets/models/police_car.glb',
-    bench: '/assets/models/park_bench.glb',
-    snack_cart: '/assets/models/snack_cart.glb',
-    parcel_locker: '/assets/models/parcel_locker.glb',
-    tea_stall: '/assets/models/tea_stall.glb',
-    delivery_scooter: '/assets/models/delivery_scooter.glb',
-    bike_qingju: '/assets/models/bike_qingju.glb',
-    bike_meituan: '/assets/models/bike_meituan.glb',
-    bike_hellobike: '/assets/models/bike_hellobike.glb',
-  };
 
   const makeProp = (
     id: string,
     name: string,
     preset: Prop['preset'],
     u: number,
-    wCoord: number,
+    w: number,
     width: number,
     height: number,
-    texture: string | null = null,
-    occlusionBaselineOffsetY = -6,
+    texture: string | null,
+    occlusionBaselineOffsetY = -4,
     scale = 1,
     rotationDeg = 0,
   ): Prop => {
-    const pt = isoToScreen(u, wCoord);
+    const p = isoToScreen(u, w);
     return {
       id,
       name,
       preset,
       buildingId: null,
       floor: 1,
-      x: pt.x,
-      y: pt.y,
+      x: p.x,
+      y: p.y,
       width,
       height,
       scale,
       rotationDeg,
       occlusionBaselineOffsetY,
       texture,
-      modelUrl: DEFAULT_MODEL_URL[preset] ?? null,
     };
   };
-
-  const makeRoofProp = (
-    id: string,
-    name: string,
-    preset: Prop['preset'],
-    buildingId: string,
-    offsetX: number,
-    offsetYFromBase: number,
-    width: number,
-    height: number,
-    texture: string,
-  ): Prop => {
-    const host = byId.get(buildingId)!;
-    return {
-      id,
-      name,
-      preset,
-      buildingId,
-      floor: 2,
-      x: Math.round(host.x + offsetX),
-      y: Math.round(host.y + offsetYFromBase),
-      width,
-      height,
-      scale: 1,
-      rotationDeg: 0,
-      occlusionBaselineOffsetY: 0,
-      texture,
-    };
-  };
-
-  // Lush continuous plane / ginkgo / ficus street tree canopy along real Yulin roads & alleys
-  const streetTrees: Prop[] = [];
-  let treeIdx = 0;
-  const addTree = (
-    preset: 'plane_tree' | 'ginkgo_tree' | 'ficus_tree' | 'crape_myrtle' | 'bamboo_clump',
-    label: string,
-    u: number,
-    w: number,
-  ) => {
-    treeIdx += 1;
-    const texMap = {
-      plane_tree: ['/assets/realistic/plane_tree.webp', 210, 224],
-      ginkgo_tree: ['/assets/realistic/ginkgo_tree.webp', 202, 224],
-      ficus_tree: ['/assets/realistic/ficus_tree.webp', 216, 206],
-      crape_myrtle: ['/assets/realistic/crape_myrtle.webp', 176, 184],
-      bamboo_clump: ['/assets/realistic/bamboo_clump.webp', 138, 136],
-    } as const;
-    const [tex, wPx, hPx] = texMap[preset];
-    streetTrees.push(makeProp(`prop_tree_${treeIdx}`, label, preset, u, w, wPx, hPx, tex, -10));
-  };
-
-  // North road (玉林西路/东路) plane & ginkgo canopy
-  for (const u of [18, 48, 86, 112, 152, 192, 234, 272, 318, 358]) {
-    addTree(u % 4 === 0 ? 'ginkgo_tree' : 'plane_tree', '玉林东路法国梧桐', u, 10.5);
-  }
-  for (const u of [44, 88, 148, 190, 234, 270, 326]) {
-    addTree('plane_tree', '玉林东路林荫梧桐', u, 24.0);
-  }
-  // West road (玉林中路) & East road (玉林街)
-  for (const w of [48, 96, 150, 202, 256, 308]) {
-    addTree('plane_tree', '玉林中路行道梧桐', 8.5, w);
-    addTree(w > 180 ? 'ginkgo_tree' : 'plane_tree', '玉林街行道树', 356.0, w);
-  }
-  // South road (玉林中横巷 / 玉林横街)
-  for (const u of [46, 90, 152, 196, 242, 290, 336]) {
-    addTree('ficus_tree', '玉林中横巷黄葛树', u, 350.0);
-  }
-  // Interior alleys (玉林七巷、玉林西街、玉林四巷) & courtyards
-  for (const w of [54, 128, 162, 236, 292]) {
-    addTree('plane_tree', '玉林七巷梧桐树', 92.5, w);
-    addTree('ginkgo_tree', '玉林四巷银杏树', 283.0, w);
-  }
-  for (const w of [90, 188, 274]) {
-    addTree('ficus_tree', '玉林西街黄葛树', 194.5, w);
-  }
-  // Courtyard accents (bamboo & crape myrtle)
-  addTree('bamboo_clump', '关爱苑墙角慈竹', 53, 174);
-  addTree('bamboo_clump', '桂花园庭院慈竹', 209, 188);
-  addTree('bamboo_clump', '电梯公寓庭院竹丛', 287, 192);
-  addTree('crape_myrtle', '健身小广场紫薇花树', 142, 174);
-  addTree('crape_myrtle', '玉林四巷紫薇花树', 272, 92);
 
   // Planter shrubs along PLANTER_RECTS_METRIC
   const shrubSpecs: ReadonlyArray<{ preset: Prop['preset']; tex: string; w: number; h: number }> = [
@@ -825,82 +487,68 @@ export function createDefaultTownMap(): TownMap {
     }
   });
 
-  // Shared bikes parked along Yulin roads (props only; riding deferred)
+  // Shared bikes parked along Yulin sidewalks
   const sharedBikes: Prop[] = [
-    makeProp('prop_bike_1', '青桔单车（玉林东路）', 'bike_qingju', 202, 24.5, 48, 38, '/assets/realistic/bike_qingju.webp', -4),
-    makeProp('prop_bike_2', '美团单车（玉林东路）', 'bike_meituan', 204, 24.8, 48, 38, '/assets/realistic/bike_meituan.webp', -4),
-    makeProp('prop_bike_3', '哈啰单车（玉林中路）', 'bike_hellobike', 22.5, 84, 48, 38, '/assets/realistic/bike_hellobike.webp', -4),
-    makeProp('prop_bike_4', '青桔单车（玉林四巷口）', 'bike_qingju', 272, 24.8, 48, 38, '/assets/realistic/bike_qingju.webp', -4),
+    makeProp('prop_bike_1', '青桔单车（玉林东路）', 'bike_qingju', 201, 22.8, 48, 38, '/assets/realistic/bike_qingju.webp', -4),
+    makeProp('prop_bike_2', '美团单车（玉林东路）', 'bike_meituan', 203, 22.8, 48, 38, '/assets/realistic/bike_meituan.webp', -4),
+    makeProp('prop_bike_3', '哈啰单车（玉林中路）', 'bike_hellobike', 20.5, 81, 48, 38, '/assets/realistic/bike_hellobike.webp', -4),
+    makeProp('prop_bike_4', '青桔单车（玉林四巷口）', 'bike_qingju', 270, 22.8, 48, 38, '/assets/realistic/bike_qingju.webp', -4),
     makeProp('prop_bike_5', '美团单车（综合市场外）', 'bike_meituan', 84, 336, 48, 38, '/assets/realistic/bike_meituan.webp', -4),
-    makeProp('prop_bike_6', '哈啰单车（玉林街）', 'bike_hellobike', 341, 186, 48, 38, '/assets/realistic/bike_hellobike.webp', -4),
+    makeProp('prop_bike_6', '哈啰单车（玉林街）', 'bike_hellobike', 341.5, 186, 48, 38, '/assets/realistic/bike_hellobike.webp', -4),
   ];
 
+  // Note: 220+ tall 3D street/courtyard trees & streetlamps are batch-rendered via GPU InstancedMesh in streetscape3d.ts
   const props: Prop[] = [
-    // === 1. Real Yulin Bus Stops (玉林中路站 & 玉林街站) ===
-    makeProp('prop_bus_stop_west', '玉林中路公交站', 'bus_stop', 22.5, 118, 168, 108, '/assets/realistic/bus_stop.webp', -6, 1, 90),
+    // === 1. Real Yulin Bus Stops ===
+    makeProp('prop_bus_stop_west', '玉林中路公交站', 'bus_stop', 20.5, 118, 168, 108, '/assets/realistic/bus_stop.webp', -6, 1, 90),
     makeProp('prop_bus_stop_east', '玉林街公交站', 'bus_stop', 341.5, 126, 168, 108, '/assets/realistic/bus_stop.webp', -6, 1, 90),
-    makeProp('prop_bus_stop_north', '玉林东路公交站', 'bus_stop', 186, 23.8, 168, 108, '/assets/realistic/bus_stop.webp', -6, 1, 0),
+    makeProp('prop_bus_stop_north', '玉林东路公交站', 'bus_stop', 186, 22.2, 168, 108, '/assets/realistic/bus_stop.webp', -6, 1, 0),
 
-    // === 2. 关爱苑老茶馆院坝 (老王茶馆 + 4 桌露天麻将) ===
+    // === 2. 关爱苑老茶馆院坝 ===
     makeProp('prop_tea_stall', '老王茶馆茶水摊', 'tea_stall', 64, 174, 134, 112, '/assets/realistic/tea_stall.webp', -8),
-    makeProp('prop_mahjong_1', '老王茶馆1号麻将桌', 'mahjong_table', 64, 186, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
-    makeProp('prop_mahjong_2', '老王茶馆2号麻将桌', 'mahjong_table', 79, 186, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
-    makeProp('prop_mahjong_3', '老王茶馆3号麻将桌', 'mahjong_table', 64, 198, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
-    makeProp('prop_mahjong_4', '老王茶馆4号麻将桌', 'mahjong_table', 79, 198, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
+    makeProp('prop_mahjong_1', '老王茶馆1号麻将桌', 'mahjong_table', 62, 186, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
+    makeProp('prop_mahjong_2', '老王茶馆2号麻将桌', 'mahjong_table', 78, 186, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
+    makeProp('prop_mahjong_3', '老王茶馆3号麻将桌', 'mahjong_table', 62, 198, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
+    makeProp('prop_mahjong_4', '老王茶馆4号麻将桌', 'mahjong_table', 78, 198, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
 
     // === 3. 玉林七巷健身小广场（成都迪士尼）===
     makeProp('prop_fitness_1', '成都迪士尼漫步机·左', 'fitness_walker', 112, 178, 56, 72, '/assets/realistic/fitness_walker.webp', -4),
     makeProp('prop_fitness_2', '成都迪士尼漫步机·中', 'fitness_walker', 117, 178, 56, 72, '/assets/realistic/fitness_walker.webp', -4),
     makeProp('prop_fitness_3', '成都迪士尼漫步机·右', 'fitness_walker', 122, 178, 56, 72, '/assets/realistic/fitness_walker.webp', -4),
     makeProp('prop_bench_plaza_1', '健身小广场长椅·西', 'bench', 109, 192, 68, 42, '/assets/realistic/park_bench.webp', -4),
-    makeProp('prop_bench_plaza_2', '健身小广场长椅·东', 'bench', 135, 192, 68, 42, '/assets/realistic/park_bench.webp', -4),
-    makeProp('prop_stone_table_1', '象棋石桌·西', 'stone_table', 115, 196, 56, 46, null, -4),
-    makeProp('prop_stone_table_2', '象棋石桌·东', 'stone_table', 129, 196, 56, 46, null, -4),
-    makeProp('prop_dance_speaker', '广场舞移动音箱', 'dance_speaker', 136, 182, 42, 54, null, -4),
-    makeProp('prop_bulletin_board', '玉林社区公告与失信通报栏', 'bulletin_board', 138, 202, 72, 76, null, -4),
+    makeProp('prop_bench_plaza_2', '健身小广场长椅·东', 'bench', 137, 192, 68, 42, '/assets/realistic/park_bench.webp', -4),
+    makeProp('prop_stone_table_1', '象棋石桌·西', 'stone_table', 116, 196, 56, 46, null, -4),
+    makeProp('prop_stone_table_2', '象棋石桌·东', 'stone_table', 130, 196, 56, 46, null, -4),
+    makeProp('prop_dance_speaker', '广场舞移动音箱', 'dance_speaker', 138, 182, 42, 54, null, -4),
+    makeProp('prop_bulletin_board', '玉林社区公告与失信通报栏', 'bulletin_board', 142, 202, 72, 76, null, -4),
 
-    // === 4. 玉林烟火街边摊、快递柜与日常市政设施 ===
-    makeProp('prop_bingfen_cart', '小宝手搓冰粉三轮车', 'ice_jelly_tricycle', 86, 326, 112, 88, '/assets/realistic/bingfen_tricycle.webp', -6),
-    makeProp('prop_snack_market', '玉林综合市场口锅盔小吃车', 'snack_cart', 50, 328, 92, 78, '/assets/realistic/snack_cart.webp', -6),
-    makeProp('prop_snack_lane4', '玉林四巷口冷锅串串车', 'snack_cart', 268, 42, 92, 78, '/assets/realistic/snack_cart.webp', -6),
-    makeProp('prop_parcel_guanai', '关爱苑丰巢快递柜', 'parcel_locker', 46, 176, 80, 66, '/assets/realistic/parcel_locker.webp', -5),
-    makeProp('prop_parcel_guihua', '桂花园丰巢快递柜', 'parcel_locker', 234, 178, 80, 66, '/assets/realistic/parcel_locker.webp', -5),
-    makeProp('prop_parcel_highrise', '电梯公寓丰巢快递柜', 'parcel_locker', 308, 180, 80, 66, '/assets/realistic/parcel_locker.webp', -5),
-    makeProp('prop_parcel_wenxin', '温馨苑丰巢快递柜', 'parcel_locker', 48, 272, 80, 66, '/assets/realistic/parcel_locker.webp', -5),
-    makeProp('prop_vending_office', '办公楼自动贩卖机', 'vending_machine', 312, 38, 46, 68, '/assets/realistic/vending_machine.webp', -5),
-    makeProp('prop_vending_market', '综合市场口饮品机', 'vending_machine', 82, 320, 46, 68, '/assets/realistic/vending_machine.webp', -5),
-    makeProp('prop_police_car', '玉林派出所巡逻警车', 'police_car', 178, 304, 168, 100, '/assets/realistic/police_car.webp', -8, 1, 0),
-    makeProp('prop_scooter_rider', '阿飞外卖电瓶车', 'delivery_scooter', 52, 274, 66, 62, '/assets/realistic/delivery_scooter.webp', -6),
-    makeProp('prop_scooter_hotpot', '火锅店门前电瓶车', 'delivery_scooter', 260, 38, 66, 62, '/assets/realistic/delivery_scooter.webp', -6),
-    makeProp('prop_bench_tavern', '玉林西路长椅', 'bench', 44, 38, 68, 42, '/assets/realistic/park_bench.webp', -4),
-    makeProp('prop_bench_court', '篮球场边休息长椅', 'bench', 108, 322, 68, 42, '/assets/realistic/park_bench.webp', -4),
-    makeProp('prop_utility_1', '市政配电箱（玉林东路）', 'utility_box', 236, 25, 44, 60, '/assets/realistic/utility_box.webp', -5),
-    makeProp('prop_hydrant_1', '消防栓（玉林七巷口）', 'fire_hydrant', 93, 25, 24, 42, '/assets/realistic/fire_hydrant.webp', -4),
-    makeProp('prop_trash_1', '分类垃圾桶（玉林生活广场）', 'trash_bin', 230, 38, 38, 40, '/assets/realistic/trash_bin.webp', -4),
-    makeProp('prop_trash_2', '分类垃圾桶（综合市场）', 'trash_bin', 56, 326, 38, 40, '/assets/realistic/trash_bin.webp', -4),
+    // === 4. 街边摊、快递柜与日常市政设施 ===
+    makeProp('prop_bingfen_cart', '小宝手搓冰粉三轮车', 'ice_jelly_tricycle', 84, 326, 112, 88, '/assets/realistic/bingfen_tricycle.webp', -6),
+    makeProp('prop_snack_market', '玉林综合市场口锅盔小吃车', 'snack_cart', 54, 328, 92, 78, '/assets/realistic/snack_cart.webp', -6),
+    makeProp('prop_snack_lane4', '玉林四巷口冷锅串串车', 'snack_cart', 268, 44, 92, 78, '/assets/realistic/snack_cart.webp', -6),
+    makeProp('prop_parcel_guanai', '关爱苑丰巢快递柜', 'parcel_locker', 48, 166, 80, 66, '/assets/realistic/parcel_locker.webp', -5),
+    makeProp('prop_parcel_guihua', '桂花园丰巢快递柜', 'parcel_locker', 236, 168, 80, 66, '/assets/realistic/parcel_locker.webp', -5),
+    makeProp('prop_parcel_highrise', '电梯公寓丰巢快递柜', 'parcel_locker', 312, 172, 80, 66, '/assets/realistic/parcel_locker.webp', -5),
+    makeProp('prop_parcel_wenxin', '温馨苑丰巢快递柜', 'parcel_locker', 48, 278, 80, 66, '/assets/realistic/parcel_locker.webp', -5),
+    makeProp('prop_vending_office', '办公楼自动贩卖机', 'vending_machine', 316, 42, 46, 68, '/assets/realistic/vending_machine.webp', -5),
+    makeProp('prop_vending_market', '综合市场口饮品机', 'vending_machine', 86, 321, 46, 68, '/assets/realistic/vending_machine.webp', -5),
+    makeProp('prop_police_car', '玉林派出所巡逻警车', 'police_car', 176, 314, 168, 100, '/assets/realistic/police_car.webp', -8, 1, 0),
+    makeProp('prop_scooter_rider', '阿飞外卖电瓶车', 'delivery_scooter', 56, 278, 66, 62, '/assets/realistic/delivery_scooter.webp', -6),
+    makeProp('prop_scooter_hotpot', '火锅店门前电瓶车', 'delivery_scooter', 262, 42, 66, 62, '/assets/realistic/delivery_scooter.webp', -6),
+    makeProp('prop_bench_tavern', '玉林西路长椅', 'bench', 42, 40, 68, 42, '/assets/realistic/park_bench.webp', -4),
+    makeProp('prop_bench_court', '篮球场边休息长椅', 'bench', 108, 316, 68, 42, '/assets/realistic/park_bench.webp', -4),
+    makeProp('prop_utility_1', '市政配电箱（玉林东路）', 'utility_box', 235, 23, 44, 60, '/assets/realistic/utility_box.webp', -5),
+    makeProp('prop_hydrant_1', '消防栓（玉林七巷口）', 'fire_hydrant', 92, 23, 24, 42, '/assets/realistic/fire_hydrant.webp', -4),
+    makeProp('prop_trash_1', '分类垃圾桶（玉林生活广场）', 'trash_bin', 233, 42, 38, 40, '/assets/realistic/trash_bin.webp', -4),
+    makeProp('prop_trash_2', '分类垃圾桶（综合市场）', 'trash_bin', 56, 322, 38, 40, '/assets/realistic/trash_bin.webp', -4),
 
-    // === 5. Street lamps ===
-    makeProp('prop_lamp_1', '玉林西路路灯', 'street_lamp', 42, 23, 38, 168, null, -4),
-    makeProp('prop_lamp_2', '玉林东路路灯·西', 'street_lamp', 150, 23, 38, 168, null, -4),
-    makeProp('prop_lamp_3', '玉林东路路灯·东', 'street_lamp', 264, 23, 38, 168, null, -4),
-    makeProp('prop_lamp_4', '玉林七巷路灯', 'street_lamp', 102, 162, 38, 168, null, -4),
-    makeProp('prop_lamp_5', '玉林四巷路灯', 'street_lamp', 273, 162, 38, 168, null, -4),
-    makeProp('prop_lamp_6', '玉林中横巷路灯', 'street_lamp', 156, 336, 38, 168, null, -4),
-
-    // === 6. Rooftop life props on enterable buildings ===
-    makeRoofProp('prop_roof_guanai_tank', '关爱苑楼顶水塔', 'rooftop_water_tank', 'bldg_apt_old_3', -68, -748, 54, 100, '/assets/realistic/rooftop_water_tank.webp'),
-    makeRoofProp('prop_roof_guanai_veg', '关爱苑楼顶小菜园', 'rooftop_veg_garden', 'bldg_apt_old_3', 28, -714, 92, 96, '/assets/realistic/rooftop_veg_garden.webp'),
-    makeRoofProp('prop_roof_police_solar', '玉林派出所太阳能', 'rooftop_solar', 'bldg_police_station', 22, -412, 74, 88, '/assets/realistic/rooftop_solar.webp'),
-    makeRoofProp('prop_roof_bank_ac', '农商行楼顶外机', 'rooftop_ac_units', 'bldg_bank', 52, -346, 70, 64, '/assets/realistic/rooftop_ac_units.webp'),
-
-    ...streetTrees,
     ...planterShrubs,
     ...sharedBikes,
   ];
 
   // Building collisions:
   // - Enterable Buildings: cutaway interior walls with front doorway gap
-  // - Scenery Buildings (enterable: false): solid footprint polygon so avatars walk cleanly around them
+  // - Scenery Buildings (enterable: false): solid 3D footprint polygon so avatars walk cleanly around them
   const collisionPolygons: CollisionPolygon[] = [];
   for (const b of buildings) {
     if (b.enterable === false) {
@@ -999,10 +647,10 @@ export function createDefaultTownMap(): TownMap {
   ];
 
   // Landmarks: all outdoor Yulin icons + all 4 residential compounds (1F/2F) + all 8 commercial/civic buildings
-  const plazaCenter = isoToScreen(123, 188);
-  const schoolGate = isoToScreen(142, 130);
-  const lane4Corner = isoToScreen(266, 86);
-  const courtCenter = isoToScreen(127, 301);
+  const plazaCenter = isoToScreen(125, 188);
+  const schoolGate = isoToScreen(132, 132);
+  const lane4Corner = isoToScreen(268, 78);
+  const courtCenter = isoToScreen(126, 297);
 
   const aptGuanai = byId.get('bldg_apt_old_3')!;
   const aptGuihua = byId.get('bldg_apt_guihua')!;
@@ -1021,6 +669,14 @@ export function createDefaultTownMap(): TownMap {
   const bf = propById.get('prop_bingfen_cart')!;
   const bb = propById.get('prop_bulletin_board')!;
 
+  const lmPos = (b: Building, floor: 1 | 2, dx = 36) => {
+    const fb = b.floorBounds[String(floor)] ?? b.floorBounds['1'];
+    return {
+      x: Math.round(b.x + dx),
+      y: Math.round(b.y + fb.offsetY + fb.h * 0.56),
+    };
+  };
+
   const landmarks: Landmark[] = [
     // Outdoor Yulin landmarks
     { id: 'lm_plaza_center', name: '玉林七巷健身小广场（成都迪士尼）', buildingId: null, floor: 1, x: plazaCenter.x, y: plazaCenter.y, facing: 'down', interactionType: 'walk', capacity: 14 },
@@ -1033,32 +689,32 @@ export function createDefaultTownMap(): TownMap {
     { id: 'lm_basketball_court', name: '玉林综合市场社区篮球场', buildingId: null, floor: 1, x: courtCenter.x, y: courtCenter.y, facing: 'down', interactionType: 'walk', capacity: 8 },
 
     // 4 Enterable Residential Compounds (8 home floor landmarks housing all 20 residents)
-    { id: 'lm_apt3_1f_home', name: '关爱苑 1栋 1F 院坝住户', buildingId: aptGuanai.id, floor: 1, x: aptGuanai.x + 56, y: aptGuanai.y - 72, facing: 'down', interactionType: 'seat', capacity: 6 },
-    { id: 'lm_apt3_2f_home', name: '关爱苑 1栋 2F 201 室', buildingId: aptGuanai.id, floor: 2, x: aptGuanai.x + 56, y: aptGuanai.y - 246, facing: 'down', interactionType: 'bed', capacity: 6 },
-    { id: 'lm_guihua_1f_home', name: '桂花园 1栋 1F 102 室', buildingId: aptGuihua.id, floor: 1, x: aptGuihua.x + 54, y: aptGuihua.y - 72, facing: 'down', interactionType: 'seat', capacity: 5 },
-    { id: 'lm_guihua_2f_home', name: '桂花园 1栋 2F 202 室', buildingId: aptGuihua.id, floor: 2, x: aptGuihua.x + 54, y: aptGuihua.y - 246, facing: 'down', interactionType: 'bed', capacity: 5 },
-    { id: 'lm_wenxin_1f_home', name: '温馨苑 1栋 1F 101 室', buildingId: aptWenxin.id, floor: 1, x: aptWenxin.x + 54, y: aptWenxin.y - 72, facing: 'down', interactionType: 'seat', capacity: 4 },
-    { id: 'lm_wenxin_2f_home', name: '温馨苑 1栋 2F 203 室', buildingId: aptWenxin.id, floor: 2, x: aptWenxin.x + 54, y: aptWenxin.y - 246, facing: 'down', interactionType: 'bed', capacity: 4 },
-    { id: 'lm_highrise_1f_lobby', name: '玉林东路电梯公寓 1F 入户大堂', buildingId: highrise.id, floor: 1, x: highrise.x + 48, y: highrise.y - 72, facing: 'down', interactionType: 'seat', capacity: 5 },
-    { id: 'lm_highrise_2f_studio', name: '玉林东路电梯公寓 2F 白领套间', buildingId: highrise.id, floor: 2, x: highrise.x + 48, y: highrise.y - 246, facing: 'down', interactionType: 'bed', capacity: 6 },
+    { id: 'lm_apt3_1f_home', name: '关爱苑 1栋 1F 院坝住户', buildingId: aptGuanai.id, floor: 1, ...lmPos(aptGuanai, 1, 44), facing: 'down', interactionType: 'seat', capacity: 6 },
+    { id: 'lm_apt3_2f_home', name: '关爱苑 1栋 2F 201 室', buildingId: aptGuanai.id, floor: 2, ...lmPos(aptGuanai, 2, 44), facing: 'down', interactionType: 'bed', capacity: 6 },
+    { id: 'lm_guihua_1f_home', name: '桂花园 1栋 1F 102 室', buildingId: aptGuihua.id, floor: 1, ...lmPos(aptGuihua, 1, 44), facing: 'down', interactionType: 'seat', capacity: 5 },
+    { id: 'lm_guihua_2f_home', name: '桂花园 1栋 2F 202 室', buildingId: aptGuihua.id, floor: 2, ...lmPos(aptGuihua, 2, 44), facing: 'down', interactionType: 'bed', capacity: 5 },
+    { id: 'lm_wenxin_1f_home', name: '温馨苑 1栋 1F 101 室', buildingId: aptWenxin.id, floor: 1, ...lmPos(aptWenxin, 1, 44), facing: 'down', interactionType: 'seat', capacity: 4 },
+    { id: 'lm_wenxin_2f_home', name: '温馨苑 1栋 2F 203 室', buildingId: aptWenxin.id, floor: 2, ...lmPos(aptWenxin, 2, 44), facing: 'down', interactionType: 'bed', capacity: 4 },
+    { id: 'lm_highrise_1f_lobby', name: '玉林东路电梯公寓 1F 入户大堂', buildingId: highrise.id, floor: 1, ...lmPos(highrise, 1, 40), facing: 'down', interactionType: 'seat', capacity: 5 },
+    { id: 'lm_highrise_2f_studio', name: '玉林东路电梯公寓 2F 白领套间', buildingId: highrise.id, floor: 2, ...lmPos(highrise, 2, 40), facing: 'down', interactionType: 'bed', capacity: 6 },
 
     // 8 Enterable Civic & Commercial Landmarks
-    { id: 'lm_office_2f_desk', name: '玉林文创办公楼 2F 创意工位', buildingId: office.id, floor: 2, x: office.x + 50, y: office.y - 246, facing: 'up', interactionType: 'seat', capacity: 6 },
-    { id: 'lm_mall_1f_supermarket', name: '玉林生活广场 1F 永辉超市生鲜区', buildingId: mall.id, floor: 1, x: mall.x + 50, y: mall.y - 72, facing: 'up', interactionType: 'counter', capacity: 6 },
-    { id: 'lm_mall_2f_cinema', name: '玉林生活广场 2F 太平洋电影院', buildingId: mall.id, floor: 2, x: mall.x + 80, y: mall.y - 246, facing: 'right', interactionType: 'seat', capacity: 8 },
-    { id: 'lm_hotpot_1f_hall', name: '玉林老火锅 1F 九宫格大堂', buildingId: hotpot.id, floor: 1, x: hotpot.x + 48, y: hotpot.y - 72, facing: 'up', interactionType: 'seat', capacity: 8 },
-    { id: 'lm_hotpot_2f_vip', name: '玉林老火锅 2F 观景包间', buildingId: hotpot.id, floor: 2, x: hotpot.x + 56, y: hotpot.y - 246, facing: 'down', interactionType: 'seat', capacity: 8 },
-    { id: 'lm_yulin_market_hall', name: '玉林综合市场 1F 鲜蔬卤菜摊区', buildingId: market.id, floor: 1, x: market.x + 40, y: market.y - 72, facing: 'up', interactionType: 'counter', capacity: 10 },
-    { id: 'lm_yulin_tavern_bar', name: '玉林西路小酒馆 1F 民谣吧台', buildingId: tavern.id, floor: 1, x: tavern.x + 40, y: tavern.y - 72, facing: 'up', interactionType: 'seat', capacity: 8 },
-    { id: 'lm_police_mediation', name: '玉林派出所 社区警务调解室', buildingId: police.id, floor: 1, x: police.x + 40, y: police.y - 72, facing: 'down', interactionType: 'seat', capacity: 4 },
-    { id: 'lm_bank_counter', name: '成都农商银行玉林支行 储蓄柜台', buildingId: bank.id, floor: 1, x: bank.x, y: bank.y - 72, facing: 'up', interactionType: 'counter', capacity: 4 },
-    { id: 'lm_hospital_clinic', name: '玉林北路社区卫生服务站 中医诊室', buildingId: hospital.id, floor: 1, x: hospital.x + 20, y: hospital.y - 72, facing: 'up', interactionType: 'seat', capacity: 4 },
+    { id: 'lm_office_2f_desk', name: '玉林文创办公楼 2F 创意工位', buildingId: office.id, floor: 2, ...lmPos(office, 2, 44), facing: 'up', interactionType: 'seat', capacity: 6 },
+    { id: 'lm_mall_1f_supermarket', name: '玉林生活广场 1F 永辉超市生鲜区', buildingId: mall.id, floor: 1, ...lmPos(mall, 1, 44), facing: 'up', interactionType: 'counter', capacity: 6 },
+    { id: 'lm_mall_2f_cinema', name: '玉林生活广场 2F 太平洋电影院', buildingId: mall.id, floor: 2, ...lmPos(mall, 2, 60), facing: 'right', interactionType: 'seat', capacity: 8 },
+    { id: 'lm_hotpot_1f_hall', name: '玉林老火锅 1F 九宫格大堂', buildingId: hotpot.id, floor: 1, ...lmPos(hotpot, 1, 40), facing: 'up', interactionType: 'seat', capacity: 8 },
+    { id: 'lm_hotpot_2f_vip', name: '玉林老火锅 2F 观景包间', buildingId: hotpot.id, floor: 2, ...lmPos(hotpot, 2, 48), facing: 'down', interactionType: 'seat', capacity: 8 },
+    { id: 'lm_yulin_market_hall', name: '玉林综合市场 1F 鲜蔬卤菜摊区', buildingId: market.id, floor: 1, ...lmPos(market, 1, 36), facing: 'up', interactionType: 'counter', capacity: 10 },
+    { id: 'lm_yulin_tavern_bar', name: '玉林西路小酒馆 1F 民谣吧台', buildingId: tavern.id, floor: 1, ...lmPos(tavern, 1, 32), facing: 'up', interactionType: 'seat', capacity: 8 },
+    { id: 'lm_police_mediation', name: '玉林派出所 社区警务调解室', buildingId: police.id, floor: 1, ...lmPos(police, 1, 32), facing: 'down', interactionType: 'seat', capacity: 4 },
+    { id: 'lm_bank_counter', name: '成都农商银行玉林支行 储蓄柜台', buildingId: bank.id, floor: 1, ...lmPos(bank, 1, 0), facing: 'up', interactionType: 'counter', capacity: 4 },
+    { id: 'lm_hospital_clinic', name: '玉林北路社区卫生服务站 中医诊室', buildingId: hospital.id, floor: 1, ...lmPos(hospital, 1, 16), facing: 'up', interactionType: 'seat', capacity: 4 },
   ];
 
   return {
     meta: {
       townName: '成都·玉林社区',
-      version: '0.3.0',
+      version: '0.4.0',
       canvasWidth: 24200,
       canvasHeight: 9800,
       humanReferenceHeightPx: 68,

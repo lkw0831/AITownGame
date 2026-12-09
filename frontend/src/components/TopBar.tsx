@@ -74,8 +74,8 @@ export function TopBar(props: TopBarProps) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   return (
-    <header className="absolute top-2.5 left-3 right-3 h-11 px-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl flex items-center justify-between gap-2 z-30 text-xs overflow-hidden">
-      <div className="flex items-center gap-2 min-w-0 shrink">
+    <header className="absolute top-2.5 left-3 right-3 h-11 px-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl flex items-center justify-between gap-2 z-30 text-xs overflow-x-auto [scrollbar-width:none]">
+      <div className="flex items-center gap-2 shrink-0">
         <span className="hidden xl:inline font-bold text-sm text-amber-200 tracking-wide truncate">
           {props.townName}
         </span>
@@ -162,7 +162,7 @@ export function TopBar(props: TopBarProps) {
               step={0.05}
               value={props.volume}
               onChange={(e) => props.onVolumeChange(Number(e.target.value))}
-              className="hidden md:block w-14 accent-emerald-400"
+              className="hidden xl:block w-14 accent-emerald-400"
               title="环境声音量"
             />
           )}

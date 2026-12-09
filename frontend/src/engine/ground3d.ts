@@ -6,17 +6,7 @@ import {
   type TownMap,
   type Zone,
 } from '@aitown/shared';
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { makePbrMaterial } from './pbrMaterials.js';
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -26,118 +16,43 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   return [c, ctx];
 }
 
-function addNoise(ctx: CanvasRenderingContext2D, size: number, count: number, seed: number, alpha = 0.05): void {
-  const rand = mulberry32(seed);
-  for (let i = 0; i < count; i++) {
-    ctx.fillStyle = rand() > 0.5 ? `rgba(255,255,255,${alpha})` : `rgba(0,0,0,${alpha})`;
-    ctx.fillRect(rand() * size, rand() * size, 1.5, 1.5);
+function makeBlindStripTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 64);
+  // Real Chinese cool-grey / pale-stone tactile blind paving strip (盲道)
+  ctx.fillStyle = '#aeb3b8';
+  ctx.fillRect(0, 0, 128, 64);
+  for (let y = 8; y < 60; y += 14) {
+    ctx.fillStyle = '#c4c9ce';
+    ctx.fillRect(0, y, 128, 5);
+    ctx.fillStyle = '#8b9096';
+    ctx.fillRect(0, y + 5, 128, 2);
   }
-}
-
-function makeConcreteTile(): HTMLCanvasElement {
-  const size = 256;
-  const [c, ctx] = makeCanvas(size, size);
-  ctx.fillStyle = '#c8c3b8';
-  ctx.fillRect(0, 0, size, size);
-  addNoise(ctx, size, 1600, 202, 0.045);
-  ctx.strokeStyle = 'rgba(58, 54, 48, 0.16)';
-  ctx.lineWidth = 1.1;
-  for (let i = 0; i < size; i += 64) {
-    ctx.beginPath();
-    ctx.moveTo(0, i + 0.5);
-    ctx.lineTo(size, i + 0.5);
-    ctx.moveTo(i + 0.5, 0);
-    ctx.lineTo(i + 0.5, size);
-    ctx.stroke();
-  }
-  return c;
-}
-
-function makeBrickSidewalkTile(): HTMLCanvasElement {
-  const size = 256;
-  const [c, ctx] = makeCanvas(size, size);
-  ctx.fillStyle = '#a39a8f';
-  ctx.fillRect(0, 0, size, size);
-  const rand = mulberry32(417);
-  const bw = 32;
-  const bh = 16;
-  const palette = ['#bfb6ac', '#b8aea4', '#c7bcb0', '#b1a79d', '#c3b4a7', '#bbb0a5'];
-  for (let row = 0; row < size / bh; row++) {
-    const off = (row % 2) * (bw / 2);
-    for (let col = -1; col <= size / bw; col++) {
-      const bx = col * bw + off;
-      const by = row * bh;
-      ctx.fillStyle = palette[Math.floor(rand() * palette.length)];
-      ctx.fillRect(bx + 1, by + 1, bw - 2, bh - 2);
-      ctx.fillStyle = 'rgba(255, 250, 240, 0.08)';
-      ctx.fillRect(bx + 1, by + 1, bw - 2, 2);
-    }
-  }
-  addNoise(ctx, size, 1100, 419, 0.045);
-  return c;
-}
-
-function makeStoneSlabTile(tint: string): HTMLCanvasElement {
-  const size = 256;
-  const [c, ctx] = makeCanvas(size, size);
-  ctx.fillStyle = '#c8c1b4';
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = tint;
-  ctx.fillRect(0, 0, size, size);
-  ctx.strokeStyle = 'rgba(58, 52, 44, 0.18)';
-  ctx.lineWidth = 1;
-  const step = 32;
-  for (let y = 0; y < size; y += step) {
-    ctx.beginPath();
-    ctx.moveTo(0, y + 0.5);
-    ctx.lineTo(size, y + 0.5);
-    ctx.stroke();
-    const shift = ((y / step) % 2) * (step / 2);
-    for (let x = shift; x < size; x += step) {
-      ctx.beginPath();
-      ctx.moveTo(x + 0.5, y);
-      ctx.lineTo(x + 0.5, y + step);
-      ctx.stroke();
-    }
-  }
-  addNoise(ctx, size, 1100, 101, 0.045);
-  return c;
-}
-
-function makeAsphaltTile(): HTMLCanvasElement {
-  const size = 256;
-  const [c, ctx] = makeCanvas(size, size);
-  ctx.fillStyle = '#363b42';
-  ctx.fillRect(0, 0, size, size);
-  addNoise(ctx, size, 2400, 303, 0.06);
-  const rand = mulberry32(309);
-  for (let i = 0; i < 16; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(20, 23, 28, 0.12)' : 'rgba(92, 98, 108, 0.08)';
-    ctx.beginPath();
-    ctx.arc(rand() * size, rand() * size, 14 + rand() * 32, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  return c;
+  ctx.strokeStyle = 'rgba(60, 64, 70, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, 126, 62);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
 }
 
 function makeSchoolTrackCanvas(): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(1024, 704);
-  ctx.fillStyle = '#b4c2b1';
+  ctx.fillStyle = '#9aa39c';
   ctx.fillRect(0, 0, c.width, c.height);
 
-  // Outer red rubber oval track
-  const padX = 56;
-  const padY = 56;
+  const padX = 52;
+  const padY = 52;
   const w = c.width - padX * 2;
   const h = c.height - padY * 2;
   const r = h / 2;
-  ctx.fillStyle = '#b84237';
+  ctx.fillStyle = '#a83c32';
   ctx.beginPath();
   ctx.roundRect(padX, padY, w, h, r);
   ctx.fill();
 
-  // 4 crisp white lane lines
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.strokeStyle = 'rgba(244, 246, 248, 0.85)';
   ctx.lineWidth = 3;
   for (let lane = 0; lane < 4; lane++) {
     const inset = 18 + lane * 26;
@@ -146,19 +61,16 @@ function makeSchoolTrackCanvas(): HTMLCanvasElement {
     ctx.stroke();
   }
 
-  // Center green artificial turf soccer/assembly infield
   const inInset = 128;
-  ctx.fillStyle = '#4c8c53';
+  ctx.fillStyle = '#477f4d';
   ctx.beginPath();
   ctx.roundRect(padX + inInset, padY + inInset, w - inInset * 2, h - inInset * 2, Math.max(12, r - inInset));
   ctx.fill();
-  // Subtle mowed grass stripes
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
   for (let sx = padX + inInset; sx < c.width - padX - inInset; sx += 52) {
     ctx.fillRect(sx, padY + inInset, 26, h - inInset * 2);
   }
-  // White soccer midline & center circle
-  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.82)';
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(c.width / 2, padY + inInset + 8);
@@ -178,26 +90,23 @@ function makeSchoolTrackCanvas(): HTMLCanvasElement {
 
 function makeBasketballCourtCanvas(): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(512, 640);
-  // Chengdu community outdoor court: sage border + terracotta court + blue paint keys
-  ctx.fillStyle = '#477a5e';
+  ctx.fillStyle = '#486e58';
   ctx.fillRect(0, 0, 512, 640);
   const mx = 42;
   const my = 48;
   const cw = 512 - mx * 2;
   const ch = 640 - my * 2;
-  ctx.fillStyle = '#b4563d';
+  ctx.fillStyle = '#a34d37';
   ctx.fillRect(mx, my, cw, ch);
 
-  // Blue paint keys & center circle
-  ctx.fillStyle = '#336b99';
+  ctx.fillStyle = '#33628a';
   ctx.fillRect(256 - 58, my, 116, 126);
   ctx.fillRect(256 - 58, my + ch - 126, 116, 126);
   ctx.beginPath();
   ctx.arc(256, 320, 44, 0, Math.PI * 2);
   ctx.fill();
 
-  // White court markings
-  ctx.strokeStyle = '#f8fafc';
+  ctx.strokeStyle = '#f1f5f9';
   ctx.lineWidth = 4;
   ctx.strokeRect(mx, my, cw, ch);
   ctx.beginPath();
@@ -207,14 +116,12 @@ function makeBasketballCourtCanvas(): HTMLCanvasElement {
   ctx.beginPath();
   ctx.arc(256, 320, 44, 0, Math.PI * 2);
   ctx.stroke();
-  // 3-point arcs
   ctx.beginPath();
   ctx.arc(256, my + 24, 146, 0.14 * Math.PI, 0.86 * Math.PI);
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(256, my + ch - 24, 146, 1.14 * Math.PI, 1.86 * Math.PI);
   ctx.stroke();
-  // Free throw circles
   ctx.beginPath();
   ctx.arc(256, my + 126, 40, 0, Math.PI * 2);
   ctx.stroke();
@@ -226,155 +133,207 @@ function makeBasketballCourtCanvas(): HTMLCanvasElement {
 
 function makeFitnessSquareCanvas(): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(768, 768);
-  const pat = ctx.createPattern(makeStoneSlabTile('rgba(232, 224, 208, 0.26)'), 'repeat')!;
-  ctx.fillStyle = pat;
+  // Cool Chinese granite stone paving base matching Photo 1 & 2
+  ctx.fillStyle = '#aeb3b7';
   ctx.fillRect(0, 0, 768, 768);
+  ctx.strokeStyle = 'rgba(54, 58, 64, 0.22)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 768; i += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, i + 0.5);
+    ctx.lineTo(768, i + 0.5);
+    ctx.moveTo(i + 0.5, 0);
+    ctx.lineTo(i + 0.5, 768);
+    ctx.stroke();
+  }
 
-  // Concentric Chengdu granite rings
-  ctx.fillStyle = 'rgba(84, 74, 60, 0.09)';
+  // Concentric dark-granite rings
+  ctx.fillStyle = 'rgba(66, 72, 80, 0.12)';
   ctx.beginPath();
   ctx.arc(384, 384, 224, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(78, 68, 56, 0.42)';
+  ctx.strokeStyle = 'rgba(58, 64, 72, 0.45)';
   ctx.lineWidth = 6;
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(248, 244, 234, 0.5)';
-  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = 'rgba(236, 240, 244, 0.45)';
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(384, 384, 144, 0, Math.PI * 2);
+  ctx.arc(384, 384, 148, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Yellow rubberized fitness corner pad (authentic 玉林七巷健身器材区)
-  ctx.fillStyle = 'rgba(218, 168, 58, 0.34)';
+  // Rubberized yellow-ochre fitness pad (authentic 玉林七巷健身器材区)
+  ctx.fillStyle = 'rgba(204, 152, 52, 0.42)';
   ctx.beginPath();
-  ctx.roundRect(52, 52, 180, 120, 18);
+  ctx.roundRect(52, 52, 184, 122, 16);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(180, 128, 30, 0.5)';
+  ctx.strokeStyle = 'rgba(148, 102, 24, 0.55)';
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(58, 48, 38, 0.62)';
-  ctx.font = '700 32px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = 'rgba(42, 46, 52, 0.68)';
+  ctx.font = '700 30px "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('玉林七巷健身小广场', 384, 366);
-  ctx.fillStyle = 'rgba(154, 90, 36, 0.65)';
-  ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText('· 成都迪士尼 ·', 384, 410);
+  ctx.font = '600 21px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = 'rgba(136, 68, 32, 0.72)';
+  ctx.fillText('· 成都迪士尼 ·', 384, 408);
   return c;
 }
 
-function makeStreetSignMesh(roadName: string, u: number, w: number): THREE.Group {
+function makeStreetSignMesh(label: string, u: number, w: number): THREE.Group {
   const g = new THREE.Group();
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.5 });
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 3.1, 8), poleMat);
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b424d, roughness: 0.45, metalness: 0.55 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 3.1, 8), poleMat);
   pole.position.y = 1.55;
   pole.castShadow = true;
   g.add(pole);
 
-  const [c, ctx] = makeCanvas(320, 96);
-  ctx.fillStyle = '#0f4c9a';
+  const [c, ctx] = makeCanvas(256, 88);
+  ctx.fillStyle = '#144c8a';
   ctx.beginPath();
-  ctx.roundRect(4, 4, 312, 88, 10);
+  ctx.roundRect(2, 2, 252, 84, 8);
   ctx.fill();
   ctx.strokeStyle = '#f8fafc';
   ctx.lineWidth = 4;
   ctx.stroke();
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.font = '700 34px "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(roadName, 160, 50);
+  ctx.fillText(label, 128, 36);
+  ctx.font = '600 14px sans-serif';
+  ctx.fillStyle = '#dbeafe';
+  ctx.fillText('CHENGDU · YULIN', 128, 66);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const board = new THREE.Mesh(
-    new THREE.BoxGeometry(1.75, 0.52, 0.08),
-    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 }),
+    new THREE.BoxGeometry(1.55, 0.54, 0.08),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45 }),
   );
-  board.position.y = 2.86;
-  board.rotation.y = (36.5 * Math.PI) / 180;
-  board.castShadow = true;
+  board.position.set(0, 2.85, 0);
+  board.rotation.y = Math.PI / 4;
   g.add(board);
 
   g.position.set(u, 0, w);
   return g;
 }
 
+function makeGateArchMesh(label: string, u: number, w: number, orientation: 'ew' | 'ns'): THREE.Group {
+  const g = new THREE.Group();
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x736b64, roughness: 0.86 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x3f434a, roughness: 0.8 });
+  const beamMat = new THREE.MeshStandardMaterial({ color: 0x5c362c, roughness: 0.72 });
+
+  const span = 5.4;
+  for (const s of [-1, 1]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 3.5, 0.62), pillarMat);
+    pillar.position.set(s * (span / 2), 1.75, 0);
+    pillar.castShadow = true;
+    pillar.receiveShadow = true;
+    g.add(pillar);
+
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.22, 0.82), capMat);
+    cap.position.set(s * (span / 2), 3.56, 0);
+    g.add(cap);
+  }
+
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(span + 0.9, 0.72, 0.56), beamMat);
+  beam.position.set(0, 3.2, 0);
+  beam.castShadow = true;
+  g.add(beam);
+
+  const [c, ctx] = makeCanvas(320, 72);
+  ctx.fillStyle = '#4b2a22';
+  ctx.fillRect(0, 0, 320, 72);
+  ctx.strokeStyle = '#d4b483';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(4, 4, 312, 64);
+  ctx.fillStyle = '#f6e7c8';
+  ctx.font = '700 32px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 160, 38);
+  const signTex = new THREE.CanvasTexture(c);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+  for (const side of [-1, 1]) {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.62), signMat);
+    sign.position.set(0, 3.2, side * 0.29);
+    if (side < 0) sign.rotation.y = Math.PI;
+    g.add(sign);
+  }
+
+  g.position.set(u, 0, w);
+  if (orientation === 'ns') g.rotation.y = Math.PI / 2;
+  return g;
+}
+
 function zoneMetricBounds(z: Zone): { u0: number; w0: number; u1: number; w1: number } {
-  const pts =
-    z.polygon && z.polygon.length >= 3
-      ? z.polygon
-      : [
-          { x: z.x, y: z.y },
-          { x: z.x + z.w, y: z.y },
-          { x: z.x + z.w, y: z.y + z.h },
-          { x: z.x, y: z.y + z.h },
-        ];
+  const pts = z.polygon ?? [
+    { x: z.x, y: z.y },
+    { x: z.x + z.w, y: z.y },
+    { x: z.x + z.w, y: z.y + z.h },
+    { x: z.x, y: z.y + z.h },
+  ];
   let u0 = Infinity;
-  let w0 = Infinity;
   let u1 = -Infinity;
+  let w0 = Infinity;
   let w1 = -Infinity;
-  for (const pt of pts) {
-    const iso = screenToIso(pt.x, pt.y);
+  for (const p of pts) {
+    const iso = screenToIso(p.x, p.y);
     if (iso.u < u0) u0 = iso.u;
-    if (iso.w < w0) w0 = iso.w;
     if (iso.u > u1) u1 = iso.u;
+    if (iso.w < w0) w0 = iso.w;
     if (iso.w > w1) w1 = iso.w;
   }
   return { u0, w0, u1, w1 };
 }
 
 /**
- * Procedural 3D tiled ground for 1:1 real-scale Chengdu Yulin (`365m x 360m`).
- * Uses repeating tiled textures (crisp at any zoom without giant stretched bitmaps),
- * true 3D road markings, zebra crosswalks, Yulin Primary School 200m track,
- * community basketball court, Yulin Lane 7 fitness square, and Chengdu road signs.
+ * Photorealistic PBR 3D ground, complete road/alley network, 15cm raised granite curbs,
+ * tactile blind paving, drainage grates, manhole covers, and Chengdu brick compound walls.
  */
 export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Group {
   const group = new THREE.Group();
-  group.name = 'chengdu_ground_3d';
-
   const { uMin, uMax, wMin, wMax } = YULIN_GROUND_BOUNDS;
   const spanU = uMax - uMin;
   const spanW = wMax - wMin;
 
-  const makeRepeatingMat = (
-    tileCanvas: HTMLCanvasElement,
-    repeatU: number,
-    repeatW: number,
-    roughness = 0.88,
-  ) => {
-    const tex = new THREE.CanvasTexture(tileCanvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(Math.max(1, repeatU), Math.max(1, repeatW));
-    tex.anisotropy = maxAnisotropy;
-    return new THREE.MeshStandardMaterial({ map: tex, roughness, metalness: 0 });
-  };
-
-  const concreteTile = makeConcreteTile();
-  const brickTile = makeBrickSidewalkTile();
-  const asphaltTile = makeAsphaltTile();
-  const courtyardTile = makeStoneSlabTile('rgba(196, 174, 144, 0.28)');
-
-  // 1. Continuous poured-concrete base ground plane (402m x 394m, tiled every 4m -> razor sharp)
-  const baseMat = makeRepeatingMat(concreteTile, spanU / 4, spanW / 4, 0.88);
-  baseMat.depthWrite = false;
+  // 1. Continuous cool-grey Chinese granite sidewalk substrate (real CC0 PBR concrete_tiles)
+  const baseMat = makePbrMaterial('sidewalk', {
+    repeatX: spanU / 4.2,
+    repeatY: spanW / 4.2,
+    color: 0xf4f6f8,
+    roughness: 0.88,
+    normalScale: 0.48,
+    maxAnisotropy,
+  });
   const baseMesh = new THREE.Mesh(new THREE.PlaneGeometry(spanU, spanW), baseMat);
   baseMesh.rotation.x = -Math.PI / 2;
   baseMesh.position.set((uMin + uMax) / 2, 0, (wMin + wMax) / 2);
   baseMesh.receiveShadow = true;
-  baseMesh.renderOrder = -100;
   group.add(baseMesh);
 
-  const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xd9a832 });
-  const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xe6e4dc });
-  const blindStripMat = new THREE.MeshBasicMaterial({ color: 0xd4a635 });
+  // Shared materials for road markings, granite curbs, blind paving, grates & manholes
+  const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xd9a63a });
+  const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xdde1e5 });
+  const curbMat = makePbrMaterial('concrete', {
+    repeatX: 6,
+    repeatY: 1,
+    color: 0xc2c6ca,
+    roughness: 0.88,
+    normalScale: 0.4,
+    maxAnisotropy,
+  });
+  const blindBaseTex = makeBlindStripTexture();
 
-  // Helper to lay crisp 3D road strip + center lines + crosswalks + adjacent brick sidewalks
-  const addRoadStrip = (
+  // Instanced collectors for street drainage grates & circular cast-iron manholes (2 draw calls total!)
+  const manholePositions: Array<[number, number]> = [];
+  const gratePositions: Array<[number, number, boolean]> = [];
+
+  const addRoadOrLane = (
     u0: number,
     w0: number,
     u1: number,
@@ -386,127 +345,185 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
     const cu = (u0 + u1) / 2;
     const cw = (w0 + w1) / 2;
 
-    const roadMat = makeRepeatingMat(asphaltTile, su / 4.5, sw / 4.5, 0.9);
+    // Real CC0 weathered asphalt roadbed (cool matte Chengdu asphalt grey, slightly recessed visual curb)
+    const roadMat = makePbrMaterial('asphalt', {
+      repeatX: su / 5.5,
+      repeatY: sw / 5.5,
+      color: opts.isMain ? 0xd2d6dc : 0xdce0e6,
+      roughness: 0.92,
+      normalScale: 0.65,
+      maxAnisotropy,
+    });
     const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(su, sw), roadMat);
     roadMesh.rotation.x = -Math.PI / 2;
-    roadMesh.position.set(cu, 0.015, cw);
+    roadMesh.position.set(cu, opts.isMain ? 0.016 : 0.012, cw);
     roadMesh.receiveShadow = true;
-    roadMesh.renderOrder = -90;
     group.add(roadMesh);
 
-    // Sidewalk brick strips (2.4m wide each side) + subtle tactile blind strip on mains
-    const swWidth = opts.isMain ? 3.0 : 1.6;
+    const curbH = opts.isMain ? 0.15 : 0.1;
+    const curbW = 0.24;
+    const swWidth = opts.isMain ? 3.2 : 1.7;
+
     if (opts.orientation === 'ew') {
-      for (const sideW of [w0 - swWidth / 2, w1 + swWidth / 2]) {
-        const sMesh = new THREE.Mesh(
-          new THREE.PlaneGeometry(su, swWidth),
-          makeRepeatingMat(brickTile, su / 3.5, swWidth / 3.5, 0.88),
-        );
-        sMesh.rotation.x = -Math.PI / 2;
-        sMesh.position.set(cu, 0.028, sideW);
-        sMesh.receiveShadow = true;
-        sMesh.renderOrder = -85;
-        group.add(sMesh);
+      // Raised 3D granite curbs + cool granite sidewalk strips + tactile blind paving on both sides
+      for (const side of [-1, 1] as const) {
+        const edgeW = side < 0 ? w0 : w1;
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(su, curbH, curbW), curbMat);
+        curb.position.set(cu, curbH / 2, edgeW + side * (curbW / 2));
+        curb.castShadow = true;
+        curb.receiveShadow = true;
+        group.add(curb);
+
+        if (opts.isMain) {
+          const bTex = blindBaseTex.clone();
+          bTex.needsUpdate = true;
+          bTex.repeat.set(su / 1.4, 1);
+          const strip = new THREE.Mesh(
+            new THREE.PlaneGeometry(su - 10, 0.42),
+            new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.85 }),
+          );
+          strip.rotation.x = -Math.PI / 2;
+          strip.position.set(cu, 0.025, edgeW + side * (swWidth * 0.45));
+          strip.receiveShadow = true;
+          group.add(strip);
+        }
+
+        // Curbside drainage grates every 28m
+        for (let x = u0 + 14; x < u1 - 14; x += 28) {
+          gratePositions.push([x, edgeW - side * 0.42, true]);
+        }
       }
+
+      // Manholes along center-right lane every 38m
+      for (let x = u0 + 18; x < u1 - 18; x += 38) {
+        manholePositions.push([x, cw + (opts.isMain ? 1.8 : 0.6)]);
+      }
+
       if (opts.isMain) {
-        // Double yellow center line
+        // Double yellow centerlines + white edge lines
         for (const off of [-0.14, 0.14]) {
           const line = new THREE.Mesh(new THREE.PlaneGeometry(su, 0.12), yellowLineMat);
           line.rotation.x = -Math.PI / 2;
-          line.position.set(cu, 0.022, cw + off);
+          line.position.set(cu, 0.024, cw + off);
           group.add(line);
         }
-        for (const blindW of [w0 - 0.9, w1 + 0.9]) {
-          const strip = new THREE.Mesh(new THREE.PlaneGeometry(su - 12, 0.34), blindStripMat);
-          strip.rotation.x = -Math.PI / 2;
-          strip.position.set(cu, 0.032, blindW);
-          group.add(strip);
+        for (const edgeOff of [w0 + 0.4, w1 - 0.4]) {
+          const edge = new THREE.Mesh(new THREE.PlaneGeometry(su, 0.09), whiteLineMat);
+          edge.rotation.x = -Math.PI / 2;
+          edge.position.set(cu, 0.022, edgeOff);
+          group.add(edge);
         }
       } else {
-        // Dashed white centerline on alleys
-        for (let x = u0 + 4; x < u1 - 4; x += 6.5) {
-          const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.12), whiteLineMat);
+        // Subtle dashed white centerline on Chengdu alleys
+        for (let x = u0 + 4; x < u1 - 4; x += 7.5) {
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.1), whiteLineMat);
           dash.rotation.x = -Math.PI / 2;
-          dash.position.set(x, 0.022, cw);
+          dash.position.set(x, 0.02, cw);
           group.add(dash);
         }
       }
+
       for (const xu of opts.crosswalkCoords ?? []) {
-        for (let z = w0 + 1.0; z < w1 - 1.0; z += 1.05) {
-          const stripe = new THREE.Mesh(new THREE.PlaneGeometry(opts.isMain ? 3.2 : 2.4, 0.46), whiteLineMat);
+        for (let z = w0 + 0.9; z < w1 - 0.9; z += 1.05) {
+          const stripe = new THREE.Mesh(
+            new THREE.PlaneGeometry(opts.isMain ? 3.2 : 2.2, 0.44),
+            whiteLineMat,
+          );
           stripe.rotation.x = -Math.PI / 2;
-          stripe.position.set(xu, 0.024, z);
+          stripe.position.set(xu, 0.026, z);
           group.add(stripe);
         }
       }
     } else {
-      for (const sideU of [u0 - swWidth / 2, u1 + swWidth / 2]) {
-        const sMesh = new THREE.Mesh(
-          new THREE.PlaneGeometry(swWidth, sw),
-          makeRepeatingMat(brickTile, swWidth / 3.5, sw / 3.5, 0.88),
-        );
-        sMesh.rotation.x = -Math.PI / 2;
-        sMesh.position.set(sideU, 0.028, cw);
-        sMesh.receiveShadow = true;
-        sMesh.renderOrder = -85;
-        group.add(sMesh);
+      for (const side of [-1, 1] as const) {
+        const edgeU = side < 0 ? u0 : u1;
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(curbW, curbH, sw), curbMat);
+        curb.position.set(edgeU + side * (curbW / 2), curbH / 2, cw);
+        curb.castShadow = true;
+        curb.receiveShadow = true;
+        group.add(curb);
+
+        if (opts.isMain) {
+          const bTex = blindBaseTex.clone();
+          bTex.needsUpdate = true;
+          bTex.repeat.set(sw / 1.4, 1);
+          const strip = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.42, sw - 10),
+            new THREE.MeshStandardMaterial({ map: bTex, roughness: 0.85 }),
+          );
+          strip.rotation.x = -Math.PI / 2;
+          strip.position.set(edgeU + side * (swWidth * 0.45), 0.025, cw);
+          strip.receiveShadow = true;
+          group.add(strip);
+        }
+
+        for (let z = w0 + 14; z < w1 - 14; z += 28) {
+          gratePositions.push([edgeU - side * 0.42, z, false]);
+        }
       }
+
+      for (let z = w0 + 18; z < w1 - 18; z += 38) {
+        manholePositions.push([cu + (opts.isMain ? 1.8 : 0.6), z]);
+      }
+
       if (opts.isMain) {
         for (const off of [-0.14, 0.14]) {
           const line = new THREE.Mesh(new THREE.PlaneGeometry(0.12, sw), yellowLineMat);
           line.rotation.x = -Math.PI / 2;
-          line.position.set(cu + off, 0.022, cw);
+          line.position.set(cu + off, 0.024, cw);
           group.add(line);
         }
-        for (const blindU of [u0 - 0.9, u1 + 0.9]) {
-          const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.34, sw - 12), blindStripMat);
-          strip.rotation.x = -Math.PI / 2;
-          strip.position.set(blindU, 0.032, cw);
-          group.add(strip);
+        for (const edgeOff of [u0 + 0.4, u1 - 0.4]) {
+          const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.09, sw), whiteLineMat);
+          edge.rotation.x = -Math.PI / 2;
+          edge.position.set(edgeOff, 0.022, cw);
+          group.add(edge);
         }
       } else {
-        for (let z = w0 + 4; z < w1 - 4; z += 6.5) {
-          const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 2.6), whiteLineMat);
+        for (let z = w0 + 4; z < w1 - 4; z += 7.5) {
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 2.6), whiteLineMat);
           dash.rotation.x = -Math.PI / 2;
-          dash.position.set(cu, 0.022, z);
+          dash.position.set(cu, 0.02, z);
           group.add(dash);
         }
       }
+
       for (const zw of opts.crosswalkCoords ?? []) {
-        for (let x = u0 + 1.0; x < u1 - 1.0; x += 1.05) {
-          const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.46, opts.isMain ? 3.2 : 2.4), whiteLineMat);
+        for (let x = u0 + 0.9; x < u1 - 0.9; x += 1.05) {
+          const stripe = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.44, opts.isMain ? 3.2 : 2.2),
+            whiteLineMat,
+          );
           stripe.rotation.x = -Math.PI / 2;
-          stripe.position.set(x, 0.024, zw);
+          stripe.position.set(x, 0.026, zw);
           group.add(stripe);
         }
       }
     }
   };
 
-  // 2. Render all roads directly from map.zones (single source of truth!)
+  // 2. Render EVERY road AND EVERY interior lane directly from map.zones!
   for (const z of map.zones) {
     const b = zoneMetricBounds(z);
     const su = b.u1 - b.u0;
     const sw = b.w1 - b.w0;
 
-    if (z.kind === 'road') {
+    if (z.kind === 'road' || z.kind === 'lane') {
       const orientation = su >= sw ? 'ew' : 'ns';
-      const isMain = Math.min(su, sw) >= 9.5;
+      const isMain = z.kind === 'road';
       const crosswalks =
-        z.id === 'zone_road_yulin_west_east'
-          ? [32, 94, 152, 206, 286, 336]
-          : z.id === 'zone_road_south'
-            ? [62, 168, 256, 330]
-            : z.id === 'zone_road_yulin_mid'
-              ? [66, 158, 244, 314]
-              : z.id === 'zone_road_yulin_st'
-                ? [72, 158, 232, 314]
-                : z.id === 'zone_road_lane7'
-                  ? [120, 174, 240]
-                  : z.id === 'zone_road_west_st'
-                    ? [112, 224]
-                    : [120, 260];
-      addRoadStrip(b.u0, b.w0, b.u1, b.w1, { orientation, isMain, crosswalkCoords: crosswalks });
+        z.id === 'zone_yulin_north_road'
+          ? [32, 97, 152, 195, 275, 336]
+          : z.id === 'zone_yulin_south_road'
+            ? [62, 97, 195, 275, 330]
+            : z.id === 'zone_yulin_mid_road'
+              ? [66, 139, 249, 314]
+              : z.id === 'zone_yulin_east_road'
+                ? [72, 139, 249, 314]
+                : z.kind === 'lane' && orientation === 'ns'
+                  ? [139, 249]
+                  : [];
+      addRoadOrLane(b.u0, b.w0, b.u1, b.w1, { orientation, isMain, crosswalkCoords: crosswalks });
       continue;
     }
 
@@ -514,17 +531,12 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
       const trackTex = new THREE.CanvasTexture(makeSchoolTrackCanvas());
       trackTex.colorSpace = THREE.SRGBColorSpace;
       trackTex.anisotropy = maxAnisotropy;
-      const sideMat = new THREE.MeshStandardMaterial({ color: 0x8e968c, roughness: 0.9 });
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x868e88, roughness: 0.9 });
       const topMat = new THREE.MeshStandardMaterial({ map: trackTex, roughness: 0.85 });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.1, sw), [
-        sideMat,
-        sideMat,
-        topMat,
-        sideMat,
-        sideMat,
-        sideMat,
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.08, sw), [
+        sideMat, sideMat, topMat, sideMat, sideMat, sideMat,
       ]);
-      mesh.position.set((b.u0 + b.u1) / 2, 0.05, (b.w0 + b.w1) / 2);
+      mesh.position.set((b.u0 + b.u1) / 2, 0.04, (b.w0 + b.w1) / 2);
       mesh.receiveShadow = true;
       group.add(mesh);
       continue;
@@ -536,19 +548,13 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
       courtTex.anisotropy = maxAnisotropy;
       const sideMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
       const topMat = new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.82 });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.1, sw), [
-        sideMat,
-        sideMat,
-        topMat,
-        sideMat,
-        sideMat,
-        sideMat,
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.08, sw), [
+        sideMat, sideMat, topMat, sideMat, sideMat, sideMat,
       ]);
-      mesh.position.set((b.u0 + b.u1) / 2, 0.05, (b.w0 + b.w1) / 2);
+      mesh.position.set((b.u0 + b.u1) / 2, 0.04, (b.w0 + b.w1) / 2);
       mesh.receiveShadow = true;
       group.add(mesh);
 
-      // Two 3D basketball hoop stanchions at north & south baselines
       const hoopPoleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 });
       const boardMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
       const rimMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.35 });
@@ -565,7 +571,7 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
         rim.rotation.x = Math.PI / 2;
         rim.position.set(0, 2.8, -side * 0.85);
         hoop.add(rim);
-        hoop.position.set((b.u0 + b.u1) / 2, 0.1, side < 0 ? b.w0 + 1.6 : b.w1 - 1.6);
+        hoop.position.set((b.u0 + b.u1) / 2, 0.08, side < 0 ? b.w0 + 1.6 : b.w1 - 1.6);
         group.add(hoop);
       }
       continue;
@@ -575,43 +581,152 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
       const sqTex = new THREE.CanvasTexture(makeFitnessSquareCanvas());
       sqTex.colorSpace = THREE.SRGBColorSpace;
       sqTex.anisotropy = maxAnisotropy;
-      const sideMat = new THREE.MeshStandardMaterial({ color: 0x999184, roughness: 0.86 });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.18, sw), [
-        sideMat,
-        sideMat,
-        new THREE.MeshStandardMaterial({ map: sqTex, roughness: 0.84 }),
-        sideMat,
-        sideMat,
-        sideMat,
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x8d9298, roughness: 0.86 });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.12, sw), [
+        sideMat, sideMat, new THREE.MeshStandardMaterial({ map: sqTex, roughness: 0.84 }), sideMat, sideMat, sideMat,
       ]);
-      mesh.position.set((b.u0 + b.u1) / 2, 0.09, (b.w0 + b.w1) / 2);
+      mesh.position.set((b.u0 + b.u1) / 2, 0.06, (b.w0 + b.w1) / 2);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       group.add(mesh);
       continue;
     }
 
-    if (z.kind === 'courtyard') {
-      const h = z.id === 'zone_teahouse_yard' ? 0.12 : 0.06;
-      const sideMat = new THREE.MeshStandardMaterial({ color: 0x968b7c, roughness: 0.88 });
-      const topMat = makeRepeatingMat(courtyardTile, su / 4, sw / 4, 0.88);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, h, sw), [
-        sideMat,
-        sideMat,
-        topMat,
-        sideMat,
-        sideMat,
-        sideMat,
-      ]);
-      mesh.position.set((b.u0 + b.u1) / 2, h / 2, (b.w0 + b.w1) / 2);
+    if (z.kind === 'courtyard' || z.kind === 'teahouse_yard') {
+      // Flush interlocking PBR courtyard pavers (y = 0.015 so zero ground-slicing with buildings!)
+      const topMat = makePbrMaterial('courtyard', {
+        repeatX: su / 3.8,
+        repeatY: sw / 3.8,
+        color: z.kind === 'teahouse_yard' ? 0xeae6de : 0xe2e5e8,
+        roughness: 0.88,
+        normalScale: 0.52,
+        maxAnisotropy,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(su, sw), topMat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set((b.u0 + b.u1) / 2, z.kind === 'teahouse_yard' ? 0.022 : 0.014, (b.w0 + b.w1) / 2);
       mesh.receiveShadow = true;
       group.add(mesh);
     }
   }
 
-  // 3. Raised Granite Flowerbed Planters (`PLANTER_RECTS_METRIC`) + Recessed Soil Beds
-  const planterStoneMat = new THREE.MeshStandardMaterial({ color: 0xd0cac0, roughness: 0.85 });
-  const soilMat = new THREE.MeshStandardMaterial({ color: 0x45372b, roughness: 0.95 });
+  // 3. Instanced circular cast-iron manhole covers (井盖) & roadside drainage grates (雨水箅子)
+  if (manholePositions.length > 0) {
+    const mhMat = new THREE.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.72, metalness: 0.45 });
+    const mhMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.42, 0.44, 0.024, 14), mhMat, manholePositions.length);
+    const dummy = new THREE.Object3D();
+    manholePositions.forEach(([u, w], i) => {
+      dummy.position.set(u, 0.024, w);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      mhMesh.setMatrixAt(i, dummy.matrix);
+    });
+    mhMesh.receiveShadow = true;
+    group.add(mhMesh);
+  }
+  if (gratePositions.length > 0) {
+    const grMat = new THREE.MeshStandardMaterial({ color: 0x2b2f35, roughness: 0.65, metalness: 0.55 });
+    const grMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.72, 0.02, 0.36), grMat, gratePositions.length);
+    const dummy = new THREE.Object3D();
+    gratePositions.forEach(([u, w, ew], i) => {
+      dummy.position.set(u, 0.022, w);
+      dummy.rotation.set(0, ew ? 0 : Math.PI / 2, 0);
+      dummy.updateMatrix();
+      grMesh.setMatrixAt(i, dummy.matrix);
+    });
+    group.add(grMesh);
+  }
+
+  // 4. Authentic Chengdu 2.2m grey-brick Compound Walls (小区围墙) + Coping + Compound Entrance Gates (门楼)
+  const wallBrickMat = makePbrMaterial('brick_grey', {
+    repeatX: 4,
+    repeatY: 1,
+    color: 0xd8dce0,
+    roughness: 0.9,
+    normalScale: 0.7,
+    maxAnisotropy,
+  });
+  const wallCopingMat = new THREE.MeshStandardMaterial({ color: 0x434952, roughness: 0.8 });
+
+  const addCompoundEnclosure = (
+    u0: number,
+    w0: number,
+    u1: number,
+    w1: number,
+    gateLabel: string,
+    gateSide: 'e' | 'w' | 's' | 'n',
+  ) => {
+    const wallH = 2.15;
+    const wallT = 0.36;
+    const gateW = 7.2;
+
+    const addWallSeg = (x0: number, z0: number, x1: number, z1: number) => {
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const len = Math.hypot(dx, dz);
+      if (len < 1.2) return;
+      const isEw = Math.abs(dx) >= Math.abs(dz);
+      const geo = new THREE.BoxGeometry(isEw ? len : wallT, wallH, isEw ? wallT : len);
+      const wall = new THREE.Mesh(geo, wallBrickMat);
+      wall.position.set((x0 + x1) / 2, wallH / 2, (z0 + z1) / 2);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      group.add(wall);
+
+      const cope = new THREE.Mesh(
+        new THREE.BoxGeometry(isEw ? len + 0.12 : wallT + 0.18, 0.14, isEw ? wallT + 0.18 : len + 0.12),
+        wallCopingMat,
+      );
+      cope.position.set((x0 + x1) / 2, wallH + 0.07, (z0 + z1) / 2);
+      group.add(cope);
+    };
+
+    const cu = (u0 + u1) / 2;
+    const cw = (w0 + w1) / 2;
+
+    // North edge
+    if (gateSide === 'n') {
+      addWallSeg(u0, w0, cu - gateW / 2, w0);
+      addWallSeg(cu + gateW / 2, w0, u1, w0);
+      group.add(makeGateArchMesh(gateLabel, cu, w0, 'ew'));
+    } else {
+      addWallSeg(u0, w0, u1, w0);
+    }
+    // South edge
+    if (gateSide === 's') {
+      addWallSeg(u0, w1, cu - gateW / 2, w1);
+      addWallSeg(cu + gateW / 2, w1, u1, w1);
+      group.add(makeGateArchMesh(gateLabel, cu, w1, 'ew'));
+    } else {
+      addWallSeg(u0, w1, u1, w1);
+    }
+    // West edge
+    if (gateSide === 'w') {
+      addWallSeg(u0, w0, u0, cw - gateW / 2);
+      addWallSeg(u0, cw + gateW / 2, u0, w1);
+      group.add(makeGateArchMesh(gateLabel, u0, cw, 'ns'));
+    } else {
+      addWallSeg(u0, w0, u0, w1);
+    }
+    // East edge
+    if (gateSide === 'e') {
+      addWallSeg(u1, w0, u1, cw - gateW / 2);
+      addWallSeg(u1, cw + gateW / 2, u1, w1);
+      group.add(makeGateArchMesh(gateLabel, u1, cw, 'ns'));
+    } else {
+      addWallSeg(u1, w0, u1, w1);
+    }
+  };
+
+  addCompoundEnclosure(22, 146, 91, 242, '关爱苑', 'e');
+  addCompoundEnclosure(202, 146, 269, 242, '桂花园', 'w');
+  addCompoundEnclosure(22, 256, 91, 290, '温馨苑', 'e');
+  addCompoundEnclosure(282, 146, 341, 242, '玉林电梯公寓', 'w');
+  addCompoundEnclosure(104, 44, 188, 132, '成都市玉林小学', 's');
+
+  // 5. Raised Granite Flowerbed Planters (`PLANTER_RECTS_METRIC`) + Recessed Soil Beds
+  const planterStoneMat = new THREE.MeshStandardMaterial({ color: 0xbec3c8, roughness: 0.85 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x3f3328, roughness: 0.96 });
   for (const [u0, w0, u1, w1] of PLANTER_RECTS_METRIC) {
     const su = u1 - u0;
     const sw = w1 - w0;
@@ -630,34 +745,16 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
     group.add(soil);
   }
 
-  // 4. Tree Pits under every street tree (shared geometry & materials for low draw cost)
-  const treePresets = new Set(['plane_tree', 'ginkgo_tree', 'ficus_tree', 'crape_myrtle']);
-  const pitGeo = new THREE.BoxGeometry(2.0, 0.2, 2.0);
-  const pitSoilGeo = new THREE.BoxGeometry(1.56, 0.04, 1.56);
-  for (const prop of map.props) {
-    if (!treePresets.has(prop.preset)) continue;
-    const { u, w } = screenToIso(prop.x, prop.y);
-    const pit = new THREE.Mesh(pitGeo, planterStoneMat);
-    pit.position.set(u, 0.1, w);
-    pit.receiveShadow = true;
-    group.add(pit);
-
-    const pitSoil = new THREE.Mesh(pitSoilGeo, soilMat);
-    pitSoil.position.set(u, 0.205, w);
-    pitSoil.receiveShadow = true;
-    group.add(pitSoil);
-  }
-
-  // 5. Authentic Chengdu blue street name signs at Yulin road corners
+  // 6. Authentic Chengdu blue street name signs at major Yulin corners
   const streetSigns: ReadonlyArray<[string, number, number]> = [
-    ['玉林西路', 76, 36],
-    ['玉林东路', 274, 36],
-    ['玉林中路', 20, 146],
-    ['玉林街', 350, 146],
-    ['玉林七巷', 142, 166],
-    ['玉林西街', 178, 96],
-    ['玉林四巷', 298, 224],
-    ['玉林横街', 238, 344],
+    ['玉林西路', 68, 22],
+    ['玉林东路', 270, 22],
+    ['玉林中路', 20, 144],
+    ['玉林街', 342, 144],
+    ['玉林七巷', 102, 166],
+    ['玉林西街', 190, 96],
+    ['玉林四巷', 270, 144],
+    ['玉林横街', 236, 338],
   ];
   for (const [label, u, w] of streetSigns) {
     group.add(makeStreetSignMesh(label, u, w));

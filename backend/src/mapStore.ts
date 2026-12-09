@@ -10,8 +10,8 @@ export async function loadOrSeedMap(mapFilePath: string): Promise<TownMap> {
   try {
     const raw = await fs.readFile(mapFilePath, 'utf8');
     const parsed = TownMapSchema.parse(JSON.parse(raw));
-    // Clean-break upgrade from legacy miniature map versions to 1:1 Yulin 0.3.0
-    if (parsed.meta.version !== '0.3.0') {
+    // Clean-break upgrade to 1:1 Yulin True-3D Urban Fabric 0.4.0
+    if (parsed.meta.version !== '0.4.0') {
       const upgraded = createDefaultTownMap();
       await saveMapAtomically(mapFilePath, upgraded);
       return upgraded;

@@ -20,7 +20,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
   const lmById = new Map(map.landmarks.map((l) => [l.id, l]));
   const spotOf = (label: string, id: string) => {
     const b = byId.get(id);
-    return b ? { label, x: b.x, y: b.y + 72, floor: 1 } : null;
+    return b ? { label, x: b.x, y: b.y + 42, floor: 1 } : null;
   };
   const lmOf = (label: string, id: string) => {
     const lm = lmById.get(id);
@@ -38,7 +38,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
     spotOf('小酒馆', 'bldg_yulin_tavern'),
     spotOf('文创办公', 'bldg_office_tower'),
     lmOf('玉林四巷', 'lm_lane4_corner'),
-    lmOf('玉林小学', 'lm_school_gate'),
+    spotOf('玉林小学', 'scenery_yulin_school_1') ?? lmOf('玉林小学', 'lm_school_gate'),
   ].filter((s): s is { label: string; x: number; y: number; floor: number } => s !== null);
 
   return (
