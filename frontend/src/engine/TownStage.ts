@@ -170,7 +170,7 @@ const PROP_REAL_HEIGHT_METERS: Partial<Record<Prop['preset'], number>> = {
   shrub_boxwood: 0.72,
   shrub_photinia: 0.82,
   shrub_bougainvillea: 0.9,
-  shrub_fern: 0.65,
+  shrub_fern: 0.38,
 };
 
 const PRESET_MODEL_ALIAS: Partial<Record<Prop['preset'], string>> = {

@@ -494,7 +494,6 @@ export function createDefaultTownMap(): TownMap {
     makeProp('prop_bus_stop_north', '玉林东路公交站', 'bus_stop', 186, 22.2, 168, 108, '/assets/realistic/bus_stop.webp', -6, 1, 0),
 
     // === 2. 关爱苑老茶馆院坝 ===
-    makeProp('prop_tea_stall', '老王茶馆茶水摊', 'tea_stall', 64, 174, 134, 112, '/assets/realistic/tea_stall.webp', -8),
     makeProp('prop_mahjong_1', '老王茶馆1号麻将桌', 'mahjong_table', 62, 186, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
     makeProp('prop_mahjong_2', '老王茶馆2号麻将桌', 'mahjong_table', 78, 186, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
     makeProp('prop_mahjong_3', '老王茶馆3号麻将桌', 'mahjong_table', 62, 198, 118, 86, '/assets/realistic/teahouse_mahjong_set.webp', -6),
