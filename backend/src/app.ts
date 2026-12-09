@@ -94,14 +94,9 @@ export function createApp(options: AppOptions) {
   );
 
   // Hot-serve user-dropped .glb models & optional ambient audio directly (zero rebuild needed!)
-  app.use(
-    '/assets/models',
-    express.static(path.resolve(process.cwd(), 'frontend/public/assets/models')),
-  );
-  app.use(
-    '/assets/audio',
-    express.static(path.resolve(process.cwd(), 'frontend/public/assets/audio')),
-  );
+  const repoPublicAssets = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../frontend/public/assets');
+  app.use('/assets/models', express.static(path.join(repoPublicAssets, 'models')));
+  app.use('/assets/audio', express.static(path.join(repoPublicAssets, 'audio')));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -469,6 +464,7 @@ export function createApp(options: AppOptions) {
 
   const scanAssetDir = async (subDir: string, exts: string[]): Promise<string[]> => {
     const candidateDirs = [
+      path.join(repoPublicAssets, subDir),
       path.resolve(process.cwd(), 'frontend/public/assets', subDir),
       path.resolve(process.cwd(), 'frontend/dist/assets', subDir),
       ...(options.staticDir ? [path.join(options.staticDir, 'assets', subDir)] : []),

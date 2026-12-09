@@ -16,22 +16,25 @@ const CAM_DIR = new THREE.Vector3(
   Math.cos(YAW_RAD) * Math.cos(PITCH_RAD),
 ).normalize();
 
-/** Exact native pixel aspect ratios (width/height) of our photorealistic AI building facades. */
-const PRESET_FACADE_SPEC: Record<Building['preset'], { url: string; aspect: number; widthBoost: number }> = {
-  apt_old_3: { url: '/assets/realistic/apt_old_3_ext.webp', aspect: 0.718, widthBoost: 1.04 },
-  apt_guihua: { url: '/assets/realistic/apt_guihua_ext.webp', aspect: 0.747, widthBoost: 1.04 },
-  apt_wenxin: { url: '/assets/realistic/apt_wenxin_ext.webp', aspect: 0.75, widthBoost: 1.04 },
-  apt_highrise: { url: '/assets/realistic/apt_highrise_ext.webp', aspect: 0.683, widthBoost: 1.02 },
-  yulin_tavern: { url: '/assets/realistic/yulin_tavern_ext.webp', aspect: 1.577, widthBoost: 1.05 },
-  hotpot_restaurant: { url: '/assets/realistic/hotpot_ext.webp', aspect: 1.306, widthBoost: 1.04 },
-  mall_complex: { url: '/assets/realistic/mall_complex_ext.webp', aspect: 1.146, widthBoost: 1.05 },
-  yulin_market: { url: '/assets/realistic/yulin_market_ext.webp', aspect: 1.771, widthBoost: 1.05 },
-  office_tower: { url: '/assets/realistic/office_tower_ext.webp', aspect: 0.744, widthBoost: 1.04 },
-  police_station: { url: '/assets/realistic/police_station_ext.webp', aspect: 0.865, widthBoost: 1.02 },
-  hospital: { url: '/assets/realistic/hospital_ext.webp', aspect: 1.292, widthBoost: 1.04 },
-  bank: { url: '/assets/realistic/bank_ext.webp', aspect: 1.244, widthBoost: 1.04 },
-  yulin_school: { url: '/assets/realistic/yulin_school_ext.webp', aspect: 1.339, widthBoost: 1.04 },
-  yulin_scenery_shops: { url: '/assets/realistic/yulin_scenery_shops_ext.webp', aspect: 1.272, widthBoost: 1.04 },
+/** Exact native pixel aspect ratios AND true 1:1 real-world heights (calibrated against 1.74m human avatars). */
+const PRESET_FACADE_SPEC: Record<
+  Building['preset'],
+  { url: string; aspect: number; widthBoost: number; realHeightM: number; glbRotYDeg?: number }
+> = {
+  apt_old_3: { url: '/assets/realistic/apt_old_3_ext.webp', aspect: 0.718, widthBoost: 1.04, realHeightM: 19.0 },
+  apt_guihua: { url: '/assets/realistic/apt_guihua_ext.webp', aspect: 0.747, widthBoost: 1.04, realHeightM: 19.0 },
+  apt_wenxin: { url: '/assets/realistic/apt_wenxin_ext.webp', aspect: 0.75, widthBoost: 1.04, realHeightM: 19.5 },
+  apt_highrise: { url: '/assets/realistic/apt_highrise_ext.webp', aspect: 0.683, widthBoost: 1.02, realHeightM: 27.5 },
+  yulin_tavern: { url: '/assets/realistic/yulin_tavern_ext.webp', aspect: 1.577, widthBoost: 1.05, realHeightM: 4.8 },
+  hotpot_restaurant: { url: '/assets/realistic/hotpot_ext.webp', aspect: 1.306, widthBoost: 1.04, realHeightM: 8.6 },
+  mall_complex: { url: '/assets/realistic/mall_complex_ext.webp', aspect: 1.146, widthBoost: 1.05, realHeightM: 15.2 },
+  yulin_market: { url: '/assets/realistic/yulin_market_ext.webp', aspect: 1.771, widthBoost: 1.05, realHeightM: 7.4 },
+  office_tower: { url: '/assets/realistic/office_tower_ext.webp', aspect: 0.744, widthBoost: 1.04, realHeightM: 24.5 },
+  police_station: { url: '/assets/realistic/police_station_ext.webp', aspect: 0.865, widthBoost: 1.02, realHeightM: 12.8 },
+  hospital: { url: '/assets/realistic/hospital_ext.webp', aspect: 1.292, widthBoost: 1.04, realHeightM: 8.8 },
+  bank: { url: '/assets/realistic/bank_ext.webp', aspect: 1.244, widthBoost: 1.04, realHeightM: 8.6 },
+  yulin_school: { url: '/assets/realistic/yulin_school_ext.webp', aspect: 1.339, widthBoost: 1.04, realHeightM: 14.0 },
+  yulin_scenery_shops: { url: '/assets/realistic/yulin_scenery_shops_ext.webp', aspect: 1.272, widthBoost: 1.04, realHeightM: 8.4 },
 };
 
 const texLoader = new THREE.TextureLoader();
@@ -84,7 +87,11 @@ function loadBuildingGlbTemplate(url: string): Promise<THREE.Group | null> {
         root.position.set(-center.x, -box.min.y, -center.z);
         const wrapper = new THREE.Group();
         wrapper.add(root);
-        wrapper.userData = { normSizeX: Math.max(0.01, size.x), normSizeZ: Math.max(0.01, size.z) };
+        wrapper.userData = {
+          normSizeX: Math.max(0.01, size.x),
+          normSizeY: Math.max(0.01, size.y),
+          normSizeZ: Math.max(0.01, size.z),
+        };
         wrapper.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             obj.castShadow = true;
@@ -255,17 +262,27 @@ export function buildChengduBuilding3D(
     }
   }
 
-  // Hot-slot #1: Upgrade automatically to TRUE 3D `.glb` if available in `/assets/models/`!
+  // Hot-slot #1: Upgrade automatically to TRUE 3D `.glb` calibrated 1:1 against 1.74m human avatars!
   let glbInstance: THREE.Group | null = null;
   const glbUrl = resolveBuildingGlbUrl(b, availableModels);
   if (glbUrl) {
     void loadBuildingGlbTemplate(glbUrl).then((tpl) => {
       if (!tpl) return;
       const clone = tpl.clone(true);
-      const sx = su / (tpl.userData.normSizeX || 1);
-      const sz = sw / (tpl.userData.normSizeZ || 1);
-      const uniformXZ = Math.min(sx, sz) * 1.02;
-      clone.scale.set(uniformXZ, uniformXZ, uniformXZ);
+      const nx = tpl.userData.normSizeX || 1;
+      const ny = tpl.userData.normSizeY || 1;
+      const nz = tpl.userData.normSizeZ || 1;
+      // Primary scale anchored to exact true real-world building height (matches 1.74m human doorway scale)
+      const sy = spec.realHeightM / ny;
+      // Fit horizontal footprint cleanly without excessive aspect distortion (capped +/- 25% of true height scale)
+      const rawSx = su / nx;
+      const rawSz = sw / nz;
+      const sx = THREE.MathUtils.clamp(rawSx, sy * 0.78, sy * 1.28);
+      const sz = THREE.MathUtils.clamp(rawSz, sy * 0.78, sy * 1.28);
+      clone.scale.set(sx, sy, sz);
+      if (spec.glbRotYDeg) {
+        clone.rotation.y = (spec.glbRotYDeg * Math.PI) / 180;
+      }
       clone.position.set(0, 0.02, 0);
       group.add(clone);
       glbInstance = clone;

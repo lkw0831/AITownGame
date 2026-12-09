@@ -13,7 +13,12 @@ const YAW_RAD = (ISO_GRID.yawDeg * Math.PI) / 180;
 const texLoader = new THREE.TextureLoader();
 const gltfLoader = new GLTFLoader();
 const treeTexCache = new Map<string, THREE.Texture>();
-const treeGlbCache = new Map<string, Promise<THREE.Group | null>>();
+interface TreeGlbMeshTemplate {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material | THREE.Material[];
+}
+
+const treeGlbCache = new Map<string, Promise<TreeGlbMeshTemplate | null>>();
 let treeShadowTex: THREE.CanvasTexture | null = null;
 
 function getTreeTexture(url: string): THREE.Texture {
@@ -41,37 +46,44 @@ function getTreeShadowTexture(): THREE.CanvasTexture {
   return treeShadowTex;
 }
 
-function loadTreeGlbTemplate(url: string): Promise<THREE.Group | null> {
-  const existing = treeGlbCache.get(url);
+function loadTreeGlbTemplate(url: string, targetHeightM = 8.6): Promise<TreeGlbMeshTemplate | null> {
+  const key = `${url}@${targetHeightM}`;
+  const existing = treeGlbCache.get(key);
   if (existing) return existing;
-  const p = new Promise<THREE.Group | null>((resolve) => {
+  const p = new Promise<TreeGlbMeshTemplate | null>((resolve) => {
     gltfLoader.load(
       url,
       (gltf) => {
-        const root = gltf.scene;
-        const box = new THREE.Box3().setFromObject(root);
+        let firstMesh: THREE.Mesh | null = null;
+        gltf.scene.updateMatrixWorld(true);
+        gltf.scene.traverse((obj) => {
+          if (!firstMesh && obj instanceof THREE.Mesh && obj.geometry) {
+            firstMesh = obj;
+          }
+        });
+        if (!firstMesh) {
+          resolve(null);
+          return;
+        }
+        const mesh = firstMesh as THREE.Mesh;
+        const geom = mesh.geometry.clone();
+        geom.applyMatrix4(mesh.matrixWorld);
+        geom.computeBoundingBox();
+        const box = geom.boundingBox!;
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();
         box.getSize(size);
         box.getCenter(center);
-        const scale = 8.5 / Math.max(0.1, size.y);
-        root.scale.setScalar(scale);
-        root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-        root.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            obj.castShadow = true;
-            obj.receiveShadow = true;
-          }
-        });
-        const wrapper = new THREE.Group();
-        wrapper.add(root);
-        resolve(wrapper);
+        const s = targetHeightM / Math.max(0.1, size.y);
+        geom.translate(-center.x, -box.min.y, -center.z);
+        geom.scale(s, s, s);
+        resolve({ geometry: geom, material: mesh.material });
       },
       undefined,
       () => resolve(null),
     );
   });
-  treeGlbCache.set(url, p);
+  treeGlbCache.set(key, p);
   return p;
 }
 
@@ -270,22 +282,20 @@ export function buildChengduStreetscape3D(
     });
     group.add(shInst);
 
-    // Photorealistic AI tree sprite fallback (3 GPU InstancedMesh draw calls: plane, ficus, ginkgo)
-    const treeFallbackGroup = new THREE.Group();
-    const variantUrls: ReadonlyArray<string> = [
-      '/assets/realistic/plane_tree.webp',
-      '/assets/realistic/ficus_tree.webp',
-      '/assets/realistic/ginkgo_tree.webp',
+    // Photorealistic AI tree sprites + per-species `.glb` hot-slots (plane 8.8m, ficus 8.0m, ginkgo 9.2m)
+    const variantSpecs: ReadonlyArray<{ texUrl: string; glbUrl: string; heightM: number; cardW: number; cardH: number }> = [
+      { texUrl: '/assets/realistic/plane_tree.webp', glbUrl: '/assets/models/tree_plane.glb', heightM: 8.8, cardW: 7.0, cardH: 7.8 },
+      { texUrl: '/assets/realistic/ficus_tree.webp', glbUrl: '/assets/models/tree_ficus.glb', heightM: 8.0, cardW: 7.6, cardH: 7.4 },
+      { texUrl: '/assets/realistic/ginkgo_tree.webp', glbUrl: '/assets/models/tree_ginkgo.glb', heightM: 9.2, cardW: 7.0, cardH: 7.8 },
     ];
     for (let v = 0; v < 3; v++) {
       const subset = treeSpots.filter((t) => t.variant === v);
       if (subset.length === 0) continue;
-      const cardW = v === 1 ? 7.6 : 7.0;
-      const cardH = v === 1 ? 7.4 : 7.8;
-      const geo = new THREE.PlaneGeometry(cardW, cardH);
-      geo.translate(0, cardH / 2, 0);
+      const vs = variantSpecs[v];
+      const geo = new THREE.PlaneGeometry(vs.cardW, vs.cardH);
+      geo.translate(0, vs.cardH / 2, 0);
       const mat = new THREE.MeshBasicMaterial({
-        map: getTreeTexture(variantUrls[v]),
+        map: getTreeTexture(vs.texUrl),
         transparent: true,
         alphaTest: 0.2,
         side: THREE.DoubleSide,
@@ -299,24 +309,26 @@ export function buildChengduStreetscape3D(
         dummy.updateMatrix();
         inst.setMatrixAt(i, dummy.matrix);
       });
-      treeFallbackGroup.add(inst);
-    }
-    group.add(treeFallbackGroup);
+      group.add(inst);
 
-    // Tree `.glb` hot-slot: if `/assets/models/tree_plane.glb` is present, swap to true 3D GLB trees!
-    const glbPlane = availableModels.has('/assets/models/tree_plane.glb') ? '/assets/models/tree_plane.glb' : null;
-    if (glbPlane) {
-      void loadTreeGlbTemplate(glbPlane).then((tpl) => {
-        if (!tpl) return;
-        for (const t of treeSpots) {
-          const clone = tpl.clone(true);
-          clone.position.set(t.u, t.pit ? 0.14 : 0.02, t.w);
-          clone.rotation.y = rand() * Math.PI * 2;
-          clone.scale.setScalar(t.scale);
-          group.add(clone);
-        }
-        treeFallbackGroup.visible = false;
-      });
+      // Hot-slot upgrade to GPU-Instanced TRUE 3D `.glb` for this species (1 draw call for all trees of this species!)
+      if (availableModels.has(vs.glbUrl)) {
+        void loadTreeGlbTemplate(vs.glbUrl, vs.heightM).then((tpl) => {
+          if (!tpl) return;
+          const glbInst = new THREE.InstancedMesh(tpl.geometry, tpl.material, subset.length);
+          const m = new THREE.Object3D();
+          subset.forEach((t, i) => {
+            m.position.set(t.u, t.pit ? 0.14 : 0.02, t.w);
+            m.rotation.set(0, ((t.u * 13 + t.w * 7) % 360) * (Math.PI / 180), 0);
+            m.scale.setScalar(t.scale);
+            m.updateMatrix();
+            glbInst.setMatrixAt(i, m.matrix);
+          });
+          glbInst.receiveShadow = true;
+          group.add(glbInst);
+          inst.visible = false;
+        });
+      }
     }
   }
 

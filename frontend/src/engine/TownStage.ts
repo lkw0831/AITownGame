@@ -156,7 +156,31 @@ const PROP_REAL_HEIGHT_METERS: Partial<Record<Prop['preset'], number>> = {
   bike_qingju: 1.05,
   bike_meituan: 1.05,
   bike_hellobike: 1.05,
+  ice_jelly_tricycle: 1.95,
+  vending_machine: 1.95,
+  fitness_walker: 1.48,
+  mahjong_table: 0.85,
+  trash_bin: 1.02,
+  utility_box: 1.55,
+  fire_hydrant: 0.85,
+  plane_tree: 8.8,
+  ficus_tree: 8.0,
+  ginkgo_tree: 9.2,
+  bamboo_clump: 4.5,
 };
+
+const PRESET_MODEL_ALIAS: Partial<Record<Prop['preset'], string>> = {
+  bench: '/assets/models/park_bench.glb',
+  ice_jelly_tricycle: '/assets/models/bingfen_tricycle.glb',
+  mahjong_table: '/assets/models/teahouse_mahjong_set.glb',
+  plane_tree: '/assets/models/tree_plane.glb',
+  ficus_tree: '/assets/models/tree_ficus.glb',
+  ginkgo_tree: '/assets/models/tree_ginkgo.glb',
+};
+
+function resolvePropModelUrl(prop: Prop): string {
+  return prop.modelUrl ?? PRESET_MODEL_ALIAS[prop.preset] ?? `/assets/models/${prop.preset}.glb`;
+}
 
 function getCachedTexture(url: string): THREE.Texture {
   const cached = textureCache.get(url);
@@ -622,17 +646,17 @@ export class TownStage {
 
   private upgradeAvailablePropModels(): void {
     for (const prop of this.map.props) {
-      if (!prop.modelUrl || !this.availableModels.has(prop.modelUrl)) continue;
+      const modelUrl = resolvePropModelUrl(prop);
+      if (!this.availableModels.has(modelUrl)) continue;
       const vis = this.propVisuals.get(prop.id);
-      if (!vis || vis.loadedModelUrl === prop.modelUrl) continue;
-      vis.loadedModelUrl = prop.modelUrl;
-      void this.attachGlbToProp(prop, vis);
+      if (!vis || vis.loadedModelUrl === modelUrl) continue;
+      vis.loadedModelUrl = modelUrl;
+      void this.attachGlbToProp(prop, vis, modelUrl);
     }
   }
 
-  private async attachGlbToProp(prop: Prop, vis: PropVisual): Promise<void> {
-    if (!prop.modelUrl) return;
-    const model = await loadCachedGlb(prop.modelUrl);
+  private async attachGlbToProp(prop: Prop, vis: PropVisual, modelUrl: string): Promise<void> {
+    const model = await loadCachedGlb(modelUrl);
     if (!model || this.destroyed) return;
     const box = new THREE.Box3().setFromObject(model);
     const size = new THREE.Vector3();
@@ -857,9 +881,10 @@ export class TownStage {
       };
       this.propVisuals.set(p.id, vis);
 
-      if (p.modelUrl && this.availableModels.has(p.modelUrl)) {
-        vis.loadedModelUrl = p.modelUrl;
-        void this.attachGlbToProp(p, vis);
+      const modelUrl = resolvePropModelUrl(p);
+      if (this.availableModels.has(modelUrl)) {
+        vis.loadedModelUrl = modelUrl;
+        void this.attachGlbToProp(p, vis, modelUrl);
       }
     }
 
