@@ -610,6 +610,11 @@ export class TownStage {
         remote.avatar.loadIfAvailable(this.availableModels);
       }
       this.upgradeAvailablePropModels();
+      const hasWorldGlb = data.models.some((m) => m.includes('/bldg_') || m.includes('/tree_'));
+      if (hasWorldGlb) {
+        this.rebuildGround();
+        this.rebuildScene();
+      }
     } catch {
       // Offline or static-only mode
     }
@@ -725,7 +730,7 @@ export class TownStage {
     if (this.streetscapeGroup) this.scene.remove(this.streetscapeGroup);
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.groundGroup = buildChengduGround3D(this.map, maxAniso);
-    this.streetscapeGroup = buildChengduStreetscape3D(this.map);
+    this.streetscapeGroup = buildChengduStreetscape3D(this.map, this.availableModels);
     this.scene.add(this.groundGroup);
     this.scene.add(this.streetscapeGroup);
   }
@@ -790,7 +795,7 @@ export class TownStage {
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
     for (const b of this.map.buildings) {
-      const handle = buildChengduBuilding3D(b, maxAniso);
+      const handle = buildChengduBuilding3D(b, maxAniso, this.availableModels);
       handle.setNight(this.isNight);
       this.entityGroup.add(handle.group);
       this.buildingVisuals.set(b.id, handle);

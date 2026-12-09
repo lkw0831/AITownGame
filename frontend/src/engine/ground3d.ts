@@ -16,6 +16,34 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   return [c, ctx];
 }
 
+function makeMacroWeatheringTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.clearRect(0, 0, 512, 512);
+  let seed = 77319;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 65; i++) {
+    const x = rnd() * 512;
+    const y = rnd() * 512;
+    const r = 24 + rnd() * 76;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    const dark = rnd() > 0.35;
+    g.addColorStop(0, dark ? 'rgba(32, 38, 44, 0.14)' : 'rgba(235, 240, 245, 0.11)');
+    g.addColorStop(1, 'rgba(32, 38, 44, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 function makeBlindStripTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(128, 64);
   // Real Chinese cool-grey / pale-stone tactile blind paving strip (盲道)
@@ -316,9 +344,23 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
   baseMesh.receiveShadow = true;
   group.add(baseMesh);
 
-  // Shared materials for road markings, granite curbs, blind paving, grates & manholes
+  // Macro 44m-scale stone weathering overlay breaking up tile repetition across the whole neighborhood
+  const macroTex = makeMacroWeatheringTexture();
+  macroTex.repeat.set(spanU / 44, spanW / 44);
+  const macroMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(spanU, spanW),
+    new THREE.MeshBasicMaterial({ map: macroTex, transparent: true, depthWrite: false }),
+  );
+  macroMesh.rotation.x = -Math.PI / 2;
+  macroMesh.position.set((uMin + uMax) / 2, 0.006, (wMin + wMax) / 2);
+  group.add(macroMesh);
+
+  // Shared materials for road markings, granite curbs, blind paving, tire wear, patches & gutter grime
   const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xd9a63a });
   const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xdde1e5 });
+  const tireTrackMat = new THREE.MeshBasicMaterial({ color: 0x1e2228, transparent: true, opacity: 0.18, depthWrite: false });
+  const gutterGrimeMat = new THREE.MeshBasicMaterial({ color: 0x1a1e24, transparent: true, opacity: 0.28, depthWrite: false });
+  const patchMat = new THREE.MeshBasicMaterial({ color: 0x262b32, transparent: true, opacity: 0.34, depthWrite: false });
   const curbMat = makePbrMaterial('concrete', {
     repeatX: 6,
     repeatY: 1,
@@ -399,6 +441,26 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
         manholePositions.push([x, cw + (opts.isMain ? 1.8 : 0.6)]);
       }
 
+      // Dual worn tire tracks, curb-gutter dark dust edges & weathered asphalt repair patches
+      for (const laneOff of opts.isMain ? [-2.7, -1.7, 1.7, 2.7] : [-0.9, 0.9]) {
+        const track = new THREE.Mesh(new THREE.PlaneGeometry(su, 0.55), tireTrackMat);
+        track.rotation.x = -Math.PI / 2;
+        track.position.set(cu, 0.019, cw + laneOff);
+        group.add(track);
+      }
+      for (const edgeW of [w0 + 0.45, w1 - 0.45]) {
+        const grime = new THREE.Mesh(new THREE.PlaneGeometry(su, 0.85), gutterGrimeMat);
+        grime.rotation.x = -Math.PI / 2;
+        grime.position.set(cu, 0.019, edgeW);
+        group.add(grime);
+      }
+      for (let px = u0 + 22; px < u1 - 22; px += 46) {
+        const patch = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.9), patchMat);
+        patch.rotation.x = -Math.PI / 2;
+        patch.position.set(px, 0.02, cw + (px % 2 === 0 ? 1 : -1) * (opts.isMain ? 2.1 : 0.8));
+        group.add(patch);
+      }
+
       if (opts.isMain) {
         // Double yellow centerlines + white edge lines
         for (const off of [-0.14, 0.14]) {
@@ -464,6 +526,25 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
 
       for (let z = w0 + 18; z < w1 - 18; z += 38) {
         manholePositions.push([cu + (opts.isMain ? 1.8 : 0.6), z]);
+      }
+
+      for (const laneOff of opts.isMain ? [-2.7, -1.7, 1.7, 2.7] : [-0.9, 0.9]) {
+        const track = new THREE.Mesh(new THREE.PlaneGeometry(0.55, sw), tireTrackMat);
+        track.rotation.x = -Math.PI / 2;
+        track.position.set(cu + laneOff, 0.019, cw);
+        group.add(track);
+      }
+      for (const edgeU of [u0 + 0.45, u1 - 0.45]) {
+        const grime = new THREE.Mesh(new THREE.PlaneGeometry(0.85, sw), gutterGrimeMat);
+        grime.rotation.x = -Math.PI / 2;
+        grime.position.set(edgeU, 0.019, cw);
+        group.add(grime);
+      }
+      for (let pz = w0 + 22; pz < w1 - 22; pz += 46) {
+        const patch = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 4.2), patchMat);
+        patch.rotation.x = -Math.PI / 2;
+        patch.position.set(cu + (pz % 2 === 0 ? 1 : -1) * (opts.isMain ? 2.1 : 0.8), 0.02, pz);
+        group.add(patch);
       }
 
       if (opts.isMain) {
