@@ -770,8 +770,13 @@ export function createApp(options: AppOptions) {
   );
 
   if (options.staticDir && fsSync.existsSync(options.staticDir)) {
-    app.use(express.static(options.staticDir));
+    const assetsDir = path.join(options.staticDir, 'assets');
+    if (fsSync.existsSync(assetsDir)) {
+      app.use('/assets', express.static(assetsDir, { maxAge: '30d', immutable: true }));
+    }
+    app.use(express.static(options.staticDir, { maxAge: 0 }));
     app.get(/^(?!\/api\/|\/uploads\/|\/socket\.io\/).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(options.staticDir!, 'index.html'));
     });
   }
@@ -825,6 +830,8 @@ export async function createTownServer(options: AppOptions): Promise<{
   });
 
   const httpServer = http.createServer(app);
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
   const realtime = new TownRealtime(httpServer, db, initialMap, {
     dataDir: options.dataDir,
     llmConfig: initialLlmConfig,
