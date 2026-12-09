@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Compass } from 'lucide-react';
-import { isoToScreen, type TownMap } from '@aitown/shared';
+import type { TownMap } from '@aitown/shared';
 import type { AvatarState } from '../engine/TownStage.js';
 
 interface MinimapProps {
@@ -17,27 +17,28 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
   const sy = h / map.meta.canvasHeight;
 
   const byId = new Map(map.buildings.map((b) => [b.id, b]));
-  const plaza = isoToScreen(153, 198);
-  const market = isoToScreen(90, 232);
-  const lane4 = isoToScreen(310, 238);
-  const school = isoToScreen(260, 230);
+  const lmById = new Map(map.landmarks.map((l) => [l.id, l]));
   const spotOf = (label: string, id: string) => {
     const b = byId.get(id);
     return b ? { label, x: b.x, y: b.y + 72, floor: 1 } : null;
   };
+  const lmOf = (label: string, id: string) => {
+    const lm = lmById.get(id);
+    return lm ? { label, x: lm.x, y: lm.y, floor: lm.floor } : null;
+  };
   const quickSpots = [
-    { label: '七巷广场', x: plaza.x, y: plaza.y, floor: 1 },
+    lmOf('七巷广场', 'lm_plaza_center'),
     spotOf('关爱苑', 'bldg_apt_old_3'),
     spotOf('桂花园', 'bldg_apt_guihua'),
     spotOf('温馨苑', 'bldg_apt_wenxin'),
     spotOf('电梯公寓', 'bldg_apt_highrise'),
-    { label: '综合市场', x: market.x, y: market.y, floor: 1 },
+    spotOf('综合市场', 'bldg_yulin_market'),
     spotOf('生活广场', 'bldg_mall_complex'),
     spotOf('玉林火锅', 'bldg_hotpot'),
     spotOf('小酒馆', 'bldg_yulin_tavern'),
     spotOf('文创办公', 'bldg_office_tower'),
-    { label: '玉林四巷', x: lane4.x, y: lane4.y, floor: 1 },
-    { label: '玉林小学', x: school.x, y: school.y, floor: 1 },
+    lmOf('玉林四巷', 'lm_lane4_corner'),
+    lmOf('玉林小学', 'lm_school_gate'),
   ].filter((s): s is { label: string; x: number; y: number; floor: number } => s !== null);
 
   return (

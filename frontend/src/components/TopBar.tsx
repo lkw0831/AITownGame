@@ -74,23 +74,27 @@ export function TopBar(props: TopBarProps) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   return (
-    <header className="absolute top-2.5 left-3 right-3 h-11 px-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl flex items-center justify-between gap-2 z-30 text-xs">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span className="font-bold text-sm text-amber-200 tracking-wide truncate">
+    <header className="absolute top-2.5 left-3 right-3 h-11 px-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl flex items-center justify-between gap-2 z-30 text-xs overflow-hidden">
+      <div className="flex items-center gap-2 min-w-0 shrink">
+        <span className="hidden xl:inline font-bold text-sm text-amber-200 tracking-wide truncate">
           {props.townName}
         </span>
         {props.clock && (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-800/95 border border-slate-700 text-amber-100 text-[11px] shrink-0">
-            <Clock className="w-3 h-3 text-amber-300" />
-            <span>{formatTownClock(props.clock)}</span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800/95 border border-slate-700 text-amber-100 text-[11px] shrink-0 whitespace-nowrap">
+            <Clock className="w-3 h-3 text-amber-300 shrink-0" />
+            <span className="hidden 2xl:inline">{formatTownClock(props.clock)}</span>
+            <span className="2xl:hidden">
+              {String(Math.floor(props.clock.minuteOfDay / 60)).padStart(2, '0')}:
+              {String(Math.floor(props.clock.minuteOfDay % 60)).padStart(2, '0')}
+            </span>
             {props.clock.dormant && (
               <span className="px-1 py-0.2 rounded bg-slate-700 text-slate-300 text-[9px]">
-                休眠省电
+                休眠
               </span>
             )}
           </span>
         )}
-        <span className="hidden xl:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-mono text-[11px]">
+        <span className="hidden 2xl:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-mono text-[11px] shrink-0">
           <span>{props.avatar.floor}F</span>
           <span className="text-slate-500">|</span>
           <span>
@@ -99,7 +103,7 @@ export function TopBar(props: TopBarProps) {
         </span>
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
         {/* Walk (1.4 m/s) / Run (4.0 m/s) Toggle (also Shift key) */}
         {props.mode === 'explore' && (
           <button

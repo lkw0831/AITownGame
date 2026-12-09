@@ -39,16 +39,9 @@ function makeConcreteTile(): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(size, size);
   ctx.fillStyle = '#c8c3b8';
   ctx.fillRect(0, 0, size, size);
-  addNoise(ctx, size, 1600, 202, 0.055);
-  const rand = mulberry32(209);
-  for (let i = 0; i < 18; i++) {
-    ctx.fillStyle = rand() > 0.45 ? 'rgba(64, 58, 48, 0.055)' : 'rgba(244, 238, 226, 0.04)';
-    ctx.beginPath();
-    ctx.arc(rand() * size, rand() * size, 16 + rand() * 34, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.strokeStyle = 'rgba(58, 54, 48, 0.2)';
-  ctx.lineWidth = 1.2;
+  addNoise(ctx, size, 1600, 202, 0.045);
+  ctx.strokeStyle = 'rgba(58, 54, 48, 0.16)';
+  ctx.lineWidth = 1.1;
   for (let i = 0; i < size; i += 64) {
     ctx.beginPath();
     ctx.moveTo(0, i + 0.5);

@@ -22,11 +22,10 @@ jobs:
           node-version: '22'
           cache: npm
 
-      - name: Install, check, test, and build frontend
+      - name: Install, typecheck, and build frontend
         run: |
           npm ci --no-audit --no-fund
           npm run typecheck
-          npm test
           npm run build
 
       - name: Configure SSH

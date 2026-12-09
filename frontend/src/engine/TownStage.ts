@@ -231,6 +231,37 @@ function makeFallbackPropTexture(name: string): THREE.CanvasTexture {
 }
 
 function buildProcedural3DProp(prop: Prop): THREE.Group | null {
+  if (prop.preset === 'stone_table') {
+    const g = new THREE.Group();
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xc2bcb2, roughness: 0.85 });
+    const topMat = new THREE.MeshStandardMaterial({ color: 0xd6d0c4, roughness: 0.78 });
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.66, 12), stoneMat);
+    ped.position.y = 0.33;
+    ped.castShadow = true;
+    ped.receiveShadow = true;
+    g.add(ped);
+    const tabletop = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.54, 0.1, 16), topMat);
+    tabletop.position.y = 0.71;
+    tabletop.castShadow = true;
+    tabletop.receiveShadow = true;
+    g.add(tabletop);
+    // Subtle carved Xiangqi grid border on tabletop
+    const grid = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.56, 0.56),
+      new THREE.MeshBasicMaterial({ color: 0x6b6257, wireframe: true }),
+    );
+    grid.rotation.x = -Math.PI / 2;
+    grid.position.y = 0.765;
+    g.add(grid);
+    for (const [sx, sz] of [[-0.86, 0], [0.86, 0], [0, -0.86], [0, 0.86]] as const) {
+      const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.42, 10), stoneMat);
+      stool.position.set(sx, 0.21, sz);
+      stool.castShadow = true;
+      stool.receiveShadow = true;
+      g.add(stool);
+    }
+    return g;
+  }
   if (prop.preset === 'street_lamp') {
     const g = new THREE.Group();
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x2f3640, roughness: 0.45, metalness: 0.65 });
@@ -871,8 +902,8 @@ export class TownStage {
     const stand = new THREE.Group();
     const mallSe = mall.basePolygon?.[2];
     const mallSeIso = mallSe ? screenToIso(mallSe.x, mallSe.y) : { u: 340, w: 86 };
-    const standU = mallSeIso.u - 6.0;
-    const standW = mallSeIso.w + 1.5;
+    const standU = mallSeIso.u + 1.8;
+    const standW = mallSeIso.w + 1.4;
     stand.position.set(standU, groundHeightAt(standU, standW, 1), standW);
 
     const frameMat = new THREE.MeshStandardMaterial({
@@ -1224,12 +1255,25 @@ export class TownStage {
 
   private updateRemoteAvatars(dt: number): void {
     const lerp = 1 - Math.exp(-12 * dt);
-    const isFloorVisible = (x: number, y: number, floor: number) =>
-      floor === this.avatarFloor ||
-      Array.from(this.activeCutawayIds).some((bid) => {
-        const b = this.map.buildings.find((item) => item.id === bid);
-        return b ? isPointInCutaway(x, y, floor, b) : false;
-      });
+    const isFloorVisible = (x: number, y: number, floor: number) => {
+      const inside = findBuildingFloorAtPoint(x, y, this.map);
+      const insideBldg = inside
+        ? this.map.buildings.find((item) => item.id === inside.buildingId)
+        : undefined;
+      if (insideBldg && insideBldg.enterable !== false && insideBldg.hasInteriorCutaway) {
+        return (
+          this.activeCutawayIds.has(insideBldg.id) &&
+          (floor === this.avatarFloor || this.cutawayAll)
+        );
+      }
+      return (
+        floor === this.avatarFloor ||
+        Array.from(this.activeCutawayIds).some((bid) => {
+          const b = this.map.buildings.find((item) => item.id === bid);
+          return b ? isPointInCutaway(x, y, floor, b) : false;
+        })
+      );
+    };
 
     for (const remote of this.remoteAvatars.values()) {
       const dx = remote.targetX - remote.curX;
