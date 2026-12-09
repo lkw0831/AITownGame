@@ -5,6 +5,7 @@ import {
   CHAT_WHISPER_RADIUS_PX,
   DEFAULT_RESIDENTS,
   DELIVERY_ARRIVE_RADIUS_PX,
+  DELIVERY_DROPOFF_WAIT_MS,
   DELIVERY_NOTE_MAX_LEN,
   DELIVERY_PICKUP_WAIT_MS,
   DELIVERY_REPATH_DRIFT_PX,
@@ -151,13 +152,13 @@ interface PendingPhoneTrigger {
 
 interface ActiveDeliveryTask {
   orderId: string;
-  phase: 'picking_up' | 'waiting_pickup' | 'delivering';
+  phase: 'picking_up' | 'waiting_pickup' | 'delivering' | 'waiting_dropoff';
   phaseStartedAt: number;
   lastRepathAt: number;
   targetX: number;
   targetY: number;
   targetFloor: number;
-  pickupUntil: number;
+  waitUntil: number;
 }
 
 export class ResidentEngine {
@@ -286,7 +287,7 @@ export class ResidentEngine {
     }
 
     if (!options.disableTimers) {
-      this.simTimer = setInterval(() => this.step(Date.now()), 100);
+      this.simTimer = setInterval(() => this.step(Date.now()), 50);
     }
   }
 
@@ -456,8 +457,8 @@ export class ResidentEngine {
         ageGroup: r.profile.ageGroup,
         occupation: r.profile.occupation,
         appearance: r.profile.appearance,
-        x: Math.round(r.x),
-        y: Math.round(r.y),
+        x: Math.round(r.x * 10) / 10,
+        y: Math.round(r.y * 10) / 10,
         floor: r.floor,
         yawRad: r.yawRad,
         moving: r.moving,
@@ -625,16 +626,17 @@ export class ResidentEngine {
         continue;
       }
 
-      const dx = wp.x - r.x;
-      const dy = wp.y - r.y;
-      const dist = Math.hypot(dx, dy);
       const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+      const isRiderWaiting =
+        r.profile.id === RIDER_RESIDENT_ID &&
+        (this.activeDelivery?.phase === 'waiting_pickup' ||
+          this.activeDelivery?.phase === 'waiting_dropoff');
       const isRiderOutdoor =
         r.profile.id === RIDER_RESIDENT_ID &&
         r.floor === 1 &&
         !findBuildingFloorAtPoint(r.x, r.y, this.map);
       const nextVehicle: 'delivery_scooter' | null =
-        isRiderOutdoor && (this.activeDelivery !== null || r.moving) ? 'delivery_scooter' : null;
+        isRiderOutdoor && !isRiderWaiting ? 'delivery_scooter' : null;
       if (r.vehicle !== nextVehicle) {
         r.vehicle = nextVehicle;
         movedAny = true;
@@ -645,19 +647,29 @@ export class ResidentEngine {
           : life.bodyCondition === 'limping'
             ? 0.58
             : 1;
-      const stepDist = RESIDENT_WALK_SPEED * speedScale * dt;
+      // Carry remaining distance across consecutive waypoints so corner turns never stall for a tick
+      let remaining = RESIDENT_WALK_SPEED * speedScale * dt;
       const prevIso = screenToIso(r.x, r.y);
-      if (dist <= stepDist + 2) {
-        r.x = wp.x;
-        r.y = wp.y;
-        r.waypoints.shift();
-        if (r.waypoints.length === 0 && r.route.length === 0) {
-          r.moving = false;
-          this.trySitAtPendingSlot(r);
+      while (remaining > 0 && r.waypoints.length > 0) {
+        const curWp = r.waypoints[0];
+        const dx = curWp.x - r.x;
+        const dy = curWp.y - r.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= remaining) {
+          r.x = curWp.x;
+          r.y = curWp.y;
+          r.waypoints.shift();
+          remaining -= dist;
+        } else {
+          r.x += (dx / dist) * remaining;
+          r.y += (dy / dist) * remaining;
+          remaining = 0;
         }
+      }
+      if (r.waypoints.length === 0 && r.route.length === 0) {
+        r.moving = false;
+        this.trySitAtPendingSlot(r);
       } else {
-        r.x += (dx / dist) * stepDist;
-        r.y += (dy / dist) * stepDist;
         r.moving = true;
       }
       const nextIso = screenToIso(r.x, r.y);
@@ -1997,7 +2009,7 @@ export class ResidentEngine {
         targetX: target.x,
         targetY: target.y,
         targetFloor: target.floor,
-        pickupUntil: 0,
+        waitUntil: 0,
       };
       this.planRiderToPoint(
         rider,
@@ -2020,7 +2032,7 @@ export class ResidentEngine {
       targetX: pickup.x,
       targetY: pickup.y,
       targetFloor: pickup.floor,
-      pickupUntil: 0,
+      waitUntil: 0,
     };
     this.planRiderToPoint(
       rider,
@@ -2059,9 +2071,10 @@ export class ResidentEngine {
       return this.startNextDelivery(now);
     }
 
-    // Update rider scooter visibility continuously (dismount indoors/upstairs)
+    // Update rider scooter visibility continuously (dismount indoors/upstairs or during pickup/dropoff wait)
     const outdoor = rider.floor === 1 && !findBuildingFloorAtPoint(rider.x, rider.y, this.map);
-    const nextVehicle: 'delivery_scooter' | null = outdoor ? 'delivery_scooter' : null;
+    const ridingPhase = task.phase === 'picking_up' || task.phase === 'delivering';
+    const nextVehicle: 'delivery_scooter' | null = outdoor && ridingPhase ? 'delivery_scooter' : null;
     let dirty = false;
     if (rider.vehicle !== nextVehicle) {
       rider.vehicle = nextVehicle;
@@ -2078,16 +2091,17 @@ export class ResidentEngine {
         rider.route = [];
         rider.waypoints = [];
         rider.moving = false;
-        rider.activityLabel = `打包取餐：${order.itemName}`;
+        rider.vehicle = null;
+        rider.activityLabel = `在${order.merchantName}等出餐：${order.itemName}`;
         task.phase = 'waiting_pickup';
-        task.pickupUntil = now + DELIVERY_PICKUP_WAIT_MS;
+        task.waitUntil = now + DELIVERY_PICKUP_WAIT_MS;
         return true;
       }
       return dirty;
     }
 
     if (task.phase === 'waiting_pickup') {
-      if (now < task.pickupUntil) return dirty;
+      if (now < task.waitUntil) return dirty;
       const updated = this.db.updateDeliveryOrderStatus(order.id, 'delivering') ?? order;
       this.hooks.onDeliveryUpdate?.(updated);
       const target = this.resolveRecipientTarget(updated);
@@ -2112,6 +2126,12 @@ export class ResidentEngine {
       return true;
     }
 
+    if (task.phase === 'waiting_dropoff') {
+      if (now < task.waitUntil) return dirty;
+      this.completeDelivery(order, now);
+      return true;
+    }
+
     // phase === 'delivering'
     const target = this.resolveRecipientTarget(order);
     if (!target) {
@@ -2125,7 +2145,18 @@ export class ResidentEngine {
       now - task.phaseStartedAt >= DELIVERY_TIMEOUT_MS ||
       (rider.waypoints.length === 0 && rider.route.length === 0 && now - task.phaseStartedAt >= 2000);
     if (arrived) {
-      this.completeDelivery(order, now);
+      rider.route = [];
+      rider.waypoints = [];
+      rider.moving = false;
+      rider.vehicle = null;
+      const rIso = screenToIso(rider.x, rider.y);
+      const tIso = screenToIso(target.x, target.y);
+      if (Math.hypot(tIso.u - rIso.u, tIso.w - rIso.w) > 1e-4) {
+        rider.yawRad = Math.atan2(tIso.u - rIso.u, tIso.w - rIso.w);
+      }
+      rider.activityLabel = `敲门送餐给${order.recipientName}：${order.itemName}`;
+      task.phase = 'waiting_dropoff';
+      task.waitUntil = now + DELIVERY_DROPOFF_WAIT_MS;
       return true;
     }
 

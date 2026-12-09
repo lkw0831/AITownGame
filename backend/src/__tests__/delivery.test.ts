@@ -4,8 +4,10 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  DELIVERY_DROPOFF_WAIT_MS,
   DELIVERY_MENU,
   DELIVERY_NOTE_MAX_LEN,
+  DELIVERY_PICKUP_WAIT_MS,
   MAX_ACTIVE_ORDERS_PER_ACCOUNT,
   RIDER_RESIDENT_ID,
   createDefaultTownMap,
@@ -80,18 +82,43 @@ describe('Town Delivery (淘金闪购) & Rider Resident (陆飞)', () => {
     expect(order.note.length).toBe(DELIVERY_NOTE_MAX_LEN);
     expect(order.status).toBe('picking_up');
 
-    // Rider should mount delivery_scooter while riding outdoors on floor 1
+    // Rider mounts delivery_scooter outdoors, waits >=15s at pickup, and stays >=7s at dropoff
     let sawScooter = false;
+    let pickupWaitStartAt: number | null = null;
+    let deliveringStartAt: number | null = null;
+    let dropoffWaitStartAt: number | null = null;
+    let deliveredAt: number | null = null;
     let now = t0;
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 600; i++) {
       now += 250;
       engine.step(now);
       const riderSnap = engine.getSnapshots().find((s) => s.residentId === RIDER_RESIDENT_ID);
+      const curOrder = db.getDeliveryOrder(order.id);
       if (riderSnap?.vehicle === 'delivery_scooter') sawScooter = true;
-      if (db.getDeliveryOrder(order.id)?.status === 'delivered') break;
+      if (pickupWaitStartAt === null && riderSnap?.activityLabel.includes('等出餐')) {
+        pickupWaitStartAt = now;
+        expect(riderSnap.vehicle).toBeNull();
+      }
+      if (deliveringStartAt === null && curOrder?.status === 'delivering') {
+        deliveringStartAt = now;
+      }
+      if (dropoffWaitStartAt === null && riderSnap?.activityLabel.includes('敲门送餐')) {
+        dropoffWaitStartAt = now;
+        expect(riderSnap.vehicle).toBeNull();
+      }
+      if (curOrder?.status === 'delivered') {
+        deliveredAt = now;
+        break;
+      }
     }
 
     expect(sawScooter).toBe(true);
+    expect(pickupWaitStartAt).not.toBeNull();
+    expect(deliveringStartAt).not.toBeNull();
+    expect(deliveringStartAt! - pickupWaitStartAt!).toBeGreaterThanOrEqual(DELIVERY_PICKUP_WAIT_MS);
+    expect(dropoffWaitStartAt).not.toBeNull();
+    expect(deliveredAt).not.toBeNull();
+    expect(deliveredAt! - dropoffWaitStartAt!).toBeGreaterThanOrEqual(DELIVERY_DROPOFF_WAIT_MS);
     expect(db.getDeliveryOrder(order.id)?.status).toBe('delivered');
     expect(updates.some((u) => u.id === order.id && u.status === 'delivering')).toBe(true);
     expect(updates.some((u) => u.id === order.id && u.status === 'delivered')).toBe(true);
@@ -116,7 +143,7 @@ describe('Town Delivery (淘金闪购) & Rider Resident (陆飞)', () => {
       recipientId: 'res_lele',
       nowMs: now,
     });
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 600; i++) {
       now += 250;
       engine.step(now);
       if (db.getDeliveryOrder(leleOrder.id)?.status === 'delivered') break;
@@ -226,7 +253,7 @@ describe('Town Delivery (淘金闪购) & Rider Resident (陆飞)', () => {
 
     // Advance until humanForBob is delivered to offline Bob
     let now = t0 + 100;
-    for (let i = 0; i < 800; i++) {
+    for (let i = 0; i < 1200; i++) {
       now += 250;
       engine.step(now);
       if (db.getDeliveryOrder(humanForBob.id)?.status === 'delivered') break;

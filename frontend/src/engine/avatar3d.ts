@@ -583,8 +583,12 @@ export class Avatar3D {
     let delta = this.targetYawRad - this.yawRad;
     while (delta > Math.PI) delta -= Math.PI * 2;
     while (delta < -Math.PI) delta += Math.PI * 2;
-    this.yawRad += delta * Math.min(1, dt * 14);
+    const yawRate = this.vehicle === 'delivery_scooter' ? 8.5 : 14;
+    this.yawRad += delta * Math.min(1, dt * yawRate);
     this.proceduralRoot.rotation.y = this.yawRad;
+    if (this.scooterGroup) {
+      this.scooterGroup.rotation.y = this.yawRad;
+    }
     if (this.glbRoot) {
       this.glbRoot.rotation.y = this.yawRad;
       this.glbRoot.position.y = this.seated ? -0.32 : 0;
@@ -621,6 +625,7 @@ export class Avatar3D {
 
     if (this.vehicle === 'delivery_scooter') {
       this.bodyPivot.position.y += (0.68 - this.bodyPivot.position.y) * lerp;
+      this.bodyPivot.position.z += (-0.08 - this.bodyPivot.position.z) * lerp;
       this.bodyPivot.rotation.x += (0.14 - this.bodyPivot.rotation.x) * lerp;
       this.bodyPivot.rotation.z *= 1 - lerp;
       this.leftLegPivot.rotation.x += (-1.18 - this.leftLegPivot.rotation.x) * lerp;
@@ -631,7 +636,7 @@ export class Avatar3D {
       this.rightArmPivot.rotation.x += (-1.12 - this.rightArmPivot.rotation.x) * lerp;
       this.headPivot.rotation.x += (-0.04 - this.headPivot.rotation.x) * lerp;
       if (this.scooterGroup) {
-        this.scooterGroup.position.y = moving ? Math.sin(this.idlePhase * 28) * 0.006 : 0;
+        this.scooterGroup.position.y = moving ? Math.sin(this.idlePhase * 24) * 0.004 : 0;
       }
       if (moving) {
         if (this.scooterFrontWheel) this.scooterFrontWheel.rotation.x += dt * 11;
@@ -639,6 +644,8 @@ export class Avatar3D {
       }
       return;
     }
+
+    this.bodyPivot.position.z += (0 - this.bodyPivot.position.z) * lerp;
 
     if (this.seated) {
       this.bodyPivot.position.y += (0.56 - this.bodyPivot.position.y) * lerp;

@@ -237,7 +237,7 @@ export class TownRealtime {
 
     this.io.on('connection', (socket) => this.handleConnection(socket));
 
-    // 15Hz world state snapshot broadcast (idle = 0 packets)
+    // 20Hz world state snapshot broadcast aligned with ResidentEngine 50ms step (idle = 0 packets)
     this.tickTimer = setInterval(() => {
       if (!this.dirty || this.players.size === 0) return;
       this.dirty = false;
@@ -246,7 +246,7 @@ export class TownRealtime {
         residents: this.residents.getSnapshots(),
         occupiedSlots: Object.fromEntries(this.slotOccupants),
       });
-    }, 66);
+    }, 50);
   }
 
   broadcastCinemaMarquee(state: CinemaMarqueeState): void {

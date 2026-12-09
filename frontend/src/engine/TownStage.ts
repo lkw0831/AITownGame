@@ -123,6 +123,13 @@ interface ResidentAvatarVisual {
   snapshot: ResidentSnapshot;
   curX: number;
   curY: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  interpElapsedMs: number;
+  interpDurationMs: number;
+  lastMoveSnapAt: number;
   labelKey: string;
 }
 
@@ -1225,18 +1232,20 @@ export class TownStage {
 
     for (const res of this.residentAvatars.values()) {
       const s = res.snapshot;
-      const dx = s.x - res.curX;
-      const dy = s.y - res.curY;
-      if (Math.hypot(dx, dy) > 280) {
-        res.curX = s.x;
-        res.curY = s.y;
-      } else {
-        res.curX += dx * lerp;
-        res.curY += dy * lerp;
-      }
+      const prevX = res.curX;
+      const prevY = res.curY;
+      res.interpElapsedMs = Math.min(res.interpDurationMs, res.interpElapsedMs + dt * 1000);
+      const alpha = res.interpDurationMs > 0 ? res.interpElapsedMs / res.interpDurationMs : 1;
+      res.curX = res.fromX + (res.toX - res.fromX) * alpha;
+      res.curY = res.fromY + (res.toY - res.fromY) * alpha;
       const iso = screenToIso(res.curX, res.curY);
+      const stepMoved = Math.hypot(res.curX - prevX, res.curY - prevY) > 0.05;
+      if (stepMoved && !s.seatSlotId) {
+        const prevIso = screenToIso(prevX, prevY);
+        res.avatar.setMoveDirection(iso.u - prevIso.u, iso.w - prevIso.w);
+      }
       res.avatar.root.position.set(iso.u, groundHeightAt(iso.u, iso.w, s.floor), iso.w);
-      res.avatar.update(dt, s.moving && !s.seatSlotId, false);
+      res.avatar.update(dt, (s.moving || stepMoved) && !s.seatSlotId, false);
       res.avatar.root.visible = isFloorVisible(res.curX, res.curY, s.floor);
     }
   }
@@ -2004,6 +2013,7 @@ export class TownStage {
   }
 
   syncResidents(residents: ResidentSnapshot[]): void {
+    const now = performance.now();
     const seen = new Set<string>();
     const MOOD_ICON: Record<string, string> = {
       injured: '🩹 ',
@@ -2037,11 +2047,53 @@ export class TownStage {
         const iso = screenToIso(s.x, s.y);
         av.root.position.set(iso.u, groundHeightAt(iso.u, iso.w, s.floor), iso.w);
         this.remoteGroup.add(av.root);
-        vis = { avatar: av, snapshot: s, curX: s.x, curY: s.y, labelKey };
+        vis = {
+          avatar: av,
+          snapshot: s,
+          curX: s.x,
+          curY: s.y,
+          fromX: s.x,
+          fromY: s.y,
+          toX: s.x,
+          toY: s.y,
+          interpElapsedMs: 60,
+          interpDurationMs: 60,
+          lastMoveSnapAt: now,
+          labelKey,
+        };
         this.residentAvatars.set(s.residentId, vis);
-      } else if (vis.labelKey !== labelKey) {
-        vis.labelKey = labelKey;
-        vis.avatar.setNameplate(s.nickname, subText);
+      } else {
+        if (vis.labelKey !== labelKey) {
+          vis.labelKey = labelKey;
+          vis.avatar.setNameplate(s.nickname, subText);
+        }
+        const floorChanged = s.floor !== vis.snapshot.floor;
+        const jumpDist = Math.hypot(s.x - vis.curX, s.y - vis.curY);
+        if (floorChanged || jumpDist > 280) {
+          vis.curX = s.x;
+          vis.curY = s.y;
+          vis.fromX = s.x;
+          vis.fromY = s.y;
+          vis.toX = s.x;
+          vis.toY = s.y;
+          vis.interpElapsedMs = vis.interpDurationMs;
+          vis.lastMoveSnapAt = now;
+        } else if (s.x !== vis.toX || s.y !== vis.toY) {
+          // Pad snapshot interval slightly (~1.12x) so the next 20Hz packet arrives before alpha hits 1
+          const rawInterval = now - vis.lastMoveSnapAt;
+          if (rawInterval >= 25 && rawInterval <= 240) {
+            const targetDur = Math.min(140, Math.max(52, rawInterval * 1.12));
+            vis.interpDurationMs = vis.interpDurationMs * 0.75 + targetDur * 0.25;
+          } else {
+            vis.interpDurationMs = 60;
+          }
+          vis.fromX = vis.curX;
+          vis.fromY = vis.curY;
+          vis.toX = s.x;
+          vis.toY = s.y;
+          vis.interpElapsedMs = 0;
+          vis.lastMoveSnapAt = now;
+        }
       }
       vis.snapshot = s;
       vis.avatar.setActionPose(s.actionPose ?? null);
@@ -2049,7 +2101,7 @@ export class TownStage {
       vis.avatar.setVehicle(s.vehicle ?? null);
       vis.avatar.setThinking(s.thinking && !s.actionPose);
       vis.avatar.setSeated(Boolean(s.seatSlotId), s.yawRad);
-      if (!s.seatSlotId) vis.avatar.setTargetYawRad(s.yawRad);
+      if (!s.seatSlotId && !s.moving) vis.avatar.setTargetYawRad(s.yawRad);
     }
 
     for (const [id, vis] of this.residentAvatars) {
