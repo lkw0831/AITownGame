@@ -35,9 +35,14 @@ import {
   type PhoneThread,
   type PhoneTypingEvent,
   type ResidentSnapshot,
+  type RomanceLabel,
   type TownClockState,
 } from '@aitown/shared';
-import { ResidentListContent, isResidentEventActive } from './ResidentDirectory.js';
+import {
+  ROMANCE_BADGE_STYLE,
+  ResidentListContent,
+  isResidentEventActive,
+} from './ResidentDirectory.js';
 import { TownDeliveryApp } from './TownDeliveryApp.js';
 
 export type PhoneAppId = 'wechat' | 'directory' | 'delivery';
@@ -80,6 +85,7 @@ interface TownPhoneProps {
   selfAccountId: string;
   residents: ResidentSnapshot[];
   familiarity: Record<string, FamiliarityLabel>;
+  romance?: Record<string, RomanceLabel>;
   threads: PhoneThread[];
   activeApp: PhoneAppId | 'home';
   activeThreadId: string | null;
@@ -484,6 +490,7 @@ export function TownPhone(props: TownPhoneProps) {
             compact
             residents={props.residents}
             familiarity={props.familiarity}
+            romance={props.romance}
             onLocate={props.onLocateResident}
             onWalkTo={props.onWalkToResident}
             onTalk={props.onTalkResident}
@@ -702,10 +709,23 @@ export function TownPhone(props: TownPhoneProps) {
                   <ArrowLeft className="w-4 h-4" />
                 </button>
                 <div className="flex-1 min-w-0 text-center">
-                  <div className="font-bold text-slate-100 truncate">
-                    {activeThread.title}
+                  <div className="font-bold text-slate-100 truncate flex items-center justify-center gap-1">
+                    <span className="truncate">{activeThread.title}</span>
+                    {activeThread.kind === 'dm' &&
+                      activeThread.memberIds[0] &&
+                      props.romance?.[activeThread.memberIds[0]] && (() => {
+                        const rom = props.romance![activeThread.memberIds[0]];
+                        const st = ROMANCE_BADGE_STYLE[rom];
+                        return (
+                          <span
+                            className={`px-1.5 py-0.2 rounded border text-[9px] font-medium shrink-0 ${st.cls}`}
+                          >
+                            {st.icon} {rom}
+                          </span>
+                        );
+                      })()}
                     {activeThread.kind !== 'dm' && (
-                      <span className="text-[10px] font-normal text-slate-400 ml-1">
+                      <span className="text-[10px] font-normal text-slate-400">
                         ({activeThread.memberIds.length + activeThread.playerMemberIds.length})
                       </span>
                     )}
@@ -1026,6 +1046,8 @@ export function TownPhone(props: TownPhoneProps) {
                   {DEFAULT_RESIDENTS.map((res) => {
                     const canChat = hasResidentPhone(res);
                     const fam = props.familiarity[res.id] ?? '陌生面孔';
+                    const rom = props.romance?.[res.id];
+                    const romStyle = rom ? ROMANCE_BADGE_STYLE[rom] : null;
                     return (
                       <div
                         key={res.id}
@@ -1041,9 +1063,16 @@ export function TownPhone(props: TownPhoneProps) {
                             {res.nickname.slice(0, 1)}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-100 truncate">
-                              {res.nickname}{' '}
-                              <span className="text-[10px] font-normal text-slate-400">
+                            <div className="font-semibold text-slate-100 truncate flex items-center gap-1">
+                              <span className="truncate">{res.nickname}</span>
+                              {rom && romStyle && (
+                                <span
+                                  className={`px-1 py-0.2 rounded border text-[9px] font-medium shrink-0 ${romStyle.cls}`}
+                                >
+                                  {romStyle.icon} {rom}
+                                </span>
+                              )}
+                              <span className="text-[10px] font-normal text-slate-400 shrink-0">
                                 · {fam}
                               </span>
                             </div>

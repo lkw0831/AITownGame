@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   OUTFIT_COLORS,
   type AccountProfile,
+  type Gender,
   type OutfitColorId,
 } from '@aitown/shared';
 import { fetchAuthConfig, loginAccount, registerAccount } from '../api.js';
@@ -17,6 +18,7 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [gender, setGender] = useState<Gender | ''>('');
   const [outfitColor, setOutfitColor] = useState<OutfitColorId>('olive');
   const [inviteCode, setInviteCode] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +31,10 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (tab === 'register' && !gender) {
+      setError('请选择性别（男 / 女）');
+      return;
+    }
     setSubmitting(true);
     try {
       const res =
@@ -38,6 +44,7 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
               username,
               password,
               displayName: displayName.trim() || username.trim(),
+              gender: gender as Gender,
               outfitColor,
               inviteCode: inviteRequired ? inviteCode.trim() : undefined,
             });
@@ -133,6 +140,31 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
                   className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 focus:border-amber-400 outline-none"
                 />
               </label>
+
+              <div className="space-y-1.5">
+                <span className="text-slate-300">性别（必填）</span>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { id: 'male', label: '男' },
+                      { id: 'female', label: '女' },
+                    ] as const
+                  ).map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => setGender(g.id)}
+                      className={`py-1.5 rounded-lg border text-xs font-medium transition ${
+                        gender === g.id
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                          : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <div className="space-y-1.5">
                 <span className="text-slate-300">选择外套色系</span>

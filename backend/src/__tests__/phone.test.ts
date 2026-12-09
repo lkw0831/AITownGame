@@ -83,7 +83,7 @@ async function registerUser(baseUrl: string, username: string, displayName: stri
   const res = await fetch(`${baseUrl}/api/auth/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ username, password: 'secret', displayName }),
+    body: JSON.stringify({ username, password: 'secret', displayName, gender: 'male' }),
   });
   const body = (await res.json()) as { ok: boolean; token: string; account: { id: string; displayName: string } };
   expect(body.ok).toBe(true);

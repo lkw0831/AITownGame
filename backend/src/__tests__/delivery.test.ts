@@ -41,6 +41,7 @@ describe('Town Delivery (淘金闪购) & Rider Resident (陆飞)', () => {
       username: 'alice',
       password: 'pass1234',
       displayName: '阿丽',
+      gender: 'female',
       spawnX: 1998,
       spawnY: 1649,
       spawnFloor: 1,
@@ -163,6 +164,7 @@ describe('Town Delivery (淘金闪购) & Rider Resident (陆飞)', () => {
       username: 'alice',
       password: 'pass1234',
       displayName: '阿丽',
+      gender: 'female',
       spawnX: 1998,
       spawnY: 1649,
       spawnFloor: 1,
@@ -171,6 +173,7 @@ describe('Town Delivery (淘金闪购) & Rider Resident (陆飞)', () => {
       username: 'bob',
       password: 'pass1234',
       displayName: '小波',
+      gender: 'male',
       spawnX: 1980,
       spawnY: 1650,
       spawnFloor: 1,
@@ -291,7 +294,7 @@ describe('Town Delivery (淘金闪购) & Rider Resident (陆飞)', () => {
       const regRes = await fetch(`${baseUrl}/api/auth/register`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: 'foodie', password: 'password123', displayName: '干饭人' }),
+        body: JSON.stringify({ username: 'foodie', password: 'password123', displayName: '干饭人', gender: 'male' }),
       });
       const reg = (await regRes.json()) as { token: string; account: { id: string } };
       expect(regRes.status).toBe(201);

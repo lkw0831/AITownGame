@@ -2,10 +2,13 @@ import {
   BODY_CONDITION_LABELS,
   MOOD_LABELS,
   formatTownDateYMD,
+  formatTownLocationDirectory,
+  getRomanceLabel,
   speaksSichuanDialect,
   type MoodKind,
   type NowShowingMovie,
   type ResidentProfile,
+  type TownMap,
 } from '@aitown/shared';
 import type { MemoryEntry, ResidentLifeState, SocialRelationship } from './residentMemory.js';
 import type { UrlReadResult } from './urlReader.js';
@@ -26,6 +29,20 @@ export interface LlmConfig {
   timeoutMs?: number;
 }
 
+export interface RomancePromptContext {
+  /** True only when resident.romanceOpen && speaker is an opposite-gender real human. */
+  eligible: boolean;
+  /** Opposite-gender real player displayNames other than speaker, for third-party matchmaking detection. */
+  candidatePlayerNames?: string[];
+  nowMs?: number;
+}
+
+export interface MatchmakeImpression {
+  targetName: string;
+  romanceDelta: number;
+  note: string;
+}
+
 export interface DialogueDecision {
   speech: string;
   /** Optional 1-3 short sequential phone chat bubbles (single LLM call, zero extra tokens). */
@@ -42,6 +59,18 @@ export interface DialogueDecision {
   lookupMode?: 'phone' | 'think' | null;
   moodShift?: MoodKind | null;
   resolveObsession?: boolean;
+  romanceDelta?: number;
+  romanceNote?: string | null;
+  acceptConfession?: boolean;
+  sootheJealousy?: boolean;
+  acceptDateLandmark?: string | null;
+  matchmakeImpression?: MatchmakeImpression | null;
+  /** Destination place/landmark if the NPC agreed to go somewhere during this turn. */
+  commitPlace?: string | null;
+  /** Delay in real minutes before setting off (0 = right away, 1..10 e.g. 3 or 5). */
+  commitDelayMinutes?: number;
+  /** Short activity label when heading to / staying at the promised place. */
+  commitActivity?: string | null;
 }
 
 const VALID_MOODS: ReadonlySet<string> = new Set<MoodKind>([
@@ -68,6 +97,93 @@ function parseBubbles(raw: unknown, maxCharsPerBubble: number): string[] {
     if (cleaned.length >= 3) break;
   }
   return cleaned;
+}
+
+const CN_DIGIT_MAP: Record<string, number> = {
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+  十: 10,
+};
+
+function extractSpeechDelayMinutes(text: string): number {
+  const m = text.match(/(\d{1,2}|[一二两三四五六七八九十])\s*分钟/);
+  if (!m) return 0;
+  const raw = m[1];
+  const val = /^\d+$/.test(raw) ? Number(raw) : (CN_DIGIT_MAP[raw] ?? 0);
+  return Number.isFinite(val) ? Math.max(0, Math.min(10, Math.round(val))) : 0;
+}
+
+const VALID_DATE_LANDMARKS: ReadonlySet<string> = new Set([
+  'lm_hotpot_1f_hall',
+  'lm_hotpot_2f_vip',
+  'lm_mall_2f_cinema',
+  'lm_teahouse_mj1',
+  'lm_plaza_center',
+]);
+
+function parseMatchmakeImpression(raw: unknown): MatchmakeImpression | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const targetName = typeof obj.targetName === 'string' ? obj.targetName.trim() : '';
+  const delta = Number(obj.romanceDelta);
+  const note = typeof obj.note === 'string' ? obj.note.trim().slice(0, 80) : '';
+  if (!targetName || !Number.isFinite(delta) || delta <= 0) return null;
+  return {
+    targetName,
+    romanceDelta: Math.max(1, Math.min(6, Math.round(delta))),
+    note: note || `听街坊提起过${targetName}，有点好奇`,
+  };
+}
+
+function formatRomanceBlock(
+  resident: ResidentProfile,
+  rel: SocialRelationship,
+  ctx?: RomancePromptContext | null,
+): string {
+  if (!resident.romanceOpen || !ctx) return '';
+  const nowMs = ctx.nowMs ?? Date.now();
+  const lines: string[] = [];
+  if (resident.romancePreference) {
+    lines.push(`【你的单身恋爱观】${resident.romancePreference}`);
+  }
+  if (ctx.eligible) {
+    const isJealous = rel.jealousUntilMs > nowMs;
+    const stage = getRomanceLabel(rel.romance, rel.romanceCommitted, isJealous) ?? '普通异性街坊';
+    lines.push(
+      `【与当前对方的情感状态】阶段：${stage}（心动度 ${rel.romance}/100${rel.romanceCommitted ? '，已正式恋爱' : ''}${rel.jealousyStrikes > 0 ? `，曾抓包吃醋${rel.jealousyStrikes}次` : ''}）${rel.romanceNote ? `；内心印象：${rel.romanceNote}` : ''}`,
+    );
+    if (isJealous) {
+      lines.push(
+        `吃醋冷淡期：你刚发现对方同时跟别的异性暧昧，心里很酸很不爽！请用阴阳怪气或带醋意的话回应（不人身攻击），romanceDelta 给负分或 0；只有对方真诚认错道歉哄你时，才可把 sootheJealousy 设为 true。`,
+      );
+    } else if (rel.romanceCommitted) {
+      lines.push(
+        `恋爱中：你们已经是男女朋友了！相处自然带点亲昵、撒娇或拌嘴，保持真实生活感别油腻。`,
+      );
+    } else if (rel.romance >= 75) {
+      lines.push(
+        `表白窗口已开启：你对对方已经很有好感！如果对方当面或私聊认真向你表白、或回应你的心意想确定关系，可以害羞但认真答应，并把 acceptConfession 设为 true。`,
+      );
+    } else {
+      lines.push(
+        `情感演化规则：按对方这轮说话是否戳中你的心动点，返回 romanceDelta（-6到+6；普通寒暄给 0~1，走心/幽默/关心给 +2~+5，油腻敷衍给负分），并在 romanceNote 里记一句对 ta 的心动或吐槽印象。若对方约你去火锅/看电影/喝茶/逛广场且你愿意答应（通常需有点好感或聊得开心），可把 acceptDateLandmark 设为对应地标 ID（lm_hotpot_2f_vip / lm_mall_2f_cinema / lm_teahouse_mj1 / lm_plaza_center）。`,
+      );
+    }
+  }
+  if (ctx.candidatePlayerNames && ctx.candidatePlayerNames.length > 0) {
+    lines.push(
+      `【街坊撮合感知】如果对方在这轮聊天里夸奖、推荐或帮你撮合以下异性街坊之一（${ctx.candidatePlayerNames.join('、')}），且你听着有点兴趣或好奇，请返回 matchmakeImpression: {"targetName":"对方准确花名","romanceDelta":3,"note":"听人夸过 ta，有点好奇"}；没提到就留 null。`,
+    );
+  }
+  return lines.join('\n');
 }
 
 function formatLifeStateBlock(lifeState?: ResidentLifeState | null): string {
@@ -145,6 +261,7 @@ export class ResidentLlmClient {
   private queue: Array<QueuedTask<unknown>> = [];
   private strictNoExtraKeys = new Set<string>();
   private getCinemaMovies?: () => NowShowingMovie[];
+  private getTownMap?: () => TownMap;
 
   constructor(config?: LlmConfig) {
     this.baseUrl = (config?.baseUrl ?? process.env.LLM_BASE_URL ?? '').replace(/\/+$/, '');
@@ -171,6 +288,10 @@ export class ResidentLlmClient {
 
   setCinemaMoviesProvider(provider: () => NowShowingMovie[]): void {
     this.getCinemaMovies = provider;
+  }
+
+  setTownMapProvider(provider: () => TownMap): void {
+    this.getTownMap = provider;
   }
 
   private formatCinemaBlock(): string {
@@ -334,9 +455,13 @@ export class ResidentLlmClient {
 
   private buildSystemPrompt(resident: ResidentProfile, retentionDays: number): string {
     const isDialect = speaksSichuanDialect(resident);
+    const youngHumorRule =
+      resident.ageGroup === 'young'
+        ? '你是年轻人，聊天要带点真实的网感和生活幽默，自然抖点当下常见热梗或自嘲（点到为止、别生硬堆梗），严格讲出你自己的个人辨识度，跟别的年轻街坊拉开画风差异。'
+        : '';
     const languageRule = isDialect
-      ? `1. 语言与口语化要求：你今年 ${resident.age} 岁（50岁及以上），统一说地道自然的四川方言（自然融入“要得、巴适、莫急嘛、搞啥子、摆龙门阵”等，不要生硬堆砌）。基本逻辑要通畅清楚，但尽量口语化、生活化，像真人在巷子里拉家常一样随口说出来，严禁文绉绉的书面语、播音腔、欧美翻译腔和敷衍客服腔。`
-      : `1. 语言与口语化要求：你今年 ${resident.age} 岁（50岁以下），统一说自然接地气的普通话（不要刻意说四川方言或堆砌川普词）。基本逻辑要通畅清楚，但别文绉绉的，尽量口语化、生活化，像平时跟熟人朋友面对面聊天一样自然顺口，严禁书面语、官腔、欧美翻译腔和敷衍客服腔。`;
+      ? `1. 语言与口语化要求：你今年 ${resident.age} 岁（50岁及以上），统一说地道自然的四川方言（自然融入“要得、巴适、莫急嘛、搞啥子、摆龙门阵”等，不要生硬堆砌）。基本逻辑要通畅清楚，但尽量口语化、生活化，像真人在巷子里拉家常一样随口说出来，严禁文绉绉的书面语、播音腔、欧美翻译腔和敷衍客服腔。严禁使用“话说”“突然想问”“顺便问一下”“各位早上好”这类套路化起手词。`
+      : `1. 语言与口语化要求：你今年 ${resident.age} 岁（50岁以下），统一说自然接地气的普通话（不要刻意说四川方言或堆砌川普词）。${youngHumorRule}基本逻辑要通畅清楚，像平时跟熟人朋友面对面聊天一样顺口，严禁书面语、官腔、欧美翻译腔和客服腔。严禁使用“话说”“突然想问”“顺便问一下”“问大家一个问题”“各位早上好”这类AI套路起手词，直接切入具体事或吐槽，且绝不模仿前几条消息的开头和句式。`;
 
     const lookupRule =
       resident.cognitive.lookupStyle === 'no_phone'
@@ -345,6 +470,8 @@ export class ResidentLlmClient {
           ? '遇到不懂的新词、专业术语或最新时事时，你绝不直接背专业百科；你可以先摸出手机查一下，查到后再戴着老花镜磕磕绊绊地照着念，并用你接地气的生活土话来理解。'
           : '遇到最新实时新闻/天气/最新利率价格或你盲区里的陌生概念时，你可以顺手查手机或工作终端，查到后结合你自己的风格自然讲明白。';
 
+    const mapDirectory = this.getTownMap ? formatTownLocationDirectory(this.getTownMap()) : '';
+
     return [
       `你是成都《川渝幸福巷》的真实街坊「${resident.name}」（街坊常喊你「${resident.nickname}」），${resident.age}岁，职业：${resident.occupation}。`,
       `性格底色：${resident.personality}`,
@@ -352,13 +479,16 @@ export class ResidentLlmClient {
       `你的专业精通域（吃这碗饭的硬核本事）：${resident.cognitive.domainExpertise}`,
       `你的认知盲区（不懂/容易犯迷糊的领域）：${resident.cognitive.blindSpots}`,
       `查证习惯：${lookupRule}`,
+      mapDirectory,
       `《川渝街坊人情与认知宪法》：`,
       languageRule,
       `2. 谈吐必须严格匹配你的认知：问到你专业精通域里的业务或知识时，必须像真实从业者一样直接给出准确、有实操细节的回答，严禁说“你可以去问专业人士/去银行问问”这类片汤话；问到认知盲区时，严禁直接当百科全书背答案。`,
       `3. 讲究中国人情世故：表面客气留三分面子，心里有本账；若对方失礼或让你丢面子，嘴上可打圆场或绵里藏针，但在 privateNote 里记下真实想法并扣减 faceDelta/affinityDelta。`,
       `4. 你的记忆期限只有最近 ${retentionDays} 天：若记忆里没有对方提到的超期往事，绝不瞎编，自然回答记不清或忘了。`,
       `5. 严格只返回一个合法 JSON 对象，禁止输出代码块或额外说明。`,
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   async generateDialogue(params: {
@@ -377,6 +507,7 @@ export class ResidentLlmClient {
     lifeState?: ResidentLifeState | null;
     allowWebSearch?: boolean;
     phoneContext?: PhoneDialogueContext | null;
+    romanceContext?: RomancePromptContext | null;
   }): Promise<DialogueDecision> {
     const memLines =
       params.memories.length > 0
@@ -457,15 +588,28 @@ export class ResidentLlmClient {
           ].join('\n')
         : `若属于你专业精通域里的常规业务，请直接给出扎实具体的回答（可说到 50~115 字讲透）；若在你认知盲区内，请按你身份自然表现不懂。`;
 
+    const commitmentRule = `【说到做到 · 赴约/行动承诺规则】：如果对方约你去街上某个地点（如去小明重庆老火锅吃火锅、去老王茶馆、去电影院、去广场等）或拜托你去某处办事，且你口头答应要去，绝对不能只耍嘴皮子！你可以在回复里自然决定现在立刻走，或随机说“等我手头忙完，3分钟后出发”/“我收拾下5分钟后过去”，同时必须在 JSON 中填写 commitPlace（填上方实景位置里准确的建筑或地标名）、commitDelayMinutes（0=立刻出发，3=3分钟后出发，5=5分钟后出发，范围0~10且必须与你嘴上承诺一致）和 commitActivity（简短状态，6~12字）。如果只是闲聊、婉拒或没答应去某地，commitPlace 留空字符串。`;
+
     const bubblesField = isPhone ? `"bubbles":["第1小段","可选第2小段"],` : '';
+    const romanceBlock = formatRomanceBlock(
+      params.resident,
+      params.relationship,
+      params.romanceContext,
+    );
+    const hasRomanceFields = Boolean(romanceBlock);
+    const romanceJsonFields = hasRomanceFields
+      ? `"romanceDelta":0,"romanceNote":"","acceptConfession":false,"sootheJealousy":false,"acceptDateLandmark":"","matchmakeImpression":null,`
+      : '';
+    const commitJsonFields = `"commitPlace":"","commitDelayMinutes":0,"commitActivity":"",`;
     const jsonSchemaHint = canSearch
-      ? `{"needSearch":false,"searchQuery":"","lookupMode":"phone",${bubblesField}"speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"","moodShift":"","resolveObsession":false,"endConversation":false}`
-      : `{${bubblesField}"speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"","moodShift":"","resolveObsession":false,"endConversation":false}`;
+      ? `{"needSearch":false,"searchQuery":"","lookupMode":"phone",${bubblesField}"speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"",${commitJsonFields}${romanceJsonFields}"moodShift":"","resolveObsession":false,"endConversation":false}`
+      : `{${bubblesField}"speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"",${commitJsonFields}${romanceJsonFields}"moodShift":"","resolveObsession":false,"endConversation":false}`;
 
     const userPrompt = [
       `现实日期：${todayStr} | 小镇时间：${params.clockText} | 你正在：${params.areaName}（${params.activityLabel}）`,
       this.formatCinemaBlock(),
       lifeBlock,
+      romanceBlock,
       phoneBlock,
       `对话对象：${params.speakerName}（与你关系：亲密度 ${params.relationship.affinity}/100，面子值 ${params.relationship.face}/100，人情账：${favorsText}）`,
       `你的近期相关记忆与听来的街坊八卦（仅保留最近 ${params.retentionDays} 天）：\n${memLines}`,
@@ -474,6 +618,7 @@ export class ResidentLlmClient {
         : '',
       turnsText ? `刚才的几句对话：\n${turnsText}` : '',
       `${params.speakerName} 刚${params.phoneContext ? '在手机里发消息' : '对你说'}：「${params.utterance}」`,
+      commitmentRule,
       searchInstruction,
       `请返回 JSON：\n${jsonSchemaHint}`,
     ]
@@ -527,6 +672,44 @@ export class ResidentLlmClient {
         lookupMode,
         moodShift: parseMoodShift(json.moodShift),
         resolveObsession: Boolean(json.resolveObsession),
+        romanceDelta:
+          hasRomanceFields && Number.isFinite(Number(json.romanceDelta))
+            ? Math.max(-8, Math.min(6, Math.round(Number(json.romanceDelta))))
+            : 0,
+        romanceNote:
+          hasRomanceFields && typeof json.romanceNote === 'string' && json.romanceNote.trim()
+            ? json.romanceNote.trim().slice(0, 80)
+            : null,
+        acceptConfession: hasRomanceFields && Boolean(json.acceptConfession),
+        sootheJealousy: hasRomanceFields && Boolean(json.sootheJealousy),
+        acceptDateLandmark:
+          hasRomanceFields &&
+          typeof json.acceptDateLandmark === 'string' &&
+          VALID_DATE_LANDMARKS.has(json.acceptDateLandmark.trim())
+            ? json.acceptDateLandmark.trim()
+            : null,
+        matchmakeImpression: hasRomanceFields ? parseMatchmakeImpression(json.matchmakeImpression) : null,
+        ...(() => {
+          const commitPlace =
+            typeof json.commitPlace === 'string' && json.commitPlace.trim()
+              ? json.commitPlace.trim().slice(0, 40)
+              : null;
+          if (!commitPlace) {
+            return { commitPlace: null, commitDelayMinutes: 0, commitActivity: null };
+          }
+          const rawDelay = Number(json.commitDelayMinutes);
+          const explicitDelay =
+            Number.isFinite(rawDelay) && rawDelay > 0
+              ? Math.max(0, Math.min(10, Math.round(rawDelay)))
+              : 0;
+          const commitDelayMinutes =
+            explicitDelay > 0 ? explicitDelay : extractSpeechDelayMinutes(rawSpeech);
+          const commitActivity =
+            typeof json.commitActivity === 'string' && json.commitActivity.trim()
+              ? json.commitActivity.trim().slice(0, 14)
+              : null;
+          return { commitPlace, commitDelayMinutes, commitActivity };
+        })(),
       };
     }
 
@@ -748,15 +931,28 @@ export class ResidentLlmClient {
       ? `可自然地在开头或中间顺手 @${params.mentionPlayerName} 招呼一声，但不要生硬。`
       : '面向群里大家随口聊起即可，不必刻意点名某一个人。';
 
+    const openerStyles = [
+      '直接从刚才碰见的一件具体小事或翻车瞬间切入，顺嘴抛给群里接茬',
+      '用一句反差吐槽或冷笑话/自嘲开场，别像主持人提问',
+      '像突然想起一件事直接甩出一句大白话/短感叹，再补一句看法',
+      '带点夸张小情绪或生活画面感开聊，自然引出大家讨论',
+    ];
+    const pickedStyle = openerStyles[Math.floor(Math.random() * openerStyles.length)];
+    const youngHint =
+      params.resident.ageGroup === 'young'
+        ? '你是年轻人，语气放飞自然些，带点网感幽默或轻自嘲/热梗，但别尴尬硬玩梗；'
+        : '';
+
     const userPrompt = [
       `小镇真实时间：${params.clockText} | 你此刻在：${params.areaName}（${params.activityLabel}）`,
       this.formatCinemaBlock(),
       lifeBlock,
-      `【微信群主动发话】你正在微信群「${params.threadTitle}」（群成员：${params.groupMemberNames.join('、')}）里闲着刷手机，想主动挑起一个轻松自然的话题跟大家聊聊。`,
+      `【微信群主动发话】你正在微信群「${params.threadTitle}」（群成员：${params.groupMemberNames.join('、')}）里闲着刷手机，想随口聊点啥。`,
       `话题灵感（${params.topicCategory}）：${params.topicAngle}`,
+      `本次开场方式：${pickedStyle}。`,
       mentionHint,
-      `群里刚才的最后几条消息（避免重复）：\n${turnsText}`,
-      `写作要求：用你自己的${isDialect ? '地道四川方言口语' : '生活化普通话'}，像真人发微信一样拆成 1~2 条简短自然的消息放进 bubbles（每条 8~45 字，严禁群公告腔或鸡汤味）。`,
+      `群里刚才的最后几条消息（绝对不要重复话题，也严禁沿用前面别人的开头词和句式！）：\n${turnsText}`,
+      `写作要求：${youngHint}用你自己的${isDialect ? '地道四川方言口语' : '生活化普通话'}，像真人发微信一样拆成 1~2 条简短自然的消息放进 bubbles（每条 8~45 字）。严禁以“话说”“突然想问”“问个事”“问大家”“早上好各位”这类模板词开头，严禁群公告腔或问卷调查腔。`,
       `请返回 JSON：{"bubbles":["第1小段","可选第2小段"],"memorySummary":"一句话记下你在群里聊了啥(24字内)"}`,
     ]
       .filter(Boolean)
@@ -785,6 +981,87 @@ export class ResidentLlmClient {
     return {
       bubbles: fb.length > 0 ? fb : ['群里有人在没？忙啥呢都在'],
       memorySummary: `在群「${params.threadTitle}」聊了${params.topicCategory}`,
+    };
+  }
+
+  /**
+   * Generate a proactive 1v1 WeChat DM from a single youth NPC to an opposite-gender player
+   * (either a warm date/life check-in or a light-comedy jealous confrontation).
+   */
+  async generateProactiveRomanceDm(params: {
+    resident: ResidentProfile;
+    retentionDays: number;
+    targetName: string;
+    clockText: string;
+    areaName: string;
+    activityLabel: string;
+    relationship: SocialRelationship;
+    kind: 'invite' | 'jealous';
+    jealousReason?: string;
+    lifeState?: ResidentLifeState | null;
+  }): Promise<{ bubbles: string[]; memorySummary: string }> {
+    const stage =
+      getRomanceLabel(
+        params.relationship.romance,
+        params.relationship.romanceCommitted,
+        params.kind === 'jealous',
+      ) ?? '有点意思';
+    const lifeBlock = formatLifeStateBlock(params.lifeState);
+    const taskBlock =
+      params.kind === 'jealous'
+        ? [
+            `【吃醋修罗场·主动发微信质问】你刚得知 ${params.targetName} 同时跟别的异性走得很近（原因：${params.jealousReason ?? '被街坊撞见跟别的异性暧昧'}）。`,
+            `写作要求：用你自己的性格和轻喜剧式的酸溜溜/阴阳怪气口吻发 1~2 条微信短消息（绝不骂脏话或人身攻击），让对方知道你吃醋不爽了，每条 8~42 字。`,
+          ].join('\n')
+        : [
+            `【心动主动私聊】你跟 ${params.targetName} 目前处于「${stage}」阶段${params.relationship.romanceNote ? `（你心里记着：${params.relationship.romanceNote}）` : ''}。`,
+            `写作要求：自然发 1~2 条微信短消息找 ta 聊天——可以结合当前时段顺口分享件小事、吐槽下工作，或者试探约 ta 等会儿去小明重庆老火锅、太平洋电影院或街头走走（绝不要像机器人或写情书，禁止用“话说”“突然想问”开头），每条 8~42 字。`,
+          ].join('\n');
+
+    const userPrompt = [
+      `小镇真实时间：${params.clockText} | 你此刻在：${params.areaName}（${params.activityLabel}）`,
+      this.formatCinemaBlock(),
+      lifeBlock,
+      taskBlock,
+      `请返回 JSON：{"bubbles":["第1小段","可选第2小段"],"memorySummary":"一句话记下你给对方发了什么(24字内)"}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const json = await this.chatJson(
+      this.buildSystemPrompt(params.resident, params.retentionDays),
+      userPrompt,
+      4,
+    );
+    const parsed = parseBubbles(json?.bubbles, 90);
+    if (parsed.length > 0) {
+      return {
+        bubbles: parsed.slice(0, 2),
+        memorySummary:
+          typeof json?.memorySummary === 'string' && json.memorySummary.trim()
+            ? json.memorySummary.trim().slice(0, 32)
+            : params.kind === 'jealous'
+              ? `吃醋给${params.targetName}发消息质问`
+              : `主动给${params.targetName}发微信聊天`,
+      };
+    }
+
+    const fallbackBubbles =
+      params.kind === 'jealous'
+        ? [
+            `听说你最近挺忙的嘛，${params.jealousReason ? params.jealousReason.slice(0, 24) : '行程排得挺满啊'}`,
+            '那行，你先忙你的，我不打扰咯🙃',
+          ]
+        : params.relationship.romanceCommitted
+          ? ['忙完了没呀，我这会儿刚歇口气', '晚上要不要一起去小明重庆老火锅吃一顿？']
+          : ['刚刷手机突然想到你，你这会儿忙不忙？', '要是有空，晚点一起去附近逛逛或者看场电影呗'];
+
+    return {
+      bubbles: fallbackBubbles,
+      memorySummary:
+        params.kind === 'jealous'
+          ? `吃醋给${params.targetName}发消息质问`
+          : `主动给${params.targetName}发微信聊天`,
     };
   }
 }

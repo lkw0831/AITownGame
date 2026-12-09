@@ -4,6 +4,7 @@ import {
   MEMORY_RETENTION_DAYS,
   createDefaultTownMap,
   formatTownClock,
+  formatTownLocationDirectory,
   getActiveScheduleBlock,
   getFamiliarityLabel,
   getSystemTownClock,
@@ -63,7 +64,41 @@ describe('M3 shared residents & town clock', () => {
     expect(resolveResidentLandmark('永辉超市', map)?.id).toBe('lm_mall_1f_supermarket');
     expect(resolveResidentLandmark('太平洋电影院', map)?.id).toBe('lm_mall_2f_cinema');
     expect(resolveResidentLandmark('小明重庆老火锅', map)?.id).toBe('lm_hotpot_1f_hall');
+    expect(resolveResidentLandmark('火锅楼', map)?.id).toBe('lm_hotpot_1f_hall');
     expect(resolveResidentLandmark('火锅二楼包间', map)?.id).toBe('lm_hotpot_2f_vip');
+
+    const directory = formatTownLocationDirectory(map);
+    for (const b of map.buildings) {
+      expect(directory).toContain(b.name);
+    }
+    for (const lm of map.landmarks) {
+      expect(directory).toContain(lm.name);
+    }
+
+    // Dynamic building match works for newly added buildings without hardcoding aliases
+    const extended = {
+      ...map,
+      buildings: [
+        ...map.buildings,
+        { ...map.buildings[0], id: 'bldg_custom_book', name: '巷口旧书屋', floors: [1] },
+      ],
+      landmarks: [
+        ...map.landmarks,
+        {
+          id: 'lm_custom_book_1f',
+          name: '巷口旧书屋阅览角',
+          buildingId: 'bldg_custom_book',
+          floor: 1,
+          x: 1200,
+          y: 1200,
+          facing: 'down' as const,
+          interactionType: 'seat' as const,
+          capacity: 3,
+        },
+      ],
+    };
+    expect(resolveResidentLandmark('巷口旧书屋', extended)?.id).toBe('lm_custom_book_1f');
+    expect(formatTownLocationDirectory(extended)).toContain('巷口旧书屋');
 
     const zhang = DEFAULT_RESIDENTS[0];
     expect(getActiveScheduleBlock(zhang, 14 * 60).landmarkId).toBe('lm_teahouse_mj1');

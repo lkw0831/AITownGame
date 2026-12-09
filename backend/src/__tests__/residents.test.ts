@@ -141,6 +141,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
           username: 'xiao_luo',
           password: 'password123',
           displayName: '小罗',
+          gender: 'male',
           outfitColor: 'olive',
         }),
       })
@@ -181,6 +182,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
           username: 'bystander_li',
           password: 'password123',
           displayName: '旁听小李',
+          gender: 'male',
           outfitColor: 'navy',
         }),
       })
@@ -585,6 +587,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
           username: 'tester_lookup',
           password: 'password123',
           displayName: '小罗',
+          gender: 'male',
           outfitColor: 'olive',
         }),
       })
@@ -770,6 +773,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
           username: 'comforter',
           password: 'password123',
           displayName: '小罗',
+          gender: 'male',
           outfitColor: 'olive',
         }),
       })
@@ -808,5 +812,126 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     expect(chenLifeAfter.mood).toBe('happy');
     expect(chenLifeAfter.obsession).toBeNull();
     expect(chenLifeAfter.overrideLandmarkId).toBeNull();
+  });
+
+  it('injects full town location directory into NPC system prompts and triggers moveto on promised delay', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'aitown-commit-'));
+    cleanups.push(() => fs.rm(tmpDir, { recursive: true, force: true }));
+
+    let capturedSystemPrompt = '';
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.includes('mock-commit-llm.local')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          messages?: Array<{ role: string; content: string }>;
+        };
+        capturedSystemPrompt = body.messages?.find((m) => m.role === 'system')?.content ?? '';
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    bubbles: ['要得，小明重庆老火锅巴适得很！', '等我把手头这杯茶喝完，3分钟后出发过去。'],
+                    speech: '要得，小明重庆老火锅巴适得很！等我把手头这杯茶喝完，3分钟后出发过去。',
+                    commitPlace: '火锅楼',
+                    commitDelayMinutes: 3,
+                    commitActivity: '去小明火锅吃火锅',
+                    privateNote: '约了去吃火锅',
+                    memorySummary: '答应3分钟后去小明重庆老火锅',
+                    importance: 6,
+                    affinityDelta: 2,
+                    faceDelta: 1,
+                    addFavor: '',
+                    endConversation: false,
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+    cleanups.push(async () => {
+      globalThis.fetch = origFetch;
+    });
+
+    const srv = await createTownServer({
+      dataDir: tmpDir,
+      disableResidentTimers: true,
+      phoneTypingDelayMs: 0,
+      llmConfig: {
+        baseUrl: 'https://mock-commit-llm.local/v1',
+        apiKey: 'mock-key',
+        model: 'mock-model',
+      },
+    });
+    await new Promise<void>((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
+    cleanups.push(() => srv.close());
+    const port = (srv.httpServer.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const reg = (await (
+      await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: 'hotpot_fan',
+          password: 'password123',
+          displayName: '阿凯',
+          gender: 'male',
+          outfitColor: 'indigo',
+        }),
+      })
+    ).json()) as { token: string; account: { id: string; displayName: string } };
+
+    const sock = ioc(baseUrl, { auth: { token: reg.token }, transports: ['websocket'] });
+    cleanups.push(async () => {
+      sock.disconnect();
+    });
+    await waitEvent(sock, 'world:init');
+
+    const dm = srv.db.ensureDmThread(reg.account.id, 'res_zhang_niangniang');
+    const sendRes = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: reg.account.id,
+      displayName: reg.account.displayName,
+      threadId: dm.id,
+      content: '张嬢嬢，待会一起去新开的小明重庆老火锅吃一顿嘛？',
+    });
+    expect(sendRes.ok).toBe(true);
+    await sendRes.repliesDone;
+
+    // 1. System prompt includes all buildings & hotpot landmarks dynamically
+    expect(capturedSystemPrompt).toContain('小明重庆老火锅');
+    expect(capturedSystemPrompt).toContain('小明重庆老火锅 1F 大堂九宫格卡座');
+    expect(capturedSystemPrompt).toContain('小明重庆老火锅 2F 豪华观景包间');
+    expect(capturedSystemPrompt).toContain('玉林广场中心');
+
+    // 2. Commitment is scheduled for +3 min, NOT executed prematurely
+    const debugBefore = srv.realtime.residents.getResidentDebug('res_zhang_niangniang')!;
+    expect(debugBefore.pendingCommitment).not.toBeNull();
+    expect(debugBefore.pendingCommitment?.landmarkId).toBe('lm_hotpot_1f_hall');
+    const departAt = debugBefore.pendingCommitment!.departAtMs;
+
+    srv.realtime.residents.step(departAt - 60_000);
+    expect(
+      srv.realtime.residents.getResidentDebug('res_zhang_niangniang')!.pendingCommitment,
+    ).not.toBeNull();
+
+    // 3. Once the promised 3 minutes elapse, step() triggers real moveto + life override
+    srv.realtime.residents.step(departAt + 500);
+    const debugAfter = srv.realtime.residents.getResidentDebug('res_zhang_niangniang', departAt + 500)!;
+    expect(debugAfter.pendingCommitment).toBeNull();
+    expect(debugAfter.lifeState.overrideLandmarkId).toBe('lm_hotpot_1f_hall');
+
+    const snap = srv.realtime.residents
+      .getSnapshots()
+      .find((r) => r.residentId === 'res_zhang_niangniang')!;
+    expect(snap.areaName).toBe('小明重庆老火锅 1F 大堂九宫格卡座');
+    expect(snap.activityLabel).toBe('去小明火锅吃火锅');
+    expect(snap.moving).toBe(true);
   });
 });

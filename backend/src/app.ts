@@ -119,6 +119,7 @@ export function createApp(options: AppOptions) {
         username?: unknown;
         password?: unknown;
         displayName?: unknown;
+        gender?: unknown;
         outfitColor?: unknown;
         inviteCode?: unknown;
       };
@@ -136,6 +137,7 @@ export function createApp(options: AppOptions) {
         username: String(body?.username ?? ''),
         password: String(body?.password ?? ''),
         displayName: String(body?.displayName ?? body?.username ?? ''),
+        gender: typeof body?.gender === 'string' ? body.gender : '',
         outfitColor: typeof body?.outfitColor === 'string' ? body.outfitColor : undefined,
         spawnX: spawn.x,
         spawnY: spawn.y,
@@ -181,10 +183,11 @@ export function createApp(options: AppOptions) {
       return;
     }
     try {
-      const body = req.body as { displayName?: string; outfitColor?: string };
+      const body = req.body as { displayName?: string; outfitColor?: string; gender?: string };
       const account = db.updateAccountProfile(accountId, {
         displayName: body?.displayName,
         outfitColor: body?.outfitColor,
+        gender: body?.gender,
       });
       if (!account) {
         res.status(404).json({ ok: false, error: '账号不存在' });

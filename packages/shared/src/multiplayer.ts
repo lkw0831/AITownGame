@@ -21,12 +21,19 @@ export function isValidOutfitColor(id: string): id is OutfitColorId {
   return OUTFIT_COLORS.some((c) => c.id === id);
 }
 
+export type Gender = 'male' | 'female';
+
+export function isValidGender(v: unknown): v is Gender {
+  return v === 'male' || v === 'female';
+}
+
 export type ChatChannel = 'nearby' | 'whisper';
 
 export interface AccountProfile {
   id: string;
   username: string;
   displayName: string;
+  gender: Gender;
   outfitColor: OutfitColorId;
   lastX: number;
   lastY: number;

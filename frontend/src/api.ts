@@ -4,6 +4,7 @@ import {
   type CinemaMarqueeState,
   type DeliveryOrder,
   type DeliveryRecipientKind,
+  type Gender,
   type OutfitColorId,
   type PhoneMessage,
   type PhoneThread,
@@ -74,6 +75,7 @@ export async function registerAccount(payload: {
   username: string;
   password: string;
   displayName: string;
+  gender: Gender;
   outfitColor: OutfitColorId;
   inviteCode?: string;
 }): Promise<{ token: string; account: AccountProfile }> {
@@ -120,7 +122,7 @@ export async function fetchCurrentAccount(token: string): Promise<AccountProfile
 
 export async function updateAccountProfile(
   token: string,
-  patch: { displayName?: string; outfitColor?: OutfitColorId },
+  patch: { displayName?: string; outfitColor?: OutfitColorId; gender?: Gender },
 ): Promise<AccountProfile> {
   const res = await fetch('/api/auth/profile', {
     method: 'PATCH',

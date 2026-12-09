@@ -10,6 +10,7 @@ import {
   PUBLIC_GROUP_NAME,
   dmThreadIdFor,
   hasResidentPhone,
+  isValidGender,
   isValidOutfitColor,
   playerDmThreadIdFor,
   type AccountProfile,
@@ -19,6 +20,7 @@ import {
   type DeliveryOrder,
   type DeliveryOrderStatus,
   type DeliveryRecipientKind,
+  type Gender,
   type OutfitColorId,
   type PhoneMessage,
   type PhonePlayerContact,
@@ -34,6 +36,7 @@ interface AccountRow {
   username: string;
   password_hash: string;
   display_name: string;
+  gender?: string;
   outfit_color: string;
   last_x: number;
   last_y: number;
@@ -79,6 +82,7 @@ function rowToProfile(row: AccountRow): AccountProfile {
     id: row.id,
     username: row.username,
     displayName: row.display_name,
+    gender: isValidGender(row.gender) ? row.gender : 'male',
     outfitColor: isValidOutfitColor(row.outfit_color) ? row.outfit_color : 'olive',
     lastX: row.last_x,
     lastY: row.last_y,
@@ -143,6 +147,7 @@ export class TownDatabase {
         username TEXT NOT NULL UNIQUE COLLATE NOCASE,
         password_hash TEXT NOT NULL,
         display_name TEXT NOT NULL,
+        gender TEXT NOT NULL DEFAULT 'male',
         outfit_color TEXT NOT NULL DEFAULT 'olive',
         last_x REAL NOT NULL DEFAULT 1998,
         last_y REAL NOT NULL DEFAULT 1649,
@@ -238,9 +243,18 @@ export class TownDatabase {
       CREATE INDEX IF NOT EXISTS idx_delivery_orders_status ON delivery_orders(status, created_at ASC);
       CREATE INDEX IF NOT EXISTS idx_delivery_orders_recipient ON delivery_orders(recipient_kind, recipient_id, created_at DESC);
     `);
+    this.ensureAccountGenderColumn();
     this.ensureChatTargetColumns();
     this.backfillOwnedPhoneThreadPlayers();
     this.ensurePublicGroup();
+  }
+
+  private ensureAccountGenderColumn(): void {
+    const cols = this.db.prepare('PRAGMA table_info(accounts)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'gender')) {
+      this.db.exec(`ALTER TABLE accounts ADD COLUMN gender TEXT NOT NULL DEFAULT 'male'`);
+    }
+    this.db.exec(`UPDATE accounts SET gender = 'male' WHERE gender IS NULL OR gender NOT IN ('male', 'female')`);
   }
 
   private backfillOwnedPhoneThreadPlayers(): void {
@@ -301,6 +315,7 @@ export class TownDatabase {
     username: string;
     password: string;
     displayName: string;
+    gender: string;
     outfitColor?: string;
     spawnX: number;
     spawnY: number;
@@ -308,6 +323,10 @@ export class TownDatabase {
   }): AccountProfile {
     const username = input.username.trim();
     const displayName = input.displayName.trim();
+    if (!isValidGender(input.gender)) {
+      throw new Error('请选择性别（男 / 女）');
+    }
+    const gender: Gender = input.gender;
     const outfitColor: OutfitColorId =
       input.outfitColor && isValidOutfitColor(input.outfitColor) ? input.outfitColor : 'olive';
 
@@ -333,14 +352,15 @@ export class TownDatabase {
     this.db
       .prepare(
         `INSERT INTO accounts
-          (id, username, password_hash, display_name, outfit_color, last_x, last_y, last_floor, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, username, password_hash, display_name, gender, outfit_color, last_x, last_y, last_floor, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
         username,
         hashPassword(input.password),
         displayName,
+        gender,
         outfitColor,
         input.spawnX,
         input.spawnY,
@@ -353,6 +373,7 @@ export class TownDatabase {
       id,
       username,
       displayName,
+      gender,
       outfitColor,
       lastX: input.spawnX,
       lastY: input.spawnY,
@@ -377,7 +398,7 @@ export class TownDatabase {
 
   updateAccountProfile(
     id: string,
-    patch: { displayName?: string; outfitColor?: string },
+    patch: { displayName?: string; outfitColor?: string; gender?: string },
   ): AccountProfile | null {
     const current = this.getAccountById(id);
     if (!current) return null;
@@ -390,10 +411,31 @@ export class TownDatabase {
       patch.outfitColor && isValidOutfitColor(patch.outfitColor)
         ? patch.outfitColor
         : current.outfitColor;
+    const nextGender: Gender =
+      patch.gender !== undefined
+        ? (() => {
+            if (!isValidGender(patch.gender)) throw new Error('性别仅支持男或女');
+            return patch.gender;
+          })()
+        : current.gender;
     this.db
-      .prepare('UPDATE accounts SET display_name = ?, outfit_color = ?, updated_at = ? WHERE id = ?')
-      .run(nextName, nextColor, Date.now(), id);
-    return { ...current, displayName: nextName, outfitColor: nextColor };
+      .prepare(
+        'UPDATE accounts SET display_name = ?, gender = ?, outfit_color = ?, updated_at = ? WHERE id = ?',
+      )
+      .run(nextName, nextGender, nextColor, Date.now(), id);
+    return { ...current, displayName: nextName, gender: nextGender, outfitColor: nextColor };
+  }
+
+  /** Internal helper for server-side matchmaking & romance gender checks (never exposed publicly). */
+  listAccountsForRomance(): Array<{ id: string; displayName: string; gender: Gender }> {
+    const rows = this.db
+      .prepare('SELECT id, display_name, gender FROM accounts ORDER BY created_at ASC')
+      .all() as Array<{ id: string; display_name: string; gender?: string }>;
+    return rows.map((r) => ({
+      id: r.id,
+      displayName: r.display_name,
+      gender: isValidGender(r.gender) ? r.gender : 'male',
+    }));
   }
 
   saveAccountPosition(id: string, x: number, y: number, floor: number): void {

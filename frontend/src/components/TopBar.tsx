@@ -21,6 +21,7 @@ import {
   OUTFIT_COLORS,
   formatTownClock,
   type AccountProfile,
+  type Gender,
   type OutfitColorId,
   type TownClockState,
 } from '@aitown/shared';
@@ -60,6 +61,7 @@ interface TopBarProps {
   onToggleVoice: () => void;
   onVolumeChange: (v: number) => void;
   onChangeOutfit: (color: OutfitColorId) => void;
+  onChangeGender: (gender: Gender) => void;
   onLogout: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -314,6 +316,31 @@ export function TopBar(props: TopBarProps) {
             </button>
             {showProfileMenu && (
               <div className="absolute right-0 top-10 w-44 rounded-xl bg-slate-900/95 border border-slate-700 shadow-2xl p-2.5 space-y-2 z-50">
+                <div className="text-[10px] text-slate-400">性别</div>
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      { id: 'male', label: '男' },
+                      { id: 'female', label: '女' },
+                    ] as const
+                  ).map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => {
+                        props.onChangeGender(g.id);
+                        setShowProfileMenu(false);
+                      }}
+                      className={`py-1 rounded border text-[11px] font-medium ${
+                        props.account!.gender === g.id
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                          : 'border-slate-700 bg-slate-800/60 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="text-[10px] text-slate-400">换一件外套颜色</div>
                 <div className="grid grid-cols-3 gap-1">
                   {OUTFIT_COLORS.map((c) => (

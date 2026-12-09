@@ -26,6 +26,7 @@ import {
   getDeliveryMenuItem,
   getSystemTownClock,
   hasResidentPhone,
+  isRomanceEligible,
   resolveResidentLandmark,
   screenToIso,
   type ChatChannel,
@@ -42,6 +43,7 @@ import {
   type ResidentActionPose,
   type ResidentProfile,
   type ResidentSnapshot,
+  type RomanceLabel,
   type RouteStep,
   type StreetFeedItem,
   type TownClockState,
@@ -55,7 +57,12 @@ import {
   type DirectorAction,
   type DirectorFeedPost,
 } from './lifeDirector.js';
-import { ResidentLlmClient, type DialogueDecision, type LlmConfig } from './llmClient.js';
+import {
+  ResidentLlmClient,
+  type DialogueDecision,
+  type LlmConfig,
+  type RomancePromptContext,
+} from './llmClient.js';
 import { pickProactiveTopicSeed } from './proactiveTopics.js';
 import {
   ResidentMemoryStore,
@@ -73,6 +80,15 @@ const PROACTIVE_MENTION_PLAYER_PROB = 0.25;
 const BUBBLE_PAUSE_MIN_MS = 800;
 const BUBBLE_PAUSE_MAX_MS = 2200;
 
+interface PendingCommitment {
+  landmarkId: string;
+  landmarkName: string;
+  activityLabel: string;
+  departAtMs: number;
+  stayMinutes: number;
+  partnerName: string;
+}
+
 interface ResidentRuntime {
   profile: ResidentProfile;
   memory: ResidentMemoryStore;
@@ -88,6 +104,7 @@ interface ResidentRuntime {
   route: RouteStep[];
   waypoints: Point[];
   pendingSlotId: string | null;
+  pendingCommitment: PendingCommitment | null;
   thinking: boolean;
   actionPose: ResidentActionPose;
   vehicle: 'delivery_scooter' | null;
@@ -95,6 +112,12 @@ interface ResidentRuntime {
   talkingUntil: number;
   lastSpokeAt: number;
   recentTurns: Array<{ speaker: string; text: string }>;
+}
+
+export interface RomanceChangeEvent {
+  kind: 'stage' | 'confession' | 'jealous' | 'soothed';
+  residentName: string;
+  detail: string;
 }
 
 export interface ResidentEngineHooks {
@@ -118,7 +141,15 @@ export interface ResidentEngineHooks {
   onPhoneTyping?: (evt: PhoneTypingEvent, targetAccountIds: string[] | null) => void;
   onStreetFeed?: (item: StreetFeedItem) => void;
   onFamiliarityChange?: (accountId: string, residentId: string, familiarity: FamiliarityLabel) => void;
-  getPlayerPosition?: (accountId: string) => { x: number; y: number; floor: number; online: boolean } | null;
+  onRomanceChange?: (
+    accountId: string,
+    residentId: string,
+    romance: RomanceLabel | null,
+    event?: RomanceChangeEvent,
+  ) => void;
+  getPlayerPosition?: (
+    accountId: string,
+  ) => { x: number; y: number; floor: number; online: boolean; seatSlotId?: string | null } | null;
   onDeliveryUpdate?: (order: DeliveryOrder) => void;
   onDeliveryReceived?: (accountId: string, payload: DeliveryReceivedPayload) => void;
 }
@@ -132,12 +163,26 @@ export interface ResidentEngineOptions {
   webSearch?: WebSearchFn;
   urlReader?: UrlReaderFn;
   phoneTypingDelayMs?: number;
+  coSeatTickMs?: number;
   disableTimers?: boolean;
 }
 
 const RESIDENT_WALK_SPEED = 112;
 const PAIR_COOLDOWN_MS = 8 * 60 * 1000;
 const NEARBY_REPLY_COOLDOWN_MS = 22_000;
+const CO_SEAT_RADIUS_PX = 260;
+const EYEWITNESS_RADIUS_PX = 420;
+const CO_SEAT_DEFAULT_MS = 2 * 60 * 1000;
+const PROACTIVE_ROMANCE_DM_MIN_MS = 12 * 60 * 1000;
+const PROACTIVE_ROMANCE_DM_MAX_MS = 18 * 60 * 1000;
+const PROACTIVE_ROMANCE_PAIR_COOLDOWN_MS = 4 * 3600_000;
+const JEALOUSY_RETRIGGER_COOLDOWN_MS = 2 * 3600_000;
+const GOSSIP_WITNESS_IDS = new Set([
+  'res_zhang_niangniang',
+  'res_zhao_jie',
+  'res_wang_laoban',
+  'res_liu_daye',
+]);
 /** ≥2 distinct humans chatting within this window counts as "多真人连聊". */
 const MULTI_HUMAN_WINDOW_MS = 60_000;
 /** During a multi-human burst, NPCs stay quiet unless they spoke this recently. */
@@ -170,6 +215,7 @@ export class ResidentEngine {
   private webSearch: WebSearchFn;
   private urlReader: UrlReaderFn;
   private phoneTypingDelayMs: number;
+  private coSeatTickMs: number;
   private director: TownLifeDirector;
   private activePhoneThreads = new Set<string>();
   private pendingPhoneTriggers = new Map<string, PendingPhoneTrigger>();
@@ -186,8 +232,18 @@ export class ResidentEngine {
   private lastScheduleCheckAt = 0;
   private lastMacroLlmAt = 0;
   private lastSocialScanAt = 0;
+  private lastCoSeatScanAt = 0;
   private nextProactiveTopicAt = 0;
+  private nextProactiveRomanceDmAt = 0;
   private recentProactiveSeedIds: string[] = [];
+  private coSeatAccumMs = new Map<string, number>();
+  private coSeatDailyCount = new Map<string, { day: number; count: number }>();
+  private proactiveRomanceDmAt = new Map<string, number>();
+  private jealousyTriggeredAt = new Map<string, number>();
+  private recentRomanceDeliveries = new Map<
+    string,
+    Array<{ residentId: string; residentName: string; itemName: string; at: number }>
+  >();
   private macroCursor = 0;
   private pairCooldowns = new Map<string, number>();
   private activeDelivery: ActiveDeliveryTask | null = null;
@@ -201,9 +257,11 @@ export class ResidentEngine {
     this.navigator = new MultiFloorNavigator(options.initialMap);
     this.hooks = options.hooks;
     this.llm = new ResidentLlmClient(options.llmConfig);
+    this.llm.setTownMapProvider(() => this.map);
     this.webSearch = options.webSearch ?? searchWebLive;
     this.urlReader = options.urlReader ?? fetchUrlForResident;
     this.phoneTypingDelayMs = options.phoneTypingDelayMs ?? 1500;
+    this.coSeatTickMs = options.coSeatTickMs ?? CO_SEAT_DEFAULT_MS;
     this.director = new TownLifeDirector(options.db);
 
     const initClock = getSystemTownClock();
@@ -241,6 +299,7 @@ export class ResidentEngine {
         route: [],
         waypoints: [],
         pendingSlotId: null,
+        pendingCommitment: null,
         thinking: false,
         actionPose: null,
         vehicle: null,
@@ -482,6 +541,19 @@ export class ResidentEngine {
     return out;
   }
 
+  /** Private per-account romance badges (NEVER broadcast to other players; zero raw numbers). */
+  getRomanceMap(accountId: string, nowMs = Date.now()): Record<string, RomanceLabel> {
+    const account = this.db.getAccountById(accountId);
+    if (!account) return {};
+    const out: Record<string, RomanceLabel> = {};
+    for (const r of this.residents.values()) {
+      if (!isRomanceEligible(r.profile, account.gender)) continue;
+      const label = r.memory.getRomanceLabel(accountId, nowMs);
+      if (label) out[r.profile.id] = label;
+    }
+    return out;
+  }
+
   getResidentDebug(residentId: string, nowMs = Date.now()) {
     const r = this.residents.get(residentId);
     if (!r) return null;
@@ -495,6 +567,7 @@ export class ResidentEngine {
         occupation: r.profile.occupation,
       },
       clock: this.getClockState(nowMs),
+      pendingCommitment: r.pendingCommitment,
       ...r.memory.getDebugDump(nowMs),
     };
   }
@@ -590,6 +663,19 @@ export class ResidentEngine {
 
     // Step resident walking along A* waypoints (runs even when idle-dormant so street stays alive)
     for (const r of this.residents.values()) {
+      // Honor promised delayed departures (e.g. "3分钟后出发去火锅楼") on exact due time
+      if (
+        r.pendingCommitment &&
+        now >= r.pendingCommitment.departAtMs &&
+        !r.thinking &&
+        !(r.profile.id === RIDER_RESIDENT_ID && this.activeDelivery)
+      ) {
+        const commitment = r.pendingCommitment;
+        r.pendingCommitment = null;
+        this.executeCommitmentDeparture(r, commitment, now);
+        movedAny = true;
+      }
+
       if (r.talkingUntil > 0 && now >= r.talkingUntil && !r.thinking) {
         r.talkingToName = null;
         r.talkingUntil = 0;
@@ -749,6 +835,29 @@ export class ResidentEngine {
       this.nextProactiveTopicAt = now + this.nextProactiveDelayMs();
       void this.runProactiveGroupTopic(now);
     }
+
+    // Track 4 0-token 3D co-seating date & eyewitness jealousy scan (every 15s when active)
+    if (now - this.lastCoSeatScanAt >= 15_000) {
+      const elapsed =
+        this.lastCoSeatScanAt > 0 ? Math.min(30_000, now - this.lastCoSeatScanAt) : 15_000;
+      this.lastCoSeatScanAt = now;
+      this.scanCoSeatingDates(now, elapsed);
+    }
+
+    // Track 5 active-only proactive romance 1v1 DM (every 12-18 real min, 0 tokens when dormant)
+    if (this.nextProactiveRomanceDmAt === 0) {
+      this.nextProactiveRomanceDmAt = now + this.nextProactiveRomanceDelayMs();
+    } else if (now >= this.nextProactiveRomanceDmAt) {
+      this.nextProactiveRomanceDmAt = now + this.nextProactiveRomanceDelayMs();
+      void this.runProactiveRomanceDm(now);
+    }
+  }
+
+  private nextProactiveRomanceDelayMs(): number {
+    return (
+      PROACTIVE_ROMANCE_DM_MIN_MS +
+      Math.round(Math.random() * (PROACTIVE_ROMANCE_DM_MAX_MS - PROACTIVE_ROMANCE_DM_MIN_MS))
+    );
   }
 
   private nextProactiveDelayMs(): number {
@@ -978,6 +1087,55 @@ export class ResidentEngine {
     });
   }
 
+  private executeCommitmentDeparture(
+    r: ResidentRuntime,
+    commitment: PendingCommitment,
+    nowMs: number,
+  ): void {
+    r.talkingToName = null;
+    r.talkingUntil = 0;
+    const endTotal = this.day * 1440 + this.minuteOfDay + commitment.stayMinutes;
+    r.memory.updateLifeState(
+      {
+        overrideLandmarkId: commitment.landmarkId,
+        overrideActivity: commitment.activityLabel,
+        overrideUntilDay: Math.floor(endTotal / 1440),
+        overrideUntilMinute: endTotal % 1440,
+      },
+      nowMs,
+    );
+    r.currentScheduleKey = `override_${commitment.landmarkId}_${commitment.activityLabel}`;
+    this.planResidentDestination(r, commitment.landmarkId, commitment.activityLabel);
+  }
+
+  private applyDialogueCommitment(
+    r: ResidentRuntime,
+    decision: DialogueDecision,
+    partnerName: string,
+    nowMs: number,
+  ): boolean {
+    if (!decision.commitPlace) return false;
+    const lm = resolveResidentLandmark(decision.commitPlace, this.map);
+    if (!lm) return false;
+    const delayMin = Math.max(0, Math.min(10, Math.round(decision.commitDelayMinutes ?? 0)));
+    const activityLabel = (decision.commitActivity?.trim() || `去${lm.name}`).slice(0, 14);
+    const commitment: PendingCommitment = {
+      landmarkId: lm.id,
+      landmarkName: lm.name,
+      activityLabel,
+      departAtMs: nowMs + delayMin * 60_000,
+      stayMinutes: 30,
+      partnerName,
+    };
+    if (delayMin <= 0) {
+      r.pendingCommitment = null;
+      this.executeCommitmentDeparture(r, commitment, nowMs);
+    } else {
+      r.pendingCommitment = commitment;
+    }
+    return true;
+  }
+
   private applyDialogueLifeEffect(
     r: ResidentRuntime,
     decision: DialogueDecision,
@@ -1076,13 +1234,16 @@ export class ResidentEngine {
     this.hooks.onResidentsDirty();
 
     let finalDecision: DialogueDecision;
+    let hadObsession = false;
     try {
       const now = Date.now();
       const memories = r.memory.retrieve(params.utterance, params.accountId, 6, now);
       const askedBeyondRetention = mentionsBeyondRetention(params.utterance, r.memory.retentionDays);
       const rel = r.memory.getRelationship(params.accountId, params.displayName);
       const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+      hadObsession = Boolean(lifeState.obsession);
       const clockText = formatTownClock(this.getClockState(now));
+      const romanceContext = this.buildRomanceContext(r, params.accountId, now);
 
       finalDecision = await this.llm.generateDialogue({
         resident: r.profile,
@@ -1099,6 +1260,7 @@ export class ResidentEngine {
         recentTurns: r.recentTurns.slice(-4),
         lifeState,
         allowWebSearch: r.profile.cognitive.lookupStyle !== 'no_phone',
+        romanceContext,
       });
 
       // Two-stage live lookup performance (Stage 1 hold line + 3D phone/think pose -> live WebSearch -> Stage 2)
@@ -1159,6 +1321,22 @@ export class ResidentEngine {
 
     this.applyDialogueLifeEffect(r, finalDecision, finishedAt, params.displayName);
     this.recordOutcome(r, params.accountId, params.displayName, finalDecision);
+    const committedMove = this.applyDialogueCommitment(
+      r,
+      finalDecision,
+      params.displayName,
+      finishedAt,
+    );
+    this.applyRomanceOutcome({
+      r,
+      accountId: params.accountId,
+      displayName: params.displayName,
+      decision: finalDecision,
+      resolvedObsessionBonus: Boolean(hadObsession && finalDecision.resolveObsession),
+      isPublicGroup: false,
+      skipDateMove: committedMove,
+      nowMs: finishedAt,
+    });
     const familiarity = r.memory.getFamiliarity(params.accountId);
 
     this.hooks.onResidentSpeak({
@@ -1456,7 +1634,9 @@ export class ResidentEngine {
           const askedBeyondRetention = mentionsBeyondRetention(content, r.memory.retentionDays);
           const rel = r.memory.getRelationship(accountId, displayName);
           const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+          const hadObsession = Boolean(lifeState.obsession);
           const clockText = formatTownClock(this.getClockState(now));
+          const romanceContext = this.buildRomanceContext(r, accountId, now);
 
           let decision = await this.llm.generateDialogue({
             resident: r.profile,
@@ -1473,6 +1653,7 @@ export class ResidentEngine {
             recentTurns: rollingTurns.slice(-6),
             lifeState,
             allowWebSearch: !urlReading,
+            romanceContext,
             phoneContext: {
               threadTitle: thread.title,
               isGroup: thread.kind !== 'dm',
@@ -1505,6 +1686,17 @@ export class ResidentEngine {
           r.lastSpokeAt = finishedAt;
           this.applyDialogueLifeEffect(r, decision, finishedAt, displayName);
           this.recordOutcome(r, accountId, displayName, decision);
+          const committedMove = this.applyDialogueCommitment(r, decision, displayName, finishedAt);
+          this.applyRomanceOutcome({
+            r,
+            accountId,
+            displayName,
+            decision,
+            resolvedObsessionBonus: Boolean(hadObsession && decision.resolveObsession),
+            isPublicGroup: thread.id === PUBLIC_GROUP_ID,
+            skipDateMove: committedMove,
+            nowMs: finishedAt,
+          });
           const familiarity = r.memory.getFamiliarity(accountId);
           this.hooks.onFamiliarityChange?.(accountId, r.profile.id, familiarity);
 
@@ -2241,12 +2433,23 @@ export class ResidentEngine {
         });
 
         if (done.orderedByKind === 'player') {
+          const sender = this.db.getAccountById(done.orderedById);
+          const romanceEligible = Boolean(sender && isRomanceEligible(target.profile, sender.gender));
+          const prevRomanceLabel = romanceEligible
+            ? target.memory.getRomanceLabel(done.orderedById, now)
+            : null;
+          const romanceBoost = romanceEligible ? (done.note.trim() ? 9 : 6) : 0;
           target.memory.applyRelationshipDelta({
             targetId: done.orderedById,
             targetName: done.orderedByName,
             affinityDelta: 8,
             faceDelta: 4,
             addFavor: `请我吃了淘金闪购「${done.itemName}」`,
+            romanceDelta: romanceBoost,
+            sootheJealousy: romanceEligible,
+            romanceNote: romanceEligible
+              ? `专门给我点了「${done.itemName}」${done.note.trim() ? `，还留了句「${done.note.trim().slice(0, 24)}」` : ''}，挺贴心的`
+              : undefined,
             nowMs: now,
           });
           this.hooks.onFamiliarityChange?.(
@@ -2254,6 +2457,23 @@ export class ResidentEngine {
             target.profile.id,
             target.memory.getFamiliarity(done.orderedById),
           );
+          if (romanceEligible) {
+            const nextRomanceLabel = target.memory.getRomanceLabel(done.orderedById, now);
+            this.emitRomanceChangeIfNeeded(
+              done.orderedById,
+              target,
+              prevRomanceLabel,
+              nextRomanceLabel,
+              false,
+            );
+            this.trackDeliveryMultiTimingSlip(
+              done.orderedById,
+              done.orderedByName,
+              target,
+              done.itemName,
+              now,
+            );
+          }
         }
 
         if (!hasResidentPhone(target.profile)) {
@@ -2309,6 +2529,474 @@ export class ResidentEngine {
 
     this.hooks.onDeliveryUpdate?.(done);
     this.startNextDelivery(now);
+  }
+
+  // ==================== Real-Human ↔ Single-NPC Romance & Multi-Timing Jealousy ====================
+
+  private buildRomanceContext(
+    r: ResidentRuntime,
+    speakerAccountId: string,
+    nowMs: number,
+  ): RomancePromptContext | null {
+    if (!r.profile.romanceOpen) return null;
+    const accounts = this.db.listAccountsForRomance();
+    const speaker = accounts.find((a) => a.id === speakerAccountId);
+    const eligible = Boolean(speaker && isRomanceEligible(r.profile, speaker.gender));
+    const candidatePlayerNames = accounts
+      .filter((a) => a.id !== speakerAccountId && isRomanceEligible(r.profile, a.gender))
+      .map((a) => a.displayName)
+      .slice(0, 6);
+    return { eligible, candidatePlayerNames, nowMs };
+  }
+
+  private emitRomanceChangeIfNeeded(
+    accountId: string,
+    r: ResidentRuntime,
+    prevLabel: RomanceLabel | null,
+    nextLabel: RomanceLabel | null,
+    justConfessed: boolean,
+  ): void {
+    if (prevLabel === nextLabel && !justConfessed) return;
+    let event: RomanceChangeEvent | undefined;
+    if (justConfessed || (nextLabel === '恋爱中' && prevLabel !== '恋爱中')) {
+      event = {
+        kind: 'confession',
+        residentName: r.profile.nickname,
+        detail: `你和${r.profile.nickname}正式在一起了`,
+      };
+    } else if (prevLabel === '吃醋中' && nextLabel !== '吃醋中') {
+      event = {
+        kind: 'soothed',
+        residentName: r.profile.nickname,
+        detail: `${r.profile.nickname}消气了，愿意继续好好聊`,
+      };
+    } else if (nextLabel && nextLabel !== '吃醋中') {
+      event = {
+        kind: 'stage',
+        residentName: r.profile.nickname,
+        detail: `你和${r.profile.nickname}的关系进入「${nextLabel}」`,
+      };
+    }
+    this.hooks.onRomanceChange?.(accountId, r.profile.id, nextLabel, event);
+  }
+
+  private applyRomanceOutcome(params: {
+    r: ResidentRuntime;
+    accountId: string;
+    displayName: string;
+    decision: DialogueDecision;
+    resolvedObsessionBonus: boolean;
+    isPublicGroup: boolean;
+    skipDateMove?: boolean;
+    nowMs: number;
+  }): void {
+    const {
+      r,
+      accountId,
+      displayName,
+      decision,
+      resolvedObsessionBonus,
+      isPublicGroup,
+      skipDateMove,
+      nowMs,
+    } = params;
+    if (!r.profile.romanceOpen) return;
+
+    const accounts = this.db.listAccountsForRomance();
+    const speaker = accounts.find((a) => a.id === accountId);
+
+    // 1) Direct romance evolution with opposite-gender real human
+    if (speaker && isRomanceEligible(r.profile, speaker.gender)) {
+      const prevRel = r.memory.getRelationship(accountId, displayName);
+      const prevLabel = r.memory.getRomanceLabel(accountId, nowMs);
+      const totalDelta = (decision.romanceDelta ?? 0) + (resolvedObsessionBonus ? 12 : 0);
+      const hasMutation =
+        totalDelta !== 0 ||
+        Boolean(decision.romanceNote) ||
+        Boolean(decision.acceptConfession) ||
+        Boolean(decision.sootheJealousy);
+
+      if (hasMutation) {
+        const nextRel = r.memory.applyRelationshipDelta({
+          targetId: accountId,
+          targetName: displayName,
+          romanceDelta: totalDelta,
+          romanceNote: decision.romanceNote,
+          acceptConfession: decision.acceptConfession,
+          sootheJealousy: decision.sootheJealousy,
+          nowMs,
+        });
+        const nextLabel = r.memory.getRomanceLabel(accountId, nowMs);
+        const justConfessed = !prevRel.romanceCommitted && nextRel.romanceCommitted;
+        if (justConfessed) {
+          r.memory.addMemory({
+            kind: 'reflection',
+            partnerId: accountId,
+            partnerName: displayName,
+            summary: `和${displayName}表白确认了心意，正式开始谈恋爱`,
+            importance: 10,
+            createdAt: nowMs,
+          });
+        }
+        this.emitRomanceChangeIfNeeded(accountId, r, prevLabel, nextLabel, justConfessed);
+      }
+
+      // 2) Date invite acceptance -> walk to landmark for 30 minutes
+      if (!skipDateMove && decision.acceptDateLandmark) {
+        const lm = this.map.landmarks.find((l) => l.id === decision.acceptDateLandmark);
+        if (lm) {
+          this.executeCommitmentDeparture(
+            r,
+            {
+              landmarkId: lm.id,
+              landmarkName: lm.name,
+              activityLabel: `赴${displayName}的约`,
+              departAtMs: nowMs,
+              stayMinutes: 30,
+              partnerName: displayName,
+            },
+            nowMs,
+          );
+        }
+      }
+
+      // 3) Public group flirt eyewitness check (Q3: real evidence in shared group)
+      if (isPublicGroup && (decision.romanceDelta ?? 0) >= 3) {
+        for (const other of this.findOtherAmbiguousResidents(accountId, r.profile.id)) {
+          if (!hasResidentPhone(other.profile)) continue;
+          this.triggerMultiTimingJealousy(
+            other,
+            accountId,
+            displayName,
+            `在街坊大群里当众跟${r.profile.nickname}眉来眼去`,
+            nowMs,
+          );
+        }
+      }
+    }
+
+    // 4) Third-party matchmaking propagation (capped at romance = 25 so it sparks interest naturally)
+    const imp = decision.matchmakeImpression;
+    if (imp) {
+      const target =
+        accounts.find((a) => a.id !== accountId && a.displayName === imp.targetName) ??
+        accounts.find(
+          (a) =>
+            a.id !== accountId &&
+            (a.displayName.includes(imp.targetName) || imp.targetName.includes(a.displayName)),
+        );
+      if (target && isRomanceEligible(r.profile, target.gender)) {
+        const prevLabel = r.memory.getRomanceLabel(target.id, nowMs);
+        r.memory.applyRelationshipDelta({
+          targetId: target.id,
+          targetName: target.displayName,
+          romanceDelta: imp.romanceDelta,
+          maxRomanceCap: 25,
+          romanceNote: imp.note,
+          nowMs,
+        });
+        r.memory.addMemory({
+          kind: 'gossip',
+          partnerId: target.id,
+          partnerName: target.displayName,
+          summary: `听${displayName}说起${target.displayName}：${imp.note}`,
+          importance: 7,
+          createdAt: nowMs,
+        });
+        const nextLabel = r.memory.getRomanceLabel(target.id, nowMs);
+        this.emitRomanceChangeIfNeeded(target.id, r, prevLabel, nextLabel, false);
+      }
+    }
+  }
+
+  private findOtherAmbiguousResidents(accountId: string, excludeResidentId: string): ResidentRuntime[] {
+    const out: ResidentRuntime[] = [];
+    for (const r of this.residents.values()) {
+      if (!r.profile.romanceOpen || r.profile.id === excludeResidentId) continue;
+      const rel = r.memory.getRelationship(accountId);
+      if (rel.romance >= 35) out.push(r);
+    }
+    return out;
+  }
+
+  /**
+   * Real-evidence jealousy trigger (no psychic omniscient detection).
+   * Deducts romance, enters temporary cold-shoulder state, records memory, and sends a light-comedy DM.
+   */
+  triggerMultiTimingJealousy(
+    jealousResident: ResidentRuntime,
+    accountId: string,
+    displayName: string,
+    reason: string,
+    nowMs = Date.now(),
+  ): boolean {
+    const key = `${accountId}:${jealousResident.profile.id}`;
+    const lastAt = this.jealousyTriggeredAt.get(key) ?? 0;
+    if (nowMs - lastAt < JEALOUSY_RETRIGGER_COOLDOWN_MS) return false;
+    const cur = jealousResident.memory.getRelationship(accountId, displayName);
+    if (cur.romance < 35 || cur.jealousUntilMs > nowMs) return false;
+
+    this.jealousyTriggeredAt.set(key, nowMs);
+    const repeat = cur.jealousyStrikes > 0;
+    jealousResident.memory.applyRelationshipDelta({
+      targetId: accountId,
+      targetName: displayName,
+      romanceDelta: repeat ? -22 : -16,
+      triggerJealousyMs: repeat ? 2 * 3600_000 : 45 * 60_000,
+      romanceNote: `发现${displayName}${reason.slice(0, 32)}，心里很不爽`,
+      nowMs,
+    });
+    jealousResident.memory.addMemory({
+      kind: 'event',
+      partnerId: accountId,
+      partnerName: displayName,
+      summary: `吃醋抓包：发现${displayName}${reason}`,
+      privateNote: repeat ? '又是老毛病，这人太花心了' : '嘴上不说，心里酸得很',
+      importance: 9,
+      createdAt: nowMs,
+    });
+    jealousResident.memory.updateLifeState(
+      { mood: 'annoyed', moodUntilMs: nowMs + 45 * 60_000 },
+      nowMs,
+    );
+
+    this.hooks.onRomanceChange?.(accountId, jealousResident.profile.id, '吃醋中', {
+      kind: 'jealous',
+      residentName: jealousResident.profile.nickname,
+      detail: `${jealousResident.profile.nickname}吃醋了：${reason}`,
+    });
+
+    if (hasResidentPhone(jealousResident.profile)) {
+      void this.sendProactiveRomanceDmInternal(jealousResident, accountId, displayName, 'jealous', reason, nowMs);
+    }
+    return true;
+  }
+
+  private trackDeliveryMultiTimingSlip(
+    accountId: string,
+    displayName: string,
+    recipient: ResidentRuntime,
+    itemName: string,
+    nowMs: number,
+  ): void {
+    const cutoff = nowMs - 24 * 3600_000;
+    const prev = (this.recentRomanceDeliveries.get(accountId) ?? []).filter((d) => d.at >= cutoff);
+    prev.push({
+      residentId: recipient.profile.id,
+      residentName: recipient.profile.nickname,
+      itemName,
+      at: nowMs,
+    });
+    this.recentRomanceDeliveries.set(accountId, prev.slice(-8));
+
+    const distinctOtherIds = Array.from(
+      new Set(prev.filter((d) => d.residentId !== recipient.profile.id).map((d) => d.residentId)),
+    );
+    if (distinctOtherIds.length === 0) return;
+
+    const triggeredNames: string[] = [];
+    for (const otherId of distinctOtherIds) {
+      const other = this.residents.get(otherId);
+      if (!other) continue;
+      const ok = this.triggerMultiTimingJealousy(
+        other,
+        accountId,
+        displayName,
+        `今天刚给自己送完外卖，转头又给${recipient.profile.nickname}点了「${itemName}」（骑手阿飞说漏嘴了）`,
+        nowMs,
+      );
+      if (ok) triggeredNames.push(other.profile.nickname);
+    }
+
+    if (triggeredNames.length > 0) {
+      const rider = this.residents.get(RIDER_RESIDENT_ID);
+      if (rider) {
+        const msg = this.db.savePhoneMessage({
+          threadId: PUBLIC_GROUP_ID,
+          senderKind: 'resident',
+          senderId: rider.profile.id,
+          senderName: rider.profile.nickname,
+          content: `刚给${recipient.profile.nickname}送完「${itemName}」回来，今天净跑${displayName}的暖心单了，一会儿给${triggeredNames[0]}送一会儿给${recipient.profile.nickname}送，老板生意照顾得真周到哈哈！`,
+        });
+        this.hooks.onPhoneMessage?.(msg, null);
+      }
+    }
+  }
+
+  /**
+   * 0-Token 3D Co-Seating Date & Eyewitness Jealousy scan.
+   * Publicly callable in tests so unit tests can verify deterministic progression without timers.
+   */
+  scanCoSeatingDates(nowMs = Date.now(), elapsedMs = 15_000): void {
+    if (!this.hooks.getPlayerPosition) return;
+    const activeKeys = new Set<string>();
+
+    for (const p of this.onlinePlayers) {
+      const pos = this.hooks.getPlayerPosition(p.accountId);
+      if (!pos?.online || !pos.seatSlotId) continue;
+      const account = this.db.getAccountById(p.accountId);
+      if (!account) continue;
+
+      for (const r of this.residents.values()) {
+        if (!isRomanceEligible(r.profile, account.gender)) continue;
+        if (!r.seatSlotId || r.floor !== pos.floor) continue;
+        if (Math.hypot(r.x - pos.x, r.y - pos.y) > CO_SEAT_RADIUS_PX) continue;
+
+        const pairKey = `${p.accountId}:${r.profile.id}`;
+        activeKeys.add(pairKey);
+
+        // 1) Accumulate co-seating date time (every coSeatTickMs -> romance +6, max 2/day)
+        const daily = this.coSeatDailyCount.get(pairKey);
+        const usedToday = daily && daily.day === this.day ? daily.count : 0;
+        const nextMs = (this.coSeatAccumMs.get(pairKey) ?? 0) + elapsedMs;
+        if (usedToday < 2 && nextMs >= this.coSeatTickMs) {
+          this.coSeatAccumMs.set(pairKey, 0);
+          this.coSeatDailyCount.set(pairKey, { day: this.day, count: usedToday + 1 });
+          const prevLabel = r.memory.getRomanceLabel(p.accountId, nowMs);
+          r.memory.applyRelationshipDelta({
+            targetId: p.accountId,
+            targetName: p.displayName,
+            affinityDelta: 3,
+            romanceDelta: 6,
+            romanceNote: `在${r.areaName}并排坐着一块儿呆了会儿，气氛挺舒服的`,
+            nowMs,
+          });
+          r.memory.addMemory({
+            kind: 'event',
+            partnerId: p.accountId,
+            partnerName: p.displayName,
+            summary: `和${p.displayName}一起坐在${r.areaName}约会聊天，感觉挺自然舒心`,
+            importance: 7,
+            createdAt: nowMs,
+          });
+          const nextLabel = r.memory.getRomanceLabel(p.accountId, nowMs);
+          this.emitRomanceChangeIfNeeded(p.accountId, r, prevLabel, nextLabel, false);
+        } else {
+          this.coSeatAccumMs.set(pairKey, nextMs);
+        }
+
+        // 2) 3D Eyewitness jealousy check (same floor within 420px)
+        const others = this.findOtherAmbiguousResidents(p.accountId, r.profile.id);
+        for (const other of others) {
+          const otherSaw =
+            other.floor === pos.floor && Math.hypot(other.x - pos.x, other.y - pos.y) <= EYEWITNESS_RADIUS_PX;
+          const gossipWitness = !otherSaw
+            ? Array.from(this.residents.values()).find(
+                (w) =>
+                  GOSSIP_WITNESS_IDS.has(w.profile.id) &&
+                  w.floor === pos.floor &&
+                  Math.hypot(w.x - pos.x, w.y - pos.y) <= EYEWITNESS_RADIUS_PX,
+              )
+            : null;
+          if (!otherSaw && !gossipWitness) continue;
+
+          const reason = otherSaw
+            ? `在${r.areaName}亲眼撞见你和${r.profile.nickname}并排坐在一起`
+            : `${gossipWitness!.profile.nickname}在${r.areaName}撞见你和${r.profile.nickname}一起约会并传开了`;
+          const triggered = this.triggerMultiTimingJealousy(
+            other,
+            p.accountId,
+            p.displayName,
+            reason,
+            nowMs,
+          );
+          if (triggered && gossipWitness) {
+            this.publishFeedPost({
+              category: 'life_event',
+              authorId: gossipWitness.profile.id,
+              authorName: gossipWitness.profile.nickname,
+              content: `刚才路过${r.areaName}，瞄到${p.displayName}和${r.profile.nickname}坐一块儿聊得正欢，咦，前两天不是还跟${other.profile.nickname}走得近嘛？`,
+              landmarkId: null,
+              residentIds: [gossipWitness.profile.id, r.profile.id, other.profile.id],
+            });
+          }
+        }
+      }
+    }
+
+    // Clear stale accumulators for pairs no longer co-seated
+    for (const key of this.coSeatAccumMs.keys()) {
+      if (!activeKeys.has(key)) this.coSeatAccumMs.delete(key);
+    }
+  }
+
+  /** Active-only proactive 1v1 DM from an ambiguous/dating single NPC (0 tokens when dormant). */
+  async runProactiveRomanceDm(nowMs = Date.now()): Promise<boolean> {
+    if (this.isDormant(nowMs) || this.onlinePlayers.length === 0) return false;
+    const candidates: Array<{ r: ResidentRuntime; accountId: string; displayName: string }> = [];
+    for (const p of this.onlinePlayers) {
+      const account = this.db.getAccountById(p.accountId);
+      if (!account) continue;
+      for (const r of this.residents.values()) {
+        if (!isRomanceEligible(r.profile, account.gender) || !hasResidentPhone(r.profile)) continue;
+        if (r.thinking) continue;
+        const rel = r.memory.getRelationship(p.accountId, p.displayName);
+        if (rel.romance < 35 || rel.jealousUntilMs > nowMs) continue;
+        const pairKey = `${p.accountId}:${r.profile.id}`;
+        const lastDm = this.proactiveRomanceDmAt.get(pairKey) ?? 0;
+        if (nowMs - lastDm < PROACTIVE_ROMANCE_PAIR_COOLDOWN_MS) continue;
+        candidates.push({ r, accountId: p.accountId, displayName: p.displayName });
+      }
+    }
+    if (candidates.length === 0) return false;
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+    this.proactiveRomanceDmAt.set(`${picked.accountId}:${picked.r.profile.id}`, nowMs);
+    await this.sendProactiveRomanceDmInternal(
+      picked.r,
+      picked.accountId,
+      picked.displayName,
+      'invite',
+      undefined,
+      nowMs,
+    );
+    return true;
+  }
+
+  private async sendProactiveRomanceDmInternal(
+    r: ResidentRuntime,
+    accountId: string,
+    displayName: string,
+    kind: 'invite' | 'jealous',
+    jealousReason: string | undefined,
+    nowMs: number,
+  ): Promise<void> {
+    const dm = this.db.ensureDmThread(accountId, r.profile.id);
+    if (!dm) return;
+    const targetAccountIds = [accountId];
+    const rel = r.memory.getRelationship(accountId, displayName);
+    const lifeState = r.memory.getLifeState(nowMs, this.day, this.minuteOfDay);
+    const clockText = formatTownClock(this.getClockState(nowMs));
+    const generated = await this.llm.generateProactiveRomanceDm({
+      resident: r.profile,
+      retentionDays: r.memory.retentionDays,
+      targetName: displayName,
+      clockText,
+      areaName: r.areaName,
+      activityLabel: r.activityLabel,
+      relationship: rel,
+      kind,
+      jealousReason,
+      lifeState,
+    });
+    if (this.closed) return;
+    const emitted: PhoneMessage[] = [];
+    const rollingTurns: Array<{ speaker: string; text: string }> = [];
+    await this.emitResidentPhoneBubbles({
+      thread: dm,
+      resident: r,
+      bubbles: generated.bubbles,
+      targetAccountIds,
+      emitted,
+      rollingTurns,
+    });
+    r.memory.addMemory({
+      kind: 'conversation',
+      partnerId: accountId,
+      partnerName: displayName,
+      summary: generated.memorySummary,
+      importance: kind === 'jealous' ? 8 : 6,
+      createdAt: nowMs,
+    });
   }
 
   private hasExplicitResidentMention(thread: PhoneThread, content: string): boolean {

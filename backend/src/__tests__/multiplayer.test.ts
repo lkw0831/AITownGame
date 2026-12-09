@@ -59,6 +59,7 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
         username: 'wang_erwa',
         password: 'password123',
         displayName: '王二娃',
+        gender: 'male',
         outfitColor: 'brick',
         inviteCode: 'WRONG',
       }),
@@ -73,6 +74,7 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
         username: 'wang_erwa',
         password: 'password123',
         displayName: '王二娃',
+        gender: 'male',
         outfitColor: 'brick',
         inviteCode: 'CHENGDU2026',
       }),
@@ -91,6 +93,7 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
         username: 'WANG_ERWA',
         password: 'password123',
         displayName: '重复娃',
+        gender: 'male',
         inviteCode: 'CHENGDU2026',
       }),
     });
@@ -130,7 +133,7 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
       const res = await fetch(`${baseUrl}/api/auth/register`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username, password: 'secret', displayName, outfitColor: 'olive' }),
+        body: JSON.stringify({ username, password: 'secret', displayName, gender: 'male', outfitColor: 'olive' }),
       });
       return (await res.json()) as { token: string; account: { id: string } };
     };

@@ -4,11 +4,13 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   MEMORY_RETENTION_DAYS,
   getFamiliarityLabel,
+  getRomanceLabel,
   type AgeGroup,
   type BodyCondition,
   type FamiliarityLabel,
   type MoodKind,
   type ResidentMoodCue,
+  type RomanceLabel,
 } from '@aitown/shared';
 
 export interface MemoryEntry {
@@ -57,6 +59,11 @@ export interface SocialRelationship {
   affinity: number; // -100..100
   face: number; // 0..100
   favors: string[];
+  romance: number; // 0..100
+  romanceCommitted: boolean;
+  jealousUntilMs: number;
+  jealousyStrikes: number;
+  romanceNote: string | null;
   updatedAt: number;
 }
 
@@ -77,6 +84,11 @@ interface RelationshipRow {
   affinity: number;
   face: number;
   favors_json: string;
+  romance?: number;
+  romance_committed?: number;
+  jealous_until_ms?: number;
+  jealousy_strikes?: number;
+  romance_note?: string | null;
   updated_at: number;
 }
 
@@ -163,6 +175,11 @@ export class ResidentMemoryStore {
         affinity INTEGER NOT NULL DEFAULT 0,
         face INTEGER NOT NULL DEFAULT 50,
         favors_json TEXT NOT NULL DEFAULT '[]',
+        romance INTEGER NOT NULL DEFAULT 0,
+        romance_committed INTEGER NOT NULL DEFAULT 0,
+        jealous_until_ms INTEGER NOT NULL DEFAULT 0,
+        jealousy_strikes INTEGER NOT NULL DEFAULT 0,
+        romance_note TEXT,
         updated_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS life_state (
@@ -184,6 +201,27 @@ export class ResidentMemoryStore {
         updated_at INTEGER NOT NULL DEFAULT 0
       );
     `);
+    this.ensureRomanceColumns();
+  }
+
+  private ensureRomanceColumns(): void {
+    const cols = this.db.prepare('PRAGMA table_info(relationships)').all() as Array<{ name: string }>;
+    const existing = new Set(cols.map((c) => c.name));
+    if (!existing.has('romance')) {
+      this.db.exec('ALTER TABLE relationships ADD COLUMN romance INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!existing.has('romance_committed')) {
+      this.db.exec('ALTER TABLE relationships ADD COLUMN romance_committed INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!existing.has('jealous_until_ms')) {
+      this.db.exec('ALTER TABLE relationships ADD COLUMN jealous_until_ms INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!existing.has('jealousy_strikes')) {
+      this.db.exec('ALTER TABLE relationships ADD COLUMN jealousy_strikes INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!existing.has('romance_note')) {
+      this.db.exec('ALTER TABLE relationships ADD COLUMN romance_note TEXT');
+    }
   }
 
   getLifeState(nowMs = Date.now(), virtualDay?: number, virtualMinute?: number): ResidentLifeState {
@@ -420,20 +458,7 @@ export class ResidentMemoryStore {
     }));
   }
 
-  getRelationship(targetId: string, fallbackName = '街坊'): SocialRelationship {
-    const row = this.db
-      .prepare('SELECT * FROM relationships WHERE target_id = ?')
-      .get(targetId) as RelationshipRow | undefined;
-    if (!row) {
-      return {
-        targetId,
-        targetName: fallbackName,
-        affinity: 0,
-        face: 50,
-        favors: [],
-        updatedAt: Date.now(),
-      };
-    }
+  private rowToRelationship(row: RelationshipRow): SocialRelationship {
     let favors: string[] = [];
     try {
       const parsed = JSON.parse(row.favors_json);
@@ -447,13 +472,52 @@ export class ResidentMemoryStore {
       affinity: row.affinity,
       face: row.face,
       favors,
+      romance: Number(row.romance ?? 0),
+      romanceCommitted: Boolean(row.romance_committed),
+      jealousUntilMs: Number(row.jealous_until_ms ?? 0),
+      jealousyStrikes: Number(row.jealousy_strikes ?? 0),
+      romanceNote: row.romance_note ?? null,
       updatedAt: row.updated_at,
     };
+  }
+
+  getRelationship(targetId: string, fallbackName = '街坊'): SocialRelationship {
+    const row = this.db
+      .prepare('SELECT * FROM relationships WHERE target_id = ?')
+      .get(targetId) as RelationshipRow | undefined;
+    if (!row) {
+      return {
+        targetId,
+        targetName: fallbackName,
+        affinity: 0,
+        face: 50,
+        favors: [],
+        romance: 0,
+        romanceCommitted: false,
+        jealousUntilMs: 0,
+        jealousyStrikes: 0,
+        romanceNote: null,
+        updatedAt: Date.now(),
+      };
+    }
+    return this.rowToRelationship(row);
   }
 
   getFamiliarity(targetId: string): FamiliarityLabel {
     const rel = this.getRelationship(targetId);
     return getFamiliarityLabel(rel.affinity, rel.face);
+  }
+
+  getRomanceLabel(targetId: string, nowMs = Date.now()): RomanceLabel | null {
+    const rel = this.getRelationship(targetId);
+    return getRomanceLabel(rel.romance, rel.romanceCommitted, rel.jealousUntilMs > nowMs);
+  }
+
+  listActiveRomances(minRomance = 35): SocialRelationship[] {
+    const rows = this.db
+      .prepare('SELECT * FROM relationships WHERE romance >= ? ORDER BY romance DESC, updated_at DESC')
+      .all(minRomance) as unknown as RelationshipRow[];
+    return rows.map((r) => this.rowToRelationship(r));
   }
 
   applyRelationshipDelta(input: {
@@ -462,8 +526,15 @@ export class ResidentMemoryStore {
     affinityDelta?: number;
     faceDelta?: number;
     addFavor?: string | null;
+    romanceDelta?: number;
+    maxRomanceCap?: number;
+    romanceNote?: string | null;
+    acceptConfession?: boolean;
+    triggerJealousyMs?: number;
+    sootheJealousy?: boolean;
     nowMs?: number;
   }): SocialRelationship {
+    const now = input.nowMs ?? Date.now();
     const cur = this.getRelationship(input.targetId, input.targetName);
     const nextAffinity = Math.max(
       -100,
@@ -478,17 +549,56 @@ export class ResidentMemoryStore {
       favors.push(input.addFavor.trim().slice(0, 60));
     }
     const trimmedFavors = favors.slice(-6);
-    const now = input.nowMs ?? Date.now();
+
+    let nextJealousUntil = cur.jealousUntilMs;
+    let nextStrikes = cur.jealousyStrikes;
+    if (input.triggerJealousyMs && input.triggerJealousyMs > 0) {
+      nextJealousUntil = Math.max(nextJealousUntil, now + input.triggerJealousyMs);
+      nextStrikes += 1;
+    } else if (input.sootheJealousy && cur.jealousUntilMs > now && cur.jealousyStrikes <= 3) {
+      nextJealousUntil = 0;
+    }
+
+    const isJealous = nextJealousUntil > now;
+    const rawRomanceDelta = Math.max(-25, Math.min(15, Math.round(input.romanceDelta ?? 0)));
+    // Block positive romance gain while actively jealous
+    const effectiveRomanceDelta = isJealous && rawRomanceDelta > 0 ? 0 : rawRomanceDelta;
+    let nextRomance = Math.max(0, Math.min(100, cur.romance + effectiveRomanceDelta));
+    if (input.maxRomanceCap !== undefined && effectiveRomanceDelta > 0) {
+      nextRomance = Math.min(nextRomance, Math.max(cur.romance, input.maxRomanceCap));
+    }
+
+    let nextCommitted = cur.romanceCommitted;
+    if (input.acceptConfession && !isJealous && nextRomance >= 75) {
+      nextCommitted = true;
+      nextRomance = Math.max(nextRomance, 85);
+    }
+    if (nextRomance < 45) {
+      nextCommitted = false;
+    }
+
+    const nextRomanceNote =
+      input.romanceNote && input.romanceNote.trim()
+        ? input.romanceNote.trim().slice(0, 80)
+        : cur.romanceNote;
 
     this.db
       .prepare(
-        `INSERT INTO relationships (target_id, target_name, affinity, face, favors_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO relationships (
+           target_id, target_name, affinity, face, favors_json,
+           romance, romance_committed, jealous_until_ms, jealousy_strikes, romance_note, updated_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(target_id) DO UPDATE SET
            target_name = excluded.target_name,
            affinity = excluded.affinity,
            face = excluded.face,
            favors_json = excluded.favors_json,
+           romance = excluded.romance,
+           romance_committed = excluded.romance_committed,
+           jealous_until_ms = excluded.jealous_until_ms,
+           jealousy_strikes = excluded.jealousy_strikes,
+           romance_note = excluded.romance_note,
            updated_at = excluded.updated_at`,
       )
       .run(
@@ -497,6 +607,11 @@ export class ResidentMemoryStore {
         nextAffinity,
         nextFace,
         JSON.stringify(trimmedFavors),
+        nextRomance,
+        nextCommitted ? 1 : 0,
+        nextJealousUntil,
+        nextStrikes,
+        nextRomanceNote,
         now,
       );
 
@@ -506,6 +621,11 @@ export class ResidentMemoryStore {
       affinity: nextAffinity,
       face: nextFace,
       favors: trimmedFavors,
+      romance: nextRomance,
+      romanceCommitted: nextCommitted,
+      jealousUntilMs: nextJealousUntil,
+      jealousyStrikes: nextStrikes,
+      romanceNote: nextRomanceNote,
       updatedAt: now,
     };
   }
@@ -539,6 +659,15 @@ export class ResidentMemoryStore {
         affinity: r.affinity,
         face: r.face,
         familiarity: getFamiliarityLabel(r.affinity, r.face),
+        romance: Number(r.romance ?? 0),
+        romanceCommitted: Boolean(r.romance_committed),
+        romanceLabel: getRomanceLabel(
+          Number(r.romance ?? 0),
+          Boolean(r.romance_committed),
+          Number(r.jealous_until_ms ?? 0) > nowMs,
+        ),
+        jealousyStrikes: Number(r.jealousy_strikes ?? 0),
+        romanceNote: r.romance_note ?? null,
         favors: JSON.parse(r.favors_json || '[]'),
       })),
     };

@@ -6,11 +6,13 @@ import {
   type FamiliarityLabel,
   type ResidentMoodCue,
   type ResidentSnapshot,
+  type RomanceLabel,
 } from '@aitown/shared';
 
 interface ResidentListProps {
   residents: ResidentSnapshot[];
   familiarity: Record<string, FamiliarityLabel>;
+  romance?: Record<string, RomanceLabel>;
   onLocate: (r: ResidentSnapshot) => void;
   onWalkTo: (r: ResidentSnapshot) => void;
   onTalk: (r: ResidentSnapshot) => void;
@@ -28,6 +30,14 @@ const FAMILIARITY_BADGE: Record<FamiliarityLabel, string> = {
   熟络街坊: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60',
   铁杆牌友: 'bg-amber-950/70 text-amber-300 border-amber-600/70',
   有点不对付: 'bg-rose-950/70 text-rose-300 border-rose-700/60',
+};
+
+export const ROMANCE_BADGE_STYLE: Record<RomanceLabel, { icon: string; cls: string }> = {
+  有点意思: { icon: '💓', cls: 'bg-pink-950/60 text-pink-200 border-pink-700/50' },
+  暧昧拉扯: { icon: '✨', cls: 'bg-fuchsia-950/70 text-fuchsia-200 border-fuchsia-600/60' },
+  双向心动: { icon: '💘', cls: 'bg-rose-950/80 text-rose-200 border-rose-500/70' },
+  恋爱中: { icon: '❤️', cls: 'bg-rose-600/30 text-rose-100 border-rose-400/80' },
+  吃醋中: { icon: '💢', cls: 'bg-amber-950/80 text-amber-200 border-amber-500/70' },
 };
 
 const MOOD_CUE_DISPLAY: Record<NonNullable<ResidentMoodCue>, string> = {
@@ -59,6 +69,7 @@ function formatObservableMoodCue(r: ResidentSnapshot): string | null {
 export function ResidentListContent({
   residents,
   familiarity,
+  romance,
   onLocate,
   onWalkTo,
   onTalk,
@@ -75,6 +86,8 @@ export function ResidentListContent({
     <div className={`flex-1 overflow-y-auto ${compact ? 'p-2 space-y-1.5' : 'p-2 space-y-2'}`}>
       {sorted.map((r) => {
         const fam = familiarity[r.residentId] ?? '陌生面孔';
+        const rom = romance?.[r.residentId];
+        const romStyle = rom ? ROMANCE_BADGE_STYLE[rom] : null;
         const hot = isResidentEventActive(r);
         const cueText = formatObservableMoodCue(r);
         const canMessage = PHONE_CAPABLE_SET.has(r.residentId);
@@ -106,11 +119,18 @@ export function ResidentListContent({
                   ({r.name} · {AGE_GROUP_LABELS[r.ageGroup]})
                 </span>
               </div>
-              <span
-                className={`px-1.5 py-0.5 rounded border text-[10px] shrink-0 ${FAMILIARITY_BADGE[fam]}`}
-              >
-                {fam}
-              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                {rom && romStyle && (
+                  <span className={`px-1.5 py-0.5 rounded border text-[10px] ${romStyle.cls}`}>
+                    {romStyle.icon} {rom}
+                  </span>
+                )}
+                <span
+                  className={`px-1.5 py-0.5 rounded border text-[10px] ${FAMILIARITY_BADGE[fam]}`}
+                >
+                  {fam}
+                </span>
+              </div>
             </div>
 
             {cueText && (
@@ -179,6 +199,7 @@ export function ResidentListContent({
 export function ResidentDirectory({
   residents,
   familiarity,
+  romance,
   onClose,
   onLocate,
   onWalkTo,
@@ -211,6 +232,7 @@ export function ResidentDirectory({
       <ResidentListContent
         residents={residents}
         familiarity={familiarity}
+        romance={romance}
         onLocate={onLocate}
         onWalkTo={onWalkTo}
         onTalk={onTalk}

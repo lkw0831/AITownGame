@@ -1,3 +1,4 @@
+import type { Gender } from './multiplayer.js';
 import type { Landmark, TownMap } from './schema.js';
 
 export type AgeGroup = 'child' | 'young' | 'middle' | 'elderly';
@@ -67,6 +68,28 @@ export type FamiliarityLabel =
   | '铁杆牌友'
   | '有点不对付';
 
+export type RomanceLabel = '有点意思' | '暧昧拉扯' | '双向心动' | '恋爱中' | '吃醋中';
+
+export function getRomanceLabel(
+  romance: number,
+  committed: boolean,
+  jealous: boolean,
+): RomanceLabel | null {
+  if (jealous) return '吃醋中';
+  if (committed && romance >= 65) return '恋爱中';
+  if (romance >= 60) return '双向心动';
+  if (romance >= 35) return '暧昧拉扯';
+  if (romance >= 15) return '有点意思';
+  return null;
+}
+
+export function isRomanceEligible(
+  resident: Pick<ResidentProfile, 'gender' | 'romanceOpen'>,
+  playerGender: Gender,
+): boolean {
+  return resident.romanceOpen && resident.gender !== playerGender;
+}
+
 export function getFamiliarityLabel(affinity: number, face: number): FamiliarityLabel {
   if (affinity <= -20 || face <= 25) return '有点不对付';
   if (affinity >= 45) return '铁杆牌友';
@@ -110,6 +133,9 @@ export interface ResidentProfile {
   id: string;
   name: string;
   nickname: string;
+  gender: Gender;
+  romanceOpen: boolean;
+  romancePreference?: string;
   age: number;
   ageGroup: AgeGroup;
   occupation: string;
@@ -265,6 +291,44 @@ export function getActiveScheduleBlock(
   return resident.schedule[0];
 }
 
+/** Compact live directory of every zone, building, floor, and landmark in `TownMap` for NPC spatial awareness. */
+export function formatTownLocationDirectory(map: TownMap): string {
+  const byBuilding = new Map<string, Landmark[]>();
+  const outdoorLandmarks: Landmark[] = [];
+  for (const lm of map.landmarks) {
+    if (lm.buildingId) {
+      const list = byBuilding.get(lm.buildingId) ?? [];
+      list.push(lm);
+      byBuilding.set(lm.buildingId, list);
+    } else {
+      outdoorLandmarks.push(lm);
+    }
+  }
+
+  const lines: string[] = [
+    `【${map.meta.townName}全街实景位置（你在这里生活多年，对每栋楼、每层楼和每个地点都门儿清，绝不说没听说过或不熟）】：`,
+  ];
+
+  const zoneNames = map.zones.map((z) => z.name);
+  const outdoorParts: string[] = [];
+  if (zoneNames.length > 0) outdoorParts.push(`街区与广场：${zoneNames.join('、')}`);
+  if (outdoorLandmarks.length > 0) {
+    outdoorParts.push(`户外地标：${outdoorLandmarks.map((l) => l.name).join('、')}`);
+  }
+  if (outdoorParts.length > 0) lines.push(`- ${outdoorParts.join('；')}`);
+
+  for (const b of map.buildings) {
+    const floors = [...b.floors].sort((a, c) => a - c);
+    const floorText =
+      floors.length > 1 ? `${floors[0]}-${floors[floors.length - 1]}楼` : `${floors[0] ?? 1}楼`;
+    const inside = byBuilding.get(b.id) ?? [];
+    const insideText = inside.length > 0 ? `：${inside.map((l) => l.name).join('、')}` : '';
+    lines.push(`- ${b.name}（${floorText}）${insideText}`);
+  }
+
+  return lines.join('\n');
+}
+
 /** Anti-hallucination resolver: maps an LLM Chinese place name to a real `Landmark` in `TownMap`. */
 export function resolveResidentLandmark(query: string, map: TownMap): Landmark | null {
   const q = query.trim();
@@ -286,8 +350,8 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
     [/通报栏|公示/, 'lm_bulletin_board'],
     [/银行|农商/, 'lm_bank_counter'],
     [/医院|中医|看病|诊室/, 'lm_hospital_clinic'],
-    [/火锅.*(2楼|二楼|包间)|豪华包间/, 'lm_hotpot_2f_vip'],
-    [/小明.*火锅|重庆老火锅|火锅店|九宫格|火锅/, 'lm_hotpot_1f_hall'],
+    [/火锅.*(2楼|二楼|2F|包间)|豪华包间/i, 'lm_hotpot_2f_vip'],
+    [/小明.*火锅|重庆老火锅|火锅楼|火锅店|九宫格|火锅/, 'lm_hotpot_1f_hall'],
   ];
   for (const [re, id] of aliases) {
     if (re.test(q)) {
@@ -295,7 +359,24 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
       if (hit) return hit;
     }
   }
-  return map.landmarks.find((l) => l.name.includes(q) || q.includes(l.name)) ?? null;
+
+  const directSub = map.landmarks.find((l) => l.name.includes(q) || q.includes(l.name));
+  if (directSub) return directSub;
+
+  // Dynamic building match so any newly added building in TownMap resolves to its interior landmark
+  const wantSecondFloor = /2楼|二楼|2F|包间/i.test(q);
+  const bldg = map.buildings.find((b) => b.name.includes(q) || q.includes(b.name));
+  if (bldg) {
+    const inside = map.landmarks.filter((l) => l.buildingId === bldg.id);
+    if (inside.length > 0) {
+      if (wantSecondFloor) {
+        const f2 = inside.find((l) => l.floor === 2);
+        if (f2) return f2;
+      }
+      return inside.find((l) => l.floor === 1) ?? inside[0];
+    }
+  }
+  return null;
 }
 
 /** 10 authentic Chengdu cross-generation residents mapped 1:1 to existing town landmarks. */
@@ -305,6 +386,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'claire', speed: 0.95 },
     name: '张淑芬',
     nickname: '张嬢嬢',
+    gender: 'female',
+    romanceOpen: false,
     age: 58,
     ageGroup: 'elderly',
     occupation: '退休会计 · 3号院情报中心',
@@ -343,6 +426,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'charles', speed: 1.0 },
     name: '王建国',
     nickname: '王老板',
+    gender: 'male',
+    romanceOpen: false,
     age: 54,
     ageGroup: 'middle',
     occupation: '老王茶馆老板',
@@ -381,6 +466,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'benjamin', speed: 0.96 },
     name: '李明远',
     nickname: '李大夫',
+    gender: 'male',
+    romanceOpen: false,
     age: 64,
     ageGroup: 'elderly',
     occupation: '华西协和社区医院老中医',
@@ -418,6 +505,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'david', speed: 1.0 },
     name: '周明',
     nickname: '周片警',
+    gender: 'male',
+    romanceOpen: false,
     age: 36,
     ageGroup: 'middle',
     occupation: '幸福路派出所社区民警',
@@ -456,13 +545,18 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'diana', speed: 1.05 },
     name: '林晓雨',
     nickname: '晓雨',
+    gender: 'female',
+    romanceOpen: true,
+    romancePreference:
+      '欣赏幽默靠谱、情绪稳定、会认真听她吐槽加班和记得她喜好的男生，一起看电影吃火锅特别加分；反感油腻画大饼、乱发脾气或脚踏多条船。',
     age: 26,
     ageGroup: 'young',
     occupation: '数码大厦品牌策划',
     homeLandmarkId: 'lm_highrise_2f_studio',
     workLandmarkId: 'lm_office_2f_desk',
     personality: '住锦江国际的 95 后白领，轻微社恐但礼貌周到，下班爱逛超市和看电影，偶尔羡慕老院子的松弛感。',
-    speechStyle: '轻松自然的年轻人口语普通话，像平时跟同事朋友闲聊一样，常说“今天累惨了”“那边还挺舒服的”“哈哈谢啦”。',
+    speechStyle:
+      '网感十足的27岁广告人普通话，自带社畜自嘲和小红书冲浪梗，爱说“谁懂啊”“被甲方硬控一上午”“班味太重了”“救命”“主打一个松弛感”，语气鲜活有梗但不浮夸。',
     fallbackLines: [
       '刚下班脑子有点转不动了，打算去时代天街随便逛逛。',
       '听说二楼太平洋电影院今晚那场口碑不错，一会儿去看看。',
@@ -494,13 +588,18 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'alex', speed: 1.06 },
     name: '陈浩',
     nickname: '程序员小陈',
+    gender: 'male',
+    romanceOpen: true,
+    romancePreference:
+      '喜欢性格爽快、接得住冷幽默、愿意陪他吃夜宵火锅或聊数码新鲜事的女生；反感阴阳怪气、功利算计或不真诚。',
     age: 29,
     ageGroup: 'young',
     occupation: '数码大厦后端工程师',
     homeLandmarkId: 'lm_highrise_2f_studio',
     workLandmarkId: 'lm_office_2f_desk',
     personality: '典型熬夜程序员，话不多但熟了很实诚，靠冰粉和奶茶续命，最怕李大夫念叨他熬夜。',
-    speechStyle: '直爽随性的年轻人口语普通话，偶尔带点技术人冷幽默，像下楼买夜宵碰见熟人随口聊两句，绝不端着。',
+    speechStyle:
+      '自带冷幽默和极客玩梗的程序员普通话，松弛毒舌又实在，偶尔冒出“能跑就行别动它”“CPU干烧了”“草台班子实锤”“刚从线上火场爬出来”“离谱”，绝不端着也不像客服。',
     fallbackLines: [
       '今天需求来回改了三版，赶紧下楼透口气。',
       '加完班来一碗红糖冰粉，比喝咖啡管用多了。',
@@ -531,6 +630,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'anna', speed: 1.04 },
     name: '赵敏',
     nickname: '赵姐',
+    gender: 'female',
+    romanceOpen: false,
     age: 41,
     ageGroup: 'middle',
     occupation: '永辉超市生鲜主管',
@@ -569,6 +670,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'benjamin', speed: 0.88 },
     name: '刘强',
     nickname: '刘大爷',
+    gender: 'male',
+    romanceOpen: false,
     age: 67,
     ageGroup: 'elderly',
     occupation: '退休老厂工人 · 资深牌友',
@@ -607,13 +710,18 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'bella', speed: 0.98 },
     name: '孙婷',
     nickname: '小孙柜员',
+    gender: 'female',
+    romanceOpen: true,
+    romancePreference:
+      '心动于细心体贴、说话温和有分寸、下班愿意陪她散步吃顿好的并尊重她感受的男生；反感轻浮油滑、急躁催促或三心二意。',
     age: 24,
     ageGroup: 'young',
     occupation: '成都农商银行柜员',
     homeLandmarkId: 'lm_highrise_2f_studio',
     workLandmarkId: 'lm_bank_counter',
     personality: '白天柜台职业微笑满分，下班秒变松弛年轻人，礼貌又细心，喜欢听街坊的趣事。',
-    speechStyle: '亲切自然的日常普通话，不端着也不像背客服话术，常说“您好，今天想办点什么呀”“下班总算能喘口气了”。',
+    speechStyle:
+      '白天窗口微笑营业、下班秒切00后冲浪碎碎念的反差萌普通话，爱用“笑不活了”“钱包已老实”“纯纯电子榨菜”“这波血赚”“班味终于散了点”这类轻幽默吐槽。',
     fallbackLines: [
       '今天来存定期的叔叔阿姨特别多，我嘴皮子都快说干了。',
       '下班出来吹吹风，感觉整个人一下就轻松了。',
@@ -645,13 +753,18 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'alex', speed: 1.12 },
     name: '吴小宝',
     nickname: '冰粉小宝',
+    gender: 'male',
+    romanceOpen: true,
+    romancePreference:
+      '喜欢爱笑捧场、能跟他一起整活看电影逛夜市的元气女生；反感看不起小摊主、端架子或忽冷忽热。',
     age: 21,
     ageGroup: 'young',
     occupation: '影院兼职 · 冰粉三轮车摊主',
     homeLandmarkId: 'lm_apt3_1f_home',
     workLandmarkId: 'lm_bingfen_stall',
     personality: '嘴甜机灵、手脚麻利的小伙子，白天兼职晚上出摊，跟全街老少都能聊成一片。',
-    speechStyle: '热情脆生的日常普通话，带点年轻小摊主的活络劲儿，常说“姐来碗冰粉不？给你多加点醪糟糍粑！”“哥又加班啦，还是老样子？”',
+    speechStyle:
+      '05后嘴甜显眼包风格，热情带短视频弹幕梗和整活幽默，爱说“听劝”“包的”“纯纯大冤种”“家人们谁懂”“直接拿捏”，活络机灵但不油腻。',
     fallbackLines: [
       '手搓冰粉来一碗不？红糖花生碎给你多舀一勺！',
       '晚上广场凉快下来，生意才算真正热闹起来。',
@@ -682,6 +795,8 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'diana', speed: 1.12 },
     name: '陈小乐',
     nickname: '乐乐',
+    gender: 'male',
+    romanceOpen: false,
     age: 8,
     ageGroup: 'child',
     occupation: '幸福路小学二年级 · 张嬢嬢外孙',
@@ -721,6 +836,10 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     voice: { preset: 'alex', speed: 1.08 },
     name: '陆飞',
     nickname: '骑手阿飞',
+    gender: 'male',
+    romanceOpen: true,
+    romancePreference:
+      '喜欢直率真诚、不嫌弃风吹日晒、跟他聊天轻松自在的女生；反感爱给差评、挑刺摆谱或吊着人玩。',
     age: 25,
     ageGroup: 'young',
     occupation: '淘金闪购专送骑手',
@@ -729,7 +848,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     personality:
       '爽朗麻利的 25 岁外卖小哥，幸福巷全街路况活地图，哪栋楼电梯慢、哪家摊位出餐快门儿清；热心实在但最怕差评和电瓶车半路亏电。',
     speechStyle:
-      '利落接地气的年轻人口语普通话，自带骑手节奏感，常说“好嘞马上到！”“刚出锅还烫着呢，慢用啊！”“给个五星好评哈！”',
+      '利落爽快的街头段子手骑手普通话，节奏感强又会自嘲整活，常说“稳得一批”“电梯给我硬控五分钟”“主打一个光速送达”“差点原地起飞”“给个五星好评哈！”',
     fallbackLines: [
       '刚跑完数码大厦那波午高峰，趁空在广场歇两分钟顺便刷单。',
       '放心，幸福巷这片闭着眼都能找到门，电瓶车电量还足着呢！',

@@ -202,9 +202,17 @@ export class TownRealtime {
             this.io.to(target.socketId).emit('resident:familiarity', { residentId, familiarity });
           }
         },
+        onRomanceChange: (accountId, residentId, romance, event) => {
+          const target = this.players.get(accountId);
+          if (target) {
+            this.io.to(target.socketId).emit('resident:romance', { residentId, romance, event });
+          }
+        },
         getPlayerPosition: (accountId) => {
           const p = this.players.get(accountId);
-          return p ? { x: p.x, y: p.y, floor: p.floor, online: true } : null;
+          return p
+            ? { x: p.x, y: p.y, floor: p.floor, online: true, seatSlotId: p.seatSlotId }
+            : null;
         },
         onDeliveryUpdate: (order) => {
           this.io.emit('delivery:order:update', order);
@@ -357,6 +365,7 @@ export class TownRealtime {
       players: this.getSnapshots(),
       residents: this.residents.getSnapshots(),
       familiarity: this.residents.getFamiliarityMap(accountId),
+      romance: this.residents.getRomanceMap(accountId),
       clock: this.residents.getClockState(),
       occupiedSlots: Object.fromEntries(this.slotOccupants),
       phoneThreads: this.db.listPhoneThreadsForAccount(accountId),

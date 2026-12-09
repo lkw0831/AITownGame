@@ -11,6 +11,7 @@ import {
   type DeliveryOrder,
   type DeliveryReceivedPayload,
   type FamiliarityLabel,
+  type Gender,
   type InteractionSlot,
   type NowShowingMovie,
   type OutfitColorId,
@@ -20,6 +21,7 @@ import {
   type PhoneTypingEvent,
   type PlayerSnapshot,
   type ResidentSnapshot,
+  type RomanceLabel,
   type StreetFeedItem,
   type TownClockState,
   type TownMap,
@@ -126,6 +128,7 @@ export function App() {
   const [remotePlayers, setRemotePlayers] = useState<PlayerSnapshot[]>([]);
   const [residents, setResidents] = useState<ResidentSnapshot[]>([]);
   const [familiarity, setFamiliarity] = useState<Record<string, FamiliarityLabel>>({});
+  const [romance, setRomance] = useState<Record<string, RomanceLabel>>({});
   const [showResidents, setShowResidents] = useState(false);
   const [showLlmSettings, setShowLlmSettings] = useState(false);
   const [showBulletinBoard, setShowBulletinBoard] = useState(false);
@@ -179,7 +182,7 @@ export function App() {
           kind: 'resident',
           id: r.residentId,
           name: r.nickname,
-          badge: familiarity[r.residentId] ?? '陌生面孔',
+          badge: romance[r.residentId] ?? familiarity[r.residentId] ?? '陌生面孔',
           thinking: r.thinking,
           actionPose: r.actionPose,
           dist,
@@ -201,7 +204,7 @@ export function App() {
     }
     items.sort((a, b) => a.dist - b.dist);
     return items.map(({ dist: _d, ...rest }) => rest);
-  }, [residents, remotePlayers, avatar.floor, avatar.x, avatar.y, familiarity, account?.id]);
+  }, [residents, remotePlayers, avatar.floor, avatar.x, avatar.y, familiarity, romance, account?.id]);
 
   // Reset whisper target back to 'nearby' if the target moves out of range or leaves
   useEffect(() => {
@@ -454,6 +457,7 @@ export function App() {
         players: PlayerSnapshot[];
         residents?: ResidentSnapshot[];
         familiarity?: Record<string, FamiliarityLabel>;
+        romance?: Record<string, RomanceLabel>;
         clock?: TownClockState;
         occupiedSlots: Record<string, string>;
         phoneThreads?: PhoneThread[];
@@ -468,6 +472,7 @@ export function App() {
         setRemotePlayers(data.players);
         if (data.clock) setClock(data.clock);
         if (data.familiarity) setFamiliarity(data.familiarity);
+        setRomance(data.romance ?? {});
         if (data.phoneThreads) {
           setPhoneThreads(data.phoneThreads);
           const unread: Record<string, number> = {};
@@ -566,6 +571,33 @@ export function App() {
       'resident:familiarity',
       (data: { residentId: string; familiarity: FamiliarityLabel }) => {
         setFamiliarity((prev) => ({ ...prev, [data.residentId]: data.familiarity }));
+      },
+    );
+
+    sock.on(
+      'resident:romance',
+      (data: {
+        residentId: string;
+        romance: RomanceLabel | null;
+        event?: { kind: 'stage' | 'confession' | 'jealous' | 'soothed'; residentName: string; detail: string };
+      }) => {
+        setRomance((prev) => {
+          const next = { ...prev };
+          if (data.romance) next[data.residentId] = data.romance;
+          else delete next[data.residentId];
+          return next;
+        });
+        if (data.event?.detail) {
+          const prefix =
+            data.event.kind === 'confession'
+              ? '❤️ '
+              : data.event.kind === 'jealous'
+                ? '💢 '
+                : data.event.kind === 'soothed'
+                  ? '🌿 '
+                  : '💘 ';
+          showToast(`${prefix}${data.event.detail}`);
+        }
       },
     );
 
@@ -1028,6 +1060,17 @@ export function App() {
     }
   };
 
+  const handleChangeGender = async (gender: Gender) => {
+    if (!token || !account || account.gender === gender) return;
+    try {
+      const updated = await updateAccountProfile(token, { gender });
+      setAccount(updated);
+      showToast(`性别已更新为「${gender === 'male' ? '男' : '女'}」`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '更新性别失败');
+    }
+  };
+
   const handleSelectChatTarget = useCallback(
     (target: ChatTarget) => {
       setChatTarget(target);
@@ -1223,6 +1266,7 @@ export function App() {
         onToggleVoice={() => setVoiceEnabled((v) => !v)}
         onVolumeChange={(v) => setVolume(v)}
         onChangeOutfit={(c) => void handleChangeOutfit(c)}
+        onChangeGender={(g) => void handleChangeGender(g)}
         onLogout={handleLogout}
         onUndo={history.undo}
         onRedo={history.redo}
@@ -1264,6 +1308,7 @@ export function App() {
         <ResidentDirectory
           residents={residents}
           familiarity={familiarity}
+          romance={romance}
           onClose={() => setShowResidents(false)}
           onLocate={(r) => {
             stageRef.current?.focusWorldPoint(r.x, r.y);
@@ -1304,6 +1349,7 @@ export function App() {
           selfAccountId={account.id}
           residents={residents}
           familiarity={familiarity}
+          romance={romance}
           threads={phoneThreads}
           activeApp={phoneApp}
           activeThreadId={activePhoneThreadId}
