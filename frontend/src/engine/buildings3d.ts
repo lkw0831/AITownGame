@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { ISO_GRID, screenToIso, type Building } from '@aitown/shared';
+import {
+  BUILDING_GLB_SPECS,
+  ISO_GRID,
+  computeRenderedBuildingFootprint,
+  screenToIso,
+  type Building,
+} from '@aitown/shared';
 
 export interface Building3DHandle {
   group: THREE.Group;
@@ -16,25 +22,25 @@ const CAM_DIR = new THREE.Vector3(
   Math.cos(YAW_RAD) * Math.cos(PITCH_RAD),
 ).normalize();
 
-/** Exact native pixel aspect ratios AND true 1:1 real-world heights (calibrated against 1.74m human avatars). */
+/** Native pixel aspect ratios for 2D fallback facades (real 3D heights live in BUILDING_GLB_SPECS). */
 const PRESET_FACADE_SPEC: Record<
   Building['preset'],
-  { url: string; aspect: number; widthBoost: number; realHeightM: number; glbRotYDeg?: number }
+  { url: string; aspect: number; widthBoost: number; glbRotYDeg?: number }
 > = {
-  apt_old_3: { url: '/assets/realistic/apt_old_3_ext.webp', aspect: 0.718, widthBoost: 1.04, realHeightM: 19.0 },
-  apt_guihua: { url: '/assets/realistic/apt_guihua_ext.webp', aspect: 0.747, widthBoost: 1.04, realHeightM: 19.0 },
-  apt_wenxin: { url: '/assets/realistic/apt_wenxin_ext.webp', aspect: 0.75, widthBoost: 1.04, realHeightM: 19.5 },
-  apt_highrise: { url: '/assets/realistic/apt_highrise_ext.webp', aspect: 0.683, widthBoost: 1.02, realHeightM: 27.5 },
-  yulin_tavern: { url: '/assets/realistic/yulin_tavern_ext.webp', aspect: 1.577, widthBoost: 1.05, realHeightM: 4.8 },
-  hotpot_restaurant: { url: '/assets/realistic/hotpot_ext.webp', aspect: 1.306, widthBoost: 1.04, realHeightM: 8.6 },
-  mall_complex: { url: '/assets/realistic/mall_complex_ext.webp', aspect: 1.146, widthBoost: 1.05, realHeightM: 15.2 },
-  yulin_market: { url: '/assets/realistic/yulin_market_ext.webp', aspect: 1.771, widthBoost: 1.05, realHeightM: 7.4 },
-  office_tower: { url: '/assets/realistic/office_tower_ext.webp', aspect: 0.744, widthBoost: 1.04, realHeightM: 24.5 },
-  police_station: { url: '/assets/realistic/police_station_ext.webp', aspect: 0.865, widthBoost: 1.02, realHeightM: 12.8 },
-  hospital: { url: '/assets/realistic/hospital_ext.webp', aspect: 1.292, widthBoost: 1.04, realHeightM: 8.8 },
-  bank: { url: '/assets/realistic/bank_ext.webp', aspect: 1.244, widthBoost: 1.04, realHeightM: 8.6 },
-  yulin_school: { url: '/assets/realistic/yulin_school_ext.webp', aspect: 1.339, widthBoost: 1.04, realHeightM: 14.0 },
-  yulin_scenery_shops: { url: '/assets/realistic/yulin_scenery_shops_ext.webp', aspect: 1.272, widthBoost: 1.04, realHeightM: 8.4 },
+  apt_old_3: { url: '/assets/realistic/apt_old_3_ext.webp', aspect: 0.718, widthBoost: 1.04 },
+  apt_guihua: { url: '/assets/realistic/apt_guihua_ext.webp', aspect: 0.747, widthBoost: 1.04 },
+  apt_wenxin: { url: '/assets/realistic/apt_wenxin_ext.webp', aspect: 0.75, widthBoost: 1.04 },
+  apt_highrise: { url: '/assets/realistic/apt_highrise_ext.webp', aspect: 0.683, widthBoost: 1.02 },
+  yulin_tavern: { url: '/assets/realistic/yulin_tavern_ext.webp', aspect: 1.577, widthBoost: 1.05 },
+  hotpot_restaurant: { url: '/assets/realistic/hotpot_ext.webp', aspect: 1.306, widthBoost: 1.04 },
+  mall_complex: { url: '/assets/realistic/mall_complex_ext.webp', aspect: 1.146, widthBoost: 1.05 },
+  yulin_market: { url: '/assets/realistic/yulin_market_ext.webp', aspect: 1.771, widthBoost: 1.05 },
+  office_tower: { url: '/assets/realistic/office_tower_ext.webp', aspect: 0.744, widthBoost: 1.04 },
+  police_station: { url: '/assets/realistic/police_station_ext.webp', aspect: 0.865, widthBoost: 1.02 },
+  hospital: { url: '/assets/realistic/hospital_ext.webp', aspect: 1.292, widthBoost: 1.04 },
+  bank: { url: '/assets/realistic/bank_ext.webp', aspect: 1.244, widthBoost: 1.04 },
+  yulin_school: { url: '/assets/realistic/yulin_school_ext.webp', aspect: 1.339, widthBoost: 1.04 },
+  yulin_scenery_shops: { url: '/assets/realistic/yulin_scenery_shops_ext.webp', aspect: 1.272, widthBoost: 1.04 },
 };
 
 const texLoader = new THREE.TextureLoader();
@@ -59,9 +65,9 @@ function getAoSkirtTexture(): THREE.CanvasTexture {
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(64, 64, 24, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(18, 22, 28, 0.42)');
-  grad.addColorStop(0.68, 'rgba(18, 22, 28, 0.24)');
+  const grad = ctx.createRadialGradient(64, 64, 28, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(18, 22, 28, 0.26)');
+  grad.addColorStop(0.72, 'rgba(18, 22, 28, 0.14)');
   grad.addColorStop(1, 'rgba(18, 22, 28, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
@@ -188,17 +194,18 @@ export function buildChengduBuilding3D(
   availableModels: Set<string> = new Set(),
 ): Building3DHandle {
   const { u0, w0, u1, w1 } = buildingFootprintMetric(b);
-  const su = Math.max(6, u1 - u0);
-  const sw = Math.max(5.5, w1 - w0);
+  const fp = computeRenderedBuildingFootprint(u0, w0, u1, w1, b.preset);
+  const su = fp.visU;
+  const sw = fp.visW;
   const cu = (u0 + u1) / 2;
   const cw = (w0 + w1) / 2;
 
   const group = new THREE.Group();
   group.position.set(cu, 0, cw);
 
-  // Soft Contact AO grounding shadow directly beneath the real building footprint
+  // Tight Contact AO skirt aligned strictly to the rendered 3D building base
   const aoMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(su + 2.6, sw + 2.6),
+    new THREE.PlaneGeometry(su + 0.9, sw + 0.9),
     new THREE.MeshBasicMaterial({
       map: getAoSkirtTexture(),
       transparent: true,
@@ -206,7 +213,7 @@ export function buildChengduBuilding3D(
     }),
   );
   aoMesh.rotation.x = -Math.PI / 2;
-  aoMesh.position.y = 0.022;
+  aoMesh.position.y = 0.018;
   group.add(aoMesh);
 
   // Compute exact orthographic projected screen width of the (su x sw) footprint along the isometric camera plane
@@ -269,21 +276,17 @@ export function buildChengduBuilding3D(
     void loadBuildingGlbTemplate(glbUrl).then((tpl) => {
       if (!tpl) return;
       const clone = tpl.clone(true);
+      const glbSpec = BUILDING_GLB_SPECS[b.preset] ?? BUILDING_GLB_SPECS.apt_old_3;
       const nx = tpl.userData.normSizeX || 1;
       const ny = tpl.userData.normSizeY || 1;
       const nz = tpl.userData.normSizeZ || 1;
-      // Primary scale anchored to exact true real-world building height (matches 1.74m human doorway scale)
-      const sy = spec.realHeightM / ny;
-      // Fit horizontal footprint cleanly without excessive aspect distortion (capped +/- 25% of true height scale)
-      const rawSx = su / nx;
-      const rawSz = sw / nz;
-      const sx = THREE.MathUtils.clamp(rawSx, sy * 0.78, sy * 1.28);
-      const sz = THREE.MathUtils.clamp(rawSz, sy * 0.78, sy * 1.28);
-      clone.scale.set(sx, sy, sz);
+      // Scale strictly to the shared rendered footprint (visU x realHeightM x visW) so visuals & colliders match 1:1
+      clone.scale.set(su / nx, glbSpec.realHeightM / ny, sw / nz);
       if (spec.glbRotYDeg) {
         clone.rotation.y = (spec.glbRotYDeg * Math.PI) / 180;
       }
-      clone.position.set(0, 0.02, 0);
+      // Sink 6cm into pavement so uneven AI-reconstructed wall bases never hover above ground
+      clone.position.set(0, -0.06, 0);
       group.add(clone);
       glbInstance = clone;
       extMesh.visible = false;

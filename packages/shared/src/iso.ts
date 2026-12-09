@@ -49,6 +49,86 @@ export const PLANTER_RECTS_METRIC: ReadonlyArray<readonly [number, number, numbe
   [184, 336, 214, 338],
 ];
 
+export interface CompoundEnclosureSpec {
+  u0: number;
+  w0: number;
+  u1: number;
+  w1: number;
+  label: string;
+  gateSide: 'e' | 'w' | 's' | 'n';
+  gateW: number;
+}
+
+/** Shared single-source-of-truth 5 walled Yulin compounds + open entrance gates. */
+export const COMPOUND_ENCLOSURES_METRIC: ReadonlyArray<CompoundEnclosureSpec> = [
+  { u0: 22, w0: 146, u1: 91, w1: 242, label: '关爱苑', gateSide: 'e', gateW: 7.2 },
+  { u0: 202, w0: 146, u1: 269, w1: 242, label: '桂花园', gateSide: 'w', gateW: 7.2 },
+  { u0: 22, w0: 256, u1: 91, w1: 290, label: '温馨苑', gateSide: 'e', gateW: 7.2 },
+  { u0: 282, w0: 146, u1: 341, w1: 242, label: '玉林电梯公寓', gateSide: 'w', gateW: 7.2 },
+  { u0: 104, w0: 44, u1: 188, w1: 132, label: '成都市玉林小学', gateSide: 's', gateW: 7.2 },
+];
+
+export interface WallSegmentMetric {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+/** Derive exact wall segments (omitting the open gate gap) for both 3D rendering and collision. */
+export function getCompoundWallSegments(c: CompoundEnclosureSpec): WallSegmentMetric[] {
+  const segs: WallSegmentMetric[] = [];
+  const cu = (c.u0 + c.u1) / 2;
+  const cw = (c.w0 + c.w1) / 2;
+  const hg = c.gateW / 2;
+  const push = (x0: number, z0: number, x1: number, z1: number) => {
+    if (Math.hypot(x1 - x0, z1 - z0) >= 1.2) segs.push({ x0, z0, x1, z1 });
+  };
+  if (c.gateSide === 'n') {
+    push(c.u0, c.w0, cu - hg, c.w0);
+    push(cu + hg, c.w0, c.u1, c.w0);
+  } else {
+    push(c.u0, c.w0, c.u1, c.w0);
+  }
+  if (c.gateSide === 's') {
+    push(c.u0, c.w1, cu - hg, c.w1);
+    push(cu + hg, c.w1, c.u1, c.w1);
+  } else {
+    push(c.u0, c.w1, c.u1, c.w1);
+  }
+  if (c.gateSide === 'w') {
+    push(c.u0, c.w0, c.u0, cw - hg);
+    push(c.u0, cw + hg, c.u0, c.w1);
+  } else {
+    push(c.u0, c.w0, c.u0, c.w1);
+  }
+  if (c.gateSide === 'e') {
+    push(c.u1, c.w0, c.u1, cw - hg);
+    push(c.u1, cw + hg, c.u1, c.w1);
+  } else {
+    push(c.u1, c.w0, c.u1, c.w1);
+  }
+  return segs;
+}
+
+export interface ParkedCarMetric {
+  u: number;
+  w: number;
+  rotY: number;
+}
+
+/** Shared single-source-of-truth roadside parked sedans (3D render + physical collider). */
+export const PARKED_CARS_METRIC: ReadonlyArray<ParkedCarMetric> = [
+  ...[34, 52, 74, 114, 134, 168, 214, 248, 294, 322].flatMap((u): ParkedCarMetric[] => [
+    { u, w: 18.2, rotY: 0 },
+    { u: u + 6, w: 341.8, rotY: Math.PI },
+  ]),
+  ...[42, 76, 114, 174, 214, 274, 316].flatMap((w): ParkedCarMetric[] => [
+    { u: 16.2, w, rotY: Math.PI / 2 },
+    { u: 345.8, w, rotY: -Math.PI / 2 },
+  ]),
+];
+
 export function isoToScreen(u: number, w: number): Point {
   return {
     x: Math.round(ISO_GRID.ox + u * ISO_GRID.ux + w * ISO_GRID.wx),

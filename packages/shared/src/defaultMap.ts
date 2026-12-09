@@ -1,4 +1,5 @@
-import { isoRect, isoToScreen, PLANTER_RECTS_METRIC, polygonBounds } from './iso.js';
+import { computeRenderedBuildingFootprint } from './geometry.js';
+import { isoRect, isoToScreen, PLANTER_RECTS_METRIC, polygonBounds, screenToIso } from './iso.js';
 import type {
   Building,
   CollisionPolygon,
@@ -19,69 +20,57 @@ function rectPoly(x: number, y: number, w: number, h: number): Point[] {
   ];
 }
 
-function buildInteriorWallPolygons(
+/** Build true 3D-aligned isometric 1F walls with a centered front doorway, plus 2F cutaway bounds. */
+function buildIsoInteriorWallPolygons(
   buildingId: string,
+  ru0: number,
+  rw0: number,
+  ru1: number,
+  rw1: number,
   bx: number,
   by: number,
   floorBounds: Record<string, { offsetX: number; offsetY: number; w: number; h: number }>,
-  doorHalfWidth: number,
+  doorWidthM: number,
 ): CollisionPolygon[] {
   const polys: CollisionPolygon[] = [];
-  const wallT = 14;
+  const t = 0.6;
+  const cu = (ru0 + ru1) / 2;
+  const doorHalf = Math.min(doorWidthM / 2, Math.max(1.1, (ru1 - ru0) * 0.24));
 
+  // 1F true isometric perimeter walls matching the 3D GLB mesh 1:1
+  polys.push({ id: `col_${buildingId}_f1_north`, buildingId, floor: 1, points: isoRect(ru0, rw0, ru1, rw0 + t) });
+  polys.push({ id: `col_${buildingId}_f1_west`, buildingId, floor: 1, points: isoRect(ru0, rw0, ru0 + t, rw1) });
+  polys.push({ id: `col_${buildingId}_f1_east`, buildingId, floor: 1, points: isoRect(ru1 - t, rw0, ru1, rw1) });
+  if (cu - doorHalf > ru0 + t) {
+    polys.push({
+      id: `col_${buildingId}_f1_south_l`,
+      buildingId,
+      floor: 1,
+      points: isoRect(ru0, rw1 - t, cu - doorHalf, rw1),
+    });
+  }
+  if (cu + doorHalf < ru1 - t) {
+    polys.push({
+      id: `col_${buildingId}_f1_south_r`,
+      buildingId,
+      floor: 1,
+      points: isoRect(cu + doorHalf, rw1 - t, ru1, rw1),
+    });
+  }
+
+  // 2F+ enclosed cutaway bounds
+  const wallT = 14;
   for (const [floorKey, fb] of Object.entries(floorBounds)) {
     const floor = Number(floorKey);
+    if (floor <= 1) continue;
     const left = bx + fb.offsetX;
     const top = by + fb.offsetY;
     const right = left + fb.w;
     const bottom = top + fb.h;
-
-    polys.push({
-      id: `col_${buildingId}_f${floor}_top`,
-      buildingId,
-      floor,
-      points: rectPoly(left, top, fb.w, wallT),
-    });
-    polys.push({
-      id: `col_${buildingId}_f${floor}_left`,
-      buildingId,
-      floor,
-      points: rectPoly(left, top, wallT, fb.h),
-    });
-    polys.push({
-      id: `col_${buildingId}_f${floor}_right`,
-      buildingId,
-      floor,
-      points: rectPoly(right - wallT, top, wallT, fb.h),
-    });
-
-    if (floor === 1) {
-      const doorLeft = bx - doorHalfWidth;
-      const doorRight = bx + doorHalfWidth;
-      if (doorLeft > left + wallT) {
-        polys.push({
-          id: `col_${buildingId}_f1_bot_l`,
-          buildingId,
-          floor: 1,
-          points: rectPoly(left, bottom - wallT, doorLeft - left, wallT),
-        });
-      }
-      if (doorRight < right - wallT) {
-        polys.push({
-          id: `col_${buildingId}_f1_bot_r`,
-          buildingId,
-          floor: 1,
-          points: rectPoly(doorRight, bottom - wallT, right - doorRight, wallT),
-        });
-      }
-    } else {
-      polys.push({
-        id: `col_${buildingId}_f${floor}_bot`,
-        buildingId,
-        floor,
-        points: rectPoly(left, bottom - wallT, fb.w, wallT),
-      });
-    }
+    polys.push({ id: `col_${buildingId}_f${floor}_top`, buildingId, floor, points: rectPoly(left, top, fb.w, wallT) });
+    polys.push({ id: `col_${buildingId}_f${floor}_left`, buildingId, floor, points: rectPoly(left, top, wallT, fb.h) });
+    polys.push({ id: `col_${buildingId}_f${floor}_right`, buildingId, floor, points: rectPoly(right - wallT, top, wallT, fb.h) });
+    polys.push({ id: `col_${buildingId}_f${floor}_bot`, buildingId, floor, points: rectPoly(left, bottom - wallT, fb.w, wallT) });
   }
   return polys;
 }
@@ -120,17 +109,17 @@ interface BuildingPlacement {
 
 function makeIsoBuilding(spec: BuildingPlacement): Building {
   const enterable = spec.enterable ?? true;
-  const cu = (spec.u0 + spec.u1) / 2;
-  const cw = (spec.w0 + spec.w1) / 2;
-  const doorScreen = isoToScreen(cu, spec.w1);
+  const fp = computeRenderedBuildingFootprint(spec.u0, spec.w0, spec.u1, spec.w1, spec.preset);
+  const cu = (fp.ru0 + fp.ru1) / 2;
+  const cw = (fp.rw0 + fp.rw1) / 2;
+  const doorScreen = isoToScreen(cu, fp.rw1);
   const centerScreen = isoToScreen(cu, cw);
-  const su = spec.u1 - spec.u0;
-  const widthPx = Math.round(su * 36);
+  const widthPx = Math.round(fp.visU * 36);
   const heightPx = Math.round(spec.stories * 124);
 
   const x = doorScreen.x;
   const y = doorScreen.y;
-  const f1W = Math.max(220, Math.min(540, Math.round(su * 24)));
+  const f1W = Math.max(220, Math.min(540, Math.round(fp.visU * 24)));
   const f1H = 148;
   const centerDy = centerScreen.y - doorScreen.y; // negative (north of front door)
   const f1OffsetY = Math.round(Math.min(-148, centerDy - f1H / 2));
@@ -163,7 +152,7 @@ function makeIsoBuilding(spec: BuildingPlacement): Building {
       h: Math.abs(f1OffsetY) + 34,
     },
     floorBounds,
-    basePolygon: isoRect(spec.u0, spec.w0, spec.u1, spec.w1),
+    basePolygon: isoRect(fp.ru0, fp.rw0, fp.ru1, fp.rw1),
     textures: spec.textures,
   };
 }
@@ -546,9 +535,24 @@ export function createDefaultTownMap(): TownMap {
     ...sharedBikes,
   ];
 
+  const buildingIsoBox = (b: Building) => {
+    let ru0 = Infinity;
+    let ru1 = -Infinity;
+    let rw0 = Infinity;
+    let rw1 = -Infinity;
+    for (const pt of b.basePolygon ?? []) {
+      const i = screenToIso(pt.x, pt.y);
+      if (i.u < ru0) ru0 = i.u;
+      if (i.u > ru1) ru1 = i.u;
+      if (i.w < rw0) rw0 = i.w;
+      if (i.w > rw1) rw1 = i.w;
+    }
+    return { ru0, rw0, ru1, rw1 };
+  };
+
   // Building collisions:
-  // - Enterable Buildings: cutaway interior walls with front doorway gap
-  // - Scenery Buildings (enterable: false): solid 3D footprint polygon so avatars walk cleanly around them
+  // - Enterable Buildings: true 3D-aligned isometric 1F walls with front doorway + 2F cutaway bounds
+  // - Scenery Buildings (enterable: false): solid 3D footprint polygon matching rendered GLB 1:1
   const collisionPolygons: CollisionPolygon[] = [];
   for (const b of buildings) {
     if (b.enterable === false) {
@@ -562,42 +566,20 @@ export function createDefaultTownMap(): TownMap {
       }
       continue;
     }
-    const doorHalf =
+    const { ru0, rw0, ru1, rw1 } = buildingIsoBox(b);
+    const doorWidthM =
       b.id === 'bldg_mall_complex' ||
       b.id === 'bldg_office_tower' ||
       b.id === 'bldg_hotpot' ||
       b.id === 'bldg_yulin_market'
-        ? 68
-        : 54;
-    collisionPolygons.push(...buildInteriorWallPolygons(b.id, b.x, b.y, b.floorBounds, doorHalf));
+        ? 3.6
+        : 3.0;
+    collisionPolygons.push(
+      ...buildIsoInteriorWallPolygons(b.id, ru0, rw0, ru1, rw1, b.x, b.y, b.floorBounds, doorWidthM),
+    );
   }
 
-  // Outdoor prop collision footprints
-  const propColliders: Array<{ propId: string; hw: number; hh: number }> = [
-    { propId: 'prop_tea_stall', hw: 34, hh: 18 },
-    { propId: 'prop_mahjong_1', hw: 34, hh: 22 },
-    { propId: 'prop_mahjong_2', hw: 34, hh: 22 },
-    { propId: 'prop_mahjong_3', hw: 34, hh: 22 },
-    { propId: 'prop_mahjong_4', hw: 34, hh: 22 },
-    { propId: 'prop_bench_plaza_1', hw: 28, hh: 10 },
-    { propId: 'prop_bench_plaza_2', hw: 28, hh: 10 },
-    { propId: 'prop_stone_table_1', hw: 20, hh: 12 },
-    { propId: 'prop_stone_table_2', hw: 20, hh: 12 },
-    { propId: 'prop_bingfen_cart', hw: 26, hh: 16 },
-    { propId: 'prop_police_car', hw: 64, hh: 24 },
-    { propId: 'prop_bulletin_board', hw: 30, hh: 10 },
-  ];
   const propById = new Map(props.map((p) => [p.id, p]));
-  for (const c of propColliders) {
-    const p = propById.get(c.propId);
-    if (!p) continue;
-    collisionPolygons.push({
-      id: `col_${p.id}`,
-      buildingId: null,
-      floor: 1,
-      points: rectPoly(p.x - c.hw, p.y - c.hh, c.hw * 2, c.hh),
-    });
-  }
 
   // Paired bidirectional 1F <-> 2F Portals for all 7 two-story enterable buildings
   const makePortalPair = (
@@ -607,10 +589,10 @@ export function createDefaultTownMap(): TownMap {
     label2: string,
   ): Portal[] => {
     const b = byId.get(buildingId)!;
-    const f1 = b.floorBounds['1'];
+    const { ru0, rw0, ru1, rw1 } = buildingIsoBox(b);
+    const p1 = isoToScreen(ru0 + Math.min(2.6, (ru1 - ru0) * 0.28), (rw0 + rw1) / 2);
     const f2 = b.floorBounds['2'];
-    const px = Math.round(b.x + f1.offsetX + 68);
-    const y1 = Math.round(b.y + f1.offsetY + f1.h * 0.62);
+    const px2 = Math.round(b.x + f2.offsetX + 68);
     const y2 = Math.round(b.y + f2.offsetY + f2.h * 0.62);
     return [
       {
@@ -618,8 +600,8 @@ export function createDefaultTownMap(): TownMap {
         name: label1,
         buildingId,
         floor: 1,
-        x: px,
-        y: y1,
+        x: p1.x,
+        y: p1.y,
         radius: 36,
         targetPortalId: `portal_${prefix}_2f`,
       },
@@ -628,7 +610,7 @@ export function createDefaultTownMap(): TownMap {
         name: label2,
         buildingId,
         floor: 2,
-        x: px,
+        x: px2,
         y: y2,
         radius: 36,
         targetPortalId: `portal_${prefix}_1f`,
@@ -670,6 +652,13 @@ export function createDefaultTownMap(): TownMap {
   const bb = propById.get('prop_bulletin_board')!;
 
   const lmPos = (b: Building, floor: 1 | 2, dx = 36) => {
+    if (floor === 1) {
+      const { ru0, rw0, ru1, rw1 } = buildingIsoBox(b);
+      const cu = (ru0 + ru1) / 2;
+      const cw = (rw0 + rw1) / 2;
+      const offsetU = Math.max(-(ru1 - ru0) * 0.22, Math.min((ru1 - ru0) * 0.22, dx / 36));
+      return isoToScreen(cu + offsetU, cw);
+    }
     const fb = b.floorBounds[String(floor)] ?? b.floorBounds['1'];
     return {
       x: Math.round(b.x + dx),
@@ -714,7 +703,7 @@ export function createDefaultTownMap(): TownMap {
   return {
     meta: {
       townName: '成都·玉林社区',
-      version: '0.4.0',
+      version: '0.4.1',
       canvasWidth: 24200,
       canvasHeight: 9800,
       humanReferenceHeightPx: 68,

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import {
+  COMPOUND_ENCLOSURES_METRIC,
   PLANTER_RECTS_METRIC,
   YULIN_GROUND_BOUNDS,
+  getCompoundWallSegments,
   screenToIso,
   type TownMap,
   type Zone,
@@ -329,13 +331,14 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
   const spanU = uMax - uMin;
   const spanW = wMax - wMin;
 
-  // 1. Continuous cool-grey Chinese granite sidewalk substrate (real CC0 PBR concrete_tiles)
+  // 1. Continuous weathered cool-grey Chengdu concrete/granite substrate (matte PBR, no white blowout)
   const baseMat = makePbrMaterial('sidewalk', {
     repeatX: spanU / 4.2,
     repeatY: spanW / 4.2,
-    color: 0xf4f6f8,
-    roughness: 0.88,
-    normalScale: 0.48,
+    color: 0x9fa5ab,
+    roughness: 0.94,
+    normalScale: 0.85,
+    envMapIntensity: 0.24,
     maxAnisotropy,
   });
   const baseMesh = new THREE.Mesh(new THREE.PlaneGeometry(spanU, spanW), baseMat);
@@ -387,13 +390,14 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
     const cu = (u0 + u1) / 2;
     const cw = (w0 + w1) / 2;
 
-    // Real CC0 weathered asphalt roadbed (cool matte Chengdu asphalt grey, slightly recessed visual curb)
+    // Real CC0 weathered asphalt roadbed (authentic dark matte Chengdu asphalt)
     const roadMat = makePbrMaterial('asphalt', {
       repeatX: su / 5.5,
       repeatY: sw / 5.5,
-      color: opts.isMain ? 0xd2d6dc : 0xdce0e6,
-      roughness: 0.92,
-      normalScale: 0.65,
+      color: opts.isMain ? 0x6e747c : 0x7b818a,
+      roughness: 0.95,
+      normalScale: 0.95,
+      envMapIntensity: 0.2,
       maxAnisotropy,
     });
     const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(su, sw), roadMat);
@@ -662,9 +666,14 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
       const sqTex = new THREE.CanvasTexture(makeFitnessSquareCanvas());
       sqTex.colorSpace = THREE.SRGBColorSpace;
       sqTex.anisotropy = maxAnisotropy;
-      const sideMat = new THREE.MeshStandardMaterial({ color: 0x8d9298, roughness: 0.86 });
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x7c8288, roughness: 0.9, envMapIntensity: 0.25 });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.12, sw), [
-        sideMat, sideMat, new THREE.MeshStandardMaterial({ map: sqTex, roughness: 0.84 }), sideMat, sideMat, sideMat,
+        sideMat,
+        sideMat,
+        new THREE.MeshStandardMaterial({ map: sqTex, color: 0xbac0c6, roughness: 0.9, envMapIntensity: 0.24 }),
+        sideMat,
+        sideMat,
+        sideMat,
       ]);
       mesh.position.set((b.u0 + b.u1) / 2, 0.06, (b.w0 + b.w1) / 2);
       mesh.castShadow = true;
@@ -678,9 +687,10 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
       const topMat = makePbrMaterial('courtyard', {
         repeatX: su / 3.8,
         repeatY: sw / 3.8,
-        color: z.kind === 'teahouse_yard' ? 0xeae6de : 0xe2e5e8,
-        roughness: 0.88,
-        normalScale: 0.52,
+        color: z.kind === 'teahouse_yard' ? 0xa7a197 : 0x9499a0,
+        roughness: 0.93,
+        normalScale: 0.88,
+        envMapIntensity: 0.24,
         maxAnisotropy,
       });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(su, sw), topMat);
@@ -718,92 +728,47 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
     group.add(grMesh);
   }
 
-  // 4. Authentic Chengdu 2.2m grey-brick Compound Walls (小区围墙) + Coping + Compound Entrance Gates (门楼)
+  // 4. Authentic Chengdu 2.2m grey-brick Compound Walls + Entrance Gates (from shared COMPOUND_ENCLOSURES_METRIC)
   const wallBrickMat = makePbrMaterial('brick_grey', {
     repeatX: 4,
     repeatY: 1,
-    color: 0xd8dce0,
-    roughness: 0.9,
-    normalScale: 0.7,
+    color: 0xb8bec4,
+    roughness: 0.92,
+    normalScale: 0.75,
+    envMapIntensity: 0.3,
     maxAnisotropy,
   });
-  const wallCopingMat = new THREE.MeshStandardMaterial({ color: 0x434952, roughness: 0.8 });
+  const wallCopingMat = new THREE.MeshStandardMaterial({ color: 0x434952, roughness: 0.85, envMapIntensity: 0.3 });
 
-  const addCompoundEnclosure = (
-    u0: number,
-    w0: number,
-    u1: number,
-    w1: number,
-    gateLabel: string,
-    gateSide: 'e' | 'w' | 's' | 'n',
-  ) => {
-    const wallH = 2.15;
-    const wallT = 0.36;
-    const gateW = 7.2;
-
-    const addWallSeg = (x0: number, z0: number, x1: number, z1: number) => {
-      const dx = x1 - x0;
-      const dz = z1 - z0;
+  const wallH = 2.15;
+  const wallT = 0.36;
+  for (const c of COMPOUND_ENCLOSURES_METRIC) {
+    for (const seg of getCompoundWallSegments(c)) {
+      const dx = seg.x1 - seg.x0;
+      const dz = seg.z1 - seg.z0;
       const len = Math.hypot(dx, dz);
-      if (len < 1.2) return;
       const isEw = Math.abs(dx) >= Math.abs(dz);
-      const geo = new THREE.BoxGeometry(isEw ? len : wallT, wallH, isEw ? wallT : len);
-      const wall = new THREE.Mesh(geo, wallBrickMat);
-      wall.position.set((x0 + x1) / 2, wallH / 2, (z0 + z1) / 2);
-      wall.castShadow = true;
-      wall.receiveShadow = true;
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(isEw ? len : wallT, wallH, isEw ? wallT : len),
+        wallBrickMat,
+      );
+      wall.position.set((seg.x0 + seg.x1) / 2, wallH / 2, (seg.z0 + seg.z1) / 2);
       group.add(wall);
 
       const cope = new THREE.Mesh(
         new THREE.BoxGeometry(isEw ? len + 0.12 : wallT + 0.18, 0.14, isEw ? wallT + 0.18 : len + 0.12),
         wallCopingMat,
       );
-      cope.position.set((x0 + x1) / 2, wallH + 0.07, (z0 + z1) / 2);
+      cope.position.set((seg.x0 + seg.x1) / 2, wallH + 0.07, (seg.z0 + seg.z1) / 2);
       group.add(cope);
-    };
-
-    const cu = (u0 + u1) / 2;
-    const cw = (w0 + w1) / 2;
-
-    // North edge
-    if (gateSide === 'n') {
-      addWallSeg(u0, w0, cu - gateW / 2, w0);
-      addWallSeg(cu + gateW / 2, w0, u1, w0);
-      group.add(makeGateArchMesh(gateLabel, cu, w0, 'ew'));
-    } else {
-      addWallSeg(u0, w0, u1, w0);
     }
-    // South edge
-    if (gateSide === 's') {
-      addWallSeg(u0, w1, cu - gateW / 2, w1);
-      addWallSeg(cu + gateW / 2, w1, u1, w1);
-      group.add(makeGateArchMesh(gateLabel, cu, w1, 'ew'));
-    } else {
-      addWallSeg(u0, w1, u1, w1);
-    }
-    // West edge
-    if (gateSide === 'w') {
-      addWallSeg(u0, w0, u0, cw - gateW / 2);
-      addWallSeg(u0, cw + gateW / 2, u0, w1);
-      group.add(makeGateArchMesh(gateLabel, u0, cw, 'ns'));
-    } else {
-      addWallSeg(u0, w0, u0, w1);
-    }
-    // East edge
-    if (gateSide === 'e') {
-      addWallSeg(u1, w0, u1, cw - gateW / 2);
-      addWallSeg(u1, cw + gateW / 2, u1, w1);
-      group.add(makeGateArchMesh(gateLabel, u1, cw, 'ns'));
-    } else {
-      addWallSeg(u1, w0, u1, w1);
-    }
-  };
-
-  addCompoundEnclosure(22, 146, 91, 242, '关爱苑', 'e');
-  addCompoundEnclosure(202, 146, 269, 242, '桂花园', 'w');
-  addCompoundEnclosure(22, 256, 91, 290, '温馨苑', 'e');
-  addCompoundEnclosure(282, 146, 341, 242, '玉林电梯公寓', 'w');
-  addCompoundEnclosure(104, 44, 188, 132, '成都市玉林小学', 's');
+    const cu = (c.u0 + c.u1) / 2;
+    const cw = (c.w0 + c.w1) / 2;
+    if (c.gateSide === 'n') group.add(makeGateArchMesh(c.label, cu, c.w0, 'ew'));
+    else if (c.gateSide === 's') group.add(makeGateArchMesh(c.label, cu, c.w1, 'ew'));
+    else if (c.gateSide === 'w') group.add(makeGateArchMesh(c.label, c.u0, cw, 'ns'));
+    else group.add(makeGateArchMesh(c.label, c.u1, cw, 'ns'));
+  }
 
   // 5. Raised Granite Flowerbed Planters (`PLANTER_RECTS_METRIC`) + Recessed Soil Beds
   const planterStoneMat = new THREE.MeshStandardMaterial({ color: 0xbec3c8, roughness: 0.85 });

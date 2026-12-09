@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { ISO_GRID, screenToIso, type TownMap } from '@aitown/shared';
+import {
+  ISO_GRID,
+  PARKED_CARS_METRIC,
+  computeYulinStreetTrees,
+  screenToIso,
+  type TownMap,
+} from '@aitown/shared';
 
 interface RectM {
   u0: number;
@@ -37,8 +43,8 @@ function getTreeShadowTexture(): THREE.CanvasTexture {
   c.height = 64;
   const ctx = c.getContext('2d')!;
   const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  g.addColorStop(0, 'rgba(16, 22, 26, 0.38)');
-  g.addColorStop(0.65, 'rgba(16, 22, 26, 0.18)');
+  g.addColorStop(0, 'rgba(16, 22, 26, 0.22)');
+  g.addColorStop(0.65, 'rgba(16, 22, 26, 0.10)');
   g.addColorStop(1, 'rgba(16, 22, 26, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
@@ -109,40 +115,10 @@ function makeSedanBodyGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function collectBlockedRects(map: TownMap): { buildings: RectM[]; roads: RectM[]; tracks: RectM[] } {
-  const buildings: RectM[] = [];
+function collectRoadRects(map: TownMap): RectM[] {
   const roads: RectM[] = [];
-  const tracks: RectM[] = [];
-
-  for (const b of map.buildings) {
-    if (!b.basePolygon || b.basePolygon.length < 3) continue;
-    let u0 = Infinity;
-    let u1 = -Infinity;
-    let w0 = Infinity;
-    let w1 = -Infinity;
-    for (const pt of b.basePolygon) {
-      const iso = screenToIso(pt.x, pt.y);
-      if (iso.u < u0) u0 = iso.u;
-      if (iso.u > u1) u1 = iso.u;
-      if (iso.w < w0) w0 = iso.w;
-      if (iso.w > w1) w1 = iso.w;
-    }
-    buildings.push({ u0: u0 - 2.6, w0: w0 - 2.4, u1: u1 + 2.6, w1: w1 + 3.2 });
-  }
-
   for (const z of map.zones) {
-    if (!z.polygon || z.polygon.length < 3) continue;
+    if (!z.polygon || z.polygon.length < 3 || (z.kind !== 'road' && z.kind !== 'lane')) continue;
     let u0 = Infinity;
     let u1 = -Infinity;
     let w0 = Infinity;
@@ -154,13 +130,9 @@ function collectBlockedRects(map: TownMap): { buildings: RectM[]; roads: RectM[]
       if (iso.w < w0) w0 = iso.w;
       if (iso.w > w1) w1 = iso.w;
     }
-    if (z.kind === 'road' || z.kind === 'lane') {
-      roads.push({ u0: u0 - 0.5, w0: w0 - 0.5, u1: u1 + 0.5, w1: w1 + 0.5 });
-    } else if (z.kind === 'school_track' || z.kind === 'basketball_court' || z.kind === 'fitness_square') {
-      tracks.push({ u0: u0 - 1.0, w0: w0 - 1.0, u1: u1 + 1.0, w1: w1 + 1.0 });
-    }
+    roads.push({ u0: u0 - 0.5, w0: w0 - 0.5, u1: u1 + 0.5, w1: w1 + 0.5 });
   }
-  return { buildings, roads, tracks };
+  return roads;
 }
 
 function insideAny(u: number, w: number, rects: RectM[]): boolean {
@@ -171,72 +143,16 @@ function insideAny(u: number, w: number, rects: RectM[]): boolean {
 }
 
 /**
- * GPU-Instanced Chengdu streetscape with `.glb` hot-slots for sculpted trees:
- * - If `/assets/models/tree_plane.glb` or `tree_camphor.glb` is present, instances true-3D GLB trees.
- * - Otherwise renders lush photorealistic AI tree sprites (`plane_tree.webp`, `ficus_tree.webp`, `ginkgo_tree.webp`)
- *   via GPU InstancedMesh inside 3D granite tree pits + soft ground canopy shadows (< 12 draw calls total!).
- * - Plus 80+ instanced streetlights, 140+ curbside bollards, and 30+ contoured parked sedans.
+ * GPU-Instanced Chengdu streetscape driven by shared single-source-of-truth positions
+ * (`computeYulinStreetTrees` + `PARKED_CARS_METRIC`) so 3D visuals and physical colliders align 1:1.
  */
 export function buildChengduStreetscape3D(
   map: TownMap,
   availableModels: Set<string> = new Set(),
 ): THREE.Group {
   const group = new THREE.Group();
-  const rand = mulberry32(202604);
-  const blocked = collectBlockedRects(map);
-
-  const treeSpots: Array<{ u: number; w: number; scale: number; variant: 0 | 1 | 2; pit: boolean }> = [];
-  const tryAddTree = (u: number, w: number, scale: number, variant: 0 | 1 | 2, pit = true) => {
-    if (insideAny(u, w, blocked.buildings) || insideAny(u, w, blocked.roads) || insideAny(u, w, blocked.tracks)) {
-      return;
-    }
-    for (const prev of treeSpots) {
-      if (Math.hypot(prev.u - u, prev.w - w) < 7.2) return;
-    }
-    treeSpots.push({ u, w, scale, variant, pit });
-  };
-
-  // 1. Dense Chengdu plane & ginkgo avenues along all 4 perimeter roads
-  for (let u = 4; u <= 362; u += 12.5) {
-    tryAddTree(u, 8.2, 0.95 + rand() * 0.22, rand() > 0.72 ? 2 : 0, true);
-    tryAddTree(u + 5, 21.8, 0.9 + rand() * 0.24, rand() > 0.75 ? 2 : 0, true);
-    tryAddTree(u + 2, 338.2, 0.92 + rand() * 0.22, rand() > 0.5 ? 1 : 0, true);
-    tryAddTree(u, 352.0, 0.96 + rand() * 0.24, 1, true);
-  }
-  for (let w = 26; w <= 334; w += 13) {
-    tryAddTree(6.2, w, 0.95 + rand() * 0.22, 0, true);
-    tryAddTree(19.8, w + 4, 0.88 + rand() * 0.2, rand() > 0.7 ? 2 : 0, true);
-    tryAddTree(342.2, w, 0.88 + rand() * 0.22, rand() > 0.6 ? 1 : 0, true);
-    tryAddTree(355.8, w + 4, 0.95 + rand() * 0.24, 1, true);
-  }
-
-  // 2. Interior Chengdu alleys (玉林七巷 / 玉林西街 / 玉林四巷 / 横巷)
-  for (let w = 34; w <= 328; w += 16) {
-    tryAddTree(92.4, w, 0.84 + rand() * 0.2, 1, true);
-    tryAddTree(101.6, w + 8, 0.82 + rand() * 0.2, 0, true);
-    tryAddTree(190.4, w, 0.85 + rand() * 0.2, 1, true);
-    tryAddTree(270.4, w + 6, 0.84 + rand() * 0.22, rand() > 0.55 ? 2 : 0, true);
-    tryAddTree(279.6, w, 0.82 + rand() * 0.2, 0, true);
-  }
-  for (let u = 28; u <= 336; u += 18) {
-    tryAddTree(u, 134.4, 0.82 + rand() * 0.18, 1, true);
-    tryAddTree(u + 7, 143.6, 0.8 + rand() * 0.2, 0, true);
-    tryAddTree(u + 3, 244.4, 0.84 + rand() * 0.2, 1, true);
-    tryAddTree(u + 10, 253.6, 0.82 + rand() * 0.18, 0, true);
-  }
-
-  // 3. Compound courtyard shade groves
-  const courtyardGroves: ReadonlyArray<[number, number, number]> = [
-    [44, 172, 1.15], [52, 180, 1.1], [84, 174, 1.05], [84, 206, 1.1], [44, 210, 1.05],
-    [104, 165, 1.05], [148, 165, 1.05], [104, 212, 1.05], [148, 212, 1.05],
-    [208, 176, 1.0], [236, 178, 1.05], [262, 178, 1.0], [220, 214, 0.95], [252, 214, 1.0],
-    [290, 184, 1.05], [314, 184, 1.0], [334, 188, 0.95],
-    [40, 282, 1.0], [72, 282, 1.05], [186, 62, 1.0], [186, 108, 1.0],
-    [44, 46, 0.9], [76, 46, 0.95], [220, 48, 0.95], [254, 48, 0.95], [304, 50, 0.95],
-  ];
-  for (const [u, w, sc] of courtyardGroves) {
-    tryAddTree(u, w, sc, 1, false);
-  }
+  const roadRects = collectRoadRects(map);
+  const treeSpots = computeYulinStreetTrees(map);
 
   const dummy = new THREE.Object3D();
 
@@ -265,7 +181,7 @@ export function buildChengduStreetscape3D(
       group.add(pitInst, soilInst);
     }
 
-    const shGeo = new THREE.PlaneGeometry(6.8, 5.2);
+    const shGeo = new THREE.PlaneGeometry(5.6, 5.6);
     shGeo.rotateX(-Math.PI / 2);
     const shMat = new THREE.MeshBasicMaterial({
       map: getTreeShadowTexture(),
@@ -274,7 +190,8 @@ export function buildChengduStreetscape3D(
     });
     const shInst = new THREE.InstancedMesh(shGeo, shMat, treeSpots.length);
     treeSpots.forEach((t, i) => {
-      dummy.position.set(t.u + 1.1, 0.032, t.w + 0.5);
+      // Soft ambient shade centered directly under canopy (Chengdu overcast sky)
+      dummy.position.set(t.u, 0.032, t.w);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(t.scale, 1, t.scale);
       dummy.updateMatrix();
@@ -380,8 +297,8 @@ export function buildChengduStreetscape3D(
   // 5. Instanced Curbside Anti-Parking Bollards (防撞柱)
   const bollards: Array<[number, number]> = [];
   for (let u = 24; u <= 336; u += 6.5) {
-    if (!insideAny(u, 20.5, blocked.roads)) bollards.push([u, 20.55]);
-    if (!insideAny(u, 339.4, blocked.roads)) bollards.push([u, 339.45]);
+    if (!insideAny(u, 20.5, roadRects)) bollards.push([u, 20.55]);
+    if (!insideAny(u, 339.4, roadRects)) bollards.push([u, 339.45]);
   }
   if (bollards.length > 0) {
     const bMat = new THREE.MeshStandardMaterial({ color: 0x2c323a, roughness: 0.45, metalness: 0.55 });
@@ -397,16 +314,8 @@ export function buildChengduStreetscape3D(
     group.add(bInst);
   }
 
-  // 6. Instanced Parked Compact Sedans along outer avenue curb bays
-  const carSpots: Array<{ u: number; w: number; rotY: number }> = [];
-  for (const u of [34, 52, 74, 114, 134, 168, 214, 248, 294, 322]) {
-    carSpots.push({ u, w: 18.2, rotY: 0 });
-    carSpots.push({ u: u + 6, w: 341.8, rotY: Math.PI });
-  }
-  for (const w of [42, 76, 114, 174, 214, 274, 316]) {
-    carSpots.push({ u: 16.2, w, rotY: Math.PI / 2 });
-    carSpots.push({ u: 345.8, w, rotY: -Math.PI / 2 });
-  }
+  // 6. Instanced Parked Compact Sedans (from shared PARKED_CARS_METRIC so visuals & colliders match 1:1)
+  const carSpots = PARKED_CARS_METRIC;
   if (carSpots.length > 0) {
     const carBodyGeo = makeSedanBodyGeometry();
     const carGlassGeo = new THREE.BoxGeometry(1.75, 0.42, 1.78);

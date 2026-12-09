@@ -57,6 +57,7 @@ export interface PbrMaterialOpts {
   roughness?: number;
   metalness?: number;
   normalScale?: number;
+  envMapIntensity?: number;
   polygonOffset?: boolean;
   polygonOffsetFactor?: number;
   maxAnisotropy?: number;
@@ -81,6 +82,7 @@ export function makePbrMaterial(name: PbrPackName, opts: PbrMaterialOpts): THREE
     color: opts.color ?? 0xffffff,
     roughness: opts.roughness ?? 0.92,
     metalness: opts.metalness ?? 0.02,
+    envMapIntensity: opts.envMapIntensity ?? 0.65,
     polygonOffset: opts.polygonOffset ?? false,
     polygonOffsetFactor: opts.polygonOffsetFactor ?? 0,
   });

@@ -167,6 +167,10 @@ const PROP_REAL_HEIGHT_METERS: Partial<Record<Prop['preset'], number>> = {
   ficus_tree: 8.0,
   ginkgo_tree: 9.2,
   bamboo_clump: 4.5,
+  shrub_boxwood: 0.72,
+  shrub_photinia: 0.82,
+  shrub_bougainvillea: 0.9,
+  shrub_fern: 0.65,
 };
 
 const PRESET_MODEL_ALIAS: Partial<Record<Prop['preset'], string>> = {
@@ -391,13 +395,11 @@ function makeSoftShadowTexture(): THREE.CanvasTexture {
 
 function groundHeightAt(u: number, w: number, floor: number): number {
   if (floor !== 1) return 0.02;
-  // 玉林七巷健身小广场 (0.18m raised granite)
-  if (u >= 140 && u <= 168 && w >= 186 && w <= 212) return 0.19;
-  // 关爱苑老王茶馆院坝 (0.12m)
-  if (u >= 174 && u <= 206 && w >= 204 && w <= 220) return 0.13;
-  // 玉林综合市场篮球场 & 玉林小学操场 (0.10m)
-  if (u >= 100 && u <= 124 && w >= 248 && w <= 276) return 0.11;
-  if (u >= 222 && u <= 298 && w >= 236 && w <= 288) return 0.11;
+  // 玉林七巷健身小广场 (0.08m raised granite)
+  if (u >= 105 && u <= 146 && w >= 170 && w <= 208) return 0.09;
+  // 玉林综合市场社区篮球场 & 玉林小学操场 (0.06m)
+  if (u >= 104 && u <= 148 && w >= 280 && w <= 314) return 0.07;
+  if (u >= 123 && u <= 186 && w >= 48 && w <= 126) return 0.07;
   return 0.02;
 }
 
@@ -523,9 +525,9 @@ export class TownStage {
     this.renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMappingExposure = 1.04;
+    // Chengdu overcast diffused daylight: no harsh directional sun shadows across pavement (also faster on iGPUs)
+    this.renderer.shadowMap.enabled = false;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -565,25 +567,16 @@ export class TownStage {
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xbab4a8, 1.45);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff9ed, 2.15);
-    this.sunLight.position.set(110, 120, 15);
+    this.sunLight = new THREE.DirectionalLight(0xfffdf8, 0.65);
+    this.sunLight.position.set(95, 135, 115);
     this.sunLight.target.position.set(38, 0, 50);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.left = -105;
-    this.sunLight.shadow.camera.right = 105;
-    this.sunLight.shadow.camera.top = 105;
-    this.sunLight.shadow.camera.bottom = -105;
-    this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 380;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.castShadow = false;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
     this.updateCameraProjection();
 
-    this.fillLight = new THREE.DirectionalLight(0xfff4e4, 0.72);
-    this.fillLight.position.set(75, 65, 110);
+    this.fillLight = new THREE.DirectionalLight(0xeef4fb, 0.55);
+    this.fillLight.position.set(-70, 65, 85);
     this.scene.add(this.fillLight);
 
     this.scene.add(this.entityGroup);
@@ -712,7 +705,7 @@ export class TownStage {
       const snapU = Math.round(iso.u / 2) * 2;
       const snapW = Math.round(iso.w / 2) * 2;
       this.sunLight.target.position.set(snapU, 0, snapW);
-      this.sunLight.position.set(snapU + 72, 120, snapW - 35);
+      this.sunLight.position.set(snapU + 55, 130, snapW + 75);
       this.sunLight.target.updateMatrixWorld();
     }
   }
@@ -794,13 +787,14 @@ export class TownStage {
       this.sunLight.intensity = 0.62;
       this.fillLight.intensity = 0.22;
     } else {
-      this.scene.background = new THREE.Color(0xc2ccd4);
-      this.hemiLight.color.setHex(0xeaf2fa);
-      this.hemiLight.groundColor.setHex(0xa8acb0);
-      this.hemiLight.intensity = 1.55;
-      this.sunLight.color.setHex(0xfff8ec);
-      this.sunLight.intensity = 1.95;
-      this.fillLight.intensity = 0.76;
+      // Bright Chengdu overcast sky: crisp illuminated facades, richly textured matte ground, no harsh sun shadows
+      this.scene.background = new THREE.Color(0xb8c3cc);
+      this.hemiLight.color.setHex(0xf4f8fc);
+      this.hemiLight.groundColor.setHex(0x9a9ea4);
+      this.hemiLight.intensity = 1.72;
+      this.sunLight.color.setHex(0xfffdf8);
+      this.sunLight.intensity = 0.65;
+      this.fillLight.intensity = 0.55;
     }
     this.nightLightsGroup.visible = this.isNight;
     const tint = this.isNight ? new THREE.Color(0x7d92b8) : new THREE.Color(0xffffff);
@@ -830,7 +824,7 @@ export class TownStage {
       const iso = screenToIso(p.x, p.y);
       const isRooftop = p.preset.startsWith('rooftop_');
       const isShrub = p.preset.startsWith('shrub_');
-      const propY = isRooftop ? 0.06 : isShrub ? 0.35 : groundHeightAt(iso.u, iso.w, p.floor);
+      const propY = isRooftop ? 0.06 : isShrub ? 0.24 : groundHeightAt(iso.u, iso.w, p.floor);
 
       group.position.set(iso.u, propY, iso.w);
       if (isRooftop) group.position.addScaledVector(CAM_DIR, 14);
@@ -854,13 +848,18 @@ export class TownStage {
       group.add(cardMesh);
 
       const shadowMesh = new THREE.Mesh(
-        new THREE.CircleGeometry(Math.max(0.45, wM * 0.42), 20),
-        new THREE.MeshBasicMaterial({ map: this.softShadowTex, transparent: true, depthWrite: false }),
+        new THREE.CircleGeometry(Math.max(0.35, wM * 0.28), 20),
+        new THREE.MeshBasicMaterial({
+          map: this.softShadowTex,
+          transparent: true,
+          opacity: 0.35,
+          depthWrite: false,
+        }),
       );
       shadowMesh.rotation.x = -Math.PI / 2;
-      shadowMesh.scale.set(1.15, 0.72, 1);
-      shadowMesh.position.set(0.12, 0.03, 0.08);
-      shadowMesh.visible = !isRooftop && !procedural3D;
+      shadowMesh.scale.set(1.05, 0.68, 1);
+      shadowMesh.position.set(0, 0.018, 0);
+      shadowMesh.visible = !isRooftop && !isShrub && !procedural3D;
       group.add(shadowMesh);
 
       const glbContainer = new THREE.Group();

@@ -1,5 +1,8 @@
 import {
+  COMPOUND_ENCLOSURES_METRIC,
+  PARKED_CARS_METRIC,
   PLANTER_RECTS_METRIC,
+  getCompoundWallSegments,
   isoRect,
   isoRotatedRect,
   screenToIso,
@@ -82,9 +85,172 @@ export function getPropCollisionPolygon(prop: Prop): Point[] | null {
   );
 }
 
+export interface YulinTreeSpot {
+  u: number;
+  w: number;
+  scale: number;
+  variant: 0 | 1 | 2;
+  pit: boolean;
+}
+
+const streetTreeCache = new WeakMap<TownMap, YulinTreeSpot[]>();
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Deterministic single-source-of-truth street & courtyard tree positions shared by
+ * 3D GPU-instanced tree rendering (`streetscape3d.ts`) and 1F trunk collision (`getEffectiveCollisionPolygons`).
+ */
+export function computeYulinStreetTrees(map: TownMap): YulinTreeSpot[] {
+  const cached = streetTreeCache.get(map);
+  if (cached) return cached;
+
+  type RectM = { u0: number; w0: number; u1: number; w1: number };
+  const blocked: RectM[] = [];
+
+  for (const b of map.buildings) {
+    if (!b.basePolygon || b.basePolygon.length < 3) continue;
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let w0 = Infinity;
+    let w1 = -Infinity;
+    for (const pt of b.basePolygon) {
+      const iso = screenToIso(pt.x, pt.y);
+      if (iso.u < u0) u0 = iso.u;
+      if (iso.u > u1) u1 = iso.u;
+      if (iso.w < w0) w0 = iso.w;
+      if (iso.w > w1) w1 = iso.w;
+    }
+    blocked.push({ u0: u0 - 2.6, w0: w0 - 2.4, u1: u1 + 2.6, w1: w1 + 3.2 });
+  }
+
+  for (const z of map.zones) {
+    if (!z.polygon || z.polygon.length < 3) continue;
+    if (
+      z.kind !== 'road' &&
+      z.kind !== 'lane' &&
+      z.kind !== 'school_track' &&
+      z.kind !== 'basketball_court' &&
+      z.kind !== 'fitness_square'
+    ) {
+      continue;
+    }
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let w0 = Infinity;
+    let w1 = -Infinity;
+    for (const pt of z.polygon) {
+      const iso = screenToIso(pt.x, pt.y);
+      if (iso.u < u0) u0 = iso.u;
+      if (iso.u > u1) u1 = iso.u;
+      if (iso.w < w0) w0 = iso.w;
+      if (iso.w > w1) w1 = iso.w;
+    }
+    const pad = z.kind === 'road' || z.kind === 'lane' ? 0.5 : 1.0;
+    blocked.push({ u0: u0 - pad, w0: w0 - pad, u1: u1 + pad, w1: w1 + pad });
+  }
+
+  // Keep trees clear of compound walls, compound entrance gates, planters, and outdoor props/landmarks
+  for (const c of COMPOUND_ENCLOSURES_METRIC) {
+    for (const seg of getCompoundWallSegments(c)) {
+      blocked.push({
+        u0: Math.min(seg.x0, seg.x1) - 1.2,
+        w0: Math.min(seg.z0, seg.z1) - 1.2,
+        u1: Math.max(seg.x0, seg.x1) + 1.2,
+        w1: Math.max(seg.z0, seg.z1) + 1.2,
+      });
+    }
+    const cu = (c.u0 + c.u1) / 2;
+    const cw = (c.w0 + c.w1) / 2;
+    const gPos =
+      c.gateSide === 'n' ? [cu, c.w0] : c.gateSide === 's' ? [cu, c.w1] : c.gateSide === 'w' ? [c.u0, cw] : [c.u1, cw];
+    blocked.push({ u0: gPos[0] - 4.5, w0: gPos[1] - 4.5, u1: gPos[0] + 4.5, w1: gPos[1] + 4.5 });
+  }
+  for (const [u0, w0, u1, w1] of PLANTER_RECTS_METRIC) {
+    blocked.push({ u0: u0 - 1.0, w0: w0 - 1.0, u1: u1 + 1.0, w1: w1 + 1.0 });
+  }
+  for (const p of map.props) {
+    if (p.floor !== 1 || p.preset.startsWith('shrub_') || p.preset.startsWith('rooftop_')) continue;
+    const iso = screenToIso(p.x, p.y);
+    blocked.push({ u0: iso.u - 2.2, w0: iso.w - 2.2, u1: iso.u + 2.2, w1: iso.w + 2.2 });
+  }
+  for (const lm of map.landmarks) {
+    if (lm.floor !== 1 || lm.buildingId) continue;
+    const iso = screenToIso(lm.x, lm.y);
+    blocked.push({ u0: iso.u - 2.2, w0: iso.w - 2.2, u1: iso.u + 2.2, w1: iso.w + 2.2 });
+  }
+
+  const isBlocked = (u: number, w: number) => {
+    for (const r of blocked) {
+      if (u >= r.u0 && u <= r.u1 && w >= r.w0 && w <= r.w1) return true;
+    }
+    return false;
+  };
+
+  const rand = mulberry32(202604);
+  const treeSpots: YulinTreeSpot[] = [];
+  const tryAddTree = (u: number, w: number, scale: number, variant: 0 | 1 | 2, pit = true) => {
+    if (isBlocked(u, w)) return;
+    for (const prev of treeSpots) {
+      if (Math.hypot(prev.u - u, prev.w - w) < 7.2) return;
+    }
+    treeSpots.push({ u, w, scale, variant, pit });
+  };
+
+  for (let u = 4; u <= 362; u += 12.5) {
+    tryAddTree(u, 8.2, 0.95 + rand() * 0.22, rand() > 0.72 ? 2 : 0, true);
+    tryAddTree(u + 5, 21.8, 0.9 + rand() * 0.24, rand() > 0.75 ? 2 : 0, true);
+    tryAddTree(u + 2, 338.2, 0.92 + rand() * 0.22, rand() > 0.5 ? 1 : 0, true);
+    tryAddTree(u, 352.0, 0.96 + rand() * 0.24, 1, true);
+  }
+  for (let w = 26; w <= 334; w += 13) {
+    tryAddTree(6.2, w, 0.95 + rand() * 0.22, 0, true);
+    tryAddTree(19.8, w + 4, 0.88 + rand() * 0.2, rand() > 0.7 ? 2 : 0, true);
+    tryAddTree(342.2, w, 0.88 + rand() * 0.22, rand() > 0.6 ? 1 : 0, true);
+    tryAddTree(355.8, w + 4, 0.95 + rand() * 0.24, 1, true);
+  }
+  for (let w = 34; w <= 328; w += 16) {
+    tryAddTree(92.4, w, 0.84 + rand() * 0.2, 1, true);
+    tryAddTree(101.6, w + 8, 0.82 + rand() * 0.2, 0, true);
+    tryAddTree(190.4, w, 0.85 + rand() * 0.2, 1, true);
+    tryAddTree(270.4, w + 6, 0.84 + rand() * 0.22, rand() > 0.55 ? 2 : 0, true);
+    tryAddTree(279.6, w, 0.82 + rand() * 0.2, 0, true);
+  }
+  for (let u = 28; u <= 336; u += 18) {
+    tryAddTree(u, 134.4, 0.82 + rand() * 0.18, 1, true);
+    tryAddTree(u + 7, 143.6, 0.8 + rand() * 0.2, 0, true);
+    tryAddTree(u + 3, 244.4, 0.84 + rand() * 0.2, 1, true);
+    tryAddTree(u + 10, 253.6, 0.82 + rand() * 0.18, 0, true);
+  }
+  const courtyardGroves: ReadonlyArray<[number, number, number]> = [
+    [44, 172, 1.15], [52, 180, 1.1], [84, 174, 1.05], [84, 206, 1.1], [44, 210, 1.05],
+    [104, 165, 1.05], [148, 165, 1.05], [104, 212, 1.05], [148, 212, 1.05],
+    [208, 176, 1.0], [236, 178, 1.05], [262, 178, 1.0], [220, 214, 0.95], [252, 214, 1.0],
+    [290, 184, 1.05], [314, 184, 1.0], [334, 188, 0.95],
+    [40, 282, 1.0], [72, 282, 1.05], [186, 62, 1.0], [186, 108, 1.0],
+    [44, 46, 0.9], [76, 46, 0.95], [220, 48, 0.95], [254, 48, 0.95], [304, 50, 0.95],
+  ];
+  for (const [u, w, sc] of courtyardGroves) {
+    tryAddTree(u, w, sc, 1, false);
+  }
+
+  streetTreeCache.set(map, treeSpots);
+  return treeSpots;
+}
+
 /**
  * Single source of truth for ALL solid collision polygons on `floor`:
- * explicit `map.collisionPolygons` + 1F raised granite planters + every collidable prop's rotated footprint.
+ * explicit `map.collisionPolygons` (buildings) + 1F planters + compound walls (with open gates)
+ * + parked roadside cars + street tree trunks + every collidable prop's rotated footprint.
  */
 export function getEffectiveCollisionPolygons(map: TownMap, floor: number): Point[][] {
   const result: Point[][] = [];
@@ -96,6 +262,28 @@ export function getEffectiveCollisionPolygons(map: TownMap, floor: number): Poin
   if (floor === 1) {
     for (const [u0, w0, u1, w1] of PLANTER_RECTS_METRIC) {
       result.push(isoRect(u0, w0, u1, w1));
+    }
+    const halfWall = 0.24;
+    for (const c of COMPOUND_ENCLOSURES_METRIC) {
+      for (const seg of getCompoundWallSegments(c)) {
+        const isEw = Math.abs(seg.x1 - seg.x0) >= Math.abs(seg.z1 - seg.z0);
+        result.push(
+          isoRect(
+            Math.min(seg.x0, seg.x1) - (isEw ? 0 : halfWall),
+            Math.min(seg.z0, seg.z1) - (isEw ? halfWall : 0),
+            Math.max(seg.x0, seg.x1) + (isEw ? 0 : halfWall),
+            Math.max(seg.z0, seg.z1) + (isEw ? halfWall : 0),
+          ),
+        );
+      }
+    }
+    for (const car of PARKED_CARS_METRIC) {
+      const deg = (car.rotY * 180) / Math.PI;
+      result.push(isoRotatedRect(car.u, car.w, 4.3, 1.85, deg));
+    }
+    for (const tree of computeYulinStreetTrees(map)) {
+      const r = 0.38;
+      result.push(isoRect(tree.u - r, tree.w - r, tree.u + r, tree.w + r));
     }
   }
   for (const prop of map.props) {
@@ -212,6 +400,65 @@ export function getBuildingFloorRect(
   return resolveRelativeRect(building.x, building.y, building.scale, rel);
 }
 
+export interface BuildingGlbSpec {
+  realHeightM: number;
+  nx: number;
+  ny: number;
+  nz: number;
+}
+
+/** Exact real-world heights (calibrated to 1.74m human) and measured normalized GLB bounds. */
+export const BUILDING_GLB_SPECS: Record<Building['preset'], BuildingGlbSpec> = {
+  apt_old_3: { realHeightM: 19.0, nx: 0.70, ny: 1.001, nz: 0.525 },
+  apt_guihua: { realHeightM: 19.0, nx: 0.706, ny: 1.001, nz: 0.559 },
+  apt_wenxin: { realHeightM: 19.5, nx: 0.75, ny: 1.00, nz: 0.56 },
+  apt_highrise: { realHeightM: 27.5, nx: 0.61, ny: 1.00, nz: 0.61 },
+  yulin_tavern: { realHeightM: 4.8, nx: 0.91, ny: 0.65, nz: 1.00 },
+  hotpot_restaurant: { realHeightM: 8.6, nx: 1.00, ny: 0.733, nz: 0.692 },
+  mall_complex: { realHeightM: 15.2, nx: 0.70, ny: 0.810, nz: 1.002 },
+  yulin_market: { realHeightM: 7.4, nx: 0.74, ny: 0.47, nz: 1.00 },
+  office_tower: { realHeightM: 24.5, nx: 0.75, ny: 0.99, nz: 0.62 },
+  police_station: { realHeightM: 12.8, nx: 0.84, ny: 1.00, nz: 0.64 },
+  hospital: { realHeightM: 8.8, nx: 1.00, ny: 0.56, nz: 0.69 },
+  bank: { realHeightM: 8.6, nx: 0.72, ny: 0.74, nz: 1.00 },
+  yulin_school: { realHeightM: 14.0, nx: 1.00, ny: 0.52, nz: 0.51 },
+  yulin_scenery_shops: { realHeightM: 8.4, nx: 0.61, ny: 0.71, nz: 1.00 },
+};
+
+/**
+ * Single source of truth for rendered 3D GLB building footprint [ru0..ru1, rw0..rw1]
+ * so visual geometry, collision walls, and ground AO shadow match 1:1 with zero air-walls or clipping.
+ */
+export function computeRenderedBuildingFootprint(
+  u0: number,
+  w0: number,
+  u1: number,
+  w1: number,
+  preset: Building['preset'],
+): { ru0: number; rw0: number; ru1: number; rw1: number; visU: number; visW: number; sx: number; sy: number; sz: number } {
+  const spec = BUILDING_GLB_SPECS[preset] ?? BUILDING_GLB_SPECS.apt_old_3;
+  const su = Math.max(4, u1 - u0);
+  const sw = Math.max(4, w1 - w0);
+  const cu = (u0 + u1) / 2;
+  const cw = (w0 + w1) / 2;
+  const sy = spec.realHeightM / spec.ny;
+  const sx = Math.max(sy * 0.78, Math.min(sy * 1.28, su / spec.nx));
+  const sz = Math.max(sy * 0.78, Math.min(sy * 1.28, sw / spec.nz));
+  const visU = sx * spec.nx;
+  const visW = sz * spec.nz;
+  return {
+    ru0: cu - visU / 2,
+    rw0: cw - visW / 2,
+    ru1: cu + visU / 2,
+    rw1: cw + visW / 2,
+    visU,
+    visW,
+    sx,
+    sy,
+    sz,
+  };
+}
+
 export function isPointInCutaway(
   px: number,
   py: number,
@@ -222,6 +469,9 @@ export function isPointInCutaway(
   if (floor >= 2) {
     const floorRect = getBuildingFloorRect(building, floor);
     if (floorRect && pointInRect(px, py, floorRect)) return true;
+  }
+  if (building.basePolygon && building.basePolygon.length >= 3) {
+    return pointInPolygon(px, py, building.basePolygon);
   }
   const trigger = resolveRelativeRect(
     building.x,
@@ -247,6 +497,12 @@ export function findBuildingFloorAtPoint(
     if (onlyCutawayBuildingIds && !onlyCutawayBuildingIds.has(b.id)) continue;
     const sortedFloors = [...b.floors].sort((a, c) => c - a);
     for (const fl of sortedFloors) {
+      if (fl === 1 && b.basePolygon && b.basePolygon.length >= 3) {
+        if (pointInPolygon(px, py, b.basePolygon)) {
+          return { buildingId: b.id, floor: 1 };
+        }
+        continue;
+      }
       const rect = getBuildingFloorRect(b, fl);
       if (rect && pointInRect(px, py, rect)) {
         return { buildingId: b.id, floor: fl };
