@@ -171,7 +171,7 @@ describe('Town Phone: URL safety, group caps, isolation, StreetFeed & live URL r
     expect(pub).toBeTruthy();
     expect(pub.memberIds).not.toContain('res_lele');
     expect(pub.memberIds).toContain('res_lu_fei');
-    expect(pub.memberIds.length).toBe(11);
+    expect(pub.memberIds.length).toBe(19);
     expect(initBody.streetFeed.length).toBeGreaterThanOrEqual(1);
 
     // Child res_lele cannot be DMed

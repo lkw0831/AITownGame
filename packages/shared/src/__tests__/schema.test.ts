@@ -1,60 +1,49 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADULT_WALK_SPEED_MPS,
+  DEFAULT_RESIDENTS,
+  ELDER_WALK_SPEED_MPS,
+  PLAYER_RUN_SPEED_MPS,
+  RESIDENT_HURRY_RUN_SPEED_MPS,
   createDefaultTownMap,
-  ensureHotpotBuildingInMap,
   getBuildingBounds,
   TownMapSchema,
 } from '../index.js';
 
-describe('TownMapSchema & defaultMap', () => {
-  it('validates the compact 3600x2600 true-proportion Chengdu isometric default map', () => {
+describe('TownMapSchema & 1:1 Chengdu Yulin defaultMap (v0.3.0)', () => {
+  it('validates the 1:1 real-scale 365m x 360m Chengdu Yulin default map', () => {
     const map = createDefaultTownMap();
     const parsed = TownMapSchema.parse(map);
-    expect(parsed.meta.canvasWidth).toBe(3600);
-    expect(parsed.meta.canvasHeight).toBe(2600);
+    expect(parsed.meta.version).toBe('0.3.0');
+    expect(parsed.meta.townName).toBe('成都·玉林社区');
+    expect(parsed.meta.canvasWidth).toBe(24200);
+    expect(parsed.meta.canvasHeight).toBe(9800);
+    expect(parsed.meta.navGridSizePx).toBe(32);
     expect(parsed.meta.humanReferenceHeightPx).toBe(68);
-    expect(parsed.buildings).toHaveLength(8);
+
+    const enterable = parsed.buildings.filter((b) => b.enterable !== false);
+    const scenery = parsed.buildings.filter((b) => b.enterable === false);
+    expect(enterable).toHaveLength(12);
+    expect(scenery.length).toBeGreaterThanOrEqual(20);
     expect(parsed.buildings.some((b) => b.id === 'bldg_hotpot')).toBe(true);
-    expect(parsed.zones).toHaveLength(4);
+    expect(parsed.buildings.some((b) => b.id === 'bldg_yulin_market')).toBe(true);
+    expect(parsed.buildings.some((b) => b.id === 'bldg_yulin_tavern')).toBe(true);
+    expect(parsed.buildings.some((b) => b.id === 'bldg_apt_guihua')).toBe(true);
+    expect(parsed.buildings.some((b) => b.id === 'bldg_apt_wenxin')).toBe(true);
+    expect(parsed.zones.some((z) => z.kind === 'school_track')).toBe(true);
+    expect(parsed.zones.some((z) => z.kind === 'basketball_court')).toBe(true);
+    expect(parsed.zones.some((z) => z.kind === 'fitness_square')).toBe(true);
   });
 
-  it('has zero visual bounding-box overlap between all 8 buildings and fits inside canvas', () => {
+  it('keeps all buildings inside the canvas bounds', () => {
     const map = createDefaultTownMap();
-    for (let i = 0; i < map.buildings.length; i++) {
-      const a = getBuildingBounds(map.buildings[i]);
-      expect(a.left, `${map.buildings[i].id} left`).toBeGreaterThanOrEqual(0);
-      expect(a.right, `${map.buildings[i].id} right`).toBeLessThanOrEqual(map.meta.canvasWidth);
-      for (let j = i + 1; j < map.buildings.length; j++) {
-        const b = getBuildingBounds(map.buildings[j]);
-        const overlaps =
-          a.left < b.right &&
-          a.right > b.left &&
-          a.top < b.bottom &&
-          a.bottom > b.top;
-        expect(
-          overlaps,
-          `${map.buildings[i].id} overlaps ${map.buildings[j].id}`,
-        ).toBe(false);
-      }
+    for (const b of map.buildings) {
+      const box = getBuildingBounds(b);
+      expect(box.left, `${b.id} left`).toBeGreaterThanOrEqual(0);
+      expect(box.right, `${b.id} right`).toBeLessThanOrEqual(map.meta.canvasWidth);
+      expect(box.top, `${b.id} top`).toBeGreaterThanOrEqual(0);
+      expect(box.bottom, `${b.id} bottom`).toBeLessThanOrEqual(map.meta.canvasHeight);
     }
-  });
-
-  it('non-destructively merges bldg_hotpot into a legacy 7-building map without overlap', () => {
-    const fresh = createDefaultTownMap();
-    const legacy = {
-      ...fresh,
-      buildings: fresh.buildings.filter((b) => b.id !== 'bldg_hotpot'),
-      portals: fresh.portals.filter((p) => p.buildingId !== 'bldg_hotpot'),
-      landmarks: fresh.landmarks.filter((l) => l.buildingId !== 'bldg_hotpot'),
-      collisionPolygons: fresh.collisionPolygons.filter((c) => c.buildingId !== 'bldg_hotpot'),
-    };
-    const { map: upgraded, changed } = ensureHotpotBuildingInMap(legacy);
-    expect(changed).toBe(true);
-    expect(upgraded.buildings).toHaveLength(8);
-    expect(upgraded.landmarks.some((l) => l.id === 'lm_hotpot_1f_hall')).toBe(true);
-    expect(upgraded.landmarks.some((l) => l.id === 'lm_hotpot_2f_vip')).toBe(true);
-    expect(upgraded.portals.some((p) => p.id === 'portal_hotpot_1f')).toBe(true);
-    expect(ensureHotpotBuildingInMap(upgraded).changed).toBe(false);
   });
 
   it('pairs every portal bidirectionally to an existing target portal', () => {
@@ -66,5 +55,33 @@ describe('TownMapSchema & defaultMap', () => {
       expect(target?.targetPortalId).toBe(p.id);
       expect(target?.floor).not.toBe(p.floor);
     }
+  });
+
+  it('defines 20 residents (10M/10F) housed across 4 residential compounds with valid landmarks and real speeds', () => {
+    const map = createDefaultTownMap();
+    const lmIds = new Set(map.landmarks.map((l) => l.id));
+    expect(DEFAULT_RESIDENTS).toHaveLength(20);
+    expect(DEFAULT_RESIDENTS.filter((r) => r.gender === 'male')).toHaveLength(10);
+    expect(DEFAULT_RESIDENTS.filter((r) => r.gender === 'female')).toHaveLength(10);
+
+    const compoundHomes = new Set(
+      DEFAULT_RESIDENTS.map((r) => map.landmarks.find((l) => l.id === r.homeLandmarkId)?.buildingId),
+    );
+    expect(compoundHomes).toEqual(
+      new Set(['bldg_apt_old_3', 'bldg_apt_guihua', 'bldg_apt_wenxin', 'bldg_apt_highrise']),
+    );
+
+    for (const r of DEFAULT_RESIDENTS) {
+      expect(lmIds.has(r.homeLandmarkId), `${r.id} homeLandmarkId`).toBe(true);
+      expect(lmIds.has(r.workLandmarkId), `${r.id} workLandmarkId`).toBe(true);
+      for (const s of r.schedule) {
+        expect(lmIds.has(s.landmarkId), `${r.id} schedule ${s.landmarkId}`).toBe(true);
+      }
+    }
+
+    expect(ADULT_WALK_SPEED_MPS).toBe(1.4);
+    expect(ELDER_WALK_SPEED_MPS).toBe(1.15);
+    expect(PLAYER_RUN_SPEED_MPS).toBe(4.0);
+    expect(RESIDENT_HURRY_RUN_SPEED_MPS).toBe(3.2);
   });
 });

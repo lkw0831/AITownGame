@@ -58,9 +58,9 @@ describe('backend map & upload API', () => {
     const res1 = await fetch(`${baseUrl}/api/map`);
     expect(res1.status).toBe(200);
     const map = (await res1.json()) as { meta: { townName: string } };
-    expect(map.meta.townName).toContain('川渝幸福巷');
+    expect(map.meta.townName).toContain('成都·玉林社区');
 
-    map.meta.townName = '川渝幸福巷·测试更新';
+    map.meta.townName = '成都·玉林社区·测试更新';
     const res2 = await fetch(`${baseUrl}/api/map`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },

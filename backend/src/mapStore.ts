@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   createDefaultTownMap,
-  ensureHotpotBuildingInMap,
   TownMapSchema,
   type TownMap,
 } from '@aitown/shared';
@@ -11,10 +10,11 @@ export async function loadOrSeedMap(mapFilePath: string): Promise<TownMap> {
   try {
     const raw = await fs.readFile(mapFilePath, 'utf8');
     const parsed = TownMapSchema.parse(JSON.parse(raw));
-    const upgraded = ensureHotpotBuildingInMap(parsed);
-    if (upgraded.changed) {
-      await saveMapAtomically(mapFilePath, upgraded.map);
-      return upgraded.map;
+    // Clean-break upgrade from legacy miniature map versions to 1:1 Yulin 0.3.0
+    if (parsed.meta.version !== '0.3.0') {
+      const upgraded = createDefaultTownMap();
+      await saveMapAtomically(mapFilePath, upgraded);
+      return upgraded;
     }
     return parsed;
   } catch (err) {

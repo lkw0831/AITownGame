@@ -109,6 +109,7 @@ export function App() {
   const [lightingMode, setLightingMode] = useState<LightingMode>('auto');
   const [clock, setClock] = useState<TownClockState | null>(null);
   const [cutawayAll, setCutawayAll] = useState(false);
+  const [runMode, setRunMode] = useState(false);
   const [muted, setMuted] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(
     () => localStorage.getItem(VOICE_ENABLED_KEY) !== 'false',
@@ -117,11 +118,14 @@ export function App() {
   const [showGhost, setShowGhost] = useState(true);
   const [ghostSide, setGhostSide] = useState<'left' | 'right'>('right');
   const [selection, setSelection] = useState<SelectionTarget>(null);
-  const [avatar, setAvatar] = useState<AvatarState>({
-    x: 1998,
-    y: 1649,
-    floor: 1,
-    facing: 'down',
+  const [avatar, setAvatar] = useState<AvatarState>(() => {
+    const plaza = history.present.landmarks.find((l) => l.id === 'lm_plaza_center');
+    return {
+      x: plaza?.x ?? 10800,
+      y: plaza?.y ?? 4500,
+      floor: 1,
+      facing: 'down',
+    };
   });
   const [nearAction, setNearAction] = useState<NearAction>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -608,7 +612,7 @@ export function App() {
           ...prev.filter((p) => p.accountId !== joined.accountId),
           joined,
         ]);
-        showToast(`${joined.displayName} 走进了幸福巷`);
+        showToast(`${joined.displayName} 走进了玉林社区`);
       }
     });
 
@@ -856,7 +860,7 @@ export function App() {
     setToken(nextToken);
     setAccount(nextAccount);
     setKickedReason(null);
-    showToast(`欢迎回到幸福巷，${nextAccount.displayName}`);
+    showToast(`欢迎回到成都·玉林社区，${nextAccount.displayName}`);
   };
 
   const handleLogout = () => {
@@ -1235,6 +1239,7 @@ export function App() {
         phoneUnreadCount={phoneUnreadCount + (phoneHasPublicUnread ? 1 : 0) + deliveryUnreadCount}
         llmEnabled={llmEnabled}
         cutawayAll={cutawayAll}
+        runMode={runMode}
         avatar={avatar}
         account={account}
         muted={muted}
@@ -1262,6 +1267,13 @@ export function App() {
         }
         onOpenLlmSettings={() => setShowLlmSettings(true)}
         onToggleCutawayAll={() => setCutawayAll((c) => !c)}
+        onToggleRunMode={() =>
+          setRunMode((prev) => {
+            const next = !prev;
+            stageRef.current?.setRunMode(next);
+            return next;
+          })
+        }
         onToggleMute={() => setMuted((m) => !m)}
         onToggleVoice={() => setVoiceEnabled((v) => !v)}
         onVolumeChange={(v) => setVolume(v)}

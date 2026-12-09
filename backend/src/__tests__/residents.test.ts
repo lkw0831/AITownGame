@@ -158,7 +158,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
       clock: TownClockState;
     }>(sock, 'world:init');
 
-    expect(init.residents).toHaveLength(12);
+    expect(init.residents).toHaveLength(20);
     expect(init.clock.dormant).toBe(false);
 
     // Verify ZERO privateNote / raw affinity / raw face leak in public init payload
@@ -904,11 +904,11 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     expect(sendRes.ok).toBe(true);
     await sendRes.repliesDone;
 
-    // 1. System prompt includes all buildings & hotpot landmarks dynamically
-    expect(capturedSystemPrompt).toContain('小明重庆老火锅');
-    expect(capturedSystemPrompt).toContain('小明重庆老火锅 1F 大堂九宫格卡座');
-    expect(capturedSystemPrompt).toContain('小明重庆老火锅 2F 豪华观景包间');
-    expect(capturedSystemPrompt).toContain('玉林广场中心');
+    // 1. System prompt includes all enterable buildings & hotpot landmarks dynamically
+    expect(capturedSystemPrompt).toContain('玉林老火锅');
+    expect(capturedSystemPrompt).toContain('玉林老火锅 1F 九宫格大堂');
+    expect(capturedSystemPrompt).toContain('玉林老火锅 2F 观景包间');
+    expect(capturedSystemPrompt).toContain('玉林七巷健身小广场');
 
     // 2. Commitment is scheduled for +3 min, NOT executed prematurely
     const debugBefore = srv.realtime.residents.getResidentDebug('res_zhang_niangniang')!;
@@ -930,7 +930,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     const snap = srv.realtime.residents
       .getSnapshots()
       .find((r) => r.residentId === 'res_zhang_niangniang')!;
-    expect(snap.areaName).toBe('小明重庆老火锅 1F 大堂九宫格卡座');
+    expect(snap.areaName).toBe('玉林老火锅 1F 九宫格大堂');
     expect(snap.activityLabel).toBe('去小明火锅吃火锅');
     expect(snap.moving).toBe(true);
   });
@@ -1058,7 +1058,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
       .getSnapshots()
       .find((r) => r.residentId === 'res_liu_daye')!;
     expect(liuSnap.moving).toBe(true);
-    expect(liuSnap.areaName).toBe('小明重庆老火锅 1F 大堂九宫格卡座');
+    expect(liuSnap.areaName).toBe('玉林老火锅 1F 九宫格大堂');
 
     // 2. "@周片警 老周，过来" -> prompt receives player's live hotpot location; 周片警 schedules 1m & moves!
     const send2 = srv.realtime.residents.handlePhoneSendMessage({
@@ -1068,7 +1068,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
       content: '@周片警 老周，过来',
     });
     await send2.repliesDone;
-    expect(capturedUserPrompts.some((p) => p.includes('对方此刻就在：小明重庆老火锅 1F 大堂九宫格卡座'))).toBe(true);
+    expect(capturedUserPrompts.some((p) => p.includes('对方此刻就在：玉林老火锅 1F 九宫格大堂'))).toBe(true);
 
     const zhouDebugBefore = srv.realtime.residents.getResidentDebug('res_zhou_pianjing')!;
     expect(zhouDebugBefore.pendingCommitment?.landmarkId).toBe('lm_hotpot_1f_hall');
@@ -1079,7 +1079,7 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
       .getSnapshots()
       .find((r) => r.residentId === 'res_zhou_pianjing')!;
     expect(zhouSnap.moving).toBe(true);
-    expect(zhouSnap.areaName).toBe('小明重庆老火锅 1F 大堂九宫格卡座');
+    expect(zhouSnap.areaName).toBe('玉林老火锅 1F 九宫格大堂');
 
     // 3. Refusal ("算了今天太忙不去火锅店了，下次吧") must NOT trigger movement
     const send3 = srv.realtime.residents.handlePhoneSendMessage({

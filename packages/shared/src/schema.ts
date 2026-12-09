@@ -3,9 +3,15 @@ import { z } from 'zod';
 export const BuildingPresetSchema = z.enum([
   'apt_old_3',
   'apt_highrise',
+  'apt_guihua',
+  'apt_wenxin',
   'office_tower',
   'mall_complex',
   'hotpot_restaurant',
+  'yulin_market',
+  'yulin_tavern',
+  'yulin_scenery_shops',
+  'yulin_school',
   'police_station',
   'bank',
   'hospital',
@@ -73,6 +79,10 @@ export const ZoneKindSchema = z.enum([
   'plaza',
   'teahouse_yard',
   'sidewalk',
+  'school_track',
+  'basketball_court',
+  'fitness_square',
+  'courtyard',
 ]);
 export type ZoneKind = z.infer<typeof ZoneKindSchema>;
 
@@ -134,6 +144,8 @@ export const BuildingSchema = z.object({
   floors: z.array(z.number().int().min(1).max(3)).min(1),
   occlusionBaselineOffsetY: z.number().finite(),
   hasInteriorCutaway: z.boolean(),
+  enterable: z.boolean().default(true),
+  compoundId: z.string().nullable().optional(),
   cutawayTriggerRect: RelativeRectSchema,
   floorBounds: z.record(z.string(), RelativeRectSchema),
   basePolygon: z.array(PointSchema).min(3).optional(),

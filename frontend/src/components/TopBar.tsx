@@ -42,6 +42,7 @@ interface TopBarProps {
   phoneUnreadCount: number;
   llmEnabled: boolean;
   cutawayAll: boolean;
+  runMode: boolean;
   avatar: AvatarState;
   account: AccountProfile | null;
   muted: boolean;
@@ -57,6 +58,7 @@ interface TopBarProps {
   onTogglePhone: () => void;
   onOpenLlmSettings: () => void;
   onToggleCutawayAll: () => void;
+  onToggleRunMode: () => void;
   onToggleMute: () => void;
   onToggleVoice: () => void;
   onVolumeChange: (v: number) => void;
@@ -98,6 +100,23 @@ export function TopBar(props: TopBarProps) {
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
+        {/* Walk (1.4 m/s) / Run (4.0 m/s) Toggle (also Shift key) */}
+        {props.mode === 'explore' && (
+          <button
+            type="button"
+            onClick={props.onToggleRunMode}
+            className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border font-medium transition ${
+              props.runMode
+                ? 'bg-amber-600/90 border-amber-400 text-slate-950'
+                : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+            }`}
+            title="切换步行 (1.4 m/s) / 奔跑 (4.0 m/s)，也可按住 Shift 临时奔跑"
+          >
+            <Footprints className="w-3.5 h-3.5" />
+            <span>{props.runMode ? '奔跑' : '步行'}</span>
+          </button>
+        )}
+
         {/* NPC Voice Playback Toggle (default ON) */}
         <button
           type="button"
@@ -155,7 +174,7 @@ export function TopBar(props: TopBarProps) {
                 ? 'bg-emerald-600/90 border-emerald-400 text-white'
                 : 'bg-slate-800 border-slate-700 text-emerald-300 hover:bg-slate-700'
             }`}
-            title="打开/收起幸福巷手机 (快捷键 P)"
+            title="打开/收起玉林社区手机 (快捷键 P)"
           >
             <Smartphone className="w-3.5 h-3.5" />
             <span>手机</span>

@@ -15,7 +15,7 @@ describe('multiplayer shared helpers', () => {
     const map = createDefaultTownMap();
     const slots = deriveInteractionSlots(map);
 
-    const benchSlots = slots.filter((s) => s.sourceId === 'prop_bench_plaza_n');
+    const benchSlots = slots.filter((s) => s.sourceId === 'prop_bench_plaza_1');
     expect(benchSlots).toHaveLength(2);
     expect(benchSlots[0].kind).toBe('seat');
 

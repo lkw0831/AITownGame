@@ -8,8 +8,8 @@ import type { Point } from './schema.js';
  *   +y (Three.js +Y) : vertical height straight up on screen (39.22 px per meter)
  */
 export const ISO_GRID = {
-  ox: 1820,
-  oy: 620,
+  ox: 10400,
+  oy: 1100,
   ux: 33.88,
   uy: 9.19,
   wx: -25.07,
@@ -22,18 +22,31 @@ export const ISO_GRID = {
 
 export const ISO_DET = ISO_GRID.ux * ISO_GRID.wy - ISO_GRID.wx * ISO_GRID.uy;
 
-/** Shared single-source-of-truth metric bounds [u0, w0, u1, w1] for all 8 raised granite flowerbed planters. */
+/** Canonical real-world metric bounds for the 1:1 365m x 360m Chengdu Yulin core neighborhood. */
+export const YULIN_GROUND_BOUNDS = {
+  uMin: -16,
+  uMax: 386,
+  wMin: -16,
+  wMax: 378,
+} as const;
+
+/** Shared single-source-of-truth metric bounds [u0, w0, u1, w1] for raised granite planters in Yulin. */
 export const PLANTER_RECTS_METRIC: ReadonlyArray<readonly [number, number, number, number]> = [
-  // 4 corner flowerbeds on 玉林广场
-  [31.2, 36.8, 37.0, 39.2],
-  [49.0, 36.8, 54.8, 39.2],
-  [31.2, 63.0, 37.0, 65.4],
-  [49.0, 63.0, 54.8, 65.4],
-  // 4 roadside median hedge strips
-  [10.0, 32.8, 23.0, 34.6],
-  [59.5, 32.8, 72.0, 34.6],
-  [18.0, 76.6, 30.0, 78.4],
-  [50.0, 76.6, 61.0, 78.4],
+  // 玉林七巷健身小广场（成都迪士尼）四角花坛
+  [104, 170, 110, 173],
+  [134, 170, 140, 173],
+  [104, 200, 110, 203],
+  [134, 200, 140, 203],
+  // 关爱苑老茶馆院坝绿化池
+  [54, 168, 62, 171],
+  [54, 196, 62, 199],
+  // 玉林东路 / 玉林西路沿街绿篱带
+  [36, 22, 64, 24],
+  [130, 22, 162, 24],
+  [230, 22, 266, 24],
+  // 玉林中横巷南侧绿化带
+  [58, 336, 86, 338],
+  [184, 336, 214, 338],
 ];
 
 export function isoToScreen(u: number, w: number): Point {

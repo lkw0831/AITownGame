@@ -25,14 +25,20 @@ export interface PropPresetDef {
 }
 
 export const BUILDING_PRESETS: BuildingPresetDef[] = [
-  { preset: 'apt_old_3', name: '幸福巷3号院（老住宅）', category: 'low_rise_residential', group: '居住区', width: 589, height: 820, floors: [1, 2] },
-  { preset: 'apt_highrise', name: '锦江国际（高层公寓）', category: 'high_rise_residential', group: '居住区', width: 575, height: 842, floors: [1, 2] },
-  { preset: 'office_tower', name: '数码大厦（甲级写字楼）', category: 'office_building', group: '办公与商业', width: 620, height: 880, floors: [1, 2] },
-  { preset: 'mall_complex', name: '时代天街（超市+影院）', category: 'commercial_complex', group: '办公与商业', width: 740, height: 406, floors: [1, 2] },
-  { preset: 'hotpot_restaurant', name: '小明重庆老火锅（两层独栋）', category: 'commercial_complex', group: '办公与商业', width: 540, height: 465, floors: [1, 2] },
-  { preset: 'police_station', name: '幸福路派出所', category: 'public_service', group: '公共服务', width: 413, height: 480, floors: [1] },
-  { preset: 'bank', name: '成都农商银行', category: 'public_service', group: '公共服务', width: 430, height: 410, floors: [1] },
-  { preset: 'hospital', name: '华西协和社区医院', category: 'public_service', group: '公共服务', width: 520, height: 450, floors: [1] },
+  { preset: 'apt_old_3', name: '关爱苑（90年代砖混老院）', category: 'low_rise_residential', group: '居住区', width: 589, height: 820, floors: [1, 2] },
+  { preset: 'apt_guihua', name: '桂花园（绿坡顶微更新小区）', category: 'low_rise_residential', group: '居住区', width: 589, height: 820, floors: [1, 2] },
+  { preset: 'apt_wenxin', name: '温馨苑（红砖老小区）', category: 'low_rise_residential', group: '居住区', width: 589, height: 820, floors: [1, 2] },
+  { preset: 'apt_highrise', name: '玉林东路电梯公寓（高层）', category: 'high_rise_residential', group: '居住区', width: 575, height: 842, floors: [1, 2] },
+  { preset: 'office_tower', name: '玉林文创办公楼', category: 'office_building', group: '办公与商业', width: 620, height: 880, floors: [1, 2] },
+  { preset: 'mall_complex', name: '玉林生活广场（永辉+太平洋影院）', category: 'commercial_complex', group: '办公与商业', width: 740, height: 406, floors: [1, 2] },
+  { preset: 'yulin_market', name: '玉林综合市场（菜市场）', category: 'commercial_complex', group: '办公与商业', width: 680, height: 410, floors: [1] },
+  { preset: 'yulin_tavern', name: '玉林西路小酒馆', category: 'commercial_complex', group: '办公与商业', width: 560, height: 355, floors: [1] },
+  { preset: 'hotpot_restaurant', name: '玉林老火锅（两层独栋）', category: 'commercial_complex', group: '办公与商业', width: 540, height: 465, floors: [1, 2] },
+  { preset: 'police_station', name: '玉林派出所', category: 'public_service', group: '公共服务', width: 413, height: 480, floors: [1] },
+  { preset: 'bank', name: '成都农商银行玉林支行', category: 'public_service', group: '公共服务', width: 430, height: 410, floors: [1] },
+  { preset: 'hospital', name: '玉林北路社区卫生服务站', category: 'public_service', group: '公共服务', width: 520, height: 450, floors: [1] },
+  { preset: 'yulin_scenery_shops', name: '玉林四巷风貌小店（不可进入）', category: 'commercial_complex', group: '风貌建筑', width: 520, height: 430, floors: [1] },
+  { preset: 'yulin_school', name: '成都市玉林小学教学楼（不可进入）', category: 'public_service', group: '风貌建筑', width: 640, height: 500, floors: [1] },
 ];
 
 export const PROP_PRESETS: PropPresetDef[] = [
@@ -53,7 +59,7 @@ export const PROP_PRESETS: PropPresetDef[] = [
   { preset: 'bike_meituan', name: '美团共享单车（黄）', group: '共享单车与交通', width: 52, height: 52 },
   { preset: 'bike_hellobike', name: '哈啰共享单车（蓝）', group: '共享单车与交通', width: 52, height: 49 },
   { preset: 'delivery_scooter', name: '外卖小电驴', group: '共享单车与交通', width: 70, height: 66 },
-  { preset: 'bus_stop', name: '幸福路公交候车亭', group: '市政与社区', width: 152, height: 144 },
+  { preset: 'bus_stop', name: '玉林公交候车亭', group: '市政与社区', width: 152, height: 144 },
   { preset: 'parcel_locker', name: '社区智能快递柜', group: '市政与社区', width: 88, height: 112 },
   { preset: 'trash_bin', name: '市政分类垃圾桶', group: '市政与社区', width: 42, height: 44 },
   { preset: 'utility_box', name: '街头配电箱', group: '市政与社区', width: 46, height: 62 },
@@ -89,6 +95,7 @@ export function createBuildingFromPreset(def: BuildingPresetDef, x: number, y: n
     height: def.height,
     scale: 1,
     floors: [...def.floors],
+    enterable: def.group !== '风貌建筑',
     occlusionBaselineOffsetY: -6,
     hasInteriorCutaway: true,
     cutawayTriggerRect: {

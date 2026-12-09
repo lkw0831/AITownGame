@@ -11,33 +11,37 @@ interface MinimapProps {
 
 export function Minimap({ map, avatar, onJump }: MinimapProps) {
   const [open, setOpen] = useState(true);
-  const w = 200;
-  const h = 144;
+  const w = 224;
+  const h = 152;
   const sx = w / map.meta.canvasWidth;
   const sy = h / map.meta.canvasHeight;
 
   const byId = new Map(map.buildings.map((b) => [b.id, b]));
-  const plaza = isoToScreen(43, 51);
-  const yard = isoToScreen(17, 61);
+  const plaza = isoToScreen(153, 198);
+  const market = isoToScreen(90, 232);
+  const lane4 = isoToScreen(310, 238);
+  const school = isoToScreen(260, 230);
   const spotOf = (label: string, id: string) => {
     const b = byId.get(id);
-    return b ? { label, x: b.x, y: b.y + 68, floor: 1 } : null;
+    return b ? { label, x: b.x, y: b.y + 72, floor: 1 } : null;
   };
   const quickSpots = [
-    { label: '玉林广场', x: plaza.x, y: plaza.y, floor: 1 },
-    { label: '老王茶馆', x: yard.x, y: yard.y, floor: 1 },
-    spotOf('幸福巷3号院', 'bldg_apt_old_3'),
-    spotOf('锦江国际', 'bldg_apt_highrise'),
-    spotOf('数码大厦', 'bldg_office_tower'),
-    spotOf('时代天街', 'bldg_mall_complex'),
-    spotOf('小明火锅', 'bldg_hotpot'),
-    spotOf('派出所', 'bldg_police_station'),
-    spotOf('农商银行', 'bldg_bank'),
-    spotOf('社区医院', 'bldg_hospital'),
+    { label: '七巷广场', x: plaza.x, y: plaza.y, floor: 1 },
+    spotOf('关爱苑', 'bldg_apt_old_3'),
+    spotOf('桂花园', 'bldg_apt_guihua'),
+    spotOf('温馨苑', 'bldg_apt_wenxin'),
+    spotOf('电梯公寓', 'bldg_apt_highrise'),
+    { label: '综合市场', x: market.x, y: market.y, floor: 1 },
+    spotOf('生活广场', 'bldg_mall_complex'),
+    spotOf('玉林火锅', 'bldg_hotpot'),
+    spotOf('小酒馆', 'bldg_yulin_tavern'),
+    spotOf('文创办公', 'bldg_office_tower'),
+    { label: '玉林四巷', x: lane4.x, y: lane4.y, floor: 1 },
+    { label: '玉林小学', x: school.x, y: school.y, floor: 1 },
   ].filter((s): s is { label: string; x: number; y: number; floor: number } => s !== null);
 
   return (
-    <div className="absolute right-3 bottom-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl overflow-hidden z-20 text-xs w-56">
+    <div className="absolute right-3 bottom-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl overflow-hidden z-20 text-xs w-60">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -45,7 +49,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
       >
         <span className="flex items-center gap-1.5 font-semibold">
           <Compass className="w-3.5 h-3.5 text-amber-300" />
-          街区小地图与快捷定位
+          玉林街区小地图（365×360m）
         </span>
         {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
       </button>
@@ -68,9 +72,13 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
               const fill =
                 z.kind === 'road' || z.kind === 'lane'
                   ? '#475569'
-                  : z.kind === 'plaza'
-                    ? '#a8a29e'
-                    : '#b49a7d';
+                  : z.kind === 'school_track'
+                    ? '#b84237'
+                    : z.kind === 'basketball_court'
+                      ? '#c26d3a'
+                      : z.kind === 'fitness_square' || z.kind === 'plaza'
+                        ? '#a8a29e'
+                        : '#78716c';
               if (z.polygon && z.polygon.length >= 3) {
                 return (
                   <polygon
@@ -91,15 +99,19 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
                 />
               );
             })}
-            {map.buildings.map((b) =>
-              b.basePolygon && b.basePolygon.length >= 3 ? (
+            {map.buildings.map((b) => {
+              const isEnterable = b.enterable !== false;
+              const fill = isEnterable ? '#0284c7' : '#64748b';
+              const stroke = isEnterable ? '#7dd3fc' : '#94a3b8';
+              const opacity = isEnterable ? 0.9 : 0.55;
+              return b.basePolygon && b.basePolygon.length >= 3 ? (
                 <polygon
                   key={b.id}
                   points={b.basePolygon.map((p) => `${p.x * sx},${p.y * sy}`).join(' ')}
-                  fill="#0284c7"
-                  fillOpacity={0.8}
-                  stroke="#7dd3fc"
-                  strokeWidth={0.9}
+                  fill={fill}
+                  fillOpacity={opacity}
+                  stroke={stroke}
+                  strokeWidth={isEnterable ? 0.9 : 0.45}
                 />
               ) : (
                 <rect
@@ -108,20 +120,20 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
                   y={(b.y - b.height * b.scale) * sy}
                   width={b.width * b.scale * sx}
                   height={b.height * b.scale * sy}
-                  fill="#0284c7"
-                  fillOpacity={0.72}
-                  stroke="#7dd3fc"
-                  strokeWidth={0.8}
+                  fill={fill}
+                  fillOpacity={opacity}
+                  stroke={stroke}
+                  strokeWidth={isEnterable ? 0.8 : 0.45}
                 />
-              ),
-            )}
+              );
+            })}
             <circle
               cx={avatar.x * sx}
               cy={avatar.y * sy}
-              r={4}
+              r={3.5}
               fill="#facc15"
               stroke="#0f172a"
-              strokeWidth={1.5}
+              strokeWidth={1.3}
             />
           </svg>
 

@@ -96,7 +96,7 @@ describe('geometry helpers', () => {
 
   it('auto-derives rotated prop collision polygons and blocks walking through benches/cars while ignoring rooftop props', () => {
     const map = createDefaultTownMap();
-    const bench = map.props.find((p) => p.id === 'prop_bench_plaza_n')!;
+    const bench = map.props.find((p) => p.id === 'prop_bench_plaza_1')!;
     const poly0 = getPropCollisionPolygon(bench)!;
     expect(poly0.length).toBe(4);
 
@@ -107,7 +107,7 @@ describe('geometry helpers', () => {
     expect(moved.y).toBeGreaterThan(bench.y - 5);
 
     // Rotating a long bus stop by 90 deg rotates its metric collision footprint accordingly
-    const bus = map.props.find((p) => p.id === 'prop_bus_stop_n')!;
+    const bus = map.props.find((p) => p.id === 'prop_bus_stop_north')!;
     const b0 = polygonBounds(getPropCollisionPolygon({ ...bus, rotationDeg: 0 })!);
     const b90 = polygonBounds(getPropCollisionPolygon({ ...bus, rotationDeg: 90 })!);
     expect(Math.abs(b0.w - b90.w)).toBeGreaterThan(10);
@@ -118,7 +118,7 @@ describe('geometry helpers', () => {
 
     // screenToIso is exact inverse of isoToScreen
     const iso = screenToIso(bench.x, bench.y);
-    expect(Math.abs(iso.u - 43.0)).toBeLessThan(0.15);
-    expect(Math.abs(iso.w - 39.2)).toBeLessThan(0.15);
+    expect(Math.abs(iso.u - 109.0)).toBeLessThan(0.15);
+    expect(Math.abs(iso.w - 192.0)).toBeLessThan(0.15);
   });
 });

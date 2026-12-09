@@ -80,13 +80,16 @@ describe('Real-Human ↔ Single-NPC Romance & Multi-Timing Jealousy', () => {
     });
     expect(female.gender).toBe('female');
 
-    // Verify exact 5 single youth NPCs and strict opposite-gender eligibility
+    // Verify single open-romance residents and strict opposite-gender eligibility
     const open = DEFAULT_RESIDENTS.filter((r) => r.romanceOpen).map((r) => r.id).sort();
     expect(open).toEqual([
       'res_chen_hao',
+      'res_he_laoshi',
       'res_lin_xiaoyu',
       'res_lu_fei',
+      'res_shen_wei',
       'res_sun_ting',
+      'res_tang_tang',
       'res_wu_xiaobao',
     ]);
     const xiaoyu = DEFAULT_RESIDENTS.find((r) => r.id === 'res_lin_xiaoyu')!;

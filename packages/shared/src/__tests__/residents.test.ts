@@ -12,11 +12,11 @@ import {
 } from '../index.js';
 
 describe('M3 shared residents & town clock', () => {
-  it('defines 12 cross-generation residents with cognitive profiles whose landmarks all exist in defaultMap', () => {
+  it('defines 20 cross-generation residents with cognitive profiles whose landmarks all exist in defaultMap', () => {
     const map = createDefaultTownMap();
     const lmIds = new Set(map.landmarks.map((l) => l.id));
 
-    expect(DEFAULT_RESIDENTS).toHaveLength(12);
+    expect(DEFAULT_RESIDENTS).toHaveLength(20);
     expect(MEMORY_RETENTION_DAYS).toEqual({ child: 7, young: 30, middle: 20, elderly: 10 });
 
     for (const r of DEFAULT_RESIDENTS) {
@@ -63,12 +63,18 @@ describe('M3 shared residents & town clock', () => {
     expect(resolveResidentLandmark('老王茶馆', map)?.id).toBe('lm_teahouse_mj1');
     expect(resolveResidentLandmark('永辉超市', map)?.id).toBe('lm_mall_1f_supermarket');
     expect(resolveResidentLandmark('太平洋电影院', map)?.id).toBe('lm_mall_2f_cinema');
-    expect(resolveResidentLandmark('小明重庆老火锅', map)?.id).toBe('lm_hotpot_1f_hall');
+    expect(resolveResidentLandmark('玉林老火锅', map)?.id).toBe('lm_hotpot_1f_hall');
     expect(resolveResidentLandmark('火锅楼', map)?.id).toBe('lm_hotpot_1f_hall');
     expect(resolveResidentLandmark('火锅二楼包间', map)?.id).toBe('lm_hotpot_2f_vip');
+    expect(resolveResidentLandmark('玉林综合市场', map)?.id).toBe('lm_yulin_market_hall');
+    expect(resolveResidentLandmark('玉林西路小酒馆', map)?.id).toBe('lm_yulin_tavern_bar');
+    expect(resolveResidentLandmark('桂花园2楼', map)?.id).toBe('lm_guihua_2f_home');
+    expect(resolveResidentLandmark('温馨苑', map)?.id).toBe('lm_wenxin_1f_home');
+    expect(resolveResidentLandmark('玉林四巷', map)?.id).toBe('lm_lane4_corner');
 
     const directory = formatTownLocationDirectory(map);
     for (const b of map.buildings) {
+      if (b.enterable === false) continue;
       expect(directory).toContain(b.name);
     }
     for (const lm of map.landmarks) {

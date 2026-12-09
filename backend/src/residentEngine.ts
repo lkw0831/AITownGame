@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import {
+  ADULT_WALK_SPEED_MPS,
   CHAT_NEARBY_RADIUS_PX,
   CHAT_WHISPER_RADIUS_PX,
   DEFAULT_RESIDENTS,
@@ -11,12 +12,16 @@ import {
   DELIVERY_REPATH_DRIFT_PX,
   DELIVERY_REPATH_INTERVAL_MS,
   DELIVERY_TIMEOUT_MS,
+  ELDER_WALK_SPEED_MPS,
   IDLE_DORMANCY_MS,
+  ISO_GRID,
   MAX_ACTIVE_ORDERS_PER_ACCOUNT,
   MAX_GLOBAL_ACTIVE_ORDERS,
   MAX_MENTION_RESPONDERS,
   MultiFloorNavigator,
   PUBLIC_GROUP_ID,
+  RESIDENT_ELDER_HURRY_SPEED_MPS,
+  RESIDENT_HURRY_RUN_SPEED_MPS,
   RIDER_RESIDENT_ID,
   RIDER_SCOOTER_SPEED_SCALE,
   extractFirstHttpUrl,
@@ -109,6 +114,8 @@ interface ResidentRuntime {
   pendingCommitment: PendingCommitment | null;
   /** Real-time timestamp until which a human-promised outing must not be hijacked by LifeDirector. */
   commitmentUntilMs: number;
+  /** True when jogging to a promised destination > 100m away; cleared on arrival. */
+  hurrying: boolean;
   thinking: boolean;
   actionPose: ResidentActionPose;
   vehicle: 'delivery_scooter' | null;
@@ -171,8 +178,8 @@ export interface ResidentEngineOptions {
   disableTimers?: boolean;
 }
 
-const RESIDENT_WALK_SPEED = 112;
 const PAIR_COOLDOWN_MS = 8 * 60 * 1000;
+const HURRY_DISTANCE_PX = 100 * ISO_GRID.pxPerMeter;
 const NEARBY_REPLY_COOLDOWN_MS = 22_000;
 const CO_SEAT_RADIUS_PX = 260;
 const EYEWITNESS_RADIUS_PX = 420;
@@ -305,6 +312,7 @@ export class ResidentEngine {
         pendingSlotId: null,
         pendingCommitment: null,
         commitmentUntilMs: 0,
+        hurrying: false,
         thinking: false,
         actionPose: null,
         vehicle: null,
@@ -341,7 +349,7 @@ export class ResidentEngine {
         category: 'police_tip',
         authorId: 'res_zhou_pianjing',
         authorName: '周片警',
-        content: '【幸福路派出所便民提醒】近期冒充亲戚借钱、高息保健品理财骗局抬头，各位大爷嬢嬢转账前一定先核实，有事随时到农商行旁派出所找我！',
+        content: '【玉林派出所便民提醒】近期冒充亲戚借钱、高息保健品理财骗局抬头，各位大爷嬢嬢转账前一定先核实，有事随时到农商行旁玉林派出所找我！',
         landmarkId: 'lm_bulletin_board',
         landmarkName: '社区失信通报栏',
         residentIds: ['res_zhou_pianjing'],
@@ -742,14 +750,20 @@ export class ResidentEngine {
         r.vehicle = nextVehicle;
         movedAny = true;
       }
-      const speedScale =
+      const baseMps =
+        r.profile.age >= 60 ? ELDER_WALK_SPEED_MPS : ADULT_WALK_SPEED_MPS;
+      const speedMps =
         r.vehicle === 'delivery_scooter'
-          ? RIDER_SCOOTER_SPEED_SCALE
+          ? ADULT_WALK_SPEED_MPS * RIDER_SCOOTER_SPEED_SCALE
           : life.bodyCondition === 'limping'
-            ? 0.58
-            : 1;
+            ? baseMps * 0.58
+            : r.hurrying
+              ? r.profile.age >= 60
+                ? RESIDENT_ELDER_HURRY_SPEED_MPS
+                : RESIDENT_HURRY_RUN_SPEED_MPS
+              : baseMps;
       // Carry remaining distance across consecutive waypoints so corner turns never stall for a tick
-      let remaining = RESIDENT_WALK_SPEED * speedScale * dt;
+      let remaining = speedMps * ISO_GRID.pxPerMeter * dt;
       const prevIso = screenToIso(r.x, r.y);
       while (remaining > 0 && r.waypoints.length > 0) {
         const curWp = r.waypoints[0];
@@ -769,6 +783,7 @@ export class ResidentEngine {
       }
       if (r.waypoints.length === 0 && r.route.length === 0) {
         r.moving = false;
+        r.hurrying = false;
         this.trySitAtPendingSlot(r);
       } else {
         r.moving = true;
@@ -1200,8 +1215,12 @@ export class ResidentEngine {
       nowMs,
     );
     r.currentScheduleKey = `override_${commitment.landmarkId}_${commitment.activityLabel}`;
+    const destLm = this.map.landmarks.find((l) => l.id === commitment.landmarkId);
+    r.hurrying = Boolean(
+      destLm && Math.hypot(destLm.x - r.x, destLm.y - r.y) > HURRY_DISTANCE_PX,
+    );
     console.info(
-      `[resident:commit] ${r.profile.nickname} departing -> ${commitment.landmarkName} (${commitment.activityLabel})`,
+      `[resident:commit] ${r.profile.nickname} departing -> ${commitment.landmarkName} (${commitment.activityLabel}${r.hurrying ? ', hurrying' : ''})`,
     );
     this.planResidentDestination(r, commitment.landmarkId, commitment.activityLabel);
   }

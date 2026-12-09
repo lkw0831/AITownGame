@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   createDefaultTownMap,
   FloorNavGrid,
-  isoToScreen,
   MultiFloorNavigator,
 } from '../index.js';
 
-describe('24px shared A* pathfinding & cross-floor portal navigation', () => {
+describe('32px shared A* pathfinding & cross-floor portal navigation on 365m x 360m Yulin', () => {
   it('routes around outdoor obstacles without entering collision polygons', () => {
     const map = createDefaultTownMap();
     const nav = new FloorNavGrid(1, map);
@@ -29,26 +28,27 @@ describe('24px shared A* pathfinding & cross-floor portal navigation', () => {
 
   it('returns null when destination is completely sealed off', () => {
     const map = createDefaultTownMap();
+    const sp = map.landmarks.find((l) => l.id === 'lm_plaza_center')!;
     map.collisionPolygons.push({
       id: 'seal_wall',
       buildingId: null,
       floor: 1,
       points: [
-        { x: 1760, y: 0 },
-        { x: 1840, y: 0 },
-        { x: 1840, y: 2600 },
-        { x: 1760, y: 2600 },
+        { x: sp.x + 260, y: 0 },
+        { x: sp.x + 360, y: 0 },
+        { x: sp.x + 360, y: map.meta.canvasHeight },
+        { x: sp.x + 260, y: map.meta.canvasHeight },
       ],
     });
     const nav = new FloorNavGrid(1, map);
-    const res = nav.findPath(1500, 1600, 2100, 1600);
+    const res = nav.findPath(sp.x, sp.y, sp.x + 600, sp.y);
     expect(res).toBeNull();
   });
 
-  it('plans cross-floor routes from outdoor plaza (1F) to 时代天街 2F cinema via Portal', () => {
+  it('plans cross-floor routes from Yulin Lane 7 Fitness Square (1F) to 玉林生活广场 2F cinema via Portal', () => {
     const map = createDefaultTownMap();
     const multi = new MultiFloorNavigator(map);
-    const plaza = isoToScreen(43, 51);
+    const plaza = map.landmarks.find((l) => l.id === 'lm_plaza_center')!;
     const cinema = map.landmarks.find((l) => l.id === 'lm_mall_2f_cinema')!;
     const route = multi.planRoute(
       { x: plaza.x, y: plaza.y, floor: 1 },
@@ -63,17 +63,30 @@ describe('24px shared A* pathfinding & cross-floor portal navigation', () => {
     }
   });
 
-  it('plans multi-hop routes between 2F of two different buildings (2F -> 1F -> 2F)', () => {
+  it('plans multi-hop routes between 2F of two different compounds/buildings (2F -> 1F -> 2F)', () => {
     const map = createDefaultTownMap();
     const multi = new MultiFloorNavigator(map);
-    const apt3Home = map.landmarks.find((l) => l.id === 'lm_apt3_2f_home')!;
+    const guihuaHome = map.landmarks.find((l) => l.id === 'lm_guihua_2f_home')!;
     const officeDesk = map.landmarks.find((l) => l.id === 'lm_office_2f_desk')!;
     const route = multi.planRoute(
-      { x: apt3Home.x, y: apt3Home.y, floor: 2 },
+      { x: guihuaHome.x, y: guihuaHome.y, floor: 2 },
       { x: officeDesk.x, y: officeDesk.y, floor: 2 },
     );
     expect(route).not.toBeNull();
     const portals = route!.filter((s) => s.type === 'portal');
     expect(portals).toHaveLength(2);
+  });
+
+  it('reaches every single landmark in the 365m x 360m Yulin map from Yulin Lane 7 Fitness Square', () => {
+    const map = createDefaultTownMap();
+    const multi = new MultiFloorNavigator(map);
+    const origin = map.landmarks.find((l) => l.id === 'lm_plaza_center')!;
+    for (const lm of map.landmarks) {
+      const route = multi.planRoute(
+        { x: origin.x, y: origin.y, floor: origin.floor },
+        { x: lm.x, y: lm.y, floor: lm.floor },
+      );
+      expect(route, `unreachable landmark ${lm.id} (${lm.name})`).not.toBeNull();
+    }
   });
 });

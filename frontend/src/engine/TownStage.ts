@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
+  ADULT_WALK_SPEED_MPS,
   CHAT_APPROACH_MAX_METERS,
   CHAT_WHISPER_RADIUS_PX,
   INTERACT_RADIUS_PX,
   ISO_GRID,
   MultiFloorNavigator,
+  PLAYER_RUN_SPEED_MPS,
   computeApproachPoint,
   deriveInteractionSlots,
   findBuildingFloorAtPoint,
@@ -338,9 +340,13 @@ function makeSoftShadowTexture(): THREE.CanvasTexture {
 
 function groundHeightAt(u: number, w: number, floor: number): number {
   if (floor !== 1) return 0.02;
-  if (u >= 30 && u <= 56 && w >= 35.5 && w <= 66.5) return 0.23;
-  if (u >= 6.5 && u <= 24.5 && w >= 55 && w <= 66.5) return 0.16;
-  if (u >= 7.5 && u <= 29 && w >= 35.5 && w <= 48.5) return 0.12;
+  // 玉林七巷健身小广场 (0.18m raised granite)
+  if (u >= 140 && u <= 168 && w >= 186 && w <= 212) return 0.19;
+  // 关爱苑老王茶馆院坝 (0.12m)
+  if (u >= 174 && u <= 206 && w >= 204 && w <= 220) return 0.13;
+  // 玉林综合市场篮球场 & 玉林小学操场 (0.10m)
+  if (u >= 100 && u <= 124 && w >= 248 && w <= 276) return 0.11;
+  if (u >= 222 && u <= 298 && w >= 236 && w <= 288) return 0.11;
   return 0.02;
 }
 
@@ -383,6 +389,7 @@ export class TownStage {
   private selection: SelectionTarget = null;
   private isNight = false;
   private cutawayAll = false;
+  private runMode = false;
   private showGhost = true;
   private ghostSide: 'left' | 'right' = 'right';
 
@@ -476,7 +483,6 @@ export class TownStage {
     this.scene.background = new THREE.Color(0x9ca79d);
 
     this.camera = new THREE.OrthographicCamera(-20, 20, 12, -12, -400, 900);
-    this.updateCameraProjection();
 
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xbab4a8, 1.45);
     this.scene.add(this.hemiLight);
@@ -495,6 +501,7 @@ export class TownStage {
     this.sunLight.shadow.bias = -0.0004;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+    this.updateCameraProjection();
 
     this.fillLight = new THREE.DirectionalLight(0xfff4e4, 0.72);
     this.fillLight.position.set(75, 65, 110);
@@ -615,6 +622,15 @@ export class TownStage {
     const target = new THREE.Vector3(iso.u, 0, iso.w);
     this.camera.position.copy(target).addScaledVector(CAM_DIR, CAM_DIST);
     this.camera.lookAt(target);
+
+    // Follow viewport center with shadow camera (2m-snapped to eliminate shadow shimmer across 365m map)
+    if (this.sunLight) {
+      const snapU = Math.round(iso.u / 2) * 2;
+      const snapW = Math.round(iso.w / 2) * 2;
+      this.sunLight.target.position.set(snapU, 0, snapW);
+      this.sunLight.position.set(snapU + 72, 120, snapW - 35);
+      this.sunLight.target.updateMatrixWorld();
+    }
   }
 
   private screenClientToWorld2D(clientX: number, clientY: number): Point {
@@ -854,8 +870,9 @@ export class TownStage {
 
     const stand = new THREE.Group();
     const mallSe = mall.basePolygon?.[2];
-    const standU = mallSe ? screenToIso(mallSe.x, mallSe.y).u - 2.6 : 26.0;
-    const standW = 20.85;
+    const mallSeIso = mallSe ? screenToIso(mallSe.x, mallSe.y) : { u: 340, w: 86 };
+    const standU = mallSeIso.u - 6.0;
+    const standW = mallSeIso.w + 1.5;
     stand.position.set(standU, groundHeightAt(standU, standW, 1), standW);
 
     const frameMat = new THREE.MeshStandardMaterial({
@@ -1258,7 +1275,7 @@ export class TownStage {
       }
       const vis = this.buildingVisuals.get(b.id);
       if (!vis) continue;
-      const open = nextActive.has(b.id) && b.hasInteriorCutaway;
+      const open = nextActive.has(b.id) && b.enterable !== false && b.hasInteriorCutaway;
       const targetAlpha = open ? (vis.intMesh ? 0.08 : 0.35) : 1.0;
       vis.extAlpha += (targetAlpha - vis.extAlpha) * Math.min(1, dt * 8);
       vis.extMat.opacity = vis.extAlpha;
@@ -1359,7 +1376,7 @@ export class TownStage {
     this.lastTime = now;
 
     let moving = false;
-    const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const sprinting = this.runMode || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
     if (this.mode === 'explore') {
       let sx = 0;
@@ -1378,7 +1395,7 @@ export class TownStage {
         this.pathGroup.clear();
         this.cameraFree = false;
         const len = Math.hypot(sx, sy);
-        const speed = sprinting ? 230 : 148;
+        const speed = (sprinting ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS) * ISO_GRID.pxPerMeter;
         const dx = (sx / len) * speed * dt;
         const dy = (sy / len) * speed * dt;
         const resolved = resolveCircleMovement(
@@ -1545,7 +1562,7 @@ export class TownStage {
     const dx = target.x - this.avatarX;
     const dy = target.y - this.avatarY;
     const dist = Math.hypot(dx, dy);
-    const speed = sprinting ? 230 : 152;
+    const speed = (sprinting ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS) * ISO_GRID.pxPerMeter;
     const step = speed * dt;
 
     if (dist <= step + 2) {
@@ -1892,7 +1909,7 @@ export class TownStage {
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-    this.zoom = Math.max(0.45, Math.min(2.2, this.zoom * factor));
+    this.zoom = Math.max(0.22, Math.min(2.2, this.zoom * factor));
   };
 
   private onContextMenu = (e: MouseEvent): void => {
@@ -2245,6 +2262,10 @@ export class TownStage {
 
   setCutawayAll(cutawayAll: boolean): void {
     this.cutawayAll = cutawayAll;
+  }
+
+  setRunMode(running: boolean): void {
+    this.runMode = running;
   }
 
   setGhostOptions(show: boolean, side: 'left' | 'right'): void {

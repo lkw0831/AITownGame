@@ -1,17 +1,11 @@
 import * as THREE from 'three';
 import {
   PLANTER_RECTS_METRIC,
+  YULIN_GROUND_BOUNDS,
   screenToIso,
   type TownMap,
+  type Zone,
 } from '@aitown/shared';
-
-const U_MIN = -24;
-const U_MAX = 96;
-const W_MIN = -8;
-const W_MAX = 110;
-const SPAN_U = U_MAX - U_MIN; // 120m
-const SPAN_W = W_MAX - W_MIN; // 118m
-const TEX_SIZE = 2048; // ~17 px/m crisp anisotropic ground plane
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -22,14 +16,6 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function uToPx(u: number): number {
-  return ((u - U_MIN) / SPAN_U) * TEX_SIZE;
-}
-
-function wToPx(w: number): number {
-  return ((w - W_MIN) / SPAN_W) * TEX_SIZE;
 }
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -55,15 +41,13 @@ function makeConcreteTile(): HTMLCanvasElement {
   ctx.fillRect(0, 0, size, size);
   addNoise(ctx, size, 1600, 202, 0.055);
   const rand = mulberry32(209);
-  for (let i = 0; i < 20; i++) {
-    ctx.fillStyle = rand() > 0.45 ? 'rgba(64, 58, 48, 0.06)' : 'rgba(244, 238, 226, 0.045)';
+  for (let i = 0; i < 18; i++) {
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(64, 58, 48, 0.055)' : 'rgba(244, 238, 226, 0.04)';
     ctx.beginPath();
     ctx.arc(rand() * size, rand() * size, 16 + rand() * 34, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = 'rgba(136, 132, 124, 0.25)';
-  ctx.fillRect(66, 130, 58, 58);
-  ctx.strokeStyle = 'rgba(58, 54, 48, 0.22)';
+  ctx.strokeStyle = 'rgba(58, 54, 48, 0.2)';
   ctx.lineWidth = 1.2;
   for (let i = 0; i < size; i += 64) {
     ctx.beginPath();
@@ -71,20 +55,6 @@ function makeConcreteTile(): HTMLCanvasElement {
     ctx.lineTo(size, i + 0.5);
     ctx.moveTo(i + 0.5, 0);
     ctx.lineTo(i + 0.5, size);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = 'rgba(48, 44, 38, 0.24)';
-  ctx.lineWidth = 0.9;
-  for (let k = 0; k < 4; k++) {
-    let cx = rand() * size;
-    let cy = rand() * size;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    for (let s = 0; s < 5; s++) {
-      cx += (rand() - 0.4) * 18;
-      cy += (rand() - 0.4) * 16;
-      ctx.lineTo(cx, cy);
-    }
     ctx.stroke();
   }
   return c;
@@ -108,13 +78,9 @@ function makeBrickSidewalkTile(): HTMLCanvasElement {
       ctx.fillRect(bx + 1, by + 1, bw - 2, bh - 2);
       ctx.fillStyle = 'rgba(255, 250, 240, 0.08)';
       ctx.fillRect(bx + 1, by + 1, bw - 2, 2);
-      if (rand() < 0.16) {
-        ctx.fillStyle = 'rgba(66, 54, 42, 0.12)';
-        ctx.fillRect(bx + 1, by + 1, bw - 2, bh - 2);
-      }
     }
   }
-  addNoise(ctx, size, 1200, 419, 0.045);
+  addNoise(ctx, size, 1100, 419, 0.045);
   return c;
 }
 
@@ -141,7 +107,7 @@ function makeStoneSlabTile(tint: string): HTMLCanvasElement {
       ctx.stroke();
     }
   }
-  addNoise(ctx, size, 1200, 101, 0.045);
+  addNoise(ctx, size, 1100, 101, 0.045);
   return c;
 }
 
@@ -161,364 +127,496 @@ function makeAsphaltTile(): HTMLCanvasElement {
   return c;
 }
 
+function makeSchoolTrackCanvas(): HTMLCanvasElement {
+  const [c, ctx] = makeCanvas(1024, 704);
+  ctx.fillStyle = '#b4c2b1';
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  // Outer red rubber oval track
+  const padX = 56;
+  const padY = 56;
+  const w = c.width - padX * 2;
+  const h = c.height - padY * 2;
+  const r = h / 2;
+  ctx.fillStyle = '#b84237';
+  ctx.beginPath();
+  ctx.roundRect(padX, padY, w, h, r);
+  ctx.fill();
+
+  // 4 crisp white lane lines
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.lineWidth = 3;
+  for (let lane = 0; lane < 4; lane++) {
+    const inset = 18 + lane * 26;
+    ctx.beginPath();
+    ctx.roundRect(padX + inset, padY + inset, w - inset * 2, h - inset * 2, Math.max(12, r - inset));
+    ctx.stroke();
+  }
+
+  // Center green artificial turf soccer/assembly infield
+  const inInset = 128;
+  ctx.fillStyle = '#4c8c53';
+  ctx.beginPath();
+  ctx.roundRect(padX + inInset, padY + inInset, w - inInset * 2, h - inInset * 2, Math.max(12, r - inInset));
+  ctx.fill();
+  // Subtle mowed grass stripes
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  for (let sx = padX + inInset; sx < c.width - padX - inInset; sx += 52) {
+    ctx.fillRect(sx, padY + inInset, 26, h - inInset * 2);
+  }
+  // White soccer midline & center circle
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(c.width / 2, padY + inInset + 8);
+  ctx.lineTo(c.width / 2, c.height - padY - inInset - 8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(c.width / 2, c.height / 2, 56, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  ctx.font = '700 28px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('成都市玉林小学操场', c.width / 2, c.height / 2);
+  return c;
+}
+
+function makeBasketballCourtCanvas(): HTMLCanvasElement {
+  const [c, ctx] = makeCanvas(512, 640);
+  // Chengdu community outdoor court: sage border + terracotta court + blue paint keys
+  ctx.fillStyle = '#477a5e';
+  ctx.fillRect(0, 0, 512, 640);
+  const mx = 42;
+  const my = 48;
+  const cw = 512 - mx * 2;
+  const ch = 640 - my * 2;
+  ctx.fillStyle = '#b4563d';
+  ctx.fillRect(mx, my, cw, ch);
+
+  // Blue paint keys & center circle
+  ctx.fillStyle = '#336b99';
+  ctx.fillRect(256 - 58, my, 116, 126);
+  ctx.fillRect(256 - 58, my + ch - 126, 116, 126);
+  ctx.beginPath();
+  ctx.arc(256, 320, 44, 0, Math.PI * 2);
+  ctx.fill();
+
+  // White court markings
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(mx, my, cw, ch);
+  ctx.beginPath();
+  ctx.moveTo(mx, 320);
+  ctx.lineTo(mx + cw, 320);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(256, 320, 44, 0, Math.PI * 2);
+  ctx.stroke();
+  // 3-point arcs
+  ctx.beginPath();
+  ctx.arc(256, my + 24, 146, 0.14 * Math.PI, 0.86 * Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(256, my + ch - 24, 146, 1.14 * Math.PI, 1.86 * Math.PI);
+  ctx.stroke();
+  // Free throw circles
+  ctx.beginPath();
+  ctx.arc(256, my + 126, 40, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(256, my + ch - 126, 40, 0, Math.PI * 2);
+  ctx.stroke();
+  return c;
+}
+
+function makeFitnessSquareCanvas(): HTMLCanvasElement {
+  const [c, ctx] = makeCanvas(768, 768);
+  const pat = ctx.createPattern(makeStoneSlabTile('rgba(232, 224, 208, 0.26)'), 'repeat')!;
+  ctx.fillStyle = pat;
+  ctx.fillRect(0, 0, 768, 768);
+
+  // Concentric Chengdu granite rings
+  ctx.fillStyle = 'rgba(84, 74, 60, 0.09)';
+  ctx.beginPath();
+  ctx.arc(384, 384, 224, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(78, 68, 56, 0.42)';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(248, 244, 234, 0.5)';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(384, 384, 144, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Yellow rubberized fitness corner pad (authentic 玉林七巷健身器材区)
+  ctx.fillStyle = 'rgba(218, 168, 58, 0.34)';
+  ctx.beginPath();
+  ctx.roundRect(52, 52, 180, 120, 18);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(180, 128, 30, 0.5)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(58, 48, 38, 0.62)';
+  ctx.font = '700 32px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('玉林七巷健身小广场', 384, 366);
+  ctx.fillStyle = 'rgba(154, 90, 36, 0.65)';
+  ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText('· 成都迪士尼 ·', 384, 410);
+  return c;
+}
+
+function makeStreetSignMesh(roadName: string, u: number, w: number): THREE.Group {
+  const g = new THREE.Group();
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.5 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 3.1, 8), poleMat);
+  pole.position.y = 1.55;
+  pole.castShadow = true;
+  g.add(pole);
+
+  const [c, ctx] = makeCanvas(320, 96);
+  ctx.fillStyle = '#0f4c9a';
+  ctx.beginPath();
+  ctx.roundRect(4, 4, 312, 88, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 40px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(roadName, 160, 50);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(1.75, 0.52, 0.08),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 }),
+  );
+  board.position.y = 2.86;
+  board.rotation.y = (36.5 * Math.PI) / 180;
+  board.castShadow = true;
+  g.add(board);
+
+  g.position.set(u, 0, w);
+  return g;
+}
+
+function zoneMetricBounds(z: Zone): { u0: number; w0: number; u1: number; w1: number } {
+  const pts =
+    z.polygon && z.polygon.length >= 3
+      ? z.polygon
+      : [
+          { x: z.x, y: z.y },
+          { x: z.x + z.w, y: z.y },
+          { x: z.x + z.w, y: z.y + z.h },
+          { x: z.x, y: z.y + z.h },
+        ];
+  let u0 = Infinity;
+  let w0 = Infinity;
+  let u1 = -Infinity;
+  let w1 = -Infinity;
+  for (const pt of pts) {
+    const iso = screenToIso(pt.x, pt.y);
+    if (iso.u < u0) u0 = iso.u;
+    if (iso.w < w0) w0 = iso.w;
+    if (iso.u > u1) u1 = iso.u;
+    if (iso.w > w1) w1 = iso.w;
+  }
+  return { u0, w0, u1, w1 };
+}
+
 /**
- * Build the true 3D multi-material Chengdu Yulin ground plane + 3D raised granite slabs,
- * flowerbed planters, road curbs, and tree pits in real-world meters `(X=u, Y=height, Z=w)`.
+ * Procedural 3D tiled ground for 1:1 real-scale Chengdu Yulin (`365m x 360m`).
+ * Uses repeating tiled textures (crisp at any zoom without giant stretched bitmaps),
+ * true 3D road markings, zebra crosswalks, Yulin Primary School 200m track,
+ * community basketball court, Yulin Lane 7 fitness square, and Chengdu road signs.
  */
 export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Group {
   const group = new THREE.Group();
   group.name = 'chengdu_ground_3d';
 
-  const [canvas, ctx] = makeCanvas(TEX_SIZE, TEX_SIZE);
-  const concretePat = ctx.createPattern(makeConcreteTile(), 'repeat')!;
-  const brickPat = ctx.createPattern(makeBrickSidewalkTile(), 'repeat')!;
-  const plazaPat = ctx.createPattern(makeStoneSlabTile('rgba(232, 224, 208, 0.24)'), 'repeat')!;
-  const asphaltPat = ctx.createPattern(makeAsphaltTile(), 'repeat')!;
+  const { uMin, uMax, wMin, wMax } = YULIN_GROUND_BOUNDS;
+  const spanU = uMax - uMin;
+  const spanW = wMax - wMin;
 
-  const pxPerU = TEX_SIZE / SPAN_U;
-  const pxPerW = TEX_SIZE / SPAN_W;
-
-  const fillMetricRect = (
-    u0: number,
-    w0: number,
-    u1: number,
-    w1: number,
-    style: string | CanvasPattern,
-    patScale = 1,
+  const makeRepeatingMat = (
+    tileCanvas: HTMLCanvasElement,
+    repeatU: number,
+    repeatW: number,
+    roughness = 0.88,
   ) => {
-    const x = uToPx(u0);
-    const y = wToPx(w0);
-    const w = (u1 - u0) * pxPerU;
-    const h = (w1 - w0) * pxPerW;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-    if (patScale !== 1 && typeof style !== 'string') {
-      ctx.scale(patScale, patScale);
-      ctx.fillStyle = style;
-      ctx.fillRect(x / patScale, y / patScale, w / patScale, h / patScale);
-    } else {
-      ctx.fillStyle = style;
-      ctx.fillRect(x, y, w, h);
-    }
-    ctx.restore();
+    const tex = new THREE.CanvasTexture(tileCanvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(Math.max(1, repeatU), Math.max(1, repeatW));
+    tex.anisotropy = maxAnisotropy;
+    return new THREE.MeshStandardMaterial({ map: tex, roughness, metalness: 0 });
   };
 
-  // 1. Base poured concrete
-  fillMetricRect(U_MIN, W_MIN, U_MAX, W_MAX, concretePat, 0.55);
+  const concreteTile = makeConcreteTile();
+  const brickTile = makeBrickSidewalkTile();
+  const asphaltTile = makeAsphaltTile();
+  const courtyardTile = makeStoneSlabTile('rgba(196, 174, 144, 0.28)');
 
-  // 2. Interlocking sidewalk brick bands (`荷兰砖人行道`)
-  const sidewalkBands: ReadonlyArray<[number, number]> = [
-    [17.6, 22.0],
-    [30.5, 35.5],
-    [66.5, 69.0],
-    [75.0, 81.0],
-  ];
-  for (const [sw0, sw1] of sidewalkBands) {
-    fillMetricRect(U_MIN, sw0, U_MAX, sw1, brickPat, 0.38);
-  }
+  // 1. Continuous poured-concrete base ground plane (402m x 394m, tiled every 4m -> razor sharp)
+  const baseMat = makeRepeatingMat(concreteTile, spanU / 4, spanW / 4, 0.88);
+  baseMat.depthWrite = false;
+  const baseMesh = new THREE.Mesh(new THREE.PlaneGeometry(spanU, spanW), baseMat);
+  baseMesh.rotation.x = -Math.PI / 2;
+  baseMesh.position.set((uMin + uMax) / 2, 0, (wMin + wMax) / 2);
+  baseMesh.receiveShadow = true;
+  baseMesh.renderOrder = -100;
+  group.add(baseMesh);
 
-  // 3. Chengdu yellow tactile blind paving (`黄色盲道`)
-  const tactileStrips: ReadonlyArray<[number, number]> = [
-    [20.75, 21.15],
-    [31.15, 31.55],
-    [67.85, 68.2],
-    [75.55, 75.9],
-  ];
-  for (const [tw0, tw1] of tactileStrips) {
-    fillMetricRect(U_MIN + 2, tw0, U_MAX - 2, tw1, 'rgba(216, 174, 54, 0.78)');
-    ctx.strokeStyle = 'rgba(138, 102, 22, 0.45)';
-    ctx.lineWidth = 1;
-    for (let u = U_MIN + 2; u < U_MAX - 2; u += 0.6) {
-      const px = uToPx(u);
-      ctx.beginPath();
-      ctx.moveTo(px, wToPx(tw0));
-      ctx.lineTo(px, wToPx(tw1));
-      ctx.stroke();
-    }
-  }
+  const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xd9a832 });
+  const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xe6e4dc });
+  const blindStripMat = new THREE.MeshBasicMaterial({ color: 0xd4a635 });
 
-  // 4. Asphalt roads (`幸福大道` clean, `老街梧桐巷` with subtle tar patches)
-  const roads = [
-    { w0: 22.0, w1: 30.5, isMain: true, crosswalks: [14, 42, 68] },
-    { w0: 69.0, w1: 75.0, isMain: false, crosswalks: [24, 45, 67] },
-  ];
-  for (const rd of roads) {
-    fillMetricRect(U_MIN, rd.w0, U_MAX, rd.w1, asphaltPat, 0.65);
-    const rw = rd.w1 - rd.w0;
-    // Tire tracks
-    fillMetricRect(U_MIN, rd.w0 + rw * 0.22, U_MAX, rd.w0 + rw * 0.38, 'rgba(10,12,16,0.14)');
-    fillMetricRect(U_MIN, rd.w0 + rw * 0.62, U_MAX, rd.w0 + rw * 0.78, 'rgba(10,12,16,0.14)');
-
-    const midW = (rd.w0 + rd.w1) / 2;
-    if (rd.isMain) {
-      fillMetricRect(U_MIN, midW - 0.22, U_MAX, midW - 0.09, 'rgba(214, 168, 52, 0.80)');
-      fillMetricRect(U_MIN, midW + 0.09, U_MAX, midW + 0.22, 'rgba(214, 168, 52, 0.80)');
-      for (let du = U_MIN; du < U_MAX; du += 5.5) {
-        fillMetricRect(du, rd.w0 + rw * 0.26, du + 2.2, rd.w0 + rw * 0.26 + 0.13, 'rgba(232,228,218,0.44)');
-        fillMetricRect(du, rd.w0 + rw * 0.74, du + 2.2, rd.w0 + rw * 0.74 + 0.13, 'rgba(232,228,218,0.44)');
-      }
-    } else {
-      for (let du = U_MIN; du < U_MAX; du += 6.0) {
-        fillMetricRect(du, midW - 0.06, du + 2.4, midW + 0.06, 'rgba(232,228,218,0.34)');
-      }
-      // Subtle tar patches on old lane
-      fillMetricRect(14, rd.w0 + 1.2, 18.2, rd.w0 + 3.6, 'rgba(22,26,32,0.36)');
-      fillMetricRect(36, rd.w0 + 3.0, 41.0, rd.w0 + 5.1, 'rgba(22,26,32,0.36)');
-      fillMetricRect(54, rd.w0 + 0.9, 57.8, rd.w0 + 3.4, 'rgba(22,26,32,0.36)');
-    }
-
-    // Crosswalks
-    for (const cu of rd.crosswalks) {
-      const stripW = rd.isMain ? 3.2 : 2.5;
-      for (let dw = rd.w0 + 0.8; dw < rd.w1 - 0.8; dw += 0.92) {
-        fillMetricRect(cu - stripW / 2, dw, cu + stripW / 2, dw + 0.44, 'rgba(232,228,218,0.62)');
-      }
-    }
-
-    // Curb gutters & storm drains
-    for (let du = U_MIN + 4; du < U_MAX; du += 12) {
-      fillMetricRect(du, rd.w0 + 0.25, du + 1.1, rd.w0 + 0.75, '#1f242b');
-    }
-    // Road manholes
-    for (let du = U_MIN + 9; du < U_MAX; du += 19) {
-      ctx.fillStyle = '#2d333b';
-      ctx.beginPath();
-      ctx.arc(uToPx(du), wToPx(midW + 0.9), 0.48 * pxPerU, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#5a626e';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-    }
-  }
-
-  // 5. Painted white Chengdu shared-bike parking bays (`非机动车停放区`) + Police parking stall
-  const bikeBays: ReadonlyArray<[number, number, number, number]> = [
-    [11.2, 19.3, 15.8, 21.1],
-    [36.2, 19.3, 42.2, 21.1],
-    [24.0, 31.8, 29.2, 33.8],
-    [61.5, 61.5, 66.8, 63.5],
-    [52.8, 86.2, 58.2, 88.2],
-  ];
-  for (const [u0, w0, u1, w1] of bikeBays) {
-    fillMetricRect(u0, w0, u1, w1, 'rgba(240, 244, 248, 0.15)');
-    ctx.strokeStyle = 'rgba(244, 246, 250, 0.78)';
-    ctx.lineWidth = 2.2;
-    ctx.strokeRect(uToPx(u0), wToPx(w0), (u1 - u0) * pxPerU, (w1 - w0) * pxPerW);
-  }
-  // Police car painted stall beside 幸福路派出所 (`警车专用车位`)
-  fillMetricRect(44.8, 84.8, 50.4, 87.6, 'rgba(56, 189, 248, 0.10)');
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
-  ctx.lineWidth = 2.4;
-  ctx.strokeRect(uToPx(44.8), wToPx(84.8), 5.6 * pxPerU, 2.8 * pxPerW);
-
-  // 6. Sidewalk utility manhole covers (`人行道电力/通信/水表井盖`)
-  const covers: ReadonlyArray<[number, number, 'rect' | 'round']> = [
-    [6.5, 20.1, 'rect'],
-    [24.5, 20.1, 'round'],
-    [49.5, 20.1, 'rect'],
-    [8.5, 32.1, 'round'],
-    [31.8, 32.1, 'rect'],
-    [52.5, 32.1, 'round'],
-    [11.5, 67.4, 'round'],
-    [39.5, 67.4, 'rect'],
-    [26.5, 76.5, 'rect'],
-    [44.5, 76.5, 'round'],
-    [66.2, 76.5, 'rect'],
-  ];
-  for (const [cu, cw, kind] of covers) {
-    const px = uToPx(cu);
-    const py = wToPx(cw);
-    if (kind === 'rect') {
-      ctx.fillStyle = '#868077';
-      ctx.fillRect(px - 0.68 * pxPerU, py - 0.46 * pxPerW, 1.36 * pxPerU, 0.92 * pxPerW);
-      ctx.fillStyle = '#4c525a';
-      ctx.fillRect(px - 0.56 * pxPerU, py - 0.36 * pxPerW, 1.12 * pxPerU, 0.72 * pxPerW);
-      ctx.strokeStyle = '#262b30';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(px - 0.56 * pxPerU, py - 0.36 * pxPerW, 1.12 * pxPerU, 0.72 * pxPerW);
-      ctx.beginPath();
-      ctx.moveTo(px, py - 0.36 * pxPerW);
-      ctx.lineTo(px, py + 0.36 * pxPerW);
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = '#7e7870';
-      ctx.beginPath();
-      ctx.arc(px, py, 0.5 * pxPerU, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#464c54';
-      ctx.beginPath();
-      ctx.arc(px, py, 0.4 * pxPerU, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#252a30';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-  }
-
-  // 7. Sidewalk dirt/grime weathering & food/bin oil/tea stains (Main Street stays clean!)
-  const grimeRand = mulberry32(9051);
-  const grimeBands: ReadonlyArray<[number, number, number, number, number, number]> = [
-    [-12, 78, 18.2, 21.8, 55, 0.13],
-    [-12, 78, 30.8, 35.4, 65, 0.14],
-    [-12, 78, 66.4, 68.8, 50, 0.16],
-    [-12, 78, 75.2, 81.2, 60, 0.16],
-    [6.5, 24.5, 55.2, 66.2, 30, 0.14],
-    [30.0, 56.0, 35.8, 66.2, 35, 0.09],
-  ];
-  for (const [u0, u1, w0, w1, cnt, alpha] of grimeBands) {
-    for (let i = 0; i < cnt; i++) {
-      const px = uToPx(u0 + grimeRand() * (u1 - u0));
-      const py = wToPx(w0 + grimeRand() * (w1 - w0));
-      const rx = (0.45 + grimeRand() * 1.1) * pxPerU;
-      const ry = rx * (0.45 + grimeRand() * 0.35);
-      const t = grimeRand();
-      ctx.fillStyle =
-        t < 0.45
-          ? `rgba(74, 58, 42, ${alpha * (0.55 + grimeRand() * 0.65)})`
-          : t < 0.8
-            ? `rgba(42, 40, 38, ${alpha * (0.45 + grimeRand() * 0.55)})`
-            : `rgba(52, 68, 44, ${alpha * 0.5})`;
-      ctx.beginPath();
-      ctx.ellipse(px, py, rx, ry, grimeRand() * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Targeted grease/tea stains around food carts, tea stall, trash bins, scooters
-  const dirtySet = new Set(['snack_cart', 'ice_jelly_tricycle', 'tea_stall', 'trash_bin', 'delivery_scooter']);
-  for (const prop of map.props) {
-    if (!dirtySet.has(prop.preset)) continue;
-    const { u, w } = screenToIso(prop.x, prop.y);
-    const isFood = prop.preset === 'snack_cart' || prop.preset === 'ice_jelly_tricycle' || prop.preset === 'tea_stall';
-    for (let b = 0; b < (isFood ? 5 : 3); b++) {
-      const px = uToPx(u + (grimeRand() - 0.5) * (isFood ? 2.1 : 1.1));
-      const py = wToPx(w + (grimeRand() - 0.3) * (isFood ? 1.5 : 0.8));
-      const rx = (isFood ? 0.55 + grimeRand() * 0.55 : 0.3 + grimeRand() * 0.4) * pxPerU;
-      ctx.fillStyle = isFood ? 'rgba(46, 36, 26, 0.19)' : 'rgba(52, 46, 38, 0.15)';
-      ctx.beginPath();
-      ctx.ellipse(px, py, rx, rx * 0.65, grimeRand() * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Species-matched fallen leaves around street trees
-  const treePresets = new Set(['plane_tree', 'ginkgo_tree', 'ficus_tree', 'crape_myrtle']);
-  for (const prop of map.props) {
-    if (!treePresets.has(prop.preset)) continue;
-    const { u, w } = screenToIso(prop.x, prop.y);
-    const cnt = prop.preset === 'ginkgo_tree' ? 28 : prop.preset === 'crape_myrtle' ? 24 : 18;
-    for (let i = 0; i < cnt; i++) {
-      const px = uToPx(u + (grimeRand() - 0.5) * 5.2);
-      const py = wToPx(w + (grimeRand() - 0.5) * 5.2);
-      ctx.fillStyle =
-        prop.preset === 'ginkgo_tree'
-          ? 'rgba(222, 166, 36, 0.78)'
-          : prop.preset === 'crape_myrtle'
-            ? 'rgba(218, 122, 166, 0.72)'
-            : 'rgba(128, 92, 50, 0.66)';
-      ctx.beginPath();
-      ctx.ellipse(px, py, 2.4, 1.5, grimeRand() * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // Ground plane mesh at Y = 0
-  const groundTex = new THREE.CanvasTexture(canvas);
-  groundTex.colorSpace = THREE.SRGBColorSpace;
-  groundTex.anisotropy = maxAnisotropy;
-  const groundGeo = new THREE.PlaneGeometry(SPAN_U, SPAN_W);
-  const groundMat = new THREE.MeshStandardMaterial({
-    map: groundTex,
-    roughness: 0.85,
-    metalness: 0.0,
-    depthWrite: false,
-  });
-  const groundMesh = new THREE.Mesh(groundGeo, groundMat);
-  groundMesh.rotation.x = -Math.PI / 2;
-  groundMesh.position.set((U_MIN + U_MAX) / 2, 0, (W_MIN + W_MAX) / 2);
-  groundMesh.receiveShadow = true;
-  groundMesh.renderOrder = -100;
-  group.add(groundMesh);
-
-  // === TRUE 3D RAISED ARCHITECTURAL SLABS (cast & receive real 3D shadows!) ===
-  const addRaisedSlab = (
+  // Helper to lay crisp 3D road strip + center lines + crosswalks + adjacent brick sidewalks
+  const addRoadStrip = (
     u0: number,
     w0: number,
     u1: number,
     w1: number,
-    heightM: number,
-    topCanvas: HTMLCanvasElement,
-    sideColor: number,
+    opts: { orientation: 'ew' | 'ns'; isMain: boolean; crosswalkCoords?: number[] },
   ) => {
     const su = u1 - u0;
     const sw = w1 - w0;
-    const topTex = new THREE.CanvasTexture(topCanvas);
-    topTex.colorSpace = THREE.SRGBColorSpace;
-    topTex.wrapS = THREE.RepeatWrapping;
-    topTex.wrapT = THREE.RepeatWrapping;
-    topTex.repeat.set(su / 6, sw / 6);
-    topTex.anisotropy = maxAnisotropy;
-    const sideMat = new THREE.MeshStandardMaterial({ color: sideColor, roughness: 0.9 });
-    const topMat = new THREE.MeshStandardMaterial({ map: topTex, roughness: 0.88 });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, heightM, sw), [
-      sideMat,
-      sideMat,
-      topMat,
-      sideMat,
-      sideMat,
-      sideMat,
-    ]);
-    mesh.position.set((u0 + u1) / 2, heightM / 2, (w0 + w1) / 2);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
+    const cu = (u0 + u1) / 2;
+    const cw = (w0 + w1) / 2;
+
+    const roadMat = makeRepeatingMat(asphaltTile, su / 4.5, sw / 4.5, 0.9);
+    const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(su, sw), roadMat);
+    roadMesh.rotation.x = -Math.PI / 2;
+    roadMesh.position.set(cu, 0.015, cw);
+    roadMesh.receiveShadow = true;
+    roadMesh.renderOrder = -90;
+    group.add(roadMesh);
+
+    // Sidewalk brick strips (2.4m wide each side) + subtle tactile blind strip on mains
+    const swWidth = opts.isMain ? 3.0 : 1.6;
+    if (opts.orientation === 'ew') {
+      for (const sideW of [w0 - swWidth / 2, w1 + swWidth / 2]) {
+        const sMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(su, swWidth),
+          makeRepeatingMat(brickTile, su / 3.5, swWidth / 3.5, 0.88),
+        );
+        sMesh.rotation.x = -Math.PI / 2;
+        sMesh.position.set(cu, 0.028, sideW);
+        sMesh.receiveShadow = true;
+        sMesh.renderOrder = -85;
+        group.add(sMesh);
+      }
+      if (opts.isMain) {
+        // Double yellow center line
+        for (const off of [-0.14, 0.14]) {
+          const line = new THREE.Mesh(new THREE.PlaneGeometry(su, 0.12), yellowLineMat);
+          line.rotation.x = -Math.PI / 2;
+          line.position.set(cu, 0.022, cw + off);
+          group.add(line);
+        }
+        for (const blindW of [w0 - 0.9, w1 + 0.9]) {
+          const strip = new THREE.Mesh(new THREE.PlaneGeometry(su - 12, 0.34), blindStripMat);
+          strip.rotation.x = -Math.PI / 2;
+          strip.position.set(cu, 0.032, blindW);
+          group.add(strip);
+        }
+      } else {
+        // Dashed white centerline on alleys
+        for (let x = u0 + 4; x < u1 - 4; x += 6.5) {
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.12), whiteLineMat);
+          dash.rotation.x = -Math.PI / 2;
+          dash.position.set(x, 0.022, cw);
+          group.add(dash);
+        }
+      }
+      for (const xu of opts.crosswalkCoords ?? []) {
+        for (let z = w0 + 1.0; z < w1 - 1.0; z += 1.05) {
+          const stripe = new THREE.Mesh(new THREE.PlaneGeometry(opts.isMain ? 3.2 : 2.4, 0.46), whiteLineMat);
+          stripe.rotation.x = -Math.PI / 2;
+          stripe.position.set(xu, 0.024, z);
+          group.add(stripe);
+        }
+      }
+    } else {
+      for (const sideU of [u0 - swWidth / 2, u1 + swWidth / 2]) {
+        const sMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(swWidth, sw),
+          makeRepeatingMat(brickTile, swWidth / 3.5, sw / 3.5, 0.88),
+        );
+        sMesh.rotation.x = -Math.PI / 2;
+        sMesh.position.set(sideU, 0.028, cw);
+        sMesh.receiveShadow = true;
+        sMesh.renderOrder = -85;
+        group.add(sMesh);
+      }
+      if (opts.isMain) {
+        for (const off of [-0.14, 0.14]) {
+          const line = new THREE.Mesh(new THREE.PlaneGeometry(0.12, sw), yellowLineMat);
+          line.rotation.x = -Math.PI / 2;
+          line.position.set(cu + off, 0.022, cw);
+          group.add(line);
+        }
+        for (const blindU of [u0 - 0.9, u1 + 0.9]) {
+          const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.34, sw - 12), blindStripMat);
+          strip.rotation.x = -Math.PI / 2;
+          strip.position.set(blindU, 0.032, cw);
+          group.add(strip);
+        }
+      } else {
+        for (let z = w0 + 4; z < w1 - 4; z += 6.5) {
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 2.6), whiteLineMat);
+          dash.rotation.x = -Math.PI / 2;
+          dash.position.set(cu, 0.022, z);
+          group.add(dash);
+        }
+      }
+      for (const zw of opts.crosswalkCoords ?? []) {
+        for (let x = u0 + 1.0; x < u1 - 1.0; x += 1.05) {
+          const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.46, opts.isMain ? 3.2 : 2.4), whiteLineMat);
+          stripe.rotation.x = -Math.PI / 2;
+          stripe.position.set(x, 0.024, zw);
+          group.add(stripe);
+        }
+      }
+    }
   };
 
-  // Pedestrian promenade, 老王茶馆院坝, and 玉林街心文化小广场 (with inlaid plaza circle texture!)
-  addRaisedSlab(7.5, 35.5, 29.0, 48.5, 0.11, makeStoneSlabTile('rgba(235, 228, 214, 0.24)'), 0x999184);
-  addRaisedSlab(6.5, 55.0, 24.5, 66.5, 0.15, makeStoneSlabTile('rgba(182, 152, 118, 0.28)'), 0x927f69);
+  // 2. Render all roads directly from map.zones (single source of truth!)
+  for (const z of map.zones) {
+    const b = zoneMetricBounds(z);
+    const su = b.u1 - b.u0;
+    const sw = b.w1 - b.w0;
 
-  // Custom 玉林广场 slab with engraved concentric granite circle & title
-  const [pCanvas, pCtx] = makeCanvas(1024, 1024);
-  pCtx.fillStyle = plazaPat;
-  pCtx.fillRect(0, 0, 1024, 1024);
-  pCtx.fillStyle = 'rgba(84, 74, 60, 0.10)';
-  pCtx.beginPath();
-  pCtx.arc(512, 512, 260, 0, Math.PI * 2);
-  pCtx.fill();
-  pCtx.strokeStyle = 'rgba(78, 68, 56, 0.42)';
-  pCtx.lineWidth = 7;
-  pCtx.stroke();
-  pCtx.strokeStyle = 'rgba(248, 244, 234, 0.46)';
-  pCtx.lineWidth = 4;
-  pCtx.beginPath();
-  pCtx.arc(512, 512, 168, 0, Math.PI * 2);
-  pCtx.stroke();
-  pCtx.fillStyle = 'rgba(68, 58, 46, 0.48)';
-  pCtx.font = '700 32px "PingFang SC", "Microsoft YaHei", sans-serif';
-  pCtx.textAlign = 'center';
-  pCtx.textBaseline = 'middle';
-  pCtx.fillText('玉林街心文化小广场', 512, 512);
-  const plazaTopTex = new THREE.CanvasTexture(pCanvas);
-  plazaTopTex.colorSpace = THREE.SRGBColorSpace;
-  plazaTopTex.anisotropy = maxAnisotropy;
-  const pSideMat = new THREE.MeshStandardMaterial({ color: 0x999184, roughness: 0.86 });
-  const plazaMesh = new THREE.Mesh(new THREE.BoxGeometry(26, 0.22, 31), [
-    pSideMat,
-    pSideMat,
-    new THREE.MeshStandardMaterial({ map: plazaTopTex, roughness: 0.84 }),
-    pSideMat,
-    pSideMat,
-    pSideMat,
-  ]);
-  plazaMesh.position.set(43, 0.11, 51);
-  plazaMesh.castShadow = true;
-  plazaMesh.receiveShadow = true;
-  group.add(plazaMesh);
+    if (z.kind === 'road') {
+      const orientation = su >= sw ? 'ew' : 'ns';
+      const isMain = Math.min(su, sw) >= 9.5;
+      const crosswalks =
+        z.id === 'zone_road_yulin_west_east'
+          ? [32, 94, 152, 206, 286, 336]
+          : z.id === 'zone_road_south'
+            ? [62, 168, 256, 330]
+            : z.id === 'zone_road_yulin_mid'
+              ? [66, 158, 244, 314]
+              : z.id === 'zone_road_yulin_st'
+                ? [72, 158, 232, 314]
+                : z.id === 'zone_road_lane7'
+                  ? [120, 174, 240]
+                  : z.id === 'zone_road_west_st'
+                    ? [112, 224]
+                    : [120, 260];
+      addRoadStrip(b.u0, b.w0, b.u1, b.w1, { orientation, isMain, crosswalkCoords: crosswalks });
+      continue;
+    }
 
-  // 8 True 3D Raised Granite Flowerbed Planters (`PLANTER_RECTS_METRIC`) + Recessed Soil Beds!
+    if (z.kind === 'school_track') {
+      const trackTex = new THREE.CanvasTexture(makeSchoolTrackCanvas());
+      trackTex.colorSpace = THREE.SRGBColorSpace;
+      trackTex.anisotropy = maxAnisotropy;
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x8e968c, roughness: 0.9 });
+      const topMat = new THREE.MeshStandardMaterial({ map: trackTex, roughness: 0.85 });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.1, sw), [
+        sideMat,
+        sideMat,
+        topMat,
+        sideMat,
+        sideMat,
+        sideMat,
+      ]);
+      mesh.position.set((b.u0 + b.u1) / 2, 0.05, (b.w0 + b.w1) / 2);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      continue;
+    }
+
+    if (z.kind === 'basketball_court') {
+      const courtTex = new THREE.CanvasTexture(makeBasketballCourtCanvas());
+      courtTex.colorSpace = THREE.SRGBColorSpace;
+      courtTex.anisotropy = maxAnisotropy;
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+      const topMat = new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.82 });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.1, sw), [
+        sideMat,
+        sideMat,
+        topMat,
+        sideMat,
+        sideMat,
+        sideMat,
+      ]);
+      mesh.position.set((b.u0 + b.u1) / 2, 0.05, (b.w0 + b.w1) / 2);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+
+      // Two 3D basketball hoop stanchions at north & south baselines
+      const hoopPoleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 });
+      const boardMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.35 });
+      for (const side of [-1, 1]) {
+        const hoop = new THREE.Group();
+        const stanchion = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.1, 0.18), hoopPoleMat);
+        stanchion.position.set(0, 1.55, 0);
+        stanchion.castShadow = true;
+        hoop.add(stanchion);
+        const backboard = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.05, 0.08), boardMat);
+        backboard.position.set(0, 3.05, -side * 0.55);
+        hoop.add(backboard);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.03, 6, 14), rimMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(0, 2.8, -side * 0.85);
+        hoop.add(rim);
+        hoop.position.set((b.u0 + b.u1) / 2, 0.1, side < 0 ? b.w0 + 1.6 : b.w1 - 1.6);
+        group.add(hoop);
+      }
+      continue;
+    }
+
+    if (z.kind === 'fitness_square') {
+      const sqTex = new THREE.CanvasTexture(makeFitnessSquareCanvas());
+      sqTex.colorSpace = THREE.SRGBColorSpace;
+      sqTex.anisotropy = maxAnisotropy;
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x999184, roughness: 0.86 });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.18, sw), [
+        sideMat,
+        sideMat,
+        new THREE.MeshStandardMaterial({ map: sqTex, roughness: 0.84 }),
+        sideMat,
+        sideMat,
+        sideMat,
+      ]);
+      mesh.position.set((b.u0 + b.u1) / 2, 0.09, (b.w0 + b.w1) / 2);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      continue;
+    }
+
+    if (z.kind === 'courtyard') {
+      const h = z.id === 'zone_teahouse_yard' ? 0.12 : 0.06;
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x968b7c, roughness: 0.88 });
+      const topMat = makeRepeatingMat(courtyardTile, su / 4, sw / 4, 0.88);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, h, sw), [
+        sideMat,
+        sideMat,
+        topMat,
+        sideMat,
+        sideMat,
+        sideMat,
+      ]);
+      mesh.position.set((b.u0 + b.u1) / 2, h / 2, (b.w0 + b.w1) / 2);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+  }
+
+  // 3. Raised Granite Flowerbed Planters (`PLANTER_RECTS_METRIC`) + Recessed Soil Beds
   const planterStoneMat = new THREE.MeshStandardMaterial({ color: 0xd0cac0, roughness: 0.85 });
   const soilMat = new THREE.MeshStandardMaterial({ color: 0x45372b, roughness: 0.95 });
   for (const [u0, w0, u1, w1] of PLANTER_RECTS_METRIC) {
@@ -530,26 +628,46 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
     rim.receiveShadow = true;
     group.add(rim);
 
-    const soil = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.4, su - 0.52), 0.04, Math.max(0.4, sw - 0.52)), soilMat);
+    const soil = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(0.4, su - 0.52), 0.04, Math.max(0.4, sw - 0.52)),
+      soilMat,
+    );
     soil.position.set((u0 + u1) / 2, 0.345, (w0 + w1) / 2);
     soil.receiveShadow = true;
     group.add(soil);
   }
 
-  // True 3D Granite Tree Pits under every street tree!
+  // 4. Tree Pits under every street tree (shared geometry & materials for low draw cost)
+  const treePresets = new Set(['plane_tree', 'ginkgo_tree', 'ficus_tree', 'crape_myrtle']);
+  const pitGeo = new THREE.BoxGeometry(2.0, 0.2, 2.0);
+  const pitSoilGeo = new THREE.BoxGeometry(1.56, 0.04, 1.56);
   for (const prop of map.props) {
     if (!treePresets.has(prop.preset)) continue;
     const { u, w } = screenToIso(prop.x, prop.y);
-    const pit = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.22, 2.1), planterStoneMat);
-    pit.position.set(u, 0.11, w);
-    pit.castShadow = true;
+    const pit = new THREE.Mesh(pitGeo, planterStoneMat);
+    pit.position.set(u, 0.1, w);
     pit.receiveShadow = true;
     group.add(pit);
 
-    const pitSoil = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.04, 1.62), soilMat);
-    pitSoil.position.set(u, 0.225, w);
+    const pitSoil = new THREE.Mesh(pitSoilGeo, soilMat);
+    pitSoil.position.set(u, 0.205, w);
     pitSoil.receiveShadow = true;
     group.add(pitSoil);
+  }
+
+  // 5. Authentic Chengdu blue street name signs at Yulin road corners
+  const streetSigns: ReadonlyArray<[string, number, number]> = [
+    ['玉林西路', 76, 36],
+    ['玉林东路', 274, 36],
+    ['玉林中路', 20, 146],
+    ['玉林街', 350, 146],
+    ['玉林七巷', 142, 166],
+    ['玉林西街', 178, 96],
+    ['玉林四巷', 298, 224],
+    ['玉林横街', 238, 344],
+  ];
+  for (const [label, u, w] of streetSigns) {
+    group.add(makeStreetSignMesh(label, u, w));
   }
 
   return group;

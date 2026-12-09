@@ -144,7 +144,7 @@ describe('M2 SQLite auth & Socket.io multiplayer server', () => {
 
     const mapRes = await (await fetch(`${baseUrl}/api/map`)).json();
     const benchSlot = deriveInteractionSlots(mapRes).find(
-      (s) => s.sourceId === 'prop_bench_plaza_n',
+      (s) => s.sourceId === 'prop_bench_plaza_1',
     )!;
 
     const sockA = ioc(baseUrl, { auth: { token: a.token }, transports: ['websocket'] });

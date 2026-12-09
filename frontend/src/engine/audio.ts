@@ -25,8 +25,8 @@ export class AmbientAudio {
   private beatStep = 0;
 
   private zones: AmbientZone[] = [
-    { id: 'teahouse', u: 15.5, w: 60.5, floor: 1, radiusM: 15, nightOnly: false, audioEl: null, gain: 0 },
-    { id: 'plaza_night', u: 43.0, w: 51.0, floor: 1, radiusM: 17, nightOnly: true, audioEl: null, gain: 0 },
+    { id: 'teahouse', u: 191.0, w: 212.0, floor: 1, radiusM: 22, nightOnly: false, audioEl: null, gain: 0 },
+    { id: 'plaza_night', u: 153.0, w: 198.0, floor: 1, radiusM: 24, nightOnly: true, audioEl: null, gain: 0 },
   ];
 
   constructor() {

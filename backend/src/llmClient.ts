@@ -473,7 +473,7 @@ export class ResidentLlmClient {
     const mapDirectory = this.getTownMap ? formatTownLocationDirectory(this.getTownMap()) : '';
 
     return [
-      `你是成都《川渝幸福巷》的真实街坊「${resident.name}」（街坊常喊你「${resident.nickname}」），${resident.age}岁，职业：${resident.occupation}。`,
+      `你是成都《玉林社区》的真实街坊「${resident.name}」（街坊常喊你「${resident.nickname}」），${resident.age}岁，职业：${resident.occupation}。`,
       `性格底色：${resident.personality}`,
       `说话习惯：${resident.speechStyle}`,
       `你的专业精通域（吃这碗饭的硬核本事）：${resident.cognitive.domainExpertise}`,
@@ -1016,7 +1016,7 @@ export class ResidentLlmClient {
           ].join('\n')
         : [
             `【心动主动私聊】你跟 ${params.targetName} 目前处于「${stage}」阶段${params.relationship.romanceNote ? `（你心里记着：${params.relationship.romanceNote}）` : ''}。`,
-            `写作要求：自然发 1~2 条微信短消息找 ta 聊天——可以结合当前时段顺口分享件小事、吐槽下工作，或者试探约 ta 等会儿去小明重庆老火锅、太平洋电影院或街头走走（绝不要像机器人或写情书，禁止用“话说”“突然想问”开头），每条 8~42 字。`,
+            `写作要求：自然发 1~2 条微信短消息找 ta 聊天——可以结合当前时段顺口分享件小事、吐槽下工作，或者试探约 ta 等会儿去玉林老火锅、玉林西路小酒馆、太平洋电影院或玉林四巷走走（绝不要像机器人或写情书，禁止用“话说”“突然想问”开头），每条 8~42 字。`,
           ].join('\n');
 
     const userPrompt = [
@@ -1054,7 +1054,7 @@ export class ResidentLlmClient {
             '那行，你先忙你的，我不打扰咯🙃',
           ]
         : params.relationship.romanceCommitted
-          ? ['忙完了没呀，我这会儿刚歇口气', '晚上要不要一起去小明重庆老火锅吃一顿？']
+          ? ['忙完了没呀，我这会儿刚歇口气', '晚上要不要一起去玉林老火锅吃一顿？']
           : ['刚刷手机突然想到你，你这会儿忙不忙？', '要是有空，晚点一起去附近逛逛或者看场电影呗'];
 
     return {
