@@ -734,6 +734,7 @@ export class TownLifeDirector {
     minuteOfDay: number;
     nowMs: number;
     getMemory: (residentId: string) => ResidentMemoryStore | null;
+    isResidentBusy?: (residentId: string) => boolean;
     activeDeliveryCount?: number;
   }): DirectorAction[] {
     const actions: DirectorAction[] = [];
@@ -747,13 +748,22 @@ export class TownLifeDirector {
         const arc = pickWithoutRecent(COMMUNITY_MINI_ARCS, this.state.recentArcIds);
         if (arc) {
           actions.push(
-            ...this.startArcInternal(arc, params.day, params.minuteOfDay, params.nowMs, params.getMemory),
+            ...this.startArcInternal(
+              arc,
+              params.day,
+              params.minuteOfDay,
+              params.nowMs,
+              params.getMemory,
+              params.isResidentBusy,
+            ),
           );
         }
       }
 
       const arcParticipants = this.getActiveArcParticipants();
-      const eligible = PERSONAL_LIFE_EVENTS.filter((e) => !arcParticipants.has(e.residentId));
+      const eligible = PERSONAL_LIFE_EVENTS.filter(
+        (e) => !arcParticipants.has(e.residentId) && !params.isResidentBusy?.(e.residentId),
+      );
       const first = pickWithoutRecent(eligible, this.state.recentEventIds);
       if (first) {
         actions.push(
@@ -770,7 +780,9 @@ export class TownLifeDirector {
     ) {
       // 2. Real-time active pacing: trigger another personal twist every 20–35 real minutes
       const arcParticipants = this.getActiveArcParticipants();
-      const eligible = PERSONAL_LIFE_EVENTS.filter((e) => !arcParticipants.has(e.residentId));
+      const eligible = PERSONAL_LIFE_EVENTS.filter(
+        (e) => !arcParticipants.has(e.residentId) && !params.isResidentBusy?.(e.residentId),
+      );
       const nextEvt = pickWithoutRecent(eligible, this.state.recentEventIds);
       if (nextEvt) {
         actions.push(
@@ -797,7 +809,15 @@ export class TownLifeDirector {
         this.save();
       } else {
         actions.push(
-          ...this.applyArcStage(arc, nextIdx, params.day, params.minuteOfDay, params.nowMs, params.getMemory),
+          ...this.applyArcStage(
+            arc,
+            nextIdx,
+            params.day,
+            params.minuteOfDay,
+            params.nowMs,
+            params.getMemory,
+            params.isResidentBusy,
+          ),
         );
         this.save();
       }
@@ -866,9 +886,10 @@ export class TownLifeDirector {
     minuteOfDay: number,
     nowMs: number,
     getMemory: (residentId: string) => ResidentMemoryStore | null,
+    isResidentBusy?: (residentId: string) => boolean,
   ): DirectorAction[] {
     this.state.recentArcIds = [...this.state.recentArcIds.filter((id) => id !== arc.id), arc.id].slice(-3);
-    return this.applyArcStage(arc, 0, day, minuteOfDay, nowMs, getMemory);
+    return this.applyArcStage(arc, 0, day, minuteOfDay, nowMs, getMemory, isResidentBusy);
   }
 
   private applyArcStage(
@@ -878,6 +899,7 @@ export class TownLifeDirector {
     minuteOfDay: number,
     nowMs: number,
     getMemory: (residentId: string) => ResidentMemoryStore | null,
+    isResidentBusy?: (residentId: string) => boolean,
   ): DirectorAction[] {
     const stage = arc.stages[stageIndex];
     if (!stage) return [];
@@ -899,23 +921,29 @@ export class TownLifeDirector {
     for (const beat of stage.beats) {
       const mem = getMemory(beat.residentId);
       if (!mem) continue;
+      const busyWithHuman = Boolean(isResidentBusy?.(beat.residentId));
       mem.updateLifeState(
-        {
-          mood: beat.mood,
-          moodUntilMs: nowMs + 180 * 60_000,
-          bodyCondition: beat.bodyCondition ?? 'healthy',
-          bodyUntilMs: beat.bodyCondition ? nowMs + 180 * 60_000 : 0,
-          obsession: beat.obsession,
-          obsessionKey: `${arc.id}_s${stageIndex}_${beat.residentId}`,
-          obsessionImportance: 9,
-          obsessionUntilMs: nowMs + 240 * 60_000,
-          overrideLandmarkId: beat.overrideLandmarkId,
-          overrideActivity: beat.overrideActivity,
-          overrideUntilDay: endDay,
-          overrideUntilMinute: endMin,
-          activeArcId: arc.id,
-          activeArcSummary: stageTag,
-        },
+        busyWithHuman
+          ? {
+              activeArcId: arc.id,
+              activeArcSummary: stageTag,
+            }
+          : {
+              mood: beat.mood,
+              moodUntilMs: nowMs + 180 * 60_000,
+              bodyCondition: beat.bodyCondition ?? 'healthy',
+              bodyUntilMs: beat.bodyCondition ? nowMs + 180 * 60_000 : 0,
+              obsession: beat.obsession,
+              obsessionKey: `${arc.id}_s${stageIndex}_${beat.residentId}`,
+              obsessionImportance: 9,
+              obsessionUntilMs: nowMs + 240 * 60_000,
+              overrideLandmarkId: beat.overrideLandmarkId,
+              overrideActivity: beat.overrideActivity,
+              overrideUntilDay: endDay,
+              overrideUntilMinute: endMin,
+              activeArcId: arc.id,
+              activeArcSummary: stageTag,
+            },
         nowMs,
       );
       mem.addMemory({
@@ -924,11 +952,13 @@ export class TownLifeDirector {
         importance: 9,
         createdAt: nowMs,
       });
-      actions.push({
-        residentId: beat.residentId,
-        overrideLandmarkId: beat.overrideLandmarkId,
-        overrideActivity: beat.overrideActivity,
-      });
+      if (!busyWithHuman) {
+        actions.push({
+          residentId: beat.residentId,
+          overrideLandmarkId: beat.overrideLandmarkId,
+          overrideActivity: beat.overrideActivity,
+        });
+      }
     }
 
     if (actions.length > 0) {

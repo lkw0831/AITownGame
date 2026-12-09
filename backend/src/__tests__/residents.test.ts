@@ -934,4 +934,163 @@ describe('M3 per-resident memory DB, age-based pruning, dormancy & spoken-only s
     expect(snap.activityLabel).toBe('去小明火锅吃火锅');
     expect(snap.moving).toBe(true);
   });
+
+  it('passes speaker live location and honors verbal promises even when LLM omits commitPlace', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'aitown-verbal-commit-'));
+    cleanups.push(() => fs.rm(tmpDir, { recursive: true, force: true }));
+
+    const capturedUserPrompts: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      const url = String(input);
+      if (url.includes('mock-verbal-llm.local')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          messages?: Array<{ role: string; content: string }>;
+        };
+        const sys = body.messages?.find((m) => m.role === 'system')?.content ?? '';
+        const user = body.messages?.find((m) => m.role === 'user')?.content ?? '';
+        capturedUserPrompts.push(user);
+
+        let payload: Record<string, unknown>;
+        if (sys.includes('刘大爷')) {
+          payload = {
+            bubbles: ['要得！小明今天硬是阔气哦', '我这哈就下楼，莫等我哈，你们先点起锅底'],
+            speech: '要得！小明今天硬是阔气哦 我这哈就下楼，莫等我哈，你们先点起锅底',
+            commitPlace: '',
+            commitDelayMinutes: 0,
+            commitActivity: '',
+          };
+        } else if (sys.includes('周片警')) {
+          payload = {
+            bubbles: ['来了来了', '我这台账理到一半，甩了就过去', '小明请客我哪能不去，正好跟你当面聊聊早上那事'],
+            speech: '来了来了 我这台账理到一半，甩了就过去 小明请客我哪能不去，正好跟你当面聊聊早上那事',
+            commitPlace: '',
+            commitDelayMinutes: 0,
+            commitActivity: '',
+          };
+        } else {
+          payload = {
+            bubbles: ['算了今天太忙不去火锅店了，下次吧'],
+            speech: '算了今天太忙不去火锅店了，下次吧',
+            commitPlace: '',
+            commitDelayMinutes: 0,
+            commitActivity: '',
+          };
+        }
+
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+    cleanups.push(async () => {
+      globalThis.fetch = origFetch;
+    });
+
+    const srv = await createTownServer({
+      dataDir: tmpDir,
+      disableResidentTimers: true,
+      phoneTypingDelayMs: 0,
+      llmConfig: {
+        baseUrl: 'https://mock-verbal-llm.local/v1',
+        apiKey: 'mock-key',
+        model: 'mock-model',
+      },
+    });
+    await new Promise<void>((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
+    cleanups.push(() => srv.close());
+    const port = (srv.httpServer.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const reg = (await (
+      await fetch(`${baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          username: 'hotpot_host',
+          password: 'password123',
+          displayName: '楼凯炜',
+          gender: 'male',
+          outfitColor: 'indigo',
+        }),
+      })
+    ).json()) as { token: string; account: { id: string; displayName: string } };
+
+    const sock = ioc(baseUrl, { auth: { token: reg.token }, transports: ['websocket'] });
+    cleanups.push(async () => {
+      sock.disconnect();
+    });
+    await waitEvent(sock, 'world:init');
+
+    // Move player into 小明重庆老火锅 1F
+    const mapRes = (await (await fetch(`${baseUrl}/api/map`)).json()) as {
+      landmarks: Array<{ id: string; x: number; y: number; floor: number }>;
+    };
+    const hotpot1 = mapRes.landmarks.find((l) => l.id === 'lm_hotpot_1f_hall')!;
+    sock.emit('player:move', {
+      x: hotpot1.x,
+      y: hotpot1.y,
+      floor: hotpot1.floor,
+      yawRad: 0,
+      moving: false,
+      sprinting: false,
+      teleport: true,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    const grp = srv.db.createCustomGroup(reg.account.id, '测试群聊', [
+      'res_liu_daye',
+      'res_zhou_pianjing',
+      'res_wang_laoban',
+    ]);
+
+    // 1. 刘大爷 promises "我这哈就下楼，你们先点起锅底" (LLM leaves commitPlace blank) -> moves immediately!
+    const send1 = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: reg.account.id,
+      displayName: reg.account.displayName,
+      threadId: grp.id,
+      content: '@刘大爷 过来吃火锅',
+    });
+    await send1.repliesDone;
+    const liuSnap = srv.realtime.residents
+      .getSnapshots()
+      .find((r) => r.residentId === 'res_liu_daye')!;
+    expect(liuSnap.moving).toBe(true);
+    expect(liuSnap.areaName).toBe('小明重庆老火锅 1F 大堂九宫格卡座');
+
+    // 2. "@周片警 老周，过来" -> prompt receives player's live hotpot location; 周片警 schedules 1m & moves!
+    const send2 = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: reg.account.id,
+      displayName: reg.account.displayName,
+      threadId: grp.id,
+      content: '@周片警 老周，过来',
+    });
+    await send2.repliesDone;
+    expect(capturedUserPrompts.some((p) => p.includes('对方此刻就在：小明重庆老火锅 1F 大堂九宫格卡座'))).toBe(true);
+
+    const zhouDebugBefore = srv.realtime.residents.getResidentDebug('res_zhou_pianjing')!;
+    expect(zhouDebugBefore.pendingCommitment?.landmarkId).toBe('lm_hotpot_1f_hall');
+
+    const departAt = zhouDebugBefore.pendingCommitment!.departAtMs;
+    srv.realtime.residents.step(departAt + 500);
+    const zhouSnap = srv.realtime.residents
+      .getSnapshots()
+      .find((r) => r.residentId === 'res_zhou_pianjing')!;
+    expect(zhouSnap.moving).toBe(true);
+    expect(zhouSnap.areaName).toBe('小明重庆老火锅 1F 大堂九宫格卡座');
+
+    // 3. Refusal ("算了今天太忙不去火锅店了，下次吧") must NOT trigger movement
+    const send3 = srv.realtime.residents.handlePhoneSendMessage({
+      accountId: reg.account.id,
+      displayName: reg.account.displayName,
+      threadId: grp.id,
+      content: '@王老板 过来吃火锅',
+    });
+    await send3.repliesDone;
+    const wangDebug = srv.realtime.residents.getResidentDebug('res_wang_laoban')!;
+    expect(wangDebug.pendingCommitment).toBeNull();
+    expect(wangDebug.lifeState.overrideLandmarkId).toBeNull();
+  });
 });

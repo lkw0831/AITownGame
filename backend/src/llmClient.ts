@@ -113,7 +113,7 @@ const CN_DIGIT_MAP: Record<string, number> = {
   十: 10,
 };
 
-function extractSpeechDelayMinutes(text: string): number {
+export function extractSpeechDelayMinutes(text: string): number {
   const m = text.match(/(\d{1,2}|[一二两三四五六七八九十])\s*分钟/);
   if (!m) return 0;
   const raw = m[1];
@@ -435,7 +435,7 @@ export class ResidentLlmClient {
               { role: 'user', content: userPrompt },
             ],
             temperature: 0.72,
-            max_tokens: 512,
+            max_tokens: 768,
           },
           controller.signal,
         );
@@ -496,6 +496,7 @@ export class ResidentLlmClient {
     retentionDays: number;
     speakerName: string;
     speakerIsHuman: boolean;
+    speakerLocationName?: string | null;
     utterance: string;
     clockText: string;
     areaName: string;
@@ -588,7 +589,7 @@ export class ResidentLlmClient {
           ].join('\n')
         : `若属于你专业精通域里的常规业务，请直接给出扎实具体的回答（可说到 50~115 字讲透）；若在你认知盲区内，请按你身份自然表现不懂。`;
 
-    const commitmentRule = `【说到做到 · 赴约/行动承诺规则】：如果对方约你去街上某个地点（如去小明重庆老火锅吃火锅、去老王茶馆、去电影院、去广场等）或拜托你去某处办事，且你口头答应要去，绝对不能只耍嘴皮子！你可以在回复里自然决定现在立刻走，或随机说“等我手头忙完，3分钟后出发”/“我收拾下5分钟后过去”，同时必须在 JSON 中填写 commitPlace（填上方实景位置里准确的建筑或地标名）、commitDelayMinutes（0=立刻出发，3=3分钟后出发，5=5分钟后出发，范围0~10且必须与你嘴上承诺一致）和 commitActivity（简短状态，6~12字）。如果只是闲聊、婉拒或没答应去某地，commitPlace 留空字符串。`;
+    const commitmentRule = `【说到做到 · 赴约/行动承诺规则】：如果对方叫你过去（如“过来/来找我/一起吃火锅”）或约你去街上某个地点，且你口头答应要去，绝对不能只耍嘴皮子！你可以在回复里自然决定现在立刻走，或随机说“等我手头忙完，3分钟后出发”/“我收拾下5分钟后过去”，同时必须在 JSON 中填写 commitPlace（填上方实景位置里准确的建筑/地标名，或直接填"对方位置"表示去找对方）、commitDelayMinutes（0=立刻出发，3=3分钟后出发，5=5分钟后出发，范围0~10且必须与你嘴上承诺一致）和 commitActivity（简短状态，6~12字）。如果只是闲聊、婉拒或没答应去某地，commitPlace 留空字符串。`;
 
     const bubblesField = isPhone ? `"bubbles":["第1小段","可选第2小段"],` : '';
     const romanceBlock = formatRomanceBlock(
@@ -611,7 +612,7 @@ export class ResidentLlmClient {
       lifeBlock,
       romanceBlock,
       phoneBlock,
-      `对话对象：${params.speakerName}（与你关系：亲密度 ${params.relationship.affinity}/100，面子值 ${params.relationship.face}/100，人情账：${favorsText}）`,
+      `对话对象：${params.speakerName}（${params.speakerLocationName ? `对方此刻就在：${params.speakerLocationName}；` : ''}与你关系：亲密度 ${params.relationship.affinity}/100，面子值 ${params.relationship.face}/100，人情账：${favorsText}）`,
       `你的近期相关记忆与听来的街坊八卦（仅保留最近 ${params.retentionDays} 天）：\n${memLines}`,
       params.askedBeyondRetention
         ? `提示：对方提到了超过你 ${params.retentionDays} 天记忆期限的往事，如上面没有记录，请自然表示时间太久记不清了。`

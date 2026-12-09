@@ -36,6 +36,7 @@ import {
   type DeliveryRecipientKind,
   type FamiliarityLabel,
   type InteractionSlot,
+  type Landmark,
   type PhoneMessage,
   type PhoneThread,
   type PhoneTypingEvent,
@@ -59,6 +60,7 @@ import {
 } from './lifeDirector.js';
 import {
   ResidentLlmClient,
+  extractSpeechDelayMinutes,
   type DialogueDecision,
   type LlmConfig,
   type RomancePromptContext,
@@ -105,6 +107,8 @@ interface ResidentRuntime {
   waypoints: Point[];
   pendingSlotId: string | null;
   pendingCommitment: PendingCommitment | null;
+  /** Real-time timestamp until which a human-promised outing must not be hijacked by LifeDirector. */
+  commitmentUntilMs: number;
   thinking: boolean;
   actionPose: ResidentActionPose;
   vehicle: 'delivery_scooter' | null;
@@ -300,6 +304,7 @@ export class ResidentEngine {
         waypoints: [],
         pendingSlotId: null,
         pendingCommitment: null,
+        commitmentUntilMs: 0,
         thinking: false,
         actionPose: null,
         vehicle: null,
@@ -464,7 +469,7 @@ export class ResidentEngine {
     }
   }
 
-  private applyDirectorActions(actions: DirectorAction[]): void {
+  private applyDirectorActions(actions: DirectorAction[], nowMs = Date.now()): void {
     for (const act of actions) {
       if (act.npcDeliveryOrder) {
         try {
@@ -486,6 +491,7 @@ export class ResidentEngine {
       }
       const r = this.residents.get(act.residentId);
       if (!r || r.thinking || r.talkingToName) continue;
+      if (r.pendingCommitment || nowMs < r.commitmentUntilMs) continue;
       if (r.profile.id === RIDER_RESIDENT_ID && this.activeDelivery) continue;
       r.currentScheduleKey = `override_${act.overrideLandmarkId}_${act.overrideActivity}`;
       this.planResidentDestination(r, act.overrideLandmarkId, act.overrideActivity);
@@ -601,13 +607,22 @@ export class ResidentEngine {
     const destX = candidateSlot ? candidateSlot.x : lm.x;
     const destY = candidateSlot ? candidateSlot.y : lm.y;
 
-    const steps = this.navigator.planRoute(
+    let steps = this.navigator.planRoute(
       { x: r.x, y: r.y, floor: r.floor },
       { x: destX, y: destY, floor: lm.floor },
     );
+    let pendingSlotId = candidateSlot?.id ?? null;
+    if (!steps && candidateSlot) {
+      // Retry direct landmark center if the specific seat slot happened to be blocked
+      steps = this.navigator.planRoute(
+        { x: r.x, y: r.y, floor: r.floor },
+        { x: lm.x, y: lm.y, floor: lm.floor },
+      );
+      pendingSlotId = null;
+    }
     r.activityLabel = activityLabel;
     r.areaName = lm.name;
-    r.pendingSlotId = candidateSlot?.id ?? null;
+    r.pendingSlotId = pendingSlotId;
 
     if (steps && steps.length > 0) {
       r.route = [...steps];
@@ -782,9 +797,13 @@ export class ResidentEngine {
           minuteOfDay: this.minuteOfDay,
           nowMs: now,
           getMemory: (id) => this.residents.get(id)?.memory ?? null,
+          isResidentBusy: (id) => {
+            const res = this.residents.get(id);
+            return Boolean(res && (res.pendingCommitment || now < res.commitmentUntilMs));
+          },
           activeDeliveryCount: this.db.countActiveDeliveryOrdersGlobal(),
         });
-        this.applyDirectorActions(directorActions);
+        this.applyDirectorActions(directorActions, now);
       }
 
       for (const r of this.residents.values()) {
@@ -1087,6 +1106,81 @@ export class ResidentEngine {
     });
   }
 
+  private resolvePositionLandmark(
+    pos: { x: number; y: number; floor: number } | null | undefined,
+  ): Landmark | null {
+    if (!pos) return null;
+    const bldg = findBuildingFloorAtPoint(pos.x, pos.y, this.map);
+    if (bldg) {
+      const sameFloor = this.map.landmarks.filter(
+        (l) => l.buildingId === bldg.buildingId && l.floor === pos.floor,
+      );
+      const pool =
+        sameFloor.length > 0
+          ? sameFloor
+          : this.map.landmarks.filter((l) => l.buildingId === bldg.buildingId);
+      if (pool.length > 0) {
+        return pool.reduce((best, cur) =>
+          Math.hypot(cur.x - pos.x, cur.y - pos.y) < Math.hypot(best.x - pos.x, best.y - pos.y)
+            ? cur
+            : best,
+        );
+      }
+    }
+    const floorLandmarks = this.map.landmarks.filter((l) => l.floor === pos.floor);
+    if (floorLandmarks.length === 0) return null;
+    return floorLandmarks.reduce((best, cur) =>
+      Math.hypot(cur.x - pos.x, cur.y - pos.y) < Math.hypot(best.x - pos.x, best.y - pos.y)
+        ? cur
+        : best,
+    );
+  }
+
+  private resolveCommitmentDestination(params: {
+    commitPlace: string | null;
+    fullSpeech: string;
+    utterance: string;
+    recentTurns: Array<{ speaker: string; text: string }>;
+    speakerLandmark: Landmark | null;
+  }): { landmark: Landmark; source: 'llm' | 'speech_fallback' } | null {
+    const RELATIVE_PLACE_RE = /对方位置|对方那|你那|他那|那边|这边|过来|找你|楼下|楼上/;
+
+    // 1. Explicit structured commitPlace from LLM
+    if (params.commitPlace) {
+      const direct = resolveResidentLandmark(params.commitPlace, this.map);
+      if (direct) return { landmark: direct, source: 'llm' };
+      if (RELATIVE_PLACE_RE.test(params.commitPlace) && params.speakerLandmark) {
+        return { landmark: params.speakerLandmark, source: 'llm' };
+      }
+    }
+
+    // 2. Deterministic safety net when LLM verbally agreed to head over yet omitted commitPlace
+    const speech = params.fullSpeech;
+    const REFUSAL_RE =
+      /(?<!哪能|怎能|怎么会|不可能|不会)(?:不去|不去了)|去不了|来不了|没空|走不开|改天|下次|明天再|算了|太远了|懒得去|待会再说|再说吧/;
+    if (REFUSAL_RE.test(speech)) return null;
+
+    const SELF_DEPART_RE =
+      /(?:马上|立刻|现在|这哈|这就|待会|一会儿|等下|等哈|等我|忙完|弄完|理完|理到一半|收拾|甩了|喝完|做完).{0,12}(?:就?过去|就?过来|就?来|就?去|出发|动身|下楼|上楼)|来了来了|这就来|这就去|马上来|马上到|马上过去|甩了就过去|哪能不去|我(?:这就|这哈|现在|待会|一会儿|马上|等下)?(?:过去|过来|下楼|上楼|去那|来找你)|(?:\d{1,2}|[一二两三四五六七八九十])\s*分钟后?(?:出发|过去|过来|到|去|来)/;
+    if (!SELF_DEPART_RE.test(speech)) return null;
+
+    const fromSpeech = resolveResidentLandmark(speech, this.map);
+    if (fromSpeech) return { landmark: fromSpeech, source: 'speech_fallback' };
+
+    const fromUtterance = resolveResidentLandmark(params.utterance, this.map);
+    if (fromUtterance) return { landmark: fromUtterance, source: 'speech_fallback' };
+
+    if (params.speakerLandmark) {
+      return { landmark: params.speakerLandmark, source: 'speech_fallback' };
+    }
+
+    for (let i = params.recentTurns.length - 1; i >= 0; i--) {
+      const fromTurn = resolveResidentLandmark(params.recentTurns[i].text, this.map);
+      if (fromTurn) return { landmark: fromTurn, source: 'speech_fallback' };
+    }
+    return null;
+  }
+
   private executeCommitmentDeparture(
     r: ResidentRuntime,
     commitment: PendingCommitment,
@@ -1094,6 +1188,7 @@ export class ResidentEngine {
   ): void {
     r.talkingToName = null;
     r.talkingUntil = 0;
+    r.commitmentUntilMs = Math.max(r.commitmentUntilMs, nowMs + commitment.stayMinutes * 60_000);
     const endTotal = this.day * 1440 + this.minuteOfDay + commitment.stayMinutes;
     r.memory.updateLifeState(
       {
@@ -1105,6 +1200,9 @@ export class ResidentEngine {
       nowMs,
     );
     r.currentScheduleKey = `override_${commitment.landmarkId}_${commitment.activityLabel}`;
+    console.info(
+      `[resident:commit] ${r.profile.nickname} departing -> ${commitment.landmarkName} (${commitment.activityLabel})`,
+    );
     this.planResidentDestination(r, commitment.landmarkId, commitment.activityLabel);
   }
 
@@ -1113,11 +1211,43 @@ export class ResidentEngine {
     decision: DialogueDecision,
     partnerName: string,
     nowMs: number,
+    context?: {
+      utterance: string;
+      recentTurns: Array<{ speaker: string; text: string }>;
+      speakerLandmark: Landmark | null;
+    },
   ): boolean {
-    if (!decision.commitPlace) return false;
-    const lm = resolveResidentLandmark(decision.commitPlace, this.map);
-    if (!lm) return false;
-    const delayMin = Math.max(0, Math.min(10, Math.round(decision.commitDelayMinutes ?? 0)));
+    const fullSpeech =
+      decision.bubbles && decision.bubbles.length > 0
+        ? decision.bubbles.join(' ')
+        : decision.speech;
+    const resolved = this.resolveCommitmentDestination({
+      commitPlace: decision.commitPlace ?? null,
+      fullSpeech,
+      utterance: context?.utterance ?? '',
+      recentTurns: context?.recentTurns ?? [],
+      speakerLandmark: context?.speakerLandmark ?? null,
+    });
+    if (!resolved) return false;
+    const lm = resolved.landmark;
+    if (r.floor === lm.floor && Math.hypot(r.x - lm.x, r.y - lm.y) <= 120) {
+      return false;
+    }
+
+    let delayMin = Math.max(0, Math.min(10, Math.round(decision.commitDelayMinutes ?? 0)));
+    if (delayMin === 0) {
+      const spokenMin = extractSpeechDelayMinutes(fullSpeech);
+      if (spokenMin > 0) {
+        delayMin = spokenMin;
+      } else if (
+        resolved.source === 'speech_fallback' &&
+        /忙完|弄完|理到一半|理完|甩了就|喝完|收拾|待会|一会儿|等下|等哈/.test(fullSpeech) &&
+        !/这哈就|现在就|立刻/.test(fullSpeech)
+      ) {
+        delayMin = 1;
+      }
+    }
+
     const activityLabel = (decision.commitActivity?.trim() || `去${lm.name}`).slice(0, 14);
     const commitment: PendingCommitment = {
       landmarkId: lm.id,
@@ -1132,6 +1262,10 @@ export class ResidentEngine {
       this.executeCommitmentDeparture(r, commitment, nowMs);
     } else {
       r.pendingCommitment = commitment;
+      r.commitmentUntilMs = commitment.departAtMs + commitment.stayMinutes * 60_000;
+      console.info(
+        `[resident:commit] ${r.profile.nickname} scheduled -> ${lm.name} in ${delayMin}m (${resolved.source})`,
+      );
     }
     return true;
   }
@@ -1244,12 +1378,20 @@ export class ResidentEngine {
       hadObsession = Boolean(lifeState.obsession);
       const clockText = formatTownClock(this.getClockState(now));
       const romanceContext = this.buildRomanceContext(r, params.accountId, now);
+      const speakerLandmark = this.resolvePositionLandmark(
+        this.hooks.getPlayerPosition?.(params.accountId) ?? {
+          x: params.speakerX,
+          y: params.speakerY,
+          floor: params.speakerFloor,
+        },
+      );
 
       finalDecision = await this.llm.generateDialogue({
         resident: r.profile,
         retentionDays: r.memory.retentionDays,
         speakerName: params.displayName,
         speakerIsHuman: true,
+        speakerLocationName: speakerLandmark?.name ?? null,
         utterance: params.utterance,
         clockText,
         areaName: r.areaName,
@@ -1321,11 +1463,23 @@ export class ResidentEngine {
 
     this.applyDialogueLifeEffect(r, finalDecision, finishedAt, params.displayName);
     this.recordOutcome(r, params.accountId, params.displayName, finalDecision);
+    const speakerLandmarkAfter = this.resolvePositionLandmark(
+      this.hooks.getPlayerPosition?.(params.accountId) ?? {
+        x: params.speakerX,
+        y: params.speakerY,
+        floor: params.speakerFloor,
+      },
+    );
     const committedMove = this.applyDialogueCommitment(
       r,
       finalDecision,
       params.displayName,
       finishedAt,
+      {
+        utterance: params.utterance,
+        recentTurns: r.recentTurns.slice(-4),
+        speakerLandmark: speakerLandmarkAfter,
+      },
     );
     this.applyRomanceOutcome({
       r,
@@ -1637,12 +1791,16 @@ export class ResidentEngine {
           const hadObsession = Boolean(lifeState.obsession);
           const clockText = formatTownClock(this.getClockState(now));
           const romanceContext = this.buildRomanceContext(r, accountId, now);
+          const speakerLandmark = this.resolvePositionLandmark(
+            this.hooks.getPlayerPosition?.(accountId),
+          );
 
           let decision = await this.llm.generateDialogue({
             resident: r.profile,
             retentionDays: r.memory.retentionDays,
             speakerName: displayName,
             speakerIsHuman: true,
+            speakerLocationName: speakerLandmark?.name ?? null,
             utterance: content,
             clockText,
             areaName: r.areaName,
@@ -1686,7 +1844,17 @@ export class ResidentEngine {
           r.lastSpokeAt = finishedAt;
           this.applyDialogueLifeEffect(r, decision, finishedAt, displayName);
           this.recordOutcome(r, accountId, displayName, decision);
-          const committedMove = this.applyDialogueCommitment(r, decision, displayName, finishedAt);
+          const committedMove = this.applyDialogueCommitment(
+            r,
+            decision,
+            displayName,
+            finishedAt,
+            {
+              utterance: content,
+              recentTurns: rollingTurns.slice(-6),
+              speakerLandmark,
+            },
+          );
           this.applyRomanceOutcome({
             r,
             accountId,

@@ -351,7 +351,7 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
     [/银行|农商/, 'lm_bank_counter'],
     [/医院|中医|看病|诊室/, 'lm_hospital_clinic'],
     [/火锅.*(2楼|二楼|2F|包间)|豪华包间/i, 'lm_hotpot_2f_vip'],
-    [/小明.*火锅|重庆老火锅|火锅楼|火锅店|九宫格|火锅/, 'lm_hotpot_1f_hall'],
+    [/小明.*(火锅|请客|那儿)|重庆老火锅|火锅楼|火锅店|九宫格|锅底|火锅/, 'lm_hotpot_1f_hall'],
   ];
   for (const [re, id] of aliases) {
     if (re.test(q)) {
