@@ -350,12 +350,12 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
 
   const aliases: Array<[RegExp, string]> = [
     [/茶馆|麻将/, 'lm_teahouse_mj1'],
-    [/成都迪士尼|健身小广场|健身广场|玉林七巷.*广场|广场|坝坝舞/, 'lm_plaza_center'],
+    [/玉林生活广场|永辉|超市|鸡蛋/, 'lm_mall_1f_supermarket'],
+    [/电影|太平洋/, 'lm_mall_2f_cinema'],
+    [/成都迪士尼|健身小广场|健身广场|玉林七巷.*广场|七巷广场|广场|坝坝舞/, 'lm_plaza_center'],
     [/冰粉|夜宵/, 'lm_bingfen_stall'],
     [/综合市场|菜市场|菜市|卤菜|买菜/, 'lm_yulin_market_hall'],
     [/小酒馆|酒吧|喝酒|听民谣/, 'lm_yulin_tavern_bar'],
-    [/玉林生活广场|永辉|超市|鸡蛋/, 'lm_mall_1f_supermarket'],
-    [/电影|太平洋/, 'lm_mall_2f_cinema'],
     [/文创办公楼|文创楼|写字楼|办公楼|工位|加班/, 'lm_office_2f_desk'],
     [/电梯公寓.*1楼|公寓大堂/, 'lm_highrise_1f_lobby'],
     [/电梯公寓|玉林东路.*公寓|高层|白领公寓/, 'lm_highrise_2f_studio'],

@@ -579,8 +579,8 @@ export class GlbTownStage {
       this.dragMoved = true;
     }
 
-    // Right-drag or middle-drag (or Shift+left-drag): 360° free orbit + pitch
-    if (this.draggingButton === 2 || this.draggingButton === 1 || (this.draggingButton === 0 && e.shiftKey)) {
+    // Shift + Left-drag (or middle-drag): 360° free orbit + pitch (never hijacks browser right-click gestures)
+    if (this.draggingButton === 1 || (this.draggingButton === 0 && e.shiftKey)) {
       this.camYaw -= dx * 0.0065;
       this.camPitch = Math.max(MIN_PITCH_RAD, Math.min(MAX_PITCH_RAD, this.camPitch + dy * 0.0055));
       this.updateCameraTransform();

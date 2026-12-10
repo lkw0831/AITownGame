@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Building } from '@aitown/shared';
 import type { Building3DHandle } from './buildings3d.js';
+import { mergeGroupByMaterial } from './modularChengduBuildings.js';
 
 interface SchoolMaterials {
   wallTile: THREE.MeshStandardMaterial;
@@ -1073,14 +1074,16 @@ export function buildYulinSchool3D(
     }
   }
 
-  // Enable crisp architectural self-shadowing on solid building meshes & freeze static matrices for Intel UHD 770 speed
-  root.updateMatrixWorld(true);
-  root.traverse((obj) => {
+  // Batch school sub-meshes by material (drops ~450 draw calls -> ~14 per school building) while keeping shadows on primary volumes
+  body.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       const noCast = Boolean(obj.userData.noShadowCast) || obj.geometry instanceof THREE.PlaneGeometry;
       obj.castShadow = !noCast;
       obj.receiveShadow = !Boolean(obj.userData.noShadowCast);
     }
+  });
+  mergeGroupByMaterial(body);
+  root.traverse((obj) => {
     obj.matrixAutoUpdate = false;
     obj.updateMatrix();
   });

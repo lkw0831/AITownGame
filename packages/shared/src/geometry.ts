@@ -653,6 +653,60 @@ export function circleIntersectsPolygon(
   return false;
 }
 
+/**
+ * Fast exact geometric clearance check along segment `a -> b` against the cached spatial collision grid.
+ * Prevents A* line-of-sight smoothing or start/goal snapping from ever cutting across thin walls or corners.
+ */
+export function isSegmentClearOfCollisions(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  radius: number,
+  floor: number,
+  map: TownMap,
+): boolean {
+  const spatialGrid = getCollisionSpatialGrid(map, floor);
+  const dist = Math.hypot(bx - ax, by - ay);
+  const stepSize = Math.max(4, radius * 0.55);
+  const steps = Math.max(1, Math.ceil(dist / stepSize));
+  const pad = radius + 1;
+  const tested = new Set<IndexedPoly>();
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const px = ax + (bx - ax) * t;
+    const py = ay + (by - ay) * t;
+    tested.clear();
+    const c0 = Math.floor((px - pad) / COLLISION_GRID_CELL);
+    const c1 = Math.floor((px + pad) / COLLISION_GRID_CELL);
+    const r0 = Math.floor((py - pad) / COLLISION_GRID_CELL);
+    const r1 = Math.floor((py + pad) / COLLISION_GRID_CELL);
+    for (let gy = r0; gy <= r1; gy++) {
+      for (let gx = c0; gx <= c1; gx++) {
+        const bucket = spatialGrid.get(gridCellKey(gx, gy));
+        if (!bucket) continue;
+        for (const entry of bucket) {
+          if (tested.has(entry)) continue;
+          tested.add(entry);
+          if (
+            px + pad < entry.minX ||
+            px - pad > entry.maxX ||
+            py + pad < entry.minY ||
+            py - pad > entry.maxY
+          ) {
+            continue;
+          }
+          if (circleIntersectsPolygon(px, py, radius, entry.pts)) {
+            return false;
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+
 const glbGridCache = new WeakMap<TownMap, Uint8Array>();
 
 function getGlbWalkableGrid(map: TownMap): Uint8Array | null {

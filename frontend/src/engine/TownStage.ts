@@ -159,8 +159,10 @@ interface ResidentAvatarVisual {
 }
 
 const YAW_RAD = (ISO_GRID.yawDeg * Math.PI) / 180;
+const DEFAULT_PERSP_PITCH_RAD = 0.46;
+const MIN_PERSP_PITCH_RAD = 0.14;
+const MAX_PERSP_PITCH_RAD = 1.24;
 const PITCH_RAD = (ISO_GRID.pitchDeg * Math.PI) / 180;
-const CAM_DIST = 260;
 const CAM_DIR = new THREE.Vector3(
   Math.sin(YAW_RAD) * Math.cos(PITCH_RAD),
   Math.sin(PITCH_RAD),
@@ -434,7 +436,7 @@ export class TownStage {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
-  private camera: THREE.OrthographicCamera;
+  private camera: THREE.PerspectiveCamera;
   private resizeObserver: ResizeObserver;
 
   private hemiLight: THREE.HemisphereLight;
@@ -493,19 +495,23 @@ export class TownStage {
 
   private route: RouteStep[] = [];
   private currentWaypoints: Point[] = [];
+  private routeStuckSec = 0;
   private activeCutawayIds = new Set<string>();
 
   private camX = 1800;
   private camY = 1400;
-  private zoom = 1.15;
+  private zoom = 1.0;
   private cameraYawRad = YAW_RAD;
+  private cameraPitchRad = DEFAULT_PERSP_PITCH_RAD;
   private cameraFree = false;
 
   private keys = new Set<string>();
   private isPanning = false;
   private isOrbiting = false;
   private orbitStartX = 0;
+  private orbitStartY = 0;
   private orbitStartYaw = YAW_RAD;
+  private orbitStartPitch = DEFAULT_PERSP_PITCH_RAD;
   private isLeftDragChecking = false;
   private leftDownScreen = { x: 0, y: 0 };
   private panStartScreen = { x: 0, y: 0 };
@@ -534,6 +540,9 @@ export class TownStage {
   private cinemaLastRotateAt = 0;
   private lastNetSync = 0;
   private lastNetKey = '';
+  private lastShadowSnapU = -9999;
+  private lastShadowSnapW = -9999;
+  private shadowFrameCounter = 0;
   private destroyed = false;
 
   private raycaster = new THREE.Raycaster();
@@ -560,9 +569,11 @@ export class TownStage {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
-    // Crisp architectural self-shadowing on buildings while ground planes keep receiveShadow=false (no messy long road shadows)
+    // Crisp architectural shadows with throttled on-demand updates (zero stutter during smooth 360° orbit/pan)
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -570,7 +581,8 @@ export class TownStage {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xd6e4f0);
+    this.scene.background = new THREE.Color(0xcde2f4);
+    this.scene.fog = new THREE.Fog(0xd7e6f2, 175, 430);
 
     // Bright HDR-range procedural Sky-Ground IBL so ACES Filmic yields crisp, luminous daylight vibrancy
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -597,24 +609,27 @@ export class TownStage {
     (skyDome.material as THREE.Material).dispose();
     pmrem.dispose();
 
-    this.camera = new THREE.OrthographicCamera(-20, 20, 12, -12, -400, 900);
+    const initW = container.clientWidth || 1280;
+    const initH = Math.max(1, container.clientHeight || 720);
+    this.camera = new THREE.PerspectiveCamera(44, initW / initH, 0.5, 850);
 
-    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xbab4a8, 1.45);
+    this.hemiLight = new THREE.HemisphereLight(0xf6faff, 0xb8b1a5, 1.05);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5e4, 1.75);
+    this.sunLight = new THREE.DirectionalLight(0xfff4e0, 1.95);
     this.sunLight.position.set(85, 130, 55);
     this.sunLight.target.position.set(38, 0, 50);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
-    this.sunLight.shadow.camera.left = -58;
-    this.sunLight.shadow.camera.right = 58;
-    this.sunLight.shadow.camera.top = 58;
-    this.sunLight.shadow.camera.bottom = -58;
+    this.sunLight.shadow.camera.left = -44;
+    this.sunLight.shadow.camera.right = 44;
+    this.sunLight.shadow.camera.top = 44;
+    this.sunLight.shadow.camera.bottom = -44;
     this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 280;
-    this.sunLight.shadow.bias = -0.0006;
-    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.camera.far = 260;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.radius = 2.4;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
     this.updateCameraProjection();
@@ -670,6 +685,9 @@ export class TownStage {
       for (const remote of this.remoteAvatars.values()) {
         remote.avatar.loadIfAvailable(this.availableModels);
       }
+      for (const resident of this.residentAvatars.values()) {
+        resident.avatar.loadIfAvailable(this.availableModels);
+      }
       this.upgradeAvailablePropModels();
       const hasWorldGlb = data.models.some((m) => m.includes('/bldg_') || m.includes('/tree_'));
       if (hasWorldGlb) {
@@ -722,43 +740,45 @@ export class TownStage {
   private handleResize(): void {
     if (this.destroyed) return;
     const w = this.container.clientWidth || 1280;
-    const h = this.container.clientHeight || 720;
+    const h = Math.max(1, this.container.clientHeight || 720);
     this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
     this.updateCameraProjection();
   }
 
   private updateCameraProjection(): void {
-    const w = this.container.clientWidth || 1280;
-    const h = this.container.clientHeight || 720;
-    const pxPerM = ISO_GRID.orthoScalePxPerMeter * this.zoom;
-    const halfW = w / 2 / pxPerM;
-    const halfH = h / 2 / pxPerM;
-    this.camera.left = -halfW;
-    this.camera.right = halfW;
-    this.camera.top = halfH;
-    this.camera.bottom = -halfH;
-    this.camera.updateProjectionMatrix();
     this.syncZoomLod();
 
     const iso = screenToIso(this.camX, this.camY);
-    const target = new THREE.Vector3(iso.u, 0, iso.w);
-    const cosP = Math.cos(PITCH_RAD);
+    const target = new THREE.Vector3(iso.u, 1.35, iso.w);
+    const camDist = Math.max(7.5, Math.min(185, 36 / this.zoom));
+    const cosP = Math.cos(this.cameraPitchRad);
     const camDir = new THREE.Vector3(
       Math.sin(this.cameraYawRad) * cosP,
-      Math.sin(PITCH_RAD),
+      Math.sin(this.cameraPitchRad),
       Math.cos(this.cameraYawRad) * cosP,
     ).normalize();
-    this.camera.position.copy(target).addScaledVector(camDir, CAM_DIST);
+    this.camera.position.copy(target).addScaledVector(camDir, camDist);
+    if (this.camera.position.y < 1.3) this.camera.position.y = 1.3;
     this.camera.lookAt(target);
 
-    // Keep high-angle directional key light offset cleanly to create rich sunlit-front vs shaded-side 3D contrast
+    // Keep sun fixed to world compass (shadows stay rock-steady during 360° orbit!) & refresh shadow map only when shifted > 4m or periodically
     if (this.sunLight) {
-      const snapU = Math.round(iso.u / 2) * 2;
-      const snapW = Math.round(iso.w / 2) * 2;
-      const lightYaw = this.cameraYawRad - 0.65;
-      this.sunLight.target.position.set(snapU, 0, snapW);
-      this.sunLight.position.set(snapU + Math.sin(lightYaw) * 78, 125, snapW + Math.cos(lightYaw) * 78);
-      this.sunLight.target.updateMatrixWorld();
+      const snapU = Math.round(iso.u / 4) * 4;
+      const snapW = Math.round(iso.w / 4) * 4;
+      this.shadowFrameCounter++;
+      if (snapU !== this.lastShadowSnapU || snapW !== this.lastShadowSnapW) {
+        this.lastShadowSnapU = snapU;
+        this.lastShadowSnapW = snapW;
+        this.sunLight.target.position.set(snapU, 0, snapW);
+        this.sunLight.position.set(snapU + 56, 108, snapW + 48);
+        this.sunLight.target.updateMatrixWorld();
+        this.renderer.shadowMap.needsUpdate = true;
+      } else if (!this.isOrbiting && !this.isPanning && this.shadowFrameCounter % 4 === 0) {
+        // Gentle 15Hz shadow refresh for walking avatars without stuttering orbit/pan!
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
   }
 
@@ -799,12 +819,16 @@ export class TownStage {
     if (this.streetscapeGroup) this.scene.remove(this.streetscapeGroup);
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.groundGroup = buildChengduGround3D(this.map, maxAniso);
+    this.groundGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) obj.receiveShadow = true;
+    });
     this.streetscapeGroup = buildChengduStreetscape3D(this.map, this.availableModels);
     freezeStaticGroup(this.groundGroup);
     freezeStaticGroup(this.streetscapeGroup);
     this.scene.add(this.groundGroup);
     this.scene.add(this.streetscapeGroup);
     this.applyZoomLodVisibility(this.zoom < 0.62);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private syncZoomLod(): void {
@@ -852,24 +876,27 @@ export class TownStage {
 
   private applyLighting(): void {
     if (this.isNight) {
-      this.scene.background = new THREE.Color(0x182336);
-      this.renderer.toneMappingExposure = 1.05;
+      this.scene.background = new THREE.Color(0x111c30);
+      if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.setHex(0x111c30);
+      this.scene.environmentIntensity = 0.22;
+      this.renderer.toneMappingExposure = 1.02;
       this.hemiLight.color.setHex(0x4b689c);
       this.hemiLight.groundColor.setHex(0x1f2b3d);
-      this.hemiLight.intensity = 0.72;
+      this.hemiLight.intensity = 0.62;
       this.sunLight.color.setHex(0x9bc0f0);
-      this.sunLight.intensity = 0.62;
-      this.fillLight.intensity = 0.22;
+      this.sunLight.intensity = 0.55;
+      this.fillLight.intensity = 0.2;
     } else {
-      // Bright ArchViz HDR daylight: crisp warm-key vs cool-shade contrast + building self-shadows, zero harsh road shadows
-      this.scene.background = new THREE.Color(0xd6e4f0);
-      this.renderer.toneMappingExposure = 1.16;
-      this.hemiLight.color.setHex(0xeaf4ff);
-      this.hemiLight.groundColor.setHex(0x8e9399);
-      this.hemiLight.intensity = 1.18;
-      this.sunLight.color.setHex(0xfff5e4);
-      this.sunLight.intensity = 1.72;
-      this.fillLight.intensity = 0.34;
+      this.scene.background = new THREE.Color(0xcde2f4);
+      if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.setHex(0xd7e6f2);
+      this.scene.environmentIntensity = 0.72;
+      this.renderer.toneMappingExposure = 1.06;
+      this.hemiLight.color.setHex(0xf2f8ff);
+      this.hemiLight.groundColor.setHex(0xb4aca0);
+      this.hemiLight.intensity = 0.96;
+      this.sunLight.color.setHex(0xfff4e0);
+      this.sunLight.intensity = 1.92;
+      this.fillLight.intensity = 0.28;
     }
     this.nightLightsGroup.visible = this.isNight;
     const tint = this.isNight ? new THREE.Color(0x7d92b8) : new THREE.Color(0xffffff);
@@ -879,6 +906,7 @@ export class TownStage {
     for (const vis of this.propVisuals.values()) {
       vis.cardMat.color.copy(tint);
     }
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private rebuildScene(): void {
@@ -1706,6 +1734,7 @@ export class TownStage {
     if (dist <= step + 2) {
       this.avatarX = target.x;
       this.avatarY = target.y;
+      this.routeStuckSec = 0;
       this.currentWaypoints.shift();
       this.renderPathMarkers();
       return true;
@@ -1722,6 +1751,30 @@ export class TownStage {
       this.avatarFloor,
       this.map,
     );
+    const movedPx = Math.hypot(resolved.x - this.avatarX, resolved.y - this.avatarY);
+    if (movedPx < step * 0.15) {
+      this.routeStuckSec += dt;
+      if (this.routeStuckSec >= 0.45) {
+        this.routeStuckSec = 0;
+        const lastWp = this.currentWaypoints[this.currentWaypoints.length - 1];
+        this.route = [];
+        this.currentWaypoints = [];
+        this.pathGroup.clear();
+        if (lastWp && Math.hypot(lastWp.x - this.avatarX, lastWp.y - this.avatarY) > 24) {
+          const replanned = this.navigator.planRoute(
+            { x: this.avatarX, y: this.avatarY, floor: this.avatarFloor },
+            { x: lastWp.x, y: lastWp.y, floor: this.avatarFloor },
+          );
+          if (replanned && replanned.length > 0) {
+            this.route = replanned;
+            return true;
+          }
+        }
+        return false;
+      }
+    } else {
+      this.routeStuckSec = 0;
+    }
     const prevIso = screenToIso(this.avatarX, this.avatarY);
     const nextIso = screenToIso(resolved.x, resolved.y);
     this.avatar.setMoveDirection(nextIso.u - prevIso.u, nextIso.w - prevIso.w);
@@ -1871,15 +1924,9 @@ export class TownStage {
 
   private onPointerDown = (e: PointerEvent): void => {
     this.audio.unlock();
+    if (e.button !== 0 && e.button !== 1) return;
     const canvas = this.renderer.domElement;
     canvas.setPointerCapture(e.pointerId);
-
-    if (e.button === 2) {
-      this.isOrbiting = true;
-      this.orbitStartX = e.clientX;
-      this.orbitStartYaw = this.cameraYawRad;
-      return;
-    }
 
     if (e.button === 1) {
       this.isPanning = true;
@@ -1890,6 +1937,16 @@ export class TownStage {
     }
 
     if (e.button !== 0) return;
+
+    // Shift + Left-drag: 360° orbit rotation & pitch (avoids triggering browser right-click mouse gestures)
+    if (e.shiftKey) {
+      this.isOrbiting = true;
+      this.orbitStartX = e.clientX;
+      this.orbitStartY = e.clientY;
+      this.orbitStartYaw = this.cameraYawRad;
+      this.orbitStartPitch = this.cameraPitchRad;
+      return;
+    }
 
     if (this.mode === 'explore') {
       this.isLeftDragChecking = true;
@@ -1964,6 +2021,10 @@ export class TownStage {
   private onPointerMove = (e: PointerEvent): void => {
     if (this.isOrbiting) {
       this.cameraYawRad = this.orbitStartYaw - (e.clientX - this.orbitStartX) * 0.0065;
+      this.cameraPitchRad = Math.max(
+        MIN_PERSP_PITCH_RAD,
+        Math.min(MAX_PERSP_PITCH_RAD, this.orbitStartPitch + (e.clientY - this.orbitStartY) * 0.0055),
+      );
       return;
     }
 
@@ -1977,9 +2038,10 @@ export class TownStage {
     }
 
     if (this.isPanning) {
-      const pxPerM = ISO_GRID.orthoScalePxPerMeter * this.zoom;
-      const mRight = -(e.clientX - this.panStartScreen.x) / pxPerM;
-      const mUp = (e.clientY - this.panStartScreen.y) / (pxPerM * Math.sin(PITCH_RAD));
+      const camDist = Math.max(7.5, Math.min(185, 36 / this.zoom));
+      const panScale = camDist * 0.0014;
+      const mRight = -(e.clientX - this.panStartScreen.x) * panScale;
+      const mUp = (e.clientY - this.panStartScreen.y) * panScale / Math.max(0.32, Math.sin(this.cameraPitchRad));
       const cosY = Math.cos(this.cameraYawRad);
       const sinY = Math.sin(this.cameraYawRad);
       const nextU = this.panStartCamIso.u + mRight * cosY - mUp * sinY;
@@ -2065,8 +2127,8 @@ export class TownStage {
 
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-    this.zoom = Math.max(0.22, Math.min(2.2, this.zoom * factor));
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    this.zoom = Math.max(0.22, Math.min(4.2, this.zoom * factor));
   };
 
   private onContextMenu = (e: MouseEvent): void => {
@@ -2216,6 +2278,7 @@ export class TownStage {
           displayName: s.nickname,
           isResident: true,
           appearance: s.appearance,
+          modelUrl: `/assets/models/residents/${s.residentId}.glb`,
         });
         av.setNameplate(s.nickname, subText);
         const iso = screenToIso(s.x, s.y);
@@ -2427,6 +2490,9 @@ export class TownStage {
 
   resetCameraYaw(): void {
     this.cameraYawRad = YAW_RAD;
+    this.cameraPitchRad = DEFAULT_PERSP_PITCH_RAD;
+    this.zoom = 1.0;
+    this.cameraFree = false;
   }
 
   setGhostOptions(show: boolean, side: 'left' | 'right'): void {

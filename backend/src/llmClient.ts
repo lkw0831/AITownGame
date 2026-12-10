@@ -71,6 +71,8 @@ export interface DialogueDecision {
   commitDelayMinutes?: number;
   /** Short activity label when heading to / staying at the promised place. */
   commitActivity?: string | null;
+  /** True when the human player is strongly insisting/urging the NPC to come or move. */
+  strongHumanRequest?: boolean;
 }
 
 const VALID_MOODS: ReadonlySet<string> = new Set<MoodKind>([
@@ -497,6 +499,7 @@ export class ResidentLlmClient {
     speakerName: string;
     speakerIsHuman: boolean;
     speakerLocationName?: string | null;
+    withinActiveHours?: boolean;
     utterance: string;
     clockText: string;
     areaName: string;
@@ -589,7 +592,16 @@ export class ResidentLlmClient {
           ].join('\n')
         : `若属于你专业精通域里的常规业务，请直接给出扎实具体的回答（可说到 50~115 字讲透）；若在你认知盲区内，请按你身份自然表现不懂。`;
 
-    const commitmentRule = `【说到做到 · 赴约/行动承诺规则】：如果对方叫你过去（如“过来/来找我/一起吃火锅”）或约你去街上某个地点，且你口头答应要去，绝对不能只耍嘴皮子！你可以在回复里自然决定现在立刻走，或随机说“等我手头忙完，3分钟后出发”/“我收拾下5分钟后过去”，同时必须在 JSON 中填写 commitPlace（填上方实景位置里准确的建筑/地标名，或直接填"对方位置"表示去找对方）、commitDelayMinutes（0=立刻出发，3=3分钟后出发，5=5分钟后出发，范围0~10且必须与你嘴上承诺一致）和 commitActivity（简短状态，6~12字）。如果只是闲聊、婉拒或没答应去某地，commitPlace 留空字符串。`;
+    const withinActiveHours = params.withinActiveHours ?? true;
+    const commitmentRule = withinActiveHours
+      ? `【说到做到 · 赴约/行动承诺规则（当前为 07:00-23:00 活动时段）】：
+1. 对方随口约你时，你可按人设随机婉拒（此时 commitPlace 留空）；但如果你口头答应要去，或对方语气明显属于「强烈要求/认真催促/反复请你出来、过来、去某地或活动一下」（将 strongHumanRequest 设为 true），你必须答应并付诸行动，绝不能光耍嘴皮子！
+2. 只要你口头答应了，或 strongHumanRequest 为 true，必须在 JSON 中填写：
+   - commitPlace：去具体地点填上方实景位置里准确的建筑/地标名；出门/下楼/过来找对方填 "对方位置"；对方让你在原地附近跑几步或走两步填 "附近活动"。
+   - commitDelayMinutes：0=立刻出发（对方强烈要求或就在附近等你时优先填 0），或 1~5（如说好3分钟/5分钟后出发），范围 0~10 且必须与你嘴上一致。
+   - commitActivity：简短状态（6~12字，如“出门找对方”“去玉林老火锅”“附近慢跑几步”）。
+3. 普通闲聊或婉拒随口邀请且对方未强烈要求时，strongHumanRequest 填 false，commitPlace 留空字符串。`
+      : `【深夜休息时段规则（当前在 23:00-07:00）】：现在已太晚/太早，不需要勉强出门赴约，可按人设自然婉拒，strongHumanRequest 如实判断，commitPlace 留空字符串。`;
 
     const bubblesField = isPhone ? `"bubbles":["第1小段","可选第2小段"],` : '';
     const romanceBlock = formatRomanceBlock(
@@ -601,7 +613,7 @@ export class ResidentLlmClient {
     const romanceJsonFields = hasRomanceFields
       ? `"romanceDelta":0,"romanceNote":"","acceptConfession":false,"sootheJealousy":false,"acceptDateLandmark":"","matchmakeImpression":null,`
       : '';
-    const commitJsonFields = `"commitPlace":"","commitDelayMinutes":0,"commitActivity":"",`;
+    const commitJsonFields = `"strongHumanRequest":false,"commitPlace":"","commitDelayMinutes":0,"commitActivity":"",`;
     const jsonSchemaHint = canSearch
       ? `{"needSearch":false,"searchQuery":"","lookupMode":"phone",${bubblesField}"speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"",${commitJsonFields}${romanceJsonFields}"moodShift":"","resolveObsession":false,"endConversation":false}`
       : `{${bubblesField}"speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"",${commitJsonFields}${romanceJsonFields}"moodShift":"","resolveObsession":false,"endConversation":false}`;
@@ -691,12 +703,18 @@ export class ResidentLlmClient {
             : null,
         matchmakeImpression: hasRomanceFields ? parseMatchmakeImpression(json.matchmakeImpression) : null,
         ...(() => {
+          const strongHumanRequest = Boolean(params.speakerIsHuman && json.strongHumanRequest);
           const commitPlace =
             typeof json.commitPlace === 'string' && json.commitPlace.trim()
               ? json.commitPlace.trim().slice(0, 40)
               : null;
-          if (!commitPlace) {
-            return { commitPlace: null, commitDelayMinutes: 0, commitActivity: null };
+          if (!commitPlace && !strongHumanRequest) {
+            return {
+              strongHumanRequest: false,
+              commitPlace: null,
+              commitDelayMinutes: 0,
+              commitActivity: null,
+            };
           }
           const rawDelay = Number(json.commitDelayMinutes);
           const explicitDelay =
@@ -709,7 +727,7 @@ export class ResidentLlmClient {
             typeof json.commitActivity === 'string' && json.commitActivity.trim()
               ? json.commitActivity.trim().slice(0, 14)
               : null;
-          return { commitPlace, commitDelayMinutes, commitActivity };
+          return { strongHumanRequest, commitPlace, commitDelayMinutes, commitActivity };
         })(),
       };
     }

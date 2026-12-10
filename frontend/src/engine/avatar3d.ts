@@ -6,6 +6,34 @@ const AVATAR_MODEL_URL = '/assets/models/avatar_man.glb';
 const SCOOTER_MODEL_URL = '/assets/models/delivery_scooter.glb';
 const TARGET_HEIGHT_M = 1.74;
 
+const AXIS_X = new THREE.Vector3(1, 0, 0);
+const AXIS_Y = new THREE.Vector3(0, 1, 0);
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const TMP_Q1 = new THREE.Quaternion();
+const TMP_Q2 = new THREE.Quaternion();
+const TMP_Q3 = new THREE.Quaternion();
+
+interface RigBone {
+  bone: THREE.Object3D;
+  restLocal: THREE.Quaternion;
+  parentRestChar: THREE.Quaternion;
+  parentRestCharInv: THREE.Quaternion;
+}
+
+interface MixamoRig {
+  hips: RigBone | null;
+  spine: RigBone | null;
+  head: RigBone | null;
+  leftArm: RigBone | null;
+  leftForeArm: RigBone | null;
+  rightArm: RigBone | null;
+  rightForeArm: RigBone | null;
+  leftUpLeg: RigBone | null;
+  leftLeg: RigBone | null;
+  rightUpLeg: RigBone | null;
+  rightLeg: RigBone | null;
+}
+
 function drawRoundedLabel(
   text: string,
   opts: { bg: string; border: string; textColor: string; subText?: string | null },
@@ -117,6 +145,10 @@ export class Avatar3D {
   private thinkingSprite: THREE.Sprite | null = null;
 
   private glbRoot: THREE.Group | null = null;
+  private glbRequested = false;
+  private customModelUrl: string | null = null;
+  private heightScale = 1;
+  private rig: MixamoRig | null = null;
   private mixer: THREE.AnimationMixer | null = null;
   private idleAction: THREE.AnimationAction | null = null;
   private walkAction: THREE.AnimationAction | null = null;
@@ -136,32 +168,39 @@ export class Avatar3D {
       displayName?: string;
       isResident?: boolean;
       appearance?: ResidentAppearance;
+      modelUrl?: string;
     },
   ) {
     this.root.name = options?.isResident ? 'resident_3d' : 'avatar_3d';
     this.isResident = Boolean(options?.isResident);
     this.availableModels = availableModels;
+    this.customModelUrl = options?.modelUrl ?? null;
+    this.heightScale = options?.appearance?.heightScale ?? 1;
     const topColor = options?.appearance?.topHex ?? options?.outfitHex ?? 0x4b5843;
     this.jacketMat = new THREE.MeshStandardMaterial({
       color: topColor,
       roughness: 0.78,
     });
     this.buildArticulatedFigure(options?.appearance);
-    if (options?.appearance?.heightScale) {
-      this.proceduralRoot.scale.setScalar(options.appearance.heightScale);
+    if (this.heightScale !== 1) {
+      this.proceduralRoot.scale.setScalar(this.heightScale);
     }
     this.root.add(this.proceduralRoot);
     if (options?.displayName) {
       this.setNameplate(options.displayName, null);
     }
-    if (!this.isResident && availableModels?.has(AVATAR_MODEL_URL)) {
-      void this.tryLoadExternalGlb();
+    if (availableModels) {
+      this.loadIfAvailable(availableModels);
     }
   }
 
   loadIfAvailable(availableModels: ReadonlySet<string>): void {
-    if (!this.isResident && !this.glbRoot && availableModels.has(AVATAR_MODEL_URL)) {
-      void this.tryLoadExternalGlb();
+    this.availableModels = availableModels;
+    if (this.glbRequested || this.glbRoot) return;
+    const targetUrl = this.isResident ? this.customModelUrl : (this.customModelUrl ?? AVATAR_MODEL_URL);
+    if (targetUrl && availableModels.has(targetUrl)) {
+      this.glbRequested = true;
+      void this.tryLoadExternalGlb(targetUrl);
     }
   }
 
@@ -190,8 +229,8 @@ export class Avatar3D {
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
     );
-    sprite.scale.set(2.55, statusText ? 0.68 : 0.45, 1);
-    sprite.position.set(0, 2.08, 0);
+    sprite.scale.set(1.85, statusText ? 0.50 : 0.34, 1);
+    sprite.position.set(0, 2.02, 0);
     sprite.renderOrder = 200;
     this.nameplateSprite = sprite;
     this.root.add(sprite);
@@ -524,28 +563,60 @@ export class Avatar3D {
     this.phoneGroup = phone;
   }
 
-  private async tryLoadExternalGlb(): Promise<void> {
+  private async tryLoadExternalGlb(modelUrl: string): Promise<void> {
     try {
       const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync(AVATAR_MODEL_URL);
+      const gltf = await loader.loadAsync(modelUrl);
       const model = gltf.scene;
+      model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
       box.getSize(size);
       box.getCenter(center);
-      const scale = TARGET_HEIGHT_M / Math.max(0.01, size.y);
+      const scale = (TARGET_HEIGHT_M * this.heightScale) / Math.max(0.01, size.y);
       model.scale.setScalar(scale);
       model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
       model.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
+          const mesh = obj as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+            mesh.frustumCulled = false;
+          }
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              if (m.map) {
+                m.map.anisotropy = 8;
+                m.map.needsUpdate = true;
+              }
+              // Strip noisy AI-reconstructed roughness/metalness maps that cause bright speckles on clothes/skin
+              if (this.isResident) {
+                m.roughnessMap = null;
+                m.metalnessMap = null;
+                m.metalness = 0.0;
+                m.roughness = 0.84;
+                m.envMapIntensity = 0.22;
+                m.needsUpdate = true;
+              }
+            }
+          }
         }
       });
 
       const wrapper = new THREE.Group();
       wrapper.add(model);
+      wrapper.updateMatrixWorld(true);
+      if (gltf.animations.length === 0) {
+        this.rig = this.extractMixamoRig(wrapper, model);
+        if (this.rig) {
+          this.updateRigPose(1, false, false);
+        }
+      }
+
+      wrapper.rotation.y = this.yawRad;
       this.glbRoot = wrapper;
       this.root.add(wrapper);
       this.proceduralRoot.visible = false;
@@ -565,6 +636,174 @@ export class Avatar3D {
     } catch {
       // Fall back cleanly to built-in 3D articulated figure
     }
+  }
+
+  private extractMixamoRig(wrapper: THREE.Group, model: THREE.Object3D): MixamoRig | null {
+    const bones: THREE.Object3D[] = [];
+    model.traverse((obj) => {
+      if ((obj as THREE.Bone).isBone || /mixamorig/i.test(obj.name)) {
+        bones.push(obj);
+      }
+    });
+    if (bones.length === 0) return null;
+
+    const wrapperQuatInv = new THREE.Quaternion();
+    wrapper.getWorldQuaternion(wrapperQuatInv).invert();
+
+    const findBone = (re: RegExp): RigBone | null => {
+      const bone = bones.find((b) => re.test(b.name));
+      if (!bone || !bone.parent) return null;
+      const parentRestChar = new THREE.Quaternion();
+      bone.parent.getWorldQuaternion(parentRestChar);
+      parentRestChar.premultiply(wrapperQuatInv);
+      return {
+        bone,
+        restLocal: bone.quaternion.clone(),
+        parentRestChar,
+        parentRestCharInv: parentRestChar.clone().invert(),
+      };
+    };
+
+    const rig: MixamoRig = {
+      hips: findBone(/hips$/i),
+      spine: findBone(/spine1?$/i),
+      head: findBone(/head$/i),
+      leftArm: findBone(/leftarm$/i),
+      leftForeArm: findBone(/leftforearm$/i),
+      rightArm: findBone(/rightarm$/i),
+      rightForeArm: findBone(/rightforearm$/i),
+      leftUpLeg: findBone(/leftupleg$/i),
+      leftLeg: findBone(/leftleg$/i),
+      rightUpLeg: findBone(/rightupleg$/i),
+      rightLeg: findBone(/rightleg$/i),
+    };
+    return rig.leftArm || rig.leftUpLeg ? rig : null;
+  }
+
+  private applyCharRot(rb: RigBone | null, deltaCharQuat: THREE.Quaternion, slerpAlpha: number): void {
+    if (!rb) return;
+    TMP_Q1.copy(rb.parentRestCharInv)
+      .multiply(deltaCharQuat)
+      .multiply(rb.parentRestChar)
+      .multiply(rb.restLocal);
+    if (slerpAlpha >= 1) {
+      rb.bone.quaternion.copy(TMP_Q1);
+    } else {
+      rb.bone.quaternion.slerp(TMP_Q1, slerpAlpha);
+    }
+  }
+
+  private updateRigPose(lerp: number, moving: boolean, sprinting: boolean): void {
+    const rig = this.rig;
+    if (!rig || !this.glbRoot) return;
+
+    const setAxis = (rb: RigBone | null, axis: THREE.Vector3, angle: number) => {
+      this.applyCharRot(rb, TMP_Q2.setFromAxisAngle(axis, angle), lerp);
+    };
+    const setArm = (rb: RigBone | null, side: -1 | 1, dropRad: number, swingFwdRad: number) => {
+      // side = -1 (LeftArm, +X at rest -> -Z drops down), side = +1 (RightArm, -X at rest -> +Z drops down)
+      TMP_Q2.setFromAxisAngle(AXIS_X, -swingFwdRad);
+      TMP_Q3.setFromAxisAngle(AXIS_Z, side * dropRad);
+      TMP_Q2.multiply(TMP_Q3);
+      this.applyCharRot(rb, TMP_Q2, lerp);
+    };
+
+    // Compensate Make-It-Animatable rest Head bone forward tilt (+0.19 rad) so characters look naturally ahead
+    const headRestLift = -0.15;
+
+    if (this.vehicle === 'delivery_scooter') {
+      this.glbRoot.position.y += (-0.16 - this.glbRoot.position.y) * lerp;
+      setAxis(rig.spine, AXIS_X, 0.14);
+      setAxis(rig.head, AXIS_X, headRestLift - 0.05);
+      setAxis(rig.leftUpLeg, AXIS_X, -1.12);
+      setAxis(rig.rightUpLeg, AXIS_X, -1.12);
+      setAxis(rig.leftLeg, AXIS_X, 1.08);
+      setAxis(rig.rightLeg, AXIS_X, 1.08);
+      setArm(rig.leftArm, -1, 1.02, 1.02);
+      setArm(rig.rightArm, 1, 1.02, 1.02);
+      setAxis(rig.leftForeArm, AXIS_Y, -0.25);
+      setAxis(rig.rightForeArm, AXIS_Y, 0.25);
+      return;
+    }
+
+    if (this.seated) {
+      this.glbRoot.position.y += (-0.34 - this.glbRoot.position.y) * lerp;
+      setAxis(rig.spine, AXIS_X, -0.04);
+      setAxis(rig.leftUpLeg, AXIS_X, -1.4);
+      setAxis(rig.rightUpLeg, AXIS_X, -1.4);
+      setAxis(rig.leftLeg, AXIS_X, 1.35);
+      setAxis(rig.rightLeg, AXIS_X, 1.35);
+      const lSwing = this.actionPose === 'phone' ? 0.62 : 0.26;
+      const rSwing = this.actionPose === 'phone' ? 0.8 : this.actionPose === 'think' ? 1.1 : 0.26;
+      setArm(rig.leftArm, -1, 1.42, lSwing);
+      setArm(rig.rightArm, 1, 1.42, rSwing);
+      setAxis(rig.leftForeArm, AXIS_Y, this.actionPose === 'phone' ? -0.95 : -0.82);
+      setAxis(rig.rightForeArm, AXIS_Y, this.actionPose === 'phone' ? 1.05 : 0.82);
+      const headPitch =
+        headRestLift + (this.actionPose === 'phone' ? 0.3 : this.actionPose === 'think' ? -0.08 : 0);
+      setAxis(rig.head, AXIS_X, headPitch);
+      return;
+    }
+
+    if (moving) {
+      const limping = this.moodCue === 'injured';
+      const angry = this.moodCue === 'angry';
+      const stride = limping ? 0.28 : sprinting ? 0.62 : 0.42;
+      const armSwing = limping ? 0.22 : sprinting ? 0.65 : angry ? 0.52 : 0.38;
+      const s = Math.sin(this.walkPhase);
+      const c = Math.cos(this.walkPhase);
+      const kneeAmp = sprinting ? 0.72 : 0.42;
+
+      setAxis(rig.leftUpLeg, AXIS_X, -s * stride);
+      setAxis(rig.rightUpLeg, AXIS_X, s * stride * (limping ? 0.55 : 1));
+      setAxis(rig.leftLeg, AXIS_X, Math.max(0, -c) * kneeAmp);
+      setAxis(rig.rightLeg, AXIS_X, Math.max(0, c) * (limping ? 0.22 : kneeAmp));
+
+      setArm(rig.leftArm, -1, 1.35, -s * armSwing);
+      setArm(rig.rightArm, 1, 1.35, s * armSwing);
+      setAxis(rig.leftForeArm, AXIS_Y, -(0.24 + Math.max(0, -s) * 0.35));
+      setAxis(rig.rightForeArm, AXIS_Y, 0.24 + Math.max(0, s) * 0.35);
+
+      const spineLean = sprinting ? 0.12 : angry ? 0.08 : 0.04;
+      setAxis(rig.spine, AXIS_X, spineLean);
+      const headBias = this.moodCue === 'upset' || this.moodCue === 'exhausted' ? 0.18 : 0;
+      setAxis(rig.head, AXIS_X, headRestLift + headBias);
+      const bob = limping ? Math.max(0, s) * 0.04 : Math.abs(c) * (sprinting ? 0.045 : 0.025);
+      this.glbRoot.position.y += (bob - this.glbRoot.position.y) * lerp;
+      return;
+    }
+
+    // Idle standing with natural relaxed arm drop and subtle breathing
+    const breath = Math.sin(this.idlePhase * 2.1);
+    setAxis(rig.leftUpLeg, AXIS_X, 0);
+    setAxis(rig.rightUpLeg, AXIS_X, 0);
+    setAxis(rig.leftLeg, AXIS_X, 0);
+    setAxis(rig.rightLeg, AXIS_X, 0);
+
+    const lSwing = this.actionPose === 'phone' ? 0.58 : 0.03;
+    const rSwing = this.actionPose === 'phone' ? 0.78 : this.actionPose === 'think' ? 1.15 : 0.03;
+    setArm(rig.leftArm, -1, 1.38 - breath * 0.015, lSwing);
+    setArm(rig.rightArm, 1, 1.38 - breath * 0.015, rSwing);
+    setAxis(rig.leftForeArm, AXIS_Y, this.actionPose === 'phone' ? -0.95 : -0.18);
+    setAxis(rig.rightForeArm, AXIS_Y, this.actionPose === 'phone' ? 1.05 : this.actionPose === 'think' ? 1.15 : 0.18);
+
+    setAxis(rig.spine, AXIS_X, breath * 0.015);
+    const moodHeadPitch =
+      this.moodCue === 'upset' || this.moodCue === 'exhausted'
+        ? 0.22
+        : this.moodCue === 'angry'
+          ? -0.06
+          : 0;
+    const targetHeadPitch =
+      headRestLift +
+      (this.actionPose === 'phone'
+        ? 0.34
+        : this.actionPose === 'think'
+          ? -0.08 + Math.sin(this.idlePhase * 3.5) * 0.05
+          : moodHeadPitch);
+    setAxis(rig.head, AXIS_X, targetHeadPitch);
+    const idleAmp = this.moodCue === 'happy' ? 0.014 : 0.005;
+    this.glbRoot.position.y += (breath * idleAmp - this.glbRoot.position.y) * lerp;
   }
 
   setMoveDirection(du: number, dw: number): void {
@@ -591,7 +830,9 @@ export class Avatar3D {
     }
     if (this.glbRoot) {
       this.glbRoot.rotation.y = this.yawRad;
-      this.glbRoot.position.y = this.seated ? -0.32 : 0;
+      if (!this.rig) {
+        this.glbRoot.position.y = this.seated ? -0.32 : 0;
+      }
     }
 
     if (this.glbRoot && this.mixer) {
@@ -622,6 +863,26 @@ export class Avatar3D {
 
     this.idlePhase += dt;
     const lerp = Math.min(1, dt * 12);
+
+    if (this.glbRoot && this.rig) {
+      if (moving && !this.seated && this.vehicle !== 'delivery_scooter') {
+        const limping = this.moodCue === 'injured';
+        const angry = this.moodCue === 'angry';
+        const freq = limping ? 5.2 : sprinting ? 11.2 : angry ? 8.8 : 7.6;
+        this.walkPhase += dt * freq;
+      }
+      this.updateRigPose(lerp, moving, sprinting);
+      if (this.vehicle === 'delivery_scooter') {
+        if (this.scooterGroup) {
+          this.scooterGroup.position.y = moving ? Math.sin(this.idlePhase * 24) * 0.004 : 0;
+        }
+        if (moving) {
+          if (this.scooterFrontWheel) this.scooterFrontWheel.rotation.x += dt * 11;
+          if (this.scooterRearWheel) this.scooterRearWheel.rotation.x += dt * 11;
+        }
+      }
+      return;
+    }
 
     if (this.vehicle === 'delivery_scooter') {
       this.bodyPivot.position.y += (0.68 - this.bodyPivot.position.y) * lerp;

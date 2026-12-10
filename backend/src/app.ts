@@ -473,18 +473,25 @@ export function createApp(options: AppOptions) {
       ...(options.staticDir ? [path.join(options.staticDir, 'assets', subDir)] : []),
     ];
     const found = new Set<string>();
-    for (const dir of candidateDirs) {
+    const walk = async (dir: string, relPrefix: string) => {
       try {
-        const entries = await fs.readdir(dir);
-        for (const name of entries) {
-          const lower = name.toLowerCase();
+        const entries = await fs.readdir(dir, { withFileTypes: true });
+        for (const entry of entries) {
+          if (entry.isDirectory()) {
+            await walk(path.join(dir, entry.name), `${relPrefix}/${entry.name}`);
+            continue;
+          }
+          const lower = entry.name.toLowerCase();
           if (exts.some((ext) => lower.endsWith(ext))) {
-            found.add(`/assets/${subDir}/${name}`);
+            found.add(`${relPrefix}/${entry.name}`);
           }
         }
       } catch {
         // Directory absent in some environments
       }
+    };
+    for (const dir of candidateDirs) {
+      await walk(dir, `/assets/${subDir}`);
     }
     return Array.from(found).sort();
   };
