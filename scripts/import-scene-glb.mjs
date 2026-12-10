@@ -433,11 +433,24 @@ function subtreeBBox(nodeIdx, parentMat) {
 
 // ── 1. Rebuild clean lightweight GLB ──────────────────────────────────────────
 const builder = new GlbBuilder();
-const SKIP_TOP_NODES = new Set(['ShotRig', 'perf-inst', 'world-skirt', '广场上的社区居民']);
+const SKIP_TOP_NODES = new Set(['ShotRig', 'perf-inst', 'world-skirt', '广场上的社区居民', '人群']);
 const DECIMATE_PREFIXES = [
-  { prefix: '垃圾桶', cell: 0.08 },
-  { prefix: '长椅', cell: 0.09 },
-  { prefix: '落地伞', cell: 0.12 },
+  { prefix: '空调外机', cell: 0.14 },
+  { prefix: '太阳能热水器', cell: 0.15 },
+  { prefix: '垃圾桶', cell: 0.12 },
+  { prefix: '长椅', cell: 0.12 },
+  { prefix: '树', cell: 0.35 },
+  { prefix: '落地伞', cell: 0.14 },
+  { prefix: '井盖', cell: 0.14 },
+  { prefix: '流动小吃车', cell: 0.1 },
+  { prefix: '烧烤摊', cell: 0.1 },
+  { prefix: '蛋烘糕车', cell: 0.1 },
+  { prefix: '集市摊位', cell: 0.1 },
+  { prefix: '墙挂件', cell: 0.12 },
+  { prefix: '跨巷挂件', cell: 0.14 },
+  { prefix: '变电箱', cell: 0.12 },
+  { prefix: '长柄件立架', cell: 0.12 },
+  { prefix: '挑阳台单元', cell: 0.1 },
 ];
 
 let outTris = 0;
@@ -616,6 +629,7 @@ for (const ci of sceneChildren) {
   const name = gltf.nodes[ci].name || '';
   if (SKIP_TOP_NODES.has(name)) continue;
   const b = subtreeBBox(ci, sceneWorldMat);
+  if (!isFinite(b.min[0])) continue;
   if (b.min[0] < cMinX) cMinX = b.min[0];
   if (b.max[0] > cMaxX) cMaxX = b.max[0];
   if (b.min[2] < cMinZ) cMinZ = b.min[2];
@@ -717,8 +731,10 @@ function rasterizeSubtree(nodeIdx, parentMat) {
   for (const c of n.children || []) rasterizeSubtree(c, m);
 }
 
-const SKIP_COLLISION_RE = /^(架空线|店面门头灯箱|world-skirt|perf-inst|广场上的社区居民)/;
-const SOLID_BUILDING_RE = /^(独栋住宅|美式市中心办公高楼|鹤鸣茶社|悦来老茶馆|锦里汇购物中心|玉林生活广场|锦江惠民超市|锦城影院|蓉城银行|芙蓉大药房|.*火锅|.*串串|.*冒菜|.*甜水面|.*蹄花|.*水饺|.*烧烤|.*卤味|.*豆花|.*烤鸭|.*豌豆面|.*兔头|.*凉粉|.*冷锅鱼|.*煎蛋面|.*杂货铺|.*便利店)/;
+const SKIP_COLLISION_RE =
+  /^(架空线|店面门头灯箱|world-skirt|perf-inst|广场上的社区居民|人群|井盖|空调外机|太阳能热水器|挑阳台|墙挂件|跨巷挂件|窗|立面墙面模块|长柄件立架)/;
+const SOLID_BUILDING_RE =
+  /^(独栋住宅|老公房楼|美式市中心办公高楼|鹤鸣茶社|悦来老茶馆|锦里汇购物中心|玉林生活广场|锦江惠民超市|锦城影院|蓉城银行|芙蓉大药房|火锅店|.*火锅|.*串串|.*冒菜|.*甜水面|.*蹄花|.*水饺|.*烧烤|.*卤味|.*豆花|.*烤鸭|.*豌豆面|.*兔头|.*凉粉|.*冷锅鱼|.*煎蛋面|.*杂货铺|.*便利店)/;
 
 for (const ci of sceneChildren) {
   const name = gltf.nodes[ci].name || '';
@@ -824,11 +840,11 @@ function computeEntrance(b) {
 }
 
 function classifyNode(name) {
-  if (name.startsWith('独栋住宅')) return 'residential';
+  if (name.startsWith('独栋住宅') || name.startsWith('老公房楼')) return 'residential';
   if (name.startsWith('美式市中心办公高楼')) return 'office';
   if (/茶社|茶馆/.test(name)) return 'teahouse';
   if (/火锅|串串|冒菜|甜水面|蹄花|水饺|烧烤|卤味|豆花|烤鸭|豌豆面|兔头|凉粉|冷锅鱼|煎蛋面/.test(name)) return 'food';
-  if (/小车|三轮车|推车/.test(name)) return 'cart';
+  if (/小车|三轮车|推车|小吃车|烧烤摊|面摊|集市摊位|蛋烘糕车/.test(name)) return 'cart';
   if (/影院/.test(name)) return 'cinema';
   if (/超市|购物中心|生活广场|杂货铺|便利店/.test(name)) return 'retail';
   if (/银行|药房/.test(name)) return 'civic';
@@ -844,6 +860,7 @@ for (const ci of sceneChildren) {
   const name = gltf.nodes[ci].name || '';
   if (SKIP_TOP_NODES.has(name)) continue;
   const b = subtreeBBox(ci, sceneWorldMat);
+  if (!isFinite(b.min[0])) continue;
   const cx = +((b.min[0] + b.max[0]) / 2).toFixed(2);
   const cz = +((b.min[2] + b.max[2]) / 2).toFixed(2);
   const sx = +(b.max[0] - b.min[0]).toFixed(2);
@@ -877,7 +894,12 @@ for (const ci of sceneChildren) {
     });
     continue;
   }
-  if (/^(连接体|树|垃圾桶|非机动车停放区|架空线|落地伞)/.test(name)) continue;
+  if (
+    /^(连接体|树|垃圾桶|非机动车停放区|架空线|落地伞|空调外机|太阳能热水器|井盖|挑阳台|墙挂件|跨巷挂件|窗|变电箱|长柄件立架|立面墙面模块)/.test(
+      name,
+    )
+  )
+    continue;
 
   const kind = classifyNode(name);
   const ent = computeEntrance(b);

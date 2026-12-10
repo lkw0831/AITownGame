@@ -1,0 +1,7221 @@
+{
+  "meta": {
+    "townName": "成都生活社区（3D 实景版）",
+    "version": "glb-0.1.0",
+    "canvasWidth": 9360,
+    "canvasHeight": 8880,
+    "humanReferenceHeightPx": 68,
+    "navGridSizePx": 20,
+    "avatarRadiusPx": 14,
+    "sceneMode": "glb",
+    "glbScene": {
+      "slug": "chengdu-community",
+      "modelUrl": "/models/scenes/chengdu-community.glb",
+      "pxPerMeter": 40,
+      "bounds": {
+        "minX": -114,
+        "maxX": 120,
+        "minZ": -114,
+        "maxZ": 108
+      },
+      "cellSizeMeters": 0.5,
+      "cols": 468,
+      "rows": 444,
+      "walkableBitsBase64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///9/AAAGAGAAAAYA4P///wcAYAAABgBgAAD+fwAABgBgAAAGAOD///8HAGAAAAYAYAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAYAAABgBgAAD+//9/AAAGAGAAAAYA4P8HAGAAAAYAYAAA/v//fwAABgBgAAAGAOD//////8P///9/AAAGAGAAAAYA4P///wcAYAAABgBgAAD+fwAABgBgAAAGAOD///8HAGAAAAYAYAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAYAAABgBgAAD+//9/AAAGAGAAAAYA4P8HAGAAAAYAYAAA/v//fwAABgBgAAAGAOD//////8P///9/AAAGAGAAAAYA4P///wcAYAAABgBgAAD+fwAABgBgAAAGAOD///8HAGAAAAYAYAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAYAAABgBgAAD+//9/AAAGAGAAAAYA4P8HAGAAAAYAYAAA/v//fwAABgBgAAAGAOD//////8P///9/AAAGAGAAAAYA4P///wcAYAAABgBgAAD+fwAABgBgAAAGAOD///8HAGAAAAYAYAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAD+//9/AAAAAAAAAAAA4P8HAAAAAAAAAAAA/v//fwAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4P///wcAAAAAAAAAAAD+fwAAAAAAAAAAAOD///8HAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAA+AAB8AAAAAAAAAAAA4P8HAAAAAAAAAAAAPgAAfAAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4AMAwAcAAAAAAAAAAAD+fwAAAAAAAAAAAOADAMAHAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAA+AAB8AAAAAAAAAAAA4P8HAAAAAAAAAAAAPgAAfAAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4AMAwAcAAAAAAAAAAAD+fwAAAAAAAAAAAOADAMAHAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAA+AAB8AAAAAAAAAAAA4P8HAAAAAAAAAAAAPgAAfAAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4AMAwAcAAAAAAAAAAAD+fwAAAAAAAAAAAOADAMAHAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAA+AAB8AAAAAAAAAAAA4P8HAAAAAAAAAAAAPgAAfAAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4AMAwAcAAAAAAAAAAAD+fwAAAAAAAAAAAOADAMAHAAAAAAAAAAAA/v////8//P///wcAAAAAAAAAAAA+AAB8AAAAAAAAAAAA4P8HAAAAAAAAAAAAPgAAfAAAAAAAAAAAAOD//////8P///9/AAAAAAAAAAAA4AMAwAcAAAAAAAAAAAD+fwAAAAAAAAAAAOADAMAHAAAAAAAAAAAA/v////8//P///wcAYAAABgBgAAA+AAB8AAAGAGAAAAYA4P8HAGAAAAYAYAAAPgAAfAAABgBgAAAGAOD//////8P///9/AAAGAGAAAAYA4AMAwAcAYAAABgBgAAD+fwAABgBgAAAGAOADAMAHAGAAAAYAYAAA/v////8//P///wcAYAAABgBgAAA+AAB8AAAGAGAAAAYA4P8HAGAAAAYAYAAAPgAAfAAABgBgAAAGAOD//////8P//////////////////wMAwP////////////////////////////8DAMD///////////////////8//P////////////////8/AAD8////////////////////////////PwAA/P///////////////////8P//////////////////wMAwP////////////////////////////8DAMD///////////////////8//P////////////////8/AAD8////////////////////////////PwAA/P///////////////////8P//////////////////wMAwP////////////////////////////8DAMD/////////////////5/8//P////////////////8/AAD8////////////////////////////PwAA/P///////////////3/+/8P//////////////////wMAwP////////////////////////////8DAMD///////////////////8//P////9//v///////////////////////3/+//////////9//v///////////////////////////8P//////+f/////////////////////////5////////////+f///////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P////////////////////n///////////////////////////////////////n//////////////8//P//////////////////f/7/////////////////////////////////////f/7//////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P////////////////////////////////////////////////////////////n//////////////8//P//////////////////////////////////////////////////////////f/7//////////////8P///8HAAAAAAAAAAD4////////////////////////////////////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP////////////////////////////////////////8BAAAAAAAAAAD+/////8P///8HAAAAAAAAAAD4//////8/////////////////////////////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP////////P//////3/+//////////9//v////////8BAAAAAAAAAAD+/3/+/8P///8HAAAAAAAAAAD4////////////////5////////////+f/////////HwAAAAAAAAAA4P//5/8//P//fwAAAAAAAAAAgP////////////////////////////////////////8BAAAAAAAAAAD+/////8P///8HAAAAAAAAAAD4////////////////////////////////////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP////////////////////////////////////////8BAAAAAAAAAAD+/////8P///8HAAAAAAAAAAD4////////////////////////////////////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP////////////////////////////////////////8BAAAAAAAAAAD+/////8P///8HAAAAAAAAAAD4////////////////////////////////////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP////////////////////////////////////////8BAAAAAAAAAAD+/////8P///8HAAAAAAAAAAD4////////////////////////////////////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP////////////////////////////////////////8BAAAAAAAAAAD+/////8P///8HAAAAAAAAAAD4////////////////////////////////////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP////////////////////////////////////////8BAAAAAAAAAAD+/////8P///8HAAAAAAAAAAD4//////////////////////////9//P//////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP///////////////////////////8f///////////8BAAAAAAAAAAD+/////8P///8HAAAAAAAAAAD4////////P/z/////////////////+P//////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP////////+B/////////////////4////////////8BAAAAAAAAAAD+/////8P///8HAAAAAAAAAAD4////////H/j/////////////////////////////HwAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgP////////+B//////////////////////////////8BAAAAAAAAAAD+/////8P/////////////////////////H/j//w/w//////////////////////////////////////////8//P/////////////////////////D////AP///////////////////////////////////////////8P//////////////////////////////w/w////////P/z///////////////////////////////8//P//////////////////////////////AP/////////D/////////////////////////////////8P//////////////////////////////w/w//////////////////////////////////////////8//P//////////////////////////8f//AP///////////8f//////////////////////////////8P//////////////////////////5///////////////////P//8/////////////////////////8//P//////////////////////////+f/////n/////////8///z///////////////////////////8P//////////////////////////5//////P/7//////////P//8/////////////////////////8//P/////////////////////////////////xf/j//////////z///////////////////////////8P/////////////////////////////////H/+H//////////////////////////////////////8//P//////////////////////////////////f/7//////////////////////////////////////8P/////////////////////////5/////////8//P////////////////////////////////////8//P///////////////////////3/+/////////8P/////+f///////////////////////////////8P/////////////////////////5//////////5/////5////////////////////////////////8//P///////////////////////3/+////////j///////+f///////////////////////////////8P//////////////////////////////////3/8/////5////////////////////////////////8//P//////////////////////////////////5wD//////////////////////////////////////8P///////////////////////////////////8P8P////////////////////////////////////8//P//////////////////////////////////+QCf/////////////////////////////////////8P/////////////////////////////w////58P8Pn////D//////////////////////////////8//P///////////////////////////x/4////+QCf////H/j//////////////////////////////8P/////////////////////////////gf///58P8Pn///+B//////////////////////////////8//P//fwAAAAAAAAAAAACA/////////x/4/////wD/////H/j/////////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj/////////gf////8P8P////+B/////////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAAACA/////////z/8////////////P/z/////////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj//////////////////////////////////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAAACA////////////////////////////////////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj//////////////////////////////////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAAACA/////////////z/+/8P/P/7/////////////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj/////////////gf8//P+B/////////////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAAACA////////8////x/4////H/j/////////////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj//////z//////4//////j/////z/8/////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAAACA////////8////////////f//////gf//////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj//////z/+/////////4///////x/4/////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAAACA//////////////////9//P//////gf//////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj//////////////////+///z/+/x/4/////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAAACA////////////////////////4///w///////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj//////////////////////x///////////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAAACA////////////////////////8f//////////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj//////////////////////////////////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAAACA////////////////////////////////////AQAAAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAAAPj//////////////////////////////////x8AAAAAAAAAAAAA4P////8//P//fwAAAAAAAAAAgAGA////////////////////////////////////AYABAAAAAAAAAAD+/////8P///8HAAAAAAAAAAAYAPj//////////////////////////////////x8AGAAAAAAAAAAA4P////8//P8PfwAAAAAAAAAAgAGA////////////////////////////////////AYABAAAAAAAAAAD+/////8P///AHAAAAAAAAAAAIAPj//+H/Cf//////+Q/////w//8P/8P58P///x8AGAAAAAAAAAAA4P8P//8//P8P//+H8P//D/////AP//8f/pDw//8P/5/w8P//D/////A/nA//////4f8P////8P//D//5//D//8P///D5fwj////w//8P//D//+EPCef///D/CQ9//v+Q//8P/+f58P///x/+//D//w/////wn/8Pw/8//P//n/8/8P//Cf////D///8f/p9w/v8P/5//8Of/D/n///B/ng//////4Z8P//Cf//8/D//5/zD8/8P////5/wP//5/w//////////////////D///////+f////////////////+f8P//n///P/n/////8//P//n///////+f///+f///////////////////////n/////////////w/////+f/////////////8P//////////5////9//v///////////////////////////////////z/8//////n///////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////+cP//+f8P9/Dv///////8P////5//P//////////////////+f//////////3/4///////5//////9//vDD/wn//+fw//////8//P//n/8/8P//Cf///8D///8f/v9h/v8P////////h/n///D/n/////////8PP/yf8P//D//5/zD8/8P///D5fwj//5/w//8P/PD//+H/E/7///D//w9//n+Y//8P/+f58P////////D//wn////wn/8Pw/8//P8Pn/+H8P//Cf////AP//8f/iHh//8P/5//8Of/h/n///B/ng//////w//////////////5//D//8P///D//w///5/w//8P/////+EfEv7///D/CQ////+f//8P/8P/8P///z/8////////////n/8P//8//P8P/////////////////////z///////5/w8P////////8//A//////w////////////////////8P/////////////////////////////////+f///////////////////z98AAAAAAAAAOD///////8//P///////////////////////////////////////////////////////wcAAAAAAAAA/v///////8P///////////////////////8BAAAAAID//////////////////////w9/AAAAAAAAAOD///////8//P//////////////////////HwAAAAAA+P//////////////////////8AcAAAAAAAAA/v///////8P///////////////////////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P////8DAADA////////////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPz///////////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA////////////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPz///////////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA////////////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPz///////////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA////////////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPz///////////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA////////////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPz///////////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA////////////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPz///////////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA/wcA4P//////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPx/AAD+//////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA/wcA4P//////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPx/AAD+//////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA/wcA4P//////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPx/AAD+//////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA/wcA4P//////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPx/AAD+//////8BAAAAAID/////BwAAYAAAAAYAAOD///9/AAAAAAAAAOD///////8//P////8DAADA/wcA4P//////HwAAAAAA+P///38AAAAGAABgAAAA/v///wcAAAAAAAAA/v///////8P/////PwAAAPx/AAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P////8DAADA/wcA4P//////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P/////PwAAAPx/AAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P////8DAADA/wcA4P//////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P/////PwAAAPx/AAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P////8DAADA/wcA4P//////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P/////PwAAAPx/AAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P///////////wcA4P//////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///////////9/AAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P///////////wcA4P//////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///////////9/AAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P///////////wcA4P//////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///////////9/AAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P///////////wcA4P//////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwBgAAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAAYA4P//////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwBgAAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAAYA4P//////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwBgAAD+//////8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAP7//wGA////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwDg//8fAPj///8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAP7//wGA////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwDg//8fAPj///8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAP7//wGA////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwDg//8fAPj///8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAP7//wGA////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwDg//8fAPj///8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAP7//wGA////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwDg//8fAPj///8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAP7//wGA////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwDg//8fAPj///8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAP7//wGA////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwDg//8fAPj///8BAAAAAID///////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAP7//wGA////HwAAAAAA+P///////////////////////wcAAAAAAAAA/v///////8P///8HAOD/BwDg//8fAPj///////////////////////////////////9/AAAAAAAAAOD///////8//P//fwAA/n8AAP7//wGA/////////////////////////////////////wcAAAAAAAAA/v///////8P///////////////8fAPj///////////////////////////////////////////////////////8//P///////////////wGA/////////////////////////////////////////////////////////8P///////////////8fAPj///////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P////////////////////////////////////////////////////////////////8HAOD//////8P/////////////////////////DwAAAAAAAAAAAAAAAAAAAADw////////////////fwAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////////////8HAOD//////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////////////fwAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////////////8HAOD//////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////////////fwAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////////////8HAOD//////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////////////fwAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////////////8HAOD//////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAwP//////fwAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAD8//////8HAOD//////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAwP//////fwAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAD8//////8HAOD//////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAwP//////fwAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAD8//////8HAOD//////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAAAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAAAAAOD//////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAAAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAAAAAOD//////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAAAA/v////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P/////////////////////////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P////////////////////////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P/////////////////////////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P////////////////////////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P/////////////////////////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw////////DwAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////////8AAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAAAAAAAAAAP////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAAAAAAAAADw/////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAwP////////////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAD8/////////////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAwP////////////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAD8/////////////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAwP////////////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAD8/////////////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAwP////////////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAD8/////////////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw/////wMAwP////////////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP////8/AAD8/////////////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw//////////////////////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP///////////////////////////8P///8HAAAAAOAHAAAAAOD/////DwAAAAAAAAAAAAAAAAAAAADw//////////////////////////8//P//fwAAAAAAfgAAAAAA/v////8AAAAAAAAAAAAAAAAAAAAAAP///////////////////////////8P///8HAAAAAOAHAAAAAOD///////////////////////////////////////////////////////8//P//fwAAAAAAfgAAAAAA/v///////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8//P///////////////////////////////////////////////////////////////////////////8P///////////////////////////////////////////////////////////////////////////8/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "lightboxes": [
+        {
+          "id": "lb_1",
+          "nodeName": "店面门头灯箱 1",
+          "centerX": -94,
+          "centerY": 4.02,
+          "centerZ": -15.51,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "张记杂货铺",
+          "boundBuildingId": "glb_bldg_81"
+        },
+        {
+          "id": "lb_2",
+          "nodeName": "店面门头灯箱 2",
+          "centerX": -85,
+          "centerY": 3.92,
+          "centerZ": -15.3,
+          "sizeX": 6.01,
+          "sizeY": 1.21,
+          "sizeZ": 1.5,
+          "facingYaw": 0,
+          "boundShopName": "巴蜀老灶老火锅",
+          "boundBuildingId": "glb_bldg_82"
+        },
+        {
+          "id": "lb_3",
+          "nodeName": "店面门头灯箱 4",
+          "centerX": -67,
+          "centerY": 3.93,
+          "centerZ": -15.51,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "李姐冒菜",
+          "boundBuildingId": "glb_bldg_84"
+        },
+        {
+          "id": "lb_4",
+          "nodeName": "店面门头灯箱 5",
+          "centerX": -58,
+          "centerY": 4.02,
+          "centerZ": -15.51,
+          "sizeX": 4.5,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "老成都甜水面",
+          "boundBuildingId": "glb_bldg_85"
+        },
+        {
+          "id": "lb_5",
+          "nodeName": "店面门头灯箱 6",
+          "centerX": 58,
+          "centerY": 4.1,
+          "centerZ": -15.78,
+          "sizeX": 4.5,
+          "sizeY": 1.55,
+          "sizeZ": 0.54,
+          "facingYaw": 0,
+          "boundShopName": "陈幺妹手提串串",
+          "boundBuildingId": "glb_bldg_86"
+        },
+        {
+          "id": "lb_6",
+          "nodeName": "店面门头灯箱 7",
+          "centerX": 67,
+          "centerY": 3.93,
+          "centerZ": -15.51,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "老妈蹄花",
+          "boundBuildingId": "glb_bldg_87"
+        },
+        {
+          "id": "lb_7",
+          "nodeName": "店面门头灯箱 8",
+          "centerX": 75.5,
+          "centerY": 3.92,
+          "centerZ": -15.3,
+          "sizeX": 6.01,
+          "sizeY": 1.21,
+          "sizeZ": 1.5,
+          "facingYaw": 0,
+          "boundShopName": "刘老三老火锅",
+          "boundBuildingId": "glb_bldg_88"
+        },
+        {
+          "id": "lb_8",
+          "nodeName": "店面门头灯箱 9",
+          "centerX": 85,
+          "centerY": 3.93,
+          "centerZ": -15.51,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "赵记杂货铺",
+          "boundBuildingId": "glb_bldg_89"
+        },
+        {
+          "id": "lb_9",
+          "nodeName": "店面门头灯箱 10",
+          "centerX": 94.9,
+          "centerY": 4.02,
+          "centerZ": -15.51,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "红油钟水饺",
+          "boundBuildingId": "glb_bldg_90"
+        },
+        {
+          "id": "lb_10",
+          "nodeName": "店面门头灯箱 11",
+          "centerX": -94,
+          "centerY": 3.93,
+          "centerZ": -46.99,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 3.1416,
+          "boundShopName": "好又来杂货铺",
+          "boundBuildingId": "glb_bldg_91"
+        },
+        {
+          "id": "lb_11",
+          "nodeName": "店面门头灯箱 12",
+          "centerX": -85,
+          "centerY": 4.1,
+          "centerZ": -46.72,
+          "sizeX": 6,
+          "sizeY": 1.55,
+          "sizeZ": 0.54,
+          "facingYaw": 3.1416,
+          "boundShopName": "何师傅烧烤",
+          "boundBuildingId": "glb_bldg_92"
+        },
+        {
+          "id": "lb_12",
+          "nodeName": "店面门头灯箱 13",
+          "centerX": -76,
+          "centerY": 3.93,
+          "centerZ": -46.99,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 3.1416,
+          "boundShopName": "盘飧卤味",
+          "boundBuildingId": "glb_bldg_93"
+        },
+        {
+          "id": "lb_13",
+          "nodeName": "店面门头灯箱 14",
+          "centerX": -67,
+          "centerY": 4.1,
+          "centerZ": -46.72,
+          "sizeX": 6,
+          "sizeY": 1.55,
+          "sizeZ": 0.54,
+          "facingYaw": 3.1416,
+          "boundShopName": "九眼桥手提串串",
+          "boundBuildingId": "glb_bldg_94"
+        },
+        {
+          "id": "lb_14",
+          "nodeName": "店面门头灯箱 15",
+          "centerX": 67,
+          "centerY": 3.92,
+          "centerZ": -47.2,
+          "sizeX": 6.01,
+          "sizeY": 1.21,
+          "sizeZ": 1.5,
+          "facingYaw": 3.1416,
+          "boundShopName": "巷子深老火锅",
+          "boundBuildingId": "glb_bldg_95"
+        },
+        {
+          "id": "lb_15",
+          "nodeName": "店面门头灯箱 16",
+          "centerX": 76,
+          "centerY": 3.93,
+          "centerZ": -47.55,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 3.1416,
+          "boundShopName": "周记豆花饭",
+          "boundBuildingId": "glb_bldg_96"
+        },
+        {
+          "id": "lb_16",
+          "nodeName": "店面门头灯箱 17",
+          "centerX": 85,
+          "centerY": 4.02,
+          "centerZ": -46.99,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 3.1416,
+          "boundShopName": "王妈手撕烤鸭",
+          "boundBuildingId": "glb_bldg_97"
+        },
+        {
+          "id": "lb_17",
+          "nodeName": "店面门头灯箱 18",
+          "centerX": 94,
+          "centerY": 3.93,
+          "centerZ": -47.55,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 3.1416,
+          "boundShopName": "幺妹儿杂货铺",
+          "boundBuildingId": "glb_bldg_98"
+        },
+        {
+          "id": "lb_18",
+          "nodeName": "店面门头灯箱 21",
+          "centerX": -58,
+          "centerY": 4.02,
+          "centerZ": 38.51,
+          "sizeX": 4.5,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 3.1416,
+          "boundShopName": "双流冯记兔头",
+          "boundBuildingId": "glb_bldg_101"
+        },
+        {
+          "id": "lb_19",
+          "nodeName": "店面门头灯箱 22",
+          "centerX": 54.51,
+          "centerY": 3.93,
+          "centerZ": 62,
+          "sizeX": 1.1,
+          "sizeY": 1.39,
+          "sizeZ": 6,
+          "facingYaw": -1.5708,
+          "boundShopName": "张老二凉粉",
+          "boundBuildingId": "glb_bldg_102"
+        },
+        {
+          "id": "lb_20",
+          "nodeName": "店面门头灯箱 23",
+          "centerX": 54.3,
+          "centerY": 3.92,
+          "centerZ": 92,
+          "sizeX": 1.5,
+          "sizeY": 1.21,
+          "sizeZ": 6.01,
+          "facingYaw": -1.5708,
+          "boundShopName": "河边冷锅鱼",
+          "boundBuildingId": "glb_bldg_103"
+        },
+        {
+          "id": "lb_21",
+          "nodeName": "店面门头灯箱 24",
+          "centerX": 92,
+          "centerY": 3.93,
+          "centerZ": 53.95,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 3.1416,
+          "boundShopName": "华兴煎蛋面",
+          "boundBuildingId": "glb_bldg_104"
+        },
+        {
+          "id": "lb_22",
+          "nodeName": "店面门头灯箱 26",
+          "centerX": 21,
+          "centerY": 3.92,
+          "centerZ": 16.5,
+          "sizeX": 6.51,
+          "sizeY": 1.21,
+          "sizeZ": 1.5,
+          "facingYaw": 3.1416,
+          "boundShopName": "府南河老火锅",
+          "boundBuildingId": "glb_bldg_79"
+        },
+        {
+          "id": "lb_23",
+          "nodeName": "店面门头灯箱 27",
+          "centerX": 35.5,
+          "centerY": 4.1,
+          "centerZ": 16.98,
+          "sizeX": 7,
+          "sizeY": 1.55,
+          "sizeZ": 0.54,
+          "facingYaw": 3.1416,
+          "boundShopName": "冒椒火辣手提串串",
+          "boundBuildingId": "glb_bldg_80"
+        },
+        {
+          "id": "lb_24",
+          "nodeName": "店面门头灯箱 28",
+          "centerX": -86,
+          "centerY": 4.02,
+          "centerZ": 29.74,
+          "sizeX": 7,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "蓉城银行玉林社区支行",
+          "boundBuildingId": "glb_bldg_74"
+        },
+        {
+          "id": "lb_25",
+          "nodeName": "店面门头灯箱 29",
+          "centerX": -68,
+          "centerY": 4.02,
+          "centerZ": 36.66,
+          "sizeX": 5,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "芙蓉大药房",
+          "boundBuildingId": "glb_bldg_75"
+        },
+        {
+          "id": "lb_26",
+          "nodeName": "店面门头灯箱 30",
+          "centerX": 75,
+          "centerY": 4.32,
+          "centerZ": 91.55,
+          "sizeX": 7.01,
+          "sizeY": 2.01,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "锦江惠民超市",
+          "boundBuildingId": "glb_bldg_72"
+        },
+        {
+          "id": "lb_27",
+          "nodeName": "店面门头灯箱 31",
+          "centerX": 0,
+          "centerY": 4.42,
+          "centerZ": 98.55,
+          "sizeX": 7.01,
+          "sizeY": 2.21,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "锦里汇购物中心",
+          "boundBuildingId": "glb_bldg_76"
+        },
+        {
+          "id": "lb_28",
+          "nodeName": "店面门头灯箱 32",
+          "centerX": 75,
+          "centerY": 4.32,
+          "centerZ": 44.91,
+          "sizeX": 7.01,
+          "sizeY": 2.01,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "玉林生活广场",
+          "boundBuildingId": "glb_bldg_77"
+        },
+        {
+          "id": "lb_29",
+          "nodeName": "店面门头灯箱 33",
+          "centerX": -28,
+          "centerY": 4.42,
+          "centerZ": 40.69,
+          "sizeX": 7.01,
+          "sizeY": 2.21,
+          "sizeZ": 0.56,
+          "facingYaw": 0,
+          "boundShopName": "锦城影院",
+          "boundBuildingId": "glb_bldg_73"
+        },
+        {
+          "id": "lb_30",
+          "nodeName": "店面门头灯箱 34",
+          "centerX": -50,
+          "centerY": 3.9,
+          "centerZ": -53.25,
+          "sizeX": 4.01,
+          "sizeY": 1.4,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "鹤鸣茶社",
+          "boundBuildingId": "glb_bldg_65"
+        },
+        {
+          "id": "lb_31",
+          "nodeName": "店面门头灯箱 35",
+          "centerX": 50,
+          "centerY": 3.9,
+          "centerZ": -53.25,
+          "sizeX": 4.01,
+          "sizeY": 1.4,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "悦来老茶馆",
+          "boundBuildingId": "glb_bldg_66"
+        },
+        {
+          "id": "lb_32",
+          "nodeName": "店面门头灯箱 36",
+          "centerX": -76,
+          "centerY": 7.32,
+          "centerZ": -15.78,
+          "sizeX": 6,
+          "sizeY": 1.55,
+          "sizeZ": 0.54,
+          "facingYaw": 0,
+          "boundShopName": "钢管厂小郡肝手提串串",
+          "boundBuildingId": "glb_bldg_83"
+        },
+        {
+          "id": "lb_33",
+          "nodeName": "店面门头灯箱 37",
+          "centerX": 8,
+          "centerY": 7.14,
+          "centerZ": 16.5,
+          "sizeX": 6.51,
+          "sizeY": 1.21,
+          "sizeZ": 1.5,
+          "facingYaw": 3.1416,
+          "boundShopName": "玉林路老火锅",
+          "boundBuildingId": "glb_bldg_78"
+        },
+        {
+          "id": "lb_34",
+          "nodeName": "店面门头灯箱 38",
+          "centerX": -94,
+          "centerY": 4.02,
+          "centerZ": 43.99,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "邻里互惠便利店",
+          "boundBuildingId": "glb_bldg_99"
+        },
+        {
+          "id": "lb_35",
+          "nodeName": "店面门头灯箱 39",
+          "centerX": -78,
+          "centerY": 3.93,
+          "centerZ": 43.99,
+          "sizeX": 6,
+          "sizeY": 1.39,
+          "sizeZ": 1.1,
+          "facingYaw": 0,
+          "boundShopName": "舒记烂肉豌豆面",
+          "boundBuildingId": "glb_bldg_100"
+        }
+      ]
+    }
+  },
+  "zones": [
+    {
+      "id": "z_glb_plaza",
+      "name": "中心文化广场",
+      "kind": "plaza",
+      "x": 2800,
+      "y": 2480,
+      "w": 3520,
+      "h": 1760
+    },
+    {
+      "id": "z_glb_ave_ew",
+      "name": "社区东西主街",
+      "kind": "road",
+      "x": 240,
+      "y": 4240,
+      "w": 8640,
+      "h": 880
+    },
+    {
+      "id": "z_glb_ave_ns_w",
+      "name": "西侧商业通道",
+      "kind": "lane",
+      "x": 2400,
+      "y": 400,
+      "w": 480,
+      "h": 8240
+    },
+    {
+      "id": "z_glb_ave_ns_e",
+      "name": "东侧商业通道",
+      "kind": "lane",
+      "x": 6240,
+      "y": 400,
+      "w": 480,
+      "h": 8240
+    }
+  ],
+  "buildings": [
+    {
+      "id": "glb_bldg_1",
+      "name": "独栋住宅 1",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 650,
+      "y": 858,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 722,
+          "y": 678
+        },
+        {
+          "x": 1038,
+          "y": 678
+        },
+        {
+          "x": 1038,
+          "y": 1038
+        },
+        {
+          "x": 722,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_2",
+      "name": "独栋住宅 2",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 1280,
+      "y": 606,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1122,
+          "y": 678
+        },
+        {
+          "x": 1438,
+          "y": 678
+        },
+        {
+          "x": 1438,
+          "y": 1038
+        },
+        {
+          "x": 1122,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_3",
+      "name": "独栋住宅 3",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 1680,
+      "y": 606,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1522,
+          "y": 678
+        },
+        {
+          "x": 1838,
+          "y": 678
+        },
+        {
+          "x": 1838,
+          "y": 1038
+        },
+        {
+          "x": 1522,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_4",
+      "name": "独栋住宅 4",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 2310,
+      "y": 858,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1922,
+          "y": 678
+        },
+        {
+          "x": 2238,
+          "y": 678
+        },
+        {
+          "x": 2238,
+          "y": 1038
+        },
+        {
+          "x": 1922,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_5",
+      "name": "独栋住宅 5",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 650,
+      "y": 1258,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 722,
+          "y": 1078
+        },
+        {
+          "x": 1038,
+          "y": 1078
+        },
+        {
+          "x": 1038,
+          "y": 1438
+        },
+        {
+          "x": 722,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_6",
+      "name": "独栋住宅 6",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 1470,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1122,
+          "y": 1078
+        },
+        {
+          "x": 1438,
+          "y": 1078
+        },
+        {
+          "x": 1438,
+          "y": 1438
+        },
+        {
+          "x": 1122,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_7",
+      "name": "独栋住宅 7",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 1870,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1522,
+          "y": 1078
+        },
+        {
+          "x": 1838,
+          "y": 1078
+        },
+        {
+          "x": 1838,
+          "y": 1438
+        },
+        {
+          "x": 1522,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_8",
+      "name": "独栋住宅 8",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 2310,
+      "y": 1258,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1922,
+          "y": 1078
+        },
+        {
+          "x": 2238,
+          "y": 1078
+        },
+        {
+          "x": 2238,
+          "y": 1438
+        },
+        {
+          "x": 1922,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_9",
+      "name": "独栋住宅 9",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 650,
+      "y": 1658,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 722,
+          "y": 1478
+        },
+        {
+          "x": 1038,
+          "y": 1478
+        },
+        {
+          "x": 1038,
+          "y": 1838
+        },
+        {
+          "x": 722,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_10",
+      "name": "独栋住宅 10",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 1490,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1122,
+          "y": 1478
+        },
+        {
+          "x": 1438,
+          "y": 1478
+        },
+        {
+          "x": 1438,
+          "y": 1838
+        },
+        {
+          "x": 1122,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_11",
+      "name": "独栋住宅 11",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 1870,
+      "y": 1870,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1522,
+          "y": 1478
+        },
+        {
+          "x": 1838,
+          "y": 1478
+        },
+        {
+          "x": 1838,
+          "y": 1838
+        },
+        {
+          "x": 1522,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_12",
+      "name": "独栋住宅 12",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 2310,
+      "y": 1658,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1922,
+          "y": 1478
+        },
+        {
+          "x": 2238,
+          "y": 1478
+        },
+        {
+          "x": 2238,
+          "y": 1838
+        },
+        {
+          "x": 1922,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_13",
+      "name": "独栋住宅 13",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 880,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 722,
+          "y": 1878
+        },
+        {
+          "x": 1038,
+          "y": 1878
+        },
+        {
+          "x": 1038,
+          "y": 2282
+        },
+        {
+          "x": 722,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_14",
+      "name": "独栋住宅 14",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 1280,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1122,
+          "y": 1878
+        },
+        {
+          "x": 1438,
+          "y": 1878
+        },
+        {
+          "x": 1438,
+          "y": 2282
+        },
+        {
+          "x": 1122,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_15",
+      "name": "独栋住宅 15",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 1680,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1522,
+          "y": 1878
+        },
+        {
+          "x": 1838,
+          "y": 1878
+        },
+        {
+          "x": 1838,
+          "y": 2282
+        },
+        {
+          "x": 1522,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_16",
+      "name": "独栋住宅 16",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 2080,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1922,
+          "y": 1878
+        },
+        {
+          "x": 2238,
+          "y": 1878
+        },
+        {
+          "x": 2238,
+          "y": 2282
+        },
+        {
+          "x": 1922,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_17",
+      "name": "独栋住宅 17",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 2810,
+      "y": 858,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 2882,
+          "y": 678
+        },
+        {
+          "x": 3198,
+          "y": 678
+        },
+        {
+          "x": 3198,
+          "y": 1038
+        },
+        {
+          "x": 2882,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_18",
+      "name": "独栋住宅 18",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 3440,
+      "y": 606,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3282,
+          "y": 678
+        },
+        {
+          "x": 3598,
+          "y": 678
+        },
+        {
+          "x": 3598,
+          "y": 1038
+        },
+        {
+          "x": 3282,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_19",
+      "name": "独栋住宅 19",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 3840,
+      "y": 606,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3682,
+          "y": 678
+        },
+        {
+          "x": 3998,
+          "y": 678
+        },
+        {
+          "x": 3998,
+          "y": 1038
+        },
+        {
+          "x": 3682,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_20",
+      "name": "独栋住宅 20",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4470,
+      "y": 858,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4082,
+          "y": 678
+        },
+        {
+          "x": 4398,
+          "y": 678
+        },
+        {
+          "x": 4398,
+          "y": 1038
+        },
+        {
+          "x": 4082,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_21",
+      "name": "独栋住宅 21",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 2810,
+      "y": 1258,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 2882,
+          "y": 1078
+        },
+        {
+          "x": 3198,
+          "y": 1078
+        },
+        {
+          "x": 3198,
+          "y": 1438
+        },
+        {
+          "x": 2882,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_22",
+      "name": "独栋住宅 22",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 3630,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3282,
+          "y": 1078
+        },
+        {
+          "x": 3598,
+          "y": 1078
+        },
+        {
+          "x": 3598,
+          "y": 1438
+        },
+        {
+          "x": 3282,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_23",
+      "name": "独栋住宅 23",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4030,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3682,
+          "y": 1078
+        },
+        {
+          "x": 3998,
+          "y": 1078
+        },
+        {
+          "x": 3998,
+          "y": 1438
+        },
+        {
+          "x": 3682,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_24",
+      "name": "独栋住宅 24",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4470,
+      "y": 1258,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4082,
+          "y": 1078
+        },
+        {
+          "x": 4398,
+          "y": 1078
+        },
+        {
+          "x": 4398,
+          "y": 1438
+        },
+        {
+          "x": 4082,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_25",
+      "name": "独栋住宅 25",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 2810,
+      "y": 1658,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 2882,
+          "y": 1478
+        },
+        {
+          "x": 3198,
+          "y": 1478
+        },
+        {
+          "x": 3198,
+          "y": 1838
+        },
+        {
+          "x": 2882,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_26",
+      "name": "独栋住宅 26",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 3630,
+      "y": 1870,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3282,
+          "y": 1478
+        },
+        {
+          "x": 3598,
+          "y": 1478
+        },
+        {
+          "x": 3598,
+          "y": 1838
+        },
+        {
+          "x": 3282,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_27",
+      "name": "独栋住宅 27",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4030,
+      "y": 1870,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3682,
+          "y": 1478
+        },
+        {
+          "x": 3998,
+          "y": 1478
+        },
+        {
+          "x": 3998,
+          "y": 1838
+        },
+        {
+          "x": 3682,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_28",
+      "name": "独栋住宅 28",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4470,
+      "y": 1658,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4082,
+          "y": 1478
+        },
+        {
+          "x": 4398,
+          "y": 1478
+        },
+        {
+          "x": 4398,
+          "y": 1838
+        },
+        {
+          "x": 4082,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_29",
+      "name": "独栋住宅 29",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 3040,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 2882,
+          "y": 1878
+        },
+        {
+          "x": 3198,
+          "y": 1878
+        },
+        {
+          "x": 3198,
+          "y": 2282
+        },
+        {
+          "x": 2882,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_30",
+      "name": "独栋住宅 30",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 3440,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3282,
+          "y": 1878
+        },
+        {
+          "x": 3598,
+          "y": 1878
+        },
+        {
+          "x": 3598,
+          "y": 2282
+        },
+        {
+          "x": 3282,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_31",
+      "name": "独栋住宅 31",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 3840,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3682,
+          "y": 1878
+        },
+        {
+          "x": 3998,
+          "y": 1878
+        },
+        {
+          "x": 3998,
+          "y": 2282
+        },
+        {
+          "x": 3682,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_32",
+      "name": "独栋住宅 32",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4240,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4082,
+          "y": 1878
+        },
+        {
+          "x": 4398,
+          "y": 1878
+        },
+        {
+          "x": 4398,
+          "y": 2282
+        },
+        {
+          "x": 4082,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_33",
+      "name": "独栋住宅 33",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4650,
+      "y": 858,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4722,
+          "y": 678
+        },
+        {
+          "x": 5038,
+          "y": 678
+        },
+        {
+          "x": 5038,
+          "y": 1038
+        },
+        {
+          "x": 4722,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_34",
+      "name": "独栋住宅 34",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 5280,
+      "y": 606,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5122,
+          "y": 678
+        },
+        {
+          "x": 5438,
+          "y": 678
+        },
+        {
+          "x": 5438,
+          "y": 1038
+        },
+        {
+          "x": 5122,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_35",
+      "name": "独栋住宅 35",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 5680,
+      "y": 606,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5522,
+          "y": 678
+        },
+        {
+          "x": 5838,
+          "y": 678
+        },
+        {
+          "x": 5838,
+          "y": 1038
+        },
+        {
+          "x": 5522,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_36",
+      "name": "独栋住宅 36",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 6310,
+      "y": 858,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5922,
+          "y": 678
+        },
+        {
+          "x": 6238,
+          "y": 678
+        },
+        {
+          "x": 6238,
+          "y": 1038
+        },
+        {
+          "x": 5922,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_37",
+      "name": "独栋住宅 37",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4650,
+      "y": 1258,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4722,
+          "y": 1078
+        },
+        {
+          "x": 5038,
+          "y": 1078
+        },
+        {
+          "x": 5038,
+          "y": 1438
+        },
+        {
+          "x": 4722,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_38",
+      "name": "独栋住宅 38",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 5470,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5122,
+          "y": 1078
+        },
+        {
+          "x": 5438,
+          "y": 1078
+        },
+        {
+          "x": 5438,
+          "y": 1438
+        },
+        {
+          "x": 5122,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_39",
+      "name": "独栋住宅 39",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 5870,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5522,
+          "y": 1078
+        },
+        {
+          "x": 5838,
+          "y": 1078
+        },
+        {
+          "x": 5838,
+          "y": 1438
+        },
+        {
+          "x": 5522,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_40",
+      "name": "独栋住宅 40",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 6310,
+      "y": 1258,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5922,
+          "y": 1078
+        },
+        {
+          "x": 6238,
+          "y": 1078
+        },
+        {
+          "x": 6238,
+          "y": 1438
+        },
+        {
+          "x": 5922,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_41",
+      "name": "独栋住宅 41",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4650,
+      "y": 1658,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4722,
+          "y": 1478
+        },
+        {
+          "x": 5038,
+          "y": 1478
+        },
+        {
+          "x": 5038,
+          "y": 1838
+        },
+        {
+          "x": 4722,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_42",
+      "name": "独栋住宅 42",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 5470,
+      "y": 1870,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5122,
+          "y": 1478
+        },
+        {
+          "x": 5438,
+          "y": 1478
+        },
+        {
+          "x": 5438,
+          "y": 1838
+        },
+        {
+          "x": 5122,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_43",
+      "name": "独栋住宅 43",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 5870,
+      "y": 1870,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5522,
+          "y": 1478
+        },
+        {
+          "x": 5838,
+          "y": 1478
+        },
+        {
+          "x": 5838,
+          "y": 1838
+        },
+        {
+          "x": 5522,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_44",
+      "name": "独栋住宅 44",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 6310,
+      "y": 1658,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5922,
+          "y": 1478
+        },
+        {
+          "x": 6238,
+          "y": 1478
+        },
+        {
+          "x": 6238,
+          "y": 1838
+        },
+        {
+          "x": 5922,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_45",
+      "name": "独栋住宅 45",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4880,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4722,
+          "y": 1878
+        },
+        {
+          "x": 5038,
+          "y": 1878
+        },
+        {
+          "x": 5038,
+          "y": 2282
+        },
+        {
+          "x": 4722,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_46",
+      "name": "独栋住宅 46",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 5280,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5122,
+          "y": 1878
+        },
+        {
+          "x": 5438,
+          "y": 1878
+        },
+        {
+          "x": 5438,
+          "y": 2282
+        },
+        {
+          "x": 5122,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_47",
+      "name": "独栋住宅 47",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 5680,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5522,
+          "y": 1878
+        },
+        {
+          "x": 5838,
+          "y": 1878
+        },
+        {
+          "x": 5838,
+          "y": 2282
+        },
+        {
+          "x": 5522,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_48",
+      "name": "独栋住宅 48",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 6080,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5922,
+          "y": 1878
+        },
+        {
+          "x": 6238,
+          "y": 1878
+        },
+        {
+          "x": 6238,
+          "y": 2282
+        },
+        {
+          "x": 5922,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_49",
+      "name": "独栋住宅 49",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 6810,
+      "y": 858,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 6882,
+          "y": 678
+        },
+        {
+          "x": 7198,
+          "y": 678
+        },
+        {
+          "x": 7198,
+          "y": 1038
+        },
+        {
+          "x": 6882,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_50",
+      "name": "独栋住宅 50",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 7440,
+      "y": 606,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7282,
+          "y": 678
+        },
+        {
+          "x": 7598,
+          "y": 678
+        },
+        {
+          "x": 7598,
+          "y": 1038
+        },
+        {
+          "x": 7282,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_51",
+      "name": "独栋住宅 51",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 7840,
+      "y": 606,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7682,
+          "y": 678
+        },
+        {
+          "x": 7998,
+          "y": 678
+        },
+        {
+          "x": 7998,
+          "y": 1038
+        },
+        {
+          "x": 7682,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_52",
+      "name": "独栋住宅 52",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 8470,
+      "y": 858,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 8082,
+          "y": 678
+        },
+        {
+          "x": 8398,
+          "y": 678
+        },
+        {
+          "x": 8398,
+          "y": 1038
+        },
+        {
+          "x": 8082,
+          "y": 1038
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_53",
+      "name": "独栋住宅 53",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 6810,
+      "y": 1258,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 6882,
+          "y": 1078
+        },
+        {
+          "x": 7198,
+          "y": 1078
+        },
+        {
+          "x": 7198,
+          "y": 1438
+        },
+        {
+          "x": 6882,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_54",
+      "name": "独栋住宅 54",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 7630,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7282,
+          "y": 1078
+        },
+        {
+          "x": 7598,
+          "y": 1078
+        },
+        {
+          "x": 7598,
+          "y": 1438
+        },
+        {
+          "x": 7282,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_55",
+      "name": "独栋住宅 55",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 8030,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7682,
+          "y": 1078
+        },
+        {
+          "x": 7998,
+          "y": 1078
+        },
+        {
+          "x": 7998,
+          "y": 1438
+        },
+        {
+          "x": 7682,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_56",
+      "name": "独栋住宅 56",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 8470,
+      "y": 1258,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 8082,
+          "y": 1078
+        },
+        {
+          "x": 8398,
+          "y": 1078
+        },
+        {
+          "x": 8398,
+          "y": 1438
+        },
+        {
+          "x": 8082,
+          "y": 1438
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_57",
+      "name": "独栋住宅 57",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 6810,
+      "y": 1658,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 6882,
+          "y": 1478
+        },
+        {
+          "x": 7198,
+          "y": 1478
+        },
+        {
+          "x": 7198,
+          "y": 1838
+        },
+        {
+          "x": 6882,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_58",
+      "name": "独栋住宅 58",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 7630,
+      "y": 1870,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7282,
+          "y": 1478
+        },
+        {
+          "x": 7598,
+          "y": 1478
+        },
+        {
+          "x": 7598,
+          "y": 1838
+        },
+        {
+          "x": 7282,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_59",
+      "name": "独栋住宅 59",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 7630,
+      "y": 1470,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7682,
+          "y": 1478
+        },
+        {
+          "x": 7998,
+          "y": 1478
+        },
+        {
+          "x": 7998,
+          "y": 1838
+        },
+        {
+          "x": 7682,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_60",
+      "name": "独栋住宅 60",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 8470,
+      "y": 1658,
+      "width": 316,
+      "height": 360,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -180,
+        "w": 316,
+        "h": 360
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -180,
+          "w": 316,
+          "h": 360
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 8082,
+          "y": 1478
+        },
+        {
+          "x": 8398,
+          "y": 1478
+        },
+        {
+          "x": 8398,
+          "y": 1838
+        },
+        {
+          "x": 8082,
+          "y": 1838
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_61",
+      "name": "独栋住宅 61",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 7040,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 6882,
+          "y": 1878
+        },
+        {
+          "x": 7198,
+          "y": 1878
+        },
+        {
+          "x": 7198,
+          "y": 2282
+        },
+        {
+          "x": 6882,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_62",
+      "name": "独栋住宅 62",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 7440,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7282,
+          "y": 1878
+        },
+        {
+          "x": 7598,
+          "y": 1878
+        },
+        {
+          "x": 7598,
+          "y": 2282
+        },
+        {
+          "x": 7282,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_63",
+      "name": "独栋住宅 63",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 7840,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7682,
+          "y": 1878
+        },
+        {
+          "x": 7998,
+          "y": 1878
+        },
+        {
+          "x": 7998,
+          "y": 2282
+        },
+        {
+          "x": 7682,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_64",
+      "name": "独栋住宅 64",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 8240,
+      "y": 2354,
+      "width": 316,
+      "height": 404,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": "glb_residential",
+      "cutawayTriggerRect": {
+        "offsetX": -158,
+        "offsetY": -202,
+        "w": 316,
+        "h": 404
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -158,
+          "offsetY": -202,
+          "w": 316,
+          "h": 404
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 8082,
+          "y": 1878
+        },
+        {
+          "x": 8398,
+          "y": 1878
+        },
+        {
+          "x": 8398,
+          "y": 2282
+        },
+        {
+          "x": 8082,
+          "y": 2282
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_65",
+      "name": "鹤鸣茶社",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 2560,
+      "y": 2490,
+      "width": 377,
+      "height": 356,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -188.5,
+        "offsetY": -178,
+        "w": 377,
+        "h": 356
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -188.5,
+          "offsetY": -178,
+          "w": 377,
+          "h": 356
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 2372,
+          "y": 2062
+        },
+        {
+          "x": 2748,
+          "y": 2062
+        },
+        {
+          "x": 2748,
+          "y": 2418
+        },
+        {
+          "x": 2372,
+          "y": 2418
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_66",
+      "name": "悦来老茶馆",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 6560,
+      "y": 2490,
+      "width": 377,
+      "height": 356,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -188.5,
+        "offsetY": -178,
+        "w": 377,
+        "h": 356
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -188.5,
+          "offsetY": -178,
+          "w": 377,
+          "h": 356
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 6372,
+          "y": 2062
+        },
+        {
+          "x": 6748,
+          "y": 2062
+        },
+        {
+          "x": 6748,
+          "y": 2418
+        },
+        {
+          "x": 6372,
+          "y": 2418
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_67",
+      "name": "邻里亭",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4722,
+      "y": 3480,
+      "width": 180,
+      "height": 180,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -90,
+        "offsetY": -90,
+        "w": 180,
+        "h": 180
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -90,
+          "offsetY": -90,
+          "w": 180,
+          "h": 180
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4470,
+          "y": 3390
+        },
+        {
+          "x": 4650,
+          "y": 3390
+        },
+        {
+          "x": 4650,
+          "y": 3570
+        },
+        {
+          "x": 4470,
+          "y": 3570
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_68",
+      "name": "美式市中心办公高楼 1",
+      "preset": "office_tower",
+      "category": "office_building",
+      "x": 1040,
+      "y": 7633,
+      "width": 794,
+      "height": 807,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -397,
+        "offsetY": -403.5,
+        "w": 794,
+        "h": 807
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -397,
+          "offsetY": -403.5,
+          "w": 794,
+          "h": 807
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 643,
+          "y": 7705
+        },
+        {
+          "x": 1437,
+          "y": 7705
+        },
+        {
+          "x": 1437,
+          "y": 8512
+        },
+        {
+          "x": 643,
+          "y": 8512
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_69",
+      "name": "美式市中心办公高楼 2",
+      "preset": "office_tower",
+      "category": "office_building",
+      "x": 2000,
+      "y": 7633,
+      "width": 794,
+      "height": 807,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -397,
+        "offsetY": -403.5,
+        "w": 794,
+        "h": 807
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -397,
+          "offsetY": -403.5,
+          "w": 794,
+          "h": 807
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1603,
+          "y": 7705
+        },
+        {
+          "x": 2397,
+          "y": 7705
+        },
+        {
+          "x": 2397,
+          "y": 8512
+        },
+        {
+          "x": 1603,
+          "y": 8512
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_70",
+      "name": "美式市中心办公高楼 3",
+      "preset": "office_tower",
+      "category": "office_building",
+      "x": 1509,
+      "y": 7148,
+      "width": 794,
+      "height": 807,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -397,
+        "offsetY": -403.5,
+        "w": 794,
+        "h": 807
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -397,
+          "offsetY": -403.5,
+          "w": 794,
+          "h": 807
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 643,
+          "y": 6745
+        },
+        {
+          "x": 1437,
+          "y": 6745
+        },
+        {
+          "x": 1437,
+          "y": 7552
+        },
+        {
+          "x": 643,
+          "y": 7552
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_71",
+      "name": "美式市中心办公高楼 4",
+      "preset": "office_tower",
+      "category": "office_building",
+      "x": 2000,
+      "y": 6673,
+      "width": 794,
+      "height": 807,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -397,
+        "offsetY": -403.5,
+        "w": 794,
+        "h": 807
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -397,
+          "offsetY": -403.5,
+          "w": 794,
+          "h": 807
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1603,
+          "y": 6745
+        },
+        {
+          "x": 2397,
+          "y": 6745
+        },
+        {
+          "x": 2397,
+          "y": 7552
+        },
+        {
+          "x": 1603,
+          "y": 7552
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_72",
+      "name": "锦江惠民超市",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 7560,
+      "y": 6928,
+      "width": 1013,
+      "height": 1200,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -506.5,
+        "offsetY": -600,
+        "w": 1013,
+        "h": 1200
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -506.5,
+          "offsetY": -600,
+          "w": 1013,
+          "h": 1200
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7054,
+          "y": 7000
+        },
+        {
+          "x": 8066,
+          "y": 7000
+        },
+        {
+          "x": 8066,
+          "y": 8200
+        },
+        {
+          "x": 7054,
+          "y": 8200
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_73",
+      "name": "锦城影院",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 3440,
+      "y": 5126,
+      "width": 865,
+      "height": 1125,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -432.5,
+        "offsetY": -562.5,
+        "w": 865,
+        "h": 1125
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -432.5,
+          "offsetY": -562.5,
+          "w": 865,
+          "h": 1125
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3008,
+          "y": 5198
+        },
+        {
+          "x": 3872,
+          "y": 5198
+        },
+        {
+          "x": 3872,
+          "y": 6322
+        },
+        {
+          "x": 3008,
+          "y": 6322
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_74",
+      "name": "蓉城银行玉林社区支行",
+      "preset": "bank",
+      "category": "public_service",
+      "x": 1446,
+      "y": 5520,
+      "width": 508,
+      "height": 519,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -254,
+        "offsetY": -259.5,
+        "w": 508,
+        "h": 519
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -254,
+          "offsetY": -259.5,
+          "w": 508,
+          "h": 519
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 866,
+          "y": 5260
+        },
+        {
+          "x": 1374,
+          "y": 5260
+        },
+        {
+          "x": 1374,
+          "y": 5780
+        },
+        {
+          "x": 866,
+          "y": 5780
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_75",
+      "name": "芙蓉大药房",
+      "preset": "bank",
+      "category": "public_service",
+      "x": 2063,
+      "y": 5760,
+      "width": 302,
+      "height": 502,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -151,
+        "offsetY": -251,
+        "w": 302,
+        "h": 502
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -151,
+          "offsetY": -251,
+          "w": 302,
+          "h": 502
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1689,
+          "y": 5509
+        },
+        {
+          "x": 1991,
+          "y": 5509
+        },
+        {
+          "x": 1991,
+          "y": 6011
+        },
+        {
+          "x": 1689,
+          "y": 6011
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_76",
+      "name": "锦里汇购物中心",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 4560,
+      "y": 6648,
+      "width": 2696,
+      "height": 1761,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -1348,
+        "offsetY": -880.5,
+        "w": 2696,
+        "h": 1761
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -1348,
+          "offsetY": -880.5,
+          "w": 2696,
+          "h": 1761
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3212,
+          "y": 6720
+        },
+        {
+          "x": 5908,
+          "y": 6720
+        },
+        {
+          "x": 5908,
+          "y": 8480
+        },
+        {
+          "x": 3212,
+          "y": 8480
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_77",
+      "name": "玉林生活广场",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 6880,
+      "y": 5760,
+      "width": 1217,
+      "height": 1217,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -608.5,
+        "offsetY": -608.5,
+        "w": 1217,
+        "h": 1217
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -608.5,
+          "offsetY": -608.5,
+          "w": 1217,
+          "h": 1217
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 6952,
+          "y": 5152
+        },
+        {
+          "x": 8168,
+          "y": 5152
+        },
+        {
+          "x": 8168,
+          "y": 6368
+        },
+        {
+          "x": 6952,
+          "y": 6368
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_78",
+      "name": "玉林路老火锅",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 4880,
+      "y": 5178,
+      "width": 469,
+      "height": 380,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -234.5,
+        "offsetY": -190,
+        "w": 469,
+        "h": 380
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -234.5,
+          "offsetY": -190,
+          "w": 469,
+          "h": 380
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4646,
+          "y": 5250
+        },
+        {
+          "x": 5114,
+          "y": 5250
+        },
+        {
+          "x": 5114,
+          "y": 5630
+        },
+        {
+          "x": 4646,
+          "y": 5630
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_79",
+      "name": "府南河老火锅",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 5440,
+      "y": 5178,
+      "width": 469,
+      "height": 380,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -234.5,
+        "offsetY": -190,
+        "w": 469,
+        "h": 380
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -234.5,
+          "offsetY": -190,
+          "w": 469,
+          "h": 380
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5206,
+          "y": 5250
+        },
+        {
+          "x": 5674,
+          "y": 5250
+        },
+        {
+          "x": 5674,
+          "y": 5630
+        },
+        {
+          "x": 5206,
+          "y": 5630
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_80",
+      "name": "冒椒火辣手提串串",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 6000,
+      "y": 5178,
+      "width": 469,
+      "height": 380,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -234.5,
+        "offsetY": -190,
+        "w": 469,
+        "h": 380
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -234.5,
+          "offsetY": -190,
+          "w": 469,
+          "h": 380
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5766,
+          "y": 5250
+        },
+        {
+          "x": 6234,
+          "y": 5250
+        },
+        {
+          "x": 6234,
+          "y": 5630
+        },
+        {
+          "x": 5766,
+          "y": 5630
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_81",
+      "name": "张记杂货铺",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 802,
+      "y": 4044,
+      "width": 328,
+      "height": 426,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -213,
+        "w": 328,
+        "h": 426
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -213,
+          "w": 328,
+          "h": 426
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 638,
+          "y": 3546
+        },
+        {
+          "x": 966,
+          "y": 3546
+        },
+        {
+          "x": 966,
+          "y": 3972
+        },
+        {
+          "x": 638,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_82",
+      "name": "巴蜀老灶老火锅",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 1160,
+      "y": 4044,
+      "width": 328,
+      "height": 424,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -212,
+        "w": 328,
+        "h": 424
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -212,
+          "w": 328,
+          "h": 424
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 996,
+          "y": 3548
+        },
+        {
+          "x": 1324,
+          "y": 3548
+        },
+        {
+          "x": 1324,
+          "y": 3972
+        },
+        {
+          "x": 996,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_83",
+      "name": "钢管厂小郡肝手提串串",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 1520,
+      "y": 3474,
+      "width": 331,
+      "height": 426,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -165.5,
+        "offsetY": -213,
+        "w": 331,
+        "h": 426
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -165.5,
+          "offsetY": -213,
+          "w": 331,
+          "h": 426
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1354,
+          "y": 3546
+        },
+        {
+          "x": 1686,
+          "y": 3546
+        },
+        {
+          "x": 1686,
+          "y": 3972
+        },
+        {
+          "x": 1354,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_84",
+      "name": "李姐冒菜",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 1880,
+      "y": 4044,
+      "width": 328,
+      "height": 424,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -212,
+        "w": 328,
+        "h": 424
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -212,
+          "w": 328,
+          "h": 424
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1716,
+          "y": 3548
+        },
+        {
+          "x": 2044,
+          "y": 3548
+        },
+        {
+          "x": 2044,
+          "y": 3972
+        },
+        {
+          "x": 1716,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_85",
+      "name": "老成都甜水面",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 2434,
+      "y": 3759,
+      "width": 248,
+      "height": 426,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -124,
+        "offsetY": -213,
+        "w": 248,
+        "h": 426
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -124,
+          "offsetY": -213,
+          "w": 248,
+          "h": 426
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 2114,
+          "y": 3546
+        },
+        {
+          "x": 2362,
+          "y": 3546
+        },
+        {
+          "x": 2362,
+          "y": 3972
+        },
+        {
+          "x": 2114,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_86",
+      "name": "陈幺妹手提串串",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 6686,
+      "y": 3759,
+      "width": 248,
+      "height": 426,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -124,
+        "offsetY": -213,
+        "w": 248,
+        "h": 426
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -124,
+          "offsetY": -213,
+          "w": 248,
+          "h": 426
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 6758,
+          "y": 3546
+        },
+        {
+          "x": 7006,
+          "y": 3546
+        },
+        {
+          "x": 7006,
+          "y": 3972
+        },
+        {
+          "x": 6758,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_87",
+      "name": "老妈蹄花",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 7240,
+      "y": 4044,
+      "width": 328,
+      "height": 424,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -212,
+        "w": 328,
+        "h": 424
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -212,
+          "w": 328,
+          "h": 424
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7076,
+          "y": 3548
+        },
+        {
+          "x": 7404,
+          "y": 3548
+        },
+        {
+          "x": 7404,
+          "y": 3972
+        },
+        {
+          "x": 7076,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_88",
+      "name": "刘老三老火锅",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 7600,
+      "y": 4044,
+      "width": 331,
+      "height": 426,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -165.5,
+        "offsetY": -213,
+        "w": 331,
+        "h": 426
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -165.5,
+          "offsetY": -213,
+          "w": 331,
+          "h": 426
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7434,
+          "y": 3546
+        },
+        {
+          "x": 7766,
+          "y": 3546
+        },
+        {
+          "x": 7766,
+          "y": 3972
+        },
+        {
+          "x": 7434,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_89",
+      "name": "赵记杂货铺",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 7960,
+      "y": 4044,
+      "width": 328,
+      "height": 424,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -212,
+        "w": 328,
+        "h": 424
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -212,
+          "w": 328,
+          "h": 424
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7796,
+          "y": 3548
+        },
+        {
+          "x": 8124,
+          "y": 3548
+        },
+        {
+          "x": 8124,
+          "y": 3972
+        },
+        {
+          "x": 7796,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_90",
+      "name": "红油钟水饺",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 8318,
+      "y": 3474,
+      "width": 328,
+      "height": 426,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -213,
+        "w": 328,
+        "h": 426
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -213,
+          "w": 328,
+          "h": 426
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 8154,
+          "y": 3546
+        },
+        {
+          "x": 8482,
+          "y": 3546
+        },
+        {
+          "x": 8482,
+          "y": 3972
+        },
+        {
+          "x": 8154,
+          "y": 3972
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_91",
+      "name": "好又来杂货铺",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 801,
+      "y": 3104,
+      "width": 326,
+      "height": 384,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -163,
+        "offsetY": -192,
+        "w": 326,
+        "h": 384
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -163,
+          "offsetY": -192,
+          "w": 326,
+          "h": 384
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 638,
+          "y": 2648
+        },
+        {
+          "x": 964,
+          "y": 2648
+        },
+        {
+          "x": 964,
+          "y": 3032
+        },
+        {
+          "x": 638,
+          "y": 3032
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_92",
+      "name": "何师傅烧烤",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 1160,
+      "y": 3106,
+      "width": 331,
+      "height": 386,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -165.5,
+        "offsetY": -193,
+        "w": 331,
+        "h": 386
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -165.5,
+          "offsetY": -193,
+          "w": 331,
+          "h": 386
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 994,
+          "y": 2648
+        },
+        {
+          "x": 1326,
+          "y": 2648
+        },
+        {
+          "x": 1326,
+          "y": 3034
+        },
+        {
+          "x": 994,
+          "y": 3034
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_93",
+      "name": "盘飧卤味",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 1520,
+      "y": 3104,
+      "width": 328,
+      "height": 384,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -192,
+        "w": 328,
+        "h": 384
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -192,
+          "w": 328,
+          "h": 384
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1356,
+          "y": 2648
+        },
+        {
+          "x": 1684,
+          "y": 2648
+        },
+        {
+          "x": 1684,
+          "y": 3032
+        },
+        {
+          "x": 1356,
+          "y": 3032
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_94",
+      "name": "九眼桥手提串串",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 2114,
+      "y": 2841,
+      "width": 328,
+      "height": 386,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -193,
+        "w": 328,
+        "h": 386
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -193,
+          "w": 328,
+          "h": 386
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1714,
+          "y": 2648
+        },
+        {
+          "x": 2042,
+          "y": 2648
+        },
+        {
+          "x": 2042,
+          "y": 3034
+        },
+        {
+          "x": 1714,
+          "y": 3034
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_95",
+      "name": "巷子深老火锅",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 7006,
+      "y": 2841,
+      "width": 328,
+      "height": 386,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -193,
+        "w": 328,
+        "h": 386
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -193,
+          "w": 328,
+          "h": 386
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7078,
+          "y": 2648
+        },
+        {
+          "x": 7406,
+          "y": 2648
+        },
+        {
+          "x": 7406,
+          "y": 3034
+        },
+        {
+          "x": 7078,
+          "y": 3034
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_96",
+      "name": "周记豆花饭",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 7600,
+      "y": 3104,
+      "width": 328,
+      "height": 384,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -164,
+        "offsetY": -192,
+        "w": 328,
+        "h": 384
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -164,
+          "offsetY": -192,
+          "w": 328,
+          "h": 384
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7436,
+          "y": 2648
+        },
+        {
+          "x": 7764,
+          "y": 2648
+        },
+        {
+          "x": 7764,
+          "y": 3032
+        },
+        {
+          "x": 7436,
+          "y": 3032
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_97",
+      "name": "王妈手撕烤鸭",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 7960,
+      "y": 3106,
+      "width": 331,
+      "height": 386,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -165.5,
+        "offsetY": -193,
+        "w": 331,
+        "h": 386
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -165.5,
+          "offsetY": -193,
+          "w": 331,
+          "h": 386
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 7794,
+          "y": 2648
+        },
+        {
+          "x": 8126,
+          "y": 2648
+        },
+        {
+          "x": 8126,
+          "y": 3034
+        },
+        {
+          "x": 7794,
+          "y": 3034
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_98",
+      "name": "幺妹儿杂货铺",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 8319,
+      "y": 3104,
+      "width": 326,
+      "height": 384,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -163,
+        "offsetY": -192,
+        "w": 326,
+        "h": 384
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -163,
+          "offsetY": -192,
+          "w": 326,
+          "h": 384
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 8156,
+          "y": 2648
+        },
+        {
+          "x": 8482,
+          "y": 2648
+        },
+        {
+          "x": 8482,
+          "y": 3032
+        },
+        {
+          "x": 8156,
+          "y": 3032
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_99",
+      "name": "邻里互惠便利店",
+      "preset": "mall_complex",
+      "category": "commercial_complex",
+      "x": 1034,
+      "y": 6159,
+      "width": 325,
+      "height": 386,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -162.5,
+        "offsetY": -193,
+        "w": 325,
+        "h": 386
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -162.5,
+          "offsetY": -193,
+          "w": 325,
+          "h": 386
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 638,
+          "y": 5966
+        },
+        {
+          "x": 962,
+          "y": 5966
+        },
+        {
+          "x": 962,
+          "y": 6352
+        },
+        {
+          "x": 638,
+          "y": 6352
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_100",
+      "name": "舒记烂肉豌豆面",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 1674,
+      "y": 6160,
+      "width": 325,
+      "height": 384,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -162.5,
+        "offsetY": -192,
+        "w": 325,
+        "h": 384
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -162.5,
+          "offsetY": -192,
+          "w": 325,
+          "h": 384
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 1278,
+          "y": 5968
+        },
+        {
+          "x": 1602,
+          "y": 5968
+        },
+        {
+          "x": 1602,
+          "y": 6352
+        },
+        {
+          "x": 1278,
+          "y": 6352
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_101",
+      "name": "双流冯记兔头",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 2434,
+      "y": 6241,
+      "width": 245,
+      "height": 346,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -122.5,
+        "offsetY": -173,
+        "w": 245,
+        "h": 346
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -122.5,
+          "offsetY": -173,
+          "w": 245,
+          "h": 346
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 2118,
+          "y": 6068
+        },
+        {
+          "x": 2362,
+          "y": 6068
+        },
+        {
+          "x": 2362,
+          "y": 6414
+        },
+        {
+          "x": 2118,
+          "y": 6414
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_102",
+      "name": "张老二凉粉",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 6880,
+      "y": 6806,
+      "width": 344,
+      "height": 325,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -172,
+        "offsetY": -162.5,
+        "w": 344,
+        "h": 325
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -172,
+          "offsetY": -162.5,
+          "w": 344,
+          "h": 325
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 6708,
+          "y": 6878
+        },
+        {
+          "x": 7052,
+          "y": 6878
+        },
+        {
+          "x": 7052,
+          "y": 7202
+        },
+        {
+          "x": 6708,
+          "y": 7202
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_103",
+      "name": "河边冷锅鱼",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 6881,
+      "y": 8006,
+      "width": 346,
+      "height": 325,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -173,
+        "offsetY": -162.5,
+        "w": 346,
+        "h": 325
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -173,
+          "offsetY": -162.5,
+          "w": 346,
+          "h": 325
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 6708,
+          "y": 8078
+        },
+        {
+          "x": 7054,
+          "y": 8078
+        },
+        {
+          "x": 7054,
+          "y": 8402
+        },
+        {
+          "x": 6708,
+          "y": 8402
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_104",
+      "name": "华兴煎蛋面",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 8006,
+      "y": 6880,
+      "width": 325,
+      "height": 344,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -162.5,
+        "offsetY": -172,
+        "w": 325,
+        "h": 344
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -162.5,
+          "offsetY": -172,
+          "w": 325,
+          "h": 344
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 8078,
+          "y": 6708
+        },
+        {
+          "x": 8402,
+          "y": 6708
+        },
+        {
+          "x": 8402,
+          "y": 7052
+        },
+        {
+          "x": 8078,
+          "y": 7052
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_105",
+      "name": "蛋烘糕小车",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4160,
+      "y": 3771,
+      "width": 74,
+      "height": 40,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -37,
+        "offsetY": -20,
+        "w": 74,
+        "h": 40
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -37,
+          "offsetY": -20,
+          "w": 74,
+          "h": 40
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4123,
+          "y": 3661
+        },
+        {
+          "x": 4197,
+          "y": 3661
+        },
+        {
+          "x": 4197,
+          "y": 3699
+        },
+        {
+          "x": 4123,
+          "y": 3699
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_106",
+      "name": "糖油果子小车",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 4960,
+      "y": 3771,
+      "width": 74,
+      "height": 40,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -37,
+        "offsetY": -20,
+        "w": 74,
+        "h": 40
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -37,
+          "offsetY": -20,
+          "w": 74,
+          "h": 40
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 4923,
+          "y": 3661
+        },
+        {
+          "x": 4997,
+          "y": 3661
+        },
+        {
+          "x": 4997,
+          "y": 3699
+        },
+        {
+          "x": 4923,
+          "y": 3699
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_107",
+      "name": "伤心凉粉三轮车",
+      "preset": "hotpot_restaurant",
+      "category": "commercial_complex",
+      "x": 3920,
+      "y": 3234,
+      "width": 123,
+      "height": 83,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -61.5,
+        "offsetY": -41.5,
+        "w": 123,
+        "h": 83
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -61.5,
+          "offsetY": -41.5,
+          "w": 123,
+          "h": 83
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 3858,
+          "y": 3078
+        },
+        {
+          "x": 3982,
+          "y": 3078
+        },
+        {
+          "x": 3982,
+          "y": 3162
+        },
+        {
+          "x": 3858,
+          "y": 3162
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    },
+    {
+      "id": "glb_bldg_108",
+      "name": "砸砸釉炒串推车",
+      "preset": "yulin_scenery_shops",
+      "category": "low_rise_residential",
+      "x": 5200,
+      "y": 3205,
+      "width": 58,
+      "height": 40,
+      "scale": 1,
+      "floors": [
+        1
+      ],
+      "occlusionBaselineOffsetY": 0,
+      "hasInteriorCutaway": false,
+      "enterable": false,
+      "compoundId": null,
+      "cutawayTriggerRect": {
+        "offsetX": -29,
+        "offsetY": -20,
+        "w": 58,
+        "h": 40
+      },
+      "floorBounds": {
+        "1": {
+          "offsetX": -29,
+          "offsetY": -20,
+          "w": 58,
+          "h": 40
+        }
+      },
+      "basePolygon": [
+        {
+          "x": 5171,
+          "y": 3107
+        },
+        {
+          "x": 5229,
+          "y": 3107
+        },
+        {
+          "x": 5229,
+          "y": 3133
+        },
+        {
+          "x": 5171,
+          "y": 3133
+        }
+      ],
+      "textures": {
+        "exterior": null,
+        "interior": null,
+        "nightGlow": null
+      }
+    }
+  ],
+  "props": [
+    {
+      "id": "prop_snack_market",
+      "name": "广场蛋烘糕小车",
+      "preset": "snack_cart",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4160,
+      "y": 3771,
+      "width": 80,
+      "height": 50,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "prop_snack_lane4",
+      "name": "冒椒火辣串串摊",
+      "preset": "snack_cart",
+      "buildingId": null,
+      "floor": 1,
+      "x": 6000,
+      "y": 5178,
+      "width": 80,
+      "height": 50,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "prop_bulletin_board",
+      "name": "社区公告栏",
+      "preset": "bulletin_board",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4942,
+      "y": 3540,
+      "width": 88,
+      "height": 76,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_1",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4450,
+      "y": 3390,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_2",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4500,
+      "y": 3304,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_3",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4819,
+      "y": 3803,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_4",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4250,
+      "y": 3250,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_5",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 5290,
+      "y": 3370,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": -90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_6",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 5310,
+      "y": 3810,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": -90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_7",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 5510,
+      "y": 3210,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": -90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_8",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 5510,
+      "y": 2990,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": -90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_9",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3450,
+      "y": 3710,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_10",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3430,
+      "y": 3210,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_11",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3230,
+      "y": 3330,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_12",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 6030,
+      "y": 3230,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": -90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_13",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 900,
+      "y": 4064,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_14",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 900,
+      "y": 5124,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_15",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3080,
+      "y": 4064,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_16",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3100,
+      "y": 5144,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_17",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4200,
+      "y": 4064,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_18",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4200,
+      "y": 5164,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_19",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 5750,
+      "y": 4070,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_20",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 5760,
+      "y": 5164,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_21",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 7400,
+      "y": 4104,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_22",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 7360,
+      "y": 5084,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_23",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 8960,
+      "y": 4084,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_24",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 8960,
+      "y": 5104,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_25",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4390,
+      "y": 3470,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_26",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4730,
+      "y": 3470,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": -90,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_27",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4560,
+      "y": 3364,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    },
+    {
+      "id": "seat_bench_28",
+      "name": "街边长椅",
+      "preset": "bench",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4560,
+      "y": 3704,
+      "width": 64,
+      "height": 32,
+      "scale": 1,
+      "rotationDeg": 0,
+      "occlusionBaselineOffsetY": 0,
+      "texture": null
+    }
+  ],
+  "collisionPolygons": [],
+  "landmarks": [
+    {
+      "id": "lm_plaza_center",
+      "name": "社区中心广场",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4722,
+      "y": 3720,
+      "facing": "right",
+      "interactionType": "walk",
+      "capacity": 12
+    },
+    {
+      "id": "lm_bulletin_board",
+      "name": "邻里亭社区公告栏",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4942,
+      "y": 3540,
+      "facing": "right",
+      "interactionType": "walk",
+      "capacity": 6
+    },
+    {
+      "id": "lm_bingfen_stall",
+      "name": "广场冰粉凉粉三轮车",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3920,
+      "y": 3234,
+      "facing": "down",
+      "interactionType": "counter",
+      "capacity": 4
+    },
+    {
+      "id": "lm_teahouse_mj1",
+      "name": "鹤鸣茶社外摆麻将桌",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2560,
+      "y": 2550,
+      "facing": "down",
+      "interactionType": "mahjong",
+      "capacity": 4
+    },
+    {
+      "id": "lm_teahouse_mj2",
+      "name": "悦来老茶馆外摆茶座",
+      "buildingId": null,
+      "floor": 1,
+      "x": 6560,
+      "y": 2550,
+      "facing": "down",
+      "interactionType": "mahjong",
+      "capacity": 4
+    },
+    {
+      "id": "lm_hotpot_1f_hall",
+      "name": "玉林路老火锅坝坝桌",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4880,
+      "y": 5130,
+      "facing": "up",
+      "interactionType": "seat",
+      "capacity": 4
+    },
+    {
+      "id": "lm_hotpot_2f_vip",
+      "name": "府南河老火锅外摆雅座",
+      "buildingId": null,
+      "floor": 1,
+      "x": 5440,
+      "y": 5130,
+      "facing": "up",
+      "interactionType": "seat",
+      "capacity": 4
+    },
+    {
+      "id": "lm_mall_2f_cinema",
+      "name": "锦城影院大屏广场",
+      "buildingId": null,
+      "floor": 1,
+      "x": 3440,
+      "y": 5126,
+      "facing": "up",
+      "interactionType": "seat",
+      "capacity": 4
+    },
+    {
+      "id": "lm_mall_1f_supermarket",
+      "name": "锦江惠民超市",
+      "buildingId": "glb_bldg_72",
+      "floor": 1,
+      "x": 7560,
+      "y": 6928,
+      "facing": "up",
+      "interactionType": "counter",
+      "capacity": 4
+    },
+    {
+      "id": "lm_bank_counter",
+      "name": "蓉城银行玉林支行",
+      "buildingId": "glb_bldg_74",
+      "floor": 1,
+      "x": 1446,
+      "y": 5520,
+      "facing": "right",
+      "interactionType": "counter",
+      "capacity": 3
+    },
+    {
+      "id": "lm_hospital_clinic",
+      "name": "芙蓉大药房社区诊所",
+      "buildingId": "glb_bldg_75",
+      "floor": 1,
+      "x": 2063,
+      "y": 5760,
+      "facing": "right",
+      "interactionType": "counter",
+      "capacity": 3
+    },
+    {
+      "id": "lm_police_mediation",
+      "name": "玉林生活广场警务站",
+      "buildingId": null,
+      "floor": 1,
+      "x": 6880,
+      "y": 5760,
+      "facing": "left",
+      "interactionType": "seat",
+      "capacity": 4
+    },
+    {
+      "id": "lm_office_2f_desk",
+      "name": "中心商务写字楼",
+      "buildingId": "glb_bldg_70",
+      "floor": 1,
+      "x": 1509,
+      "y": 7148,
+      "facing": "right",
+      "interactionType": "seat",
+      "capacity": 4
+    },
+    {
+      "id": "lm_highrise_1f_lobby",
+      "name": "高层公寓一楼大厅",
+      "buildingId": null,
+      "floor": 1,
+      "x": 2000,
+      "y": 6673,
+      "facing": "up",
+      "interactionType": "walk",
+      "capacity": 6
+    },
+    {
+      "id": "lm_highrise_2f_studio",
+      "name": "高层公寓工作室",
+      "buildingId": "glb_bldg_69",
+      "floor": 1,
+      "x": 2000,
+      "y": 7633,
+      "facing": "up",
+      "interactionType": "bed",
+      "capacity": 4
+    },
+    {
+      "id": "lm_yulin_market_hall",
+      "name": "锦里汇购物中心门前",
+      "buildingId": null,
+      "floor": 1,
+      "x": 4560,
+      "y": 6648,
+      "facing": "up",
+      "interactionType": "walk",
+      "capacity": 8
+    },
+    {
+      "id": "lm_yulin_tavern_bar",
+      "name": "玉林夜宵烧烤小酒馆",
+      "buildingId": null,
+      "floor": 1,
+      "x": 1160,
+      "y": 3106,
+      "facing": "down",
+      "interactionType": "seat",
+      "capacity": 4
+    },
+    {
+      "id": "lm_lane4_corner",
+      "name": "美食街串串转角",
+      "buildingId": null,
+      "floor": 1,
+      "x": 6000,
+      "y": 5178,
+      "facing": "up",
+      "interactionType": "walk",
+      "capacity": 6
+    },
+    {
+      "id": "lm_school_gate",
+      "name": "社区文体活动角",
+      "buildingId": null,
+      "floor": 1,
+      "x": 6800,
+      "y": 5280,
+      "facing": "left",
+      "interactionType": "walk",
+      "capacity": 6
+    },
+    {
+      "id": "lm_basketball_court",
+      "name": "广场东侧健身空地",
+      "buildingId": null,
+      "floor": 1,
+      "x": 5602,
+      "y": 3320,
+      "facing": "right",
+      "interactionType": "walk",
+      "capacity": 8
+    },
+    {
+      "id": "lm_apt3_1f_home",
+      "name": "西院1栋住宅",
+      "buildingId": "glb_bldg_17",
+      "floor": 1,
+      "x": 2810,
+      "y": 858,
+      "facing": "left",
+      "interactionType": "bed",
+      "capacity": 4
+    },
+    {
+      "id": "lm_apt3_2f_home",
+      "name": "西院2栋住宅",
+      "buildingId": "glb_bldg_49",
+      "floor": 1,
+      "x": 6810,
+      "y": 858,
+      "facing": "left",
+      "interactionType": "bed",
+      "capacity": 4
+    },
+    {
+      "id": "lm_guihua_1f_home",
+      "name": "北院3栋住宅",
+      "buildingId": "glb_bldg_23",
+      "floor": 1,
+      "x": 4430,
+      "y": 1470,
+      "facing": "down",
+      "interactionType": "bed",
+      "capacity": 4
+    },
+    {
+      "id": "lm_guihua_2f_home",
+      "name": "北院4栋住宅",
+      "buildingId": "glb_bldg_11",
+      "floor": 1,
+      "x": 1870,
+      "y": 2250,
+      "facing": "down",
+      "interactionType": "bed",
+      "capacity": 4
+    },
+    {
+      "id": "lm_wenxin_1f_home",
+      "name": "东院5栋住宅",
+      "buildingId": "glb_bldg_59",
+      "floor": 1,
+      "x": 6850,
+      "y": 1470,
+      "facing": "left",
+      "interactionType": "bed",
+      "capacity": 4
+    },
+    {
+      "id": "lm_wenxin_2f_home",
+      "name": "东院6栋住宅",
+      "buildingId": "glb_bldg_45",
+      "floor": 1,
+      "x": 4880,
+      "y": 2354,
+      "facing": "down",
+      "interactionType": "bed",
+      "capacity": 4
+    }
+  ],
+  "portals": []
+}

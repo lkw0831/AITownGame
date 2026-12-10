@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   ADULT_WALK_SPEED_MPS,
   INTERACT_RADIUS_PX,
@@ -28,6 +29,7 @@ import type {
   StageCallbacks,
 } from '../engine/TownStage.js';
 import { applyChengduReskin, type GlbReskinHandle } from './glbMaterials.js';
+import { decorateChengduScene, type GlbDecorHandle } from './glbDecor.js';
 
 export interface GlbStageCallbacks extends StageCallbacks {
   onBuildingRosterClick?: (
@@ -194,11 +196,14 @@ export class GlbTownStage {
 
   private worldGroup = new THREE.Group();
   private signsGroup = new THREE.Group();
+  private decorGroup = new THREE.Group();
   private facilitiesGroup = new THREE.Group();
   private avatarsGroup = new THREE.Group();
   private badgesGroup = new THREE.Group();
 
   private reskinHandle: GlbReskinHandle | null = null;
+  private decorHandle: GlbDecorHandle | null = null;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private audio = new AmbientAudio();
   private navigator: MultiFloorNavigator;
   private slots: InteractionSlot[] = [];
@@ -281,36 +286,46 @@ export class GlbTownStage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.02;
     container.appendChild(this.renderer.domElement);
+
+    // Real PMREM RoomEnvironment IBL eliminates pitch-black shadow faces while keeping crisp cast shadows
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRenderTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.46;
+    pmrem.dispose();
 
     const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
     this.camera = new THREE.PerspectiveCamera(45, aspect, 0.5, 650);
 
-    // Sky & atmospheric mist blending the cropped ground margin seamlessly
-    this.scene.background = new THREE.Color(0xcfe4f5);
-    this.scene.fog = new THREE.Fog(0xdce8f0, 120, 260);
+    // Bright sunny Chengdu sky & soft horizon haze
+    this.scene.background = new THREE.Color(0xc8e1f5);
+    this.scene.fog = new THREE.Fog(0xd6e6f3, 145, 310);
 
-    this.hemiLight = new THREE.HemisphereLight(0xfff8eb, 0x7b8778, 1.05);
+    this.hemiLight = new THREE.HemisphereLight(0xf2f8ff, 0xb8b0a4, 0.72);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff4df, 1.85);
-    this.sunLight.position.set(55, 88, 42);
+    this.sunLight = new THREE.DirectionalLight(0xfff3de, 2.05);
+    this.sunLight.position.set(58, 78, 46);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 260;
-    const d = 65;
+    this.sunLight.shadow.camera.far = 240;
+    const d = 48;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0003;
+    this.sunLight.shadow.normalBias = 0.045;
+    this.sunLight.shadow.radius = 2.8;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
     this.scene.add(this.worldGroup);
     this.scene.add(this.signsGroup);
+    this.scene.add(this.decorGroup);
     this.scene.add(this.facilitiesGroup);
     this.scene.add(this.avatarsGroup);
     this.scene.add(this.badgesGroup);
@@ -373,6 +388,15 @@ export class GlbTownStage {
       this.worldGroup.add(loaded.scene);
       this.reskinHandle = applyChengduReskin(loaded.scene, glb.lightboxes, this.signsGroup);
       this.reskinHandle.setNightFactor(this.isNight ? 1 : 0);
+      // Async high-detail prop swap (real trees, benches, bikes, planters, road markings, streetlamps)
+      void decorateChengduScene(loaded.scene, this.map, this.decorGroup).then((handle) => {
+        if (this.disposed) {
+          handle.dispose();
+          return;
+        }
+        this.decorHandle = handle;
+        handle.setNightFactor(this.isNight ? 1 : 0);
+      });
     } catch (err) {
       console.error('[GlbTownStage] Failed to load scene GLB:', err);
       this.callbacks.onToast('3D 社区模型加载失败，请检查模型路径');
@@ -702,21 +726,23 @@ export class GlbTownStage {
     if (Math.abs(this.nightFactor - targetNight) > 0.002) {
       this.nightFactor += (targetNight - this.nightFactor) * Math.min(1, dt * 4);
       const n = this.nightFactor;
-      const daySky = new THREE.Color(0xcfe4f5);
+      const daySky = new THREE.Color(0xd2e7f8);
       const nightSky = new THREE.Color(0x0b1528);
       const sky = daySky.lerp(nightSky, n);
       this.scene.background = sky;
       if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.copy(sky);
       }
-      this.hemiLight.intensity = 1.05 - n * 0.65;
-      this.hemiLight.color.setHex(n > 0.5 ? 0x6b87b5 : 0xfff8eb);
-      this.sunLight.intensity = 1.85 - n * 1.48;
-      this.sunLight.color.setHex(n > 0.5 ? 0x9bb8e8 : 0xfff4df);
+      this.scene.environmentIntensity = 0.46 - n * 0.34;
+      this.hemiLight.intensity = 0.72 - n * 0.42;
+      this.hemiLight.color.setHex(n > 0.5 ? 0x6b87b5 : 0xf2f8ff);
+      this.sunLight.intensity = 2.05 - n * 1.7;
+      this.sunLight.color.setHex(n > 0.5 ? 0x9bb8e8 : 0xfff3de);
       for (const pl of this.nightLights) {
         pl.intensity = n * 28;
       }
       this.reskinHandle?.setNightFactor(n);
+      this.decorHandle?.setNightFactor(n);
       if (this.cinemaScreenMat) {
         this.cinemaScreenMat.emissiveIntensity = 0.35 + n * 0.85;
       }
@@ -1368,6 +1394,8 @@ export class GlbTownStage {
     if (this.cinemaTimer !== null) window.clearInterval(this.cinemaTimer);
     this.unbindEvents();
     this.reskinHandle?.dispose();
+    this.decorHandle?.dispose();
+    this.envRenderTarget?.dispose();
     this.selfAvatar.dispose();
     this.remotePlayers.forEach((rp) => rp.avatar.dispose());
     this.residents.forEach((rv) => rv.avatar.dispose());

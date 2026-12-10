@@ -1572,7 +1572,7 @@ export function App() {
                     type="button"
                     onClick={() => {
                       setIndoorRoster(null);
-                      void handleOpenResidentDm(r.residentId);
+                      void handleOpenPhoneDm(r.residentId);
                     }}
                     className="px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-[11px] font-semibold text-white"
                   >

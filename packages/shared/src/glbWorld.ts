@@ -57,7 +57,7 @@ export const CHENGDU_GLB_MANIFEST = rawManifest as GlbSceneManifest;
 
 /** 40 px/m matches legacy ISO_GRID.pxPerMeter (39.22) within 2%, keeping walk speeds and interaction radii identical. */
 export const GLB_PX_PER_METER = 40;
-export const GLB_MAP_VERSION = 'glb-0.1.0';
+export const GLB_MAP_VERSION = 'glb-0.2.0';
 
 /** Landmarks where residents step inside closed building shells (室内隐身态) once arrived. */
 export const GLB_INDOORS_LANDMARK_IDS = new Set<string>([
@@ -127,12 +127,58 @@ export function mapToGlbMeters(
   return { u: p.x, w: p.z };
 }
 
+/** BFS flood-fill from the central plaza so every landmark snaps onto the main connected road/plaza network. */
+function computeReachableMask(
+  manifest: GlbSceneManifest,
+  walkable: Uint8Array,
+  seedX: number,
+  seedZ: number,
+): Uint8Array {
+  const { bounds, cellSizeMeters, cols, rows } = manifest;
+  const total = cols * rows;
+  const visited = new Uint8Array(total);
+  const start = findNearestWalkableWorld(manifest, walkable, seedX, seedZ, 30);
+  const sc = Math.max(0, Math.min(cols - 1, Math.floor((start.x - bounds.minX) / cellSizeMeters)));
+  const sr = Math.max(0, Math.min(rows - 1, Math.floor((start.z - bounds.minZ) / cellSizeMeters)));
+  const startIdx = sr * cols + sc;
+  if (walkable[startIdx] !== 1) return walkable;
+
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+  visited[startIdx] = 1;
+  queue[tail++] = startIdx;
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const r = Math.floor(idx / cols);
+    const c = idx - r * cols;
+    if (c + 1 < cols && walkable[idx + 1] === 1 && !visited[idx + 1]) {
+      visited[idx + 1] = 1;
+      queue[tail++] = idx + 1;
+    }
+    if (c > 0 && walkable[idx - 1] === 1 && !visited[idx - 1]) {
+      visited[idx - 1] = 1;
+      queue[tail++] = idx - 1;
+    }
+    if (r + 1 < rows && walkable[idx + cols] === 1 && !visited[idx + cols]) {
+      visited[idx + cols] = 1;
+      queue[tail++] = idx + cols;
+    }
+    if (r > 0 && walkable[idx - cols] === 1 && !visited[idx - cols]) {
+      visited[idx - cols] = 1;
+      queue[tail++] = idx - cols;
+    }
+  }
+  return visited;
+}
+
 function findNearestWalkableWorld(
   manifest: GlbSceneManifest,
   walkable: Uint8Array,
   worldX: number,
   worldZ: number,
-  maxRadiusM = 16,
+  maxRadiusM = 28,
 ): { x: number; z: number } {
   const { bounds, cellSizeMeters, cols, rows } = manifest;
   const sc = Math.max(0, Math.min(cols - 1, Math.floor((worldX - bounds.minX) / cellSizeMeters)));
@@ -204,10 +250,11 @@ export function createGlbTownMap(manifest: GlbSceneManifest = CHENGDU_GLB_MANIFE
     lightboxes: manifest.lightboxes,
   };
 
-  const walkable = decodeWalkableBitset(manifest.walkableBitsBase64, manifest.cols * manifest.rows);
+  const rawWalkable = decodeWalkableBitset(manifest.walkableBitsBase64, manifest.cols * manifest.rows);
+  const walkable = computeReachableMask(manifest, rawWalkable, 0, -20);
   const toMap = (x: number, z: number) => glbWorldToMap(glbScene, x, z);
   const snapMap = (x: number, z: number) => {
-    const s = findNearestWalkableWorld(manifest, walkable, x, z);
+    const s = findNearestWalkableWorld(manifest, walkable, x, z, 36);
     return toMap(s.x, s.z);
   };
 
@@ -281,9 +328,12 @@ export function createGlbTownMap(manifest: GlbSceneManifest = CHENGDU_GLB_MANIFE
   const heming = byExactName('鹤鸣茶社');
   const yuelai = byExactName('悦来老茶馆');
   const pavilion = byExactName('邻里亭');
-  const hotpot1 = byExactName('玉林路老火锅');
-  const hotpot2 = byExactName('府南河老火锅');
-  const chuanchuan = byExactName('冒椒火辣手提串串');
+  const avenueHotpots = manifest.buildings
+    .filter((b) => b.name.includes('火锅店') && b.centerZ > 10)
+    .sort((a, b) => a.centerX - b.centerX);
+  const hotpot1 = byExactName('玉林路老火锅') ?? avenueHotpots[0];
+  const hotpot2 = byExactName('府南河老火锅') ?? avenueHotpots[1] ?? avenueHotpots[0];
+  const chuanchuan = byExactName('冒椒火辣手提串串') ?? avenueHotpots[2] ?? byExactName('九眼桥手提串串');
   const cinema = byExactName('锦城影院');
   const supermarket = byExactName('锦江惠民超市');
   const bank = byExactName('蓉城银行玉林社区支行');
@@ -295,7 +345,12 @@ export function createGlbTownMap(manifest: GlbSceneManifest = CHENGDU_GLB_MANIFE
   const office4 = byExactName('美式市中心办公高楼 4');
   const office2 = byExactName('美式市中心办公高楼 2');
   const bingfenCart = byExactName('伤心凉粉三轮车');
-  const eggWaffleCart = byExactName('蛋烘糕小车');
+  const eggWaffleCart = byExactName('蛋烘糕小车') ?? byExactName('蛋烘糕车');
+  const oldApts = manifest.buildings
+    .filter((b) => b.name.startsWith('老公房楼'))
+    .sort((a, b) => a.centerZ - b.centerZ || a.centerX - b.centerX);
+  const pickHome = (idx: number) =>
+    oldApts.length >= 6 ? oldApts[idx % oldApts.length] : pickHouse(idx * 9);
 
   // Map all 26 resident-referenced landmarks onto real named Chengdu GLB locations (floor = 1 outdoor-first)
   const landmarks: Landmark[] = [
@@ -319,13 +374,13 @@ export function createGlbTownMap(manifest: GlbSceneManifest = CHENGDU_GLB_MANIFE
     makeLm('lm_lane4_corner', '美食街串串转角', chuanchuan, [36, 15], 'walk', 6),
     makeLm('lm_school_gate', '社区文体活动角', lifePlaza, [56, 16], 'walk', 6, { offset: [-2, -12] }),
     makeLm('lm_basketball_court', '广场东侧健身空地', pavilion, [24, -32], 'walk', 8, { offset: [22, -4] }),
-    // 6 residential home landmarks distributed across the 4 quiet villa courtyards
-    makeLm('lm_apt3_1f_home', '西院1栋住宅', pickHouse(4), [-88, -76], 'bed', 4, { attachBuilding: true }),
-    makeLm('lm_apt3_2f_home', '西院2栋住宅', pickHouse(12), [-68, -76], 'bed', 4, { attachBuilding: true }),
-    makeLm('lm_guihua_1f_home', '北院3栋住宅', pickHouse(22), [-24, -76], 'bed', 4, { attachBuilding: true }),
-    makeLm('lm_guihua_2f_home', '北院4栋住宅', pickHouse(34), [18, -76], 'bed', 4, { attachBuilding: true }),
-    makeLm('lm_wenxin_1f_home', '东院5栋住宅', pickHouse(46), [68, -76], 'bed', 4, { attachBuilding: true }),
-    makeLm('lm_wenxin_2f_home', '东院6栋住宅', pickHouse(56), [88, -76], 'bed', 4, { attachBuilding: true }),
+    // 6 residential home landmarks distributed across the new 老公房楼 & villa courtyards
+    makeLm('lm_apt3_1f_home', '幸福小区1栋老公房', pickHome(0), [-60, -64], 'bed', 4, { attachBuilding: true }),
+    makeLm('lm_apt3_2f_home', '幸福小区2栋老公房', pickHome(1), [-22, -64], 'bed', 4, { attachBuilding: true }),
+    makeLm('lm_guihua_1f_home', '西院3栋老公房', pickHome(2), [-118, -20], 'bed', 4, { attachBuilding: true }),
+    makeLm('lm_guihua_2f_home', '西院4栋老公房', pickHome(3), [-118, 20], 'bed', 4, { attachBuilding: true }),
+    makeLm('lm_wenxin_1f_home', '南院5栋老公房', pickHome(4), [-70, 114], 'bed', 4, { attachBuilding: true }),
+    makeLm('lm_wenxin_2f_home', '南院6栋老公房', pickHome(5), [20, 114], 'bed', 4, { attachBuilding: true }),
   ];
 
   // Interactive props: 2 delivery snack pickup points + plaza bulletin board + 28 GLB benches
