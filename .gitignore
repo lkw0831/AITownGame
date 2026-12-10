@@ -9,5 +9,6 @@ data/town.db*
 data/residents/
 data/uploads/*
 !data/uploads/.gitkeep
+data-glb/
 *:Zone.Identifier
 .DS_Store

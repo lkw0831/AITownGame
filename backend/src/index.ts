@@ -12,7 +12,7 @@ if (fsSync.existsSync(envPath)) {
   process.loadEnvFile(envPath);
 }
 
-const worldMode = process.env.WORLD_MODE === 'glb' ? 'glb' : 'legacy';
+const worldMode = process.env.WORLD_MODE === 'legacy' ? 'legacy' : 'glb';
 const dataDir = path.join(repoRoot, worldMode === 'glb' ? 'data-glb' : 'data');
 const staticDir = path.join(repoRoot, 'frontend', 'dist');
 const port = Number(process.env.PORT ?? 3001);
