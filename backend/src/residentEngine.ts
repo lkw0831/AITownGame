@@ -13,6 +13,7 @@ import {
   DELIVERY_REPATH_INTERVAL_MS,
   DELIVERY_TIMEOUT_MS,
   ELDER_WALK_SPEED_MPS,
+  GLB_INDOORS_LANDMARK_IDS,
   IDLE_DORMANCY_MS,
   ISO_GRID,
   MAX_ACTIVE_ORDERS_PER_ACCOUNT,
@@ -32,6 +33,7 @@ import {
   getSystemTownClock,
   hasResidentPhone,
   isRomanceEligible,
+  mapToGlbMeters,
   resolveResidentLandmark,
   screenToIso,
   type ChatChannel,
@@ -107,6 +109,8 @@ interface ResidentRuntime {
   seatSlotId: string | null;
   activityLabel: string;
   areaName: string;
+  currentLandmarkId: string;
+  summonedOutdoorsUntilMs: number;
   currentScheduleKey: string;
   route: RouteStep[];
   waypoints: Point[];
@@ -306,6 +310,8 @@ export class ResidentEngine {
         seatSlotId: null,
         activityLabel: activeBlock.activityLabel,
         areaName: lm?.name ?? '玉林广场',
+        currentLandmarkId: activeBlock.landmarkId,
+        summonedOutdoorsUntilMs: 0,
         currentScheduleKey: `${activeBlock.startHour}_${activeBlock.landmarkId}`,
         route: [],
         waypoints: [],
@@ -518,11 +524,62 @@ export class ResidentEngine {
     this.navigator.rebuildAll(nextMap);
   }
 
+  private toMeters(x: number, y: number): { u: number; w: number } {
+    return mapToGlbMeters(this.map, x, y) ?? screenToIso(x, y);
+  }
+
+  private pxPerMeter(): number {
+    return this.map.meta.glbScene?.pxPerMeter ?? ISO_GRID.pxPerMeter;
+  }
+
+  knockResidentOutdoors(residentId: string, playerName: string): { ok: boolean; message?: string; error?: string } {
+    const r = this.residents.get(residentId);
+    if (!r) return { ok: false, error: '未找到该街坊' };
+    const now = Date.now();
+    r.summonedOutdoorsUntilMs = now + 5 * 60_000;
+    this.markHumanActivity(now);
+    const greet = r.profile.age >= 50
+      ? `来喽来喽，${playerName}哇，稍等我披件衣裳就出来摆！`
+      : `来了来了！${playerName}你等我两秒，马上推门出来！`;
+    this.hooks.onResidentSpeak({
+      residentId: r.profile.id,
+      displayName: r.profile.nickname,
+      channel: 'nearby',
+      floor: r.floor,
+      x: r.x,
+      y: r.y,
+      content: greet,
+    });
+    this.hooks.onResidentsDirty();
+    return { ok: true, message: `已敲门叫出${r.profile.nickname}` };
+  }
+
   getSnapshots(): ResidentSnapshot[] {
     const now = Date.now();
+    const isGlb = this.map.meta.sceneMode === 'glb';
+    const lmById = isGlb ? new Map(this.map.landmarks.map((l) => [l.id, l])) : null;
+    const bldgById = isGlb ? new Map(this.map.buildings.map((b) => [b.id, b])) : null;
     return this.residentOrder.map((id) => {
       const r = this.residents.get(id)!;
       const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+      let indoors = false;
+      let indoorsBuildingId: string | null = null;
+      let indoorsBuildingName: string | null = null;
+      if (
+        isGlb &&
+        !r.moving &&
+        !r.talkingToName &&
+        now >= r.summonedOutdoorsUntilMs &&
+        GLB_INDOORS_LANDMARK_IDS.has(r.currentLandmarkId)
+      ) {
+        const lm = lmById?.get(r.currentLandmarkId);
+        const host = lm?.buildingId ? bldgById?.get(lm.buildingId) : null;
+        if (host) {
+          indoors = true;
+          indoorsBuildingId = host.id;
+          indoorsBuildingName = host.name;
+        }
+      }
       return {
         residentId: r.profile.id,
         name: r.profile.name,
@@ -543,6 +600,7 @@ export class ResidentEngine {
         moodCue: deriveMoodCue(life),
         talkingToName: r.talkingToName,
         vehicle: r.vehicle,
+        ...(indoors ? { indoors, indoorsBuildingId, indoorsBuildingName } : {}),
       };
     });
   }
@@ -630,6 +688,7 @@ export class ResidentEngine {
     }
     r.activityLabel = activityLabel;
     r.areaName = lm.name;
+    r.currentLandmarkId = lm.id;
     r.pendingSlotId = pendingSlotId;
 
     if (steps && steps.length > 0) {
@@ -763,8 +822,8 @@ export class ResidentEngine {
                 : RESIDENT_HURRY_RUN_SPEED_MPS
               : baseMps;
       // Carry remaining distance across consecutive waypoints so corner turns never stall for a tick
-      let remaining = speedMps * ISO_GRID.pxPerMeter * dt;
-      const prevIso = screenToIso(r.x, r.y);
+      let remaining = speedMps * this.pxPerMeter() * dt;
+      const prevIso = this.toMeters(r.x, r.y);
       while (remaining > 0 && r.waypoints.length > 0) {
         const curWp = r.waypoints[0];
         const dx = curWp.x - r.x;
@@ -788,7 +847,7 @@ export class ResidentEngine {
       } else {
         r.moving = true;
       }
-      const nextIso = screenToIso(r.x, r.y);
+      const nextIso = this.toMeters(r.x, r.y);
       if (Math.hypot(nextIso.u - prevIso.u, nextIso.w - prevIso.w) > 1e-4) {
         r.yawRad = Math.atan2(nextIso.u - prevIso.u, nextIso.w - prevIso.w);
       }
@@ -971,8 +1030,8 @@ export class ResidentEngine {
   }
 
   private faceEachOther(a: ResidentRuntime, b: ResidentRuntime): void {
-    const isoA = screenToIso(a.x, a.y);
-    const isoB = screenToIso(b.x, b.y);
+    const isoA = this.toMeters(a.x, a.y);
+    const isoB = this.toMeters(b.x, b.y);
     if (!a.seatSlotId) a.yawRad = Math.atan2(isoB.u - isoA.u, isoB.w - isoA.w);
     if (!b.seatSlotId) b.yawRad = Math.atan2(isoA.u - isoB.u, isoA.w - isoB.w);
   }
@@ -1376,10 +1435,11 @@ export class ResidentEngine {
 
     // 0-second immediate response state: stop walking, turn toward human, show "…" bubble
     if (!r.seatSlotId) {
-      const isoR = screenToIso(r.x, r.y);
-      const isoH = screenToIso(params.speakerX, params.speakerY);
+      const isoR = this.toMeters(r.x, r.y);
+      const isoH = this.toMeters(params.speakerX, params.speakerY);
       r.yawRad = Math.atan2(isoH.u - isoR.u, isoH.w - isoR.w);
     }
+    r.summonedOutdoorsUntilMs = Math.max(r.summonedOutdoorsUntilMs, Date.now() + 2 * 60_000);
     r.moving = false;
     r.thinking = true;
     r.talkingToName = params.displayName;
@@ -2528,8 +2588,8 @@ export class ResidentEngine {
       rider.waypoints = [];
       rider.moving = false;
       rider.vehicle = null;
-      const rIso = screenToIso(rider.x, rider.y);
-      const tIso = screenToIso(target.x, target.y);
+      const rIso = this.toMeters(rider.x, rider.y);
+      const tIso = this.toMeters(target.x, target.y);
       if (Math.hypot(tIso.u - rIso.u, tIso.w - rIso.w) > 1e-4) {
         rider.yawRad = Math.atan2(tIso.u - rIso.u, tIso.w - rIso.w);
       }

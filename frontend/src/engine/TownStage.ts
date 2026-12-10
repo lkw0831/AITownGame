@@ -98,7 +98,34 @@ interface PropVisual {
   glbContainer: THREE.Group;
   loadedModelUrl: string | null;
   isRooftop: boolean;
+  isSmallDetail: boolean;
   hostBuildingId: string | null;
+}
+
+const SMALL_DETAIL_PROP_PRESETS = new Set<Prop['preset']>([
+  'shrub_boxwood',
+  'shrub_photinia',
+  'shrub_bougainvillea',
+  'shrub_fern',
+  'bike_qingju',
+  'bike_meituan',
+  'bike_hellobike',
+  'trash_bin',
+  'fire_hydrant',
+  'utility_box',
+  'fitness_walker',
+  'bench',
+  'stone_table',
+  'dance_speaker',
+  'delivery_scooter',
+]);
+
+function freezeStaticGroup(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    obj.matrixAutoUpdate = false;
+    obj.updateMatrix();
+  });
 }
 
 interface RemoteAvatarVisual {
@@ -471,14 +498,18 @@ export class TownStage {
   private camX = 1800;
   private camY = 1400;
   private zoom = 1.15;
+  private cameraYawRad = YAW_RAD;
   private cameraFree = false;
 
   private keys = new Set<string>();
   private isPanning = false;
+  private isOrbiting = false;
+  private orbitStartX = 0;
+  private orbitStartYaw = YAW_RAD;
   private isLeftDragChecking = false;
   private leftDownScreen = { x: 0, y: 0 };
   private panStartScreen = { x: 0, y: 0 };
-  private panStartCam = { x: 0, y: 0 };
+  private panStartCamIso = { u: 0, w: 0 };
 
   private draggingEntity: {
     kind: 'building' | 'prop' | 'landmark' | 'portal' | 'vertex';
@@ -492,6 +523,8 @@ export class TownStage {
   private rafId = 0;
   private lastTime = 0;
   private lastUiSync = 0;
+  private lastUiKey = '';
+  private smallDetailsHidden = false;
 
   private cinemaMovies: NowShowingMovie[] = [];
   private cinemaPosterImages = new Map<string, HTMLImageElement>();
@@ -521,13 +554,15 @@ export class TownStage {
     this.camY = this.avatarY - 40;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Cap pixelRatio at 1.25 so high-DPI Windows scaling stays crisp without overloading Intel UHD iGPUs
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
-    // Chengdu overcast diffused daylight: no harsh directional sun shadows across pavement (also faster on iGPUs)
-    this.renderer.shadowMap.enabled = false;
+    this.renderer.toneMappingExposure = 1.16;
+    // Crisp architectural self-shadowing on buildings while ground planes keep receiveShadow=false (no messy long road shadows)
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -535,9 +570,9 @@ export class TownStage {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xc2ccd4);
+    this.scene.background = new THREE.Color(0xd6e4f0);
 
-    // Lightweight procedural Sky-Ground IBL environment map so PBR materials catch bright natural sky bounce on iGPUs
+    // Bright HDR-range procedural Sky-Ground IBL so ACES Filmic yields crisp, luminous daylight vibrancy
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = new THREE.Scene();
     const skyDome = new THREE.Mesh(
@@ -548,9 +583,9 @@ export class TownStage {
         vertexShader: `varying vec3 vPos; void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: `varying vec3 vPos; void main() {
           float h = clamp(normalize(vPos).y * 0.5 + 0.5, 0.0, 1.0);
-          vec3 ground = vec3(0.55, 0.56, 0.57);
-          vec3 horizon = vec3(0.84, 0.87, 0.90);
-          vec3 zenith = vec3(0.66, 0.78, 0.92);
+          vec3 ground = vec3(0.68, 0.70, 0.72);
+          vec3 horizon = vec3(1.14, 1.16, 1.20);
+          vec3 zenith = vec3(0.86, 1.00, 1.20);
           vec3 col = h < 0.48 ? mix(ground, horizon, h / 0.48) : mix(horizon, zenith, (h - 0.48) / 0.52);
           gl_FragColor = vec4(col, 1.0);
         }`,
@@ -567,16 +602,25 @@ export class TownStage {
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xbab4a8, 1.45);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfffdf8, 0.65);
-    this.sunLight.position.set(95, 135, 115);
+    this.sunLight = new THREE.DirectionalLight(0xfff5e4, 1.75);
+    this.sunLight.position.set(85, 130, 55);
     this.sunLight.target.position.set(38, 0, 50);
-    this.sunLight.castShadow = false;
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.left = -58;
+    this.sunLight.shadow.camera.right = 58;
+    this.sunLight.shadow.camera.top = 58;
+    this.sunLight.shadow.camera.bottom = -58;
+    this.sunLight.shadow.camera.near = 20;
+    this.sunLight.shadow.camera.far = 280;
+    this.sunLight.shadow.bias = -0.0006;
+    this.sunLight.shadow.normalBias = 0.03;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
     this.updateCameraProjection();
 
-    this.fillLight = new THREE.DirectionalLight(0xeef4fb, 0.55);
-    this.fillLight.position.set(-70, 65, 85);
+    this.fillLight = new THREE.DirectionalLight(0xdcebff, 0.34);
+    this.fillLight.position.set(-80, 55, -50);
     this.scene.add(this.fillLight);
 
     this.scene.add(this.entityGroup);
@@ -694,18 +738,26 @@ export class TownStage {
     this.camera.top = halfH;
     this.camera.bottom = -halfH;
     this.camera.updateProjectionMatrix();
+    this.syncZoomLod();
 
     const iso = screenToIso(this.camX, this.camY);
     const target = new THREE.Vector3(iso.u, 0, iso.w);
-    this.camera.position.copy(target).addScaledVector(CAM_DIR, CAM_DIST);
+    const cosP = Math.cos(PITCH_RAD);
+    const camDir = new THREE.Vector3(
+      Math.sin(this.cameraYawRad) * cosP,
+      Math.sin(PITCH_RAD),
+      Math.cos(this.cameraYawRad) * cosP,
+    ).normalize();
+    this.camera.position.copy(target).addScaledVector(camDir, CAM_DIST);
     this.camera.lookAt(target);
 
-    // Follow viewport center with shadow camera (2m-snapped to eliminate shadow shimmer across 365m map)
+    // Keep high-angle directional key light offset cleanly to create rich sunlit-front vs shaded-side 3D contrast
     if (this.sunLight) {
       const snapU = Math.round(iso.u / 2) * 2;
       const snapW = Math.round(iso.w / 2) * 2;
+      const lightYaw = this.cameraYawRad - 0.65;
       this.sunLight.target.position.set(snapU, 0, snapW);
-      this.sunLight.position.set(snapU + 55, 130, snapW + 75);
+      this.sunLight.position.set(snapU + Math.sin(lightYaw) * 78, 125, snapW + Math.cos(lightYaw) * 78);
       this.sunLight.target.updateMatrixWorld();
     }
   }
@@ -748,8 +800,29 @@ export class TownStage {
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.groundGroup = buildChengduGround3D(this.map, maxAniso);
     this.streetscapeGroup = buildChengduStreetscape3D(this.map, this.availableModels);
+    freezeStaticGroup(this.groundGroup);
+    freezeStaticGroup(this.streetscapeGroup);
     this.scene.add(this.groundGroup);
     this.scene.add(this.streetscapeGroup);
+    this.applyZoomLodVisibility(this.zoom < 0.62);
+  }
+
+  private syncZoomLod(): void {
+    const shouldHide = this.zoom < 0.62;
+    if (shouldHide === this.smallDetailsHidden) return;
+    this.applyZoomLodVisibility(shouldHide);
+  }
+
+  private applyZoomLodVisibility(hide: boolean): void {
+    this.smallDetailsHidden = hide;
+    if (this.streetscapeGroup) {
+      this.streetscapeGroup.traverse((obj) => {
+        if (obj.userData.smallDetail) obj.visible = !hide;
+      });
+    }
+    for (const vis of this.propVisuals.values()) {
+      if (vis.isSmallDetail) vis.group.visible = !hide;
+    }
   }
 
   private rebuildNightLights(): void {
@@ -780,6 +853,7 @@ export class TownStage {
   private applyLighting(): void {
     if (this.isNight) {
       this.scene.background = new THREE.Color(0x182336);
+      this.renderer.toneMappingExposure = 1.05;
       this.hemiLight.color.setHex(0x4b689c);
       this.hemiLight.groundColor.setHex(0x1f2b3d);
       this.hemiLight.intensity = 0.72;
@@ -787,14 +861,15 @@ export class TownStage {
       this.sunLight.intensity = 0.62;
       this.fillLight.intensity = 0.22;
     } else {
-      // Bright Chengdu overcast sky: crisp illuminated facades, richly textured matte ground, no harsh sun shadows
-      this.scene.background = new THREE.Color(0xb8c3cc);
-      this.hemiLight.color.setHex(0xf4f8fc);
-      this.hemiLight.groundColor.setHex(0x9a9ea4);
-      this.hemiLight.intensity = 1.72;
-      this.sunLight.color.setHex(0xfffdf8);
-      this.sunLight.intensity = 0.65;
-      this.fillLight.intensity = 0.55;
+      // Bright ArchViz HDR daylight: crisp warm-key vs cool-shade contrast + building self-shadows, zero harsh road shadows
+      this.scene.background = new THREE.Color(0xd6e4f0);
+      this.renderer.toneMappingExposure = 1.16;
+      this.hemiLight.color.setHex(0xeaf4ff);
+      this.hemiLight.groundColor.setHex(0x8e9399);
+      this.hemiLight.intensity = 1.18;
+      this.sunLight.color.setHex(0xfff5e4);
+      this.sunLight.intensity = 1.72;
+      this.fillLight.intensity = 0.34;
     }
     this.nightLightsGroup.visible = this.isNight;
     const tint = this.isNight ? new THREE.Color(0x7d92b8) : new THREE.Color(0xffffff);
@@ -876,8 +951,12 @@ export class TownStage {
         glbContainer,
         loadedModelUrl: null,
         isRooftop,
+        isSmallDetail: SMALL_DETAIL_PROP_PRESETS.has(p.preset),
         hostBuildingId: p.buildingId,
       };
+      if (vis.isSmallDetail && this.smallDetailsHidden) {
+        group.visible = false;
+      }
       this.propVisuals.set(p.id, vis);
 
       const modelUrl = resolvePropModelUrl(p);
@@ -1441,15 +1520,23 @@ export class TownStage {
         this.currentWaypoints = [];
         this.pathGroup.clear();
         this.cameraFree = false;
-        const len = Math.hypot(sx, sy);
-        const speed = (sprinting ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS) * ISO_GRID.pxPerMeter;
-        const dx = (sx / len) * speed * dt;
-        const dy = (sy / len) * speed * dt;
+        const speedMps = sprinting ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS;
+        const cosY = Math.cos(this.cameraYawRad);
+        const sinY = Math.sin(this.cameraYawRad);
+        const up = -sy;
+        const dirU = sx * cosY - up * sinY;
+        const dirW = -sx * sinY - up * cosY;
+        const dLen = Math.hypot(dirU, dirW) || 1;
+        const curIso = screenToIso(this.avatarX, this.avatarY);
+        const targetPt = isoToScreenExact(
+          curIso.u + (dirU / dLen) * speedMps * dt,
+          curIso.w + (dirW / dLen) * speedMps * dt,
+        );
         const resolved = resolveCircleMovement(
           this.avatarX,
           this.avatarY,
-          this.avatarX + dx,
-          this.avatarY + dy,
+          targetPt.x,
+          targetPt.y,
           this.map.meta.avatarRadiusPx,
           this.avatarFloor,
           this.map,
@@ -1511,8 +1598,12 @@ export class TownStage {
     }
 
     if (now - this.lastUiSync > 90) {
-      this.lastUiSync = now;
-      this.emitAvatarState();
+      const uiKey = `${Math.round(this.avatarX)},${Math.round(this.avatarY)},${this.avatarFloor},${this.avatarFacing}`;
+      if (uiKey !== this.lastUiKey) {
+        this.lastUiKey = uiKey;
+        this.lastUiSync = now;
+        this.emitAvatarState();
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1783,11 +1874,18 @@ export class TownStage {
     const canvas = this.renderer.domElement;
     canvas.setPointerCapture(e.pointerId);
 
-    if (e.button === 1 || e.button === 2) {
+    if (e.button === 2) {
+      this.isOrbiting = true;
+      this.orbitStartX = e.clientX;
+      this.orbitStartYaw = this.cameraYawRad;
+      return;
+    }
+
+    if (e.button === 1) {
       this.isPanning = true;
       this.cameraFree = true;
       this.panStartScreen = { x: e.clientX, y: e.clientY };
-      this.panStartCam = { x: this.camX, y: this.camY };
+      this.panStartCamIso = screenToIso(this.camX, this.camY);
       return;
     }
 
@@ -1797,7 +1895,7 @@ export class TownStage {
       this.isLeftDragChecking = true;
       this.leftDownScreen = { x: e.clientX, y: e.clientY };
       this.panStartScreen = { x: e.clientX, y: e.clientY };
-      this.panStartCam = { x: this.camX, y: this.camY };
+      this.panStartCamIso = screenToIso(this.camX, this.camY);
       return;
     }
 
@@ -1859,11 +1957,16 @@ export class TownStage {
     } else {
       this.isPanning = true;
       this.panStartScreen = { x: e.clientX, y: e.clientY };
-      this.panStartCam = { x: this.camX, y: this.camY };
+      this.panStartCamIso = screenToIso(this.camX, this.camY);
     }
   };
 
   private onPointerMove = (e: PointerEvent): void => {
+    if (this.isOrbiting) {
+      this.cameraYawRad = this.orbitStartYaw - (e.clientX - this.orbitStartX) * 0.0065;
+      return;
+    }
+
     if (this.isLeftDragChecking) {
       const dist = Math.hypot(e.clientX - this.leftDownScreen.x, e.clientY - this.leftDownScreen.y);
       if (dist > 6) {
@@ -1874,10 +1977,16 @@ export class TownStage {
     }
 
     if (this.isPanning) {
-      const dx = (e.clientX - this.panStartScreen.x) / this.zoom;
-      const dy = (e.clientY - this.panStartScreen.y) / this.zoom;
-      this.camX = this.panStartCam.x - dx;
-      this.camY = this.panStartCam.y - dy;
+      const pxPerM = ISO_GRID.orthoScalePxPerMeter * this.zoom;
+      const mRight = -(e.clientX - this.panStartScreen.x) / pxPerM;
+      const mUp = (e.clientY - this.panStartScreen.y) / (pxPerM * Math.sin(PITCH_RAD));
+      const cosY = Math.cos(this.cameraYawRad);
+      const sinY = Math.sin(this.cameraYawRad);
+      const nextU = this.panStartCamIso.u + mRight * cosY - mUp * sinY;
+      const nextW = this.panStartCamIso.w - mRight * sinY - mUp * cosY;
+      const nextCam = isoToScreenExact(nextU, nextW);
+      this.camX = nextCam.x;
+      this.camY = nextCam.y;
       return;
     }
 
@@ -1941,6 +2050,7 @@ export class TownStage {
     }
 
     this.isPanning = false;
+    this.isOrbiting = false;
 
     if (this.draggingEntity) {
       const moved = this.draggingEntity.moved;
@@ -2313,6 +2423,10 @@ export class TownStage {
 
   setRunMode(running: boolean): void {
     this.runMode = running;
+  }
+
+  resetCameraYaw(): void {
+    this.cameraYawRad = YAW_RAD;
   }
 
   setGhostOptions(show: boolean, side: 'left' | 'right'): void {

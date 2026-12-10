@@ -7,6 +7,7 @@ import {
   isoRotatedRect,
   screenToIso,
 } from './iso.js';
+import { decodeWalkableBitset } from './glbWorld.js';
 import type {
   Building,
   Point,
@@ -247,12 +248,81 @@ export function computeYulinStreetTrees(map: TownMap): YulinTreeSpot[] {
   return treeSpots;
 }
 
+const effectivePolysCache = new WeakMap<TownMap, Map<number, Point[][]>>();
+
+interface IndexedPoly {
+  pts: Point[];
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+const COLLISION_GRID_CELL = 512;
+const collisionGridCache = new WeakMap<TownMap, Map<number, Map<number, IndexedPoly[]>>>();
+
+function gridCellKey(cx: number, cy: number): number {
+  return ((cx + 4096) << 14) | (cy + 4096);
+}
+
+function getCollisionSpatialGrid(map: TownMap, floor: number): Map<number, IndexedPoly[]> {
+  let byFloor = collisionGridCache.get(map);
+  if (!byFloor) {
+    byFloor = new Map();
+    collisionGridCache.set(map, byFloor);
+  }
+  const cached = byFloor.get(floor);
+  if (cached) return cached;
+
+  const grid = new Map<number, IndexedPoly[]>();
+  const polys = getEffectiveCollisionPolygons(map, floor);
+  for (const pts of polys) {
+    if (pts.length < 3) continue;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const entry: IndexedPoly = { pts, minX, minY, maxX, maxY };
+    const c0 = Math.floor(minX / COLLISION_GRID_CELL);
+    const c1 = Math.floor(maxX / COLLISION_GRID_CELL);
+    const r0 = Math.floor(minY / COLLISION_GRID_CELL);
+    const r1 = Math.floor(maxY / COLLISION_GRID_CELL);
+    for (let cy = r0; cy <= r1; cy++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const k = gridCellKey(cx, cy);
+        let bucket = grid.get(k);
+        if (!bucket) {
+          bucket = [];
+          grid.set(k, bucket);
+        }
+        bucket.push(entry);
+      }
+    }
+  }
+  byFloor.set(floor, grid);
+  return grid;
+}
+
 /**
- * Single source of truth for ALL solid collision polygons on `floor`:
+ * Single source of truth for ALL solid collision polygons on `floor` (cached per map & floor):
  * explicit `map.collisionPolygons` (buildings) + 1F planters + compound walls (with open gates)
  * + parked roadside cars + street tree trunks + every collidable prop's rotated footprint.
  */
 export function getEffectiveCollisionPolygons(map: TownMap, floor: number): Point[][] {
+  let byFloor = effectivePolysCache.get(map);
+  if (!byFloor) {
+    byFloor = new Map();
+    effectivePolysCache.set(map, byFloor);
+  }
+  const cached = byFloor.get(floor);
+  if (cached) return cached;
+
   const result: Point[][] = [];
   for (const poly of map.collisionPolygons) {
     if (poly.floor === floor && poly.points.length >= 3) {
@@ -291,6 +361,7 @@ export function getEffectiveCollisionPolygons(map: TownMap, floor: number): Poin
     const poly = getPropCollisionPolygon(prop);
     if (poly) result.push(poly);
   }
+  byFloor.set(floor, result);
   return result;
 }
 
@@ -442,6 +513,20 @@ export function computeRenderedBuildingFootprint(
   const cu = (u0 + u1) / 2;
   const cw = (w0 + w1) / 2;
   const sy = spec.realHeightM / spec.ny;
+  // Modular PBR buildings match their exact architectural footprint without AI-GLB aspect clamping
+  if (preset === 'yulin_school') {
+    return {
+      ru0: u0,
+      rw0: w0,
+      ru1: u1,
+      rw1: w1,
+      visU: su,
+      visW: sw,
+      sx: su / spec.nx,
+      sy,
+      sz: sw / spec.nz,
+    };
+  }
   const sx = Math.max(sy * 0.78, Math.min(sy * 1.28, su / spec.nx));
   const sz = Math.max(sy * 0.78, Math.min(sy * 1.28, sw / spec.nz));
   const visU = sx * spec.nx;
@@ -568,6 +653,19 @@ export function circleIntersectsPolygon(
   return false;
 }
 
+const glbGridCache = new WeakMap<TownMap, Uint8Array>();
+
+function getGlbWalkableGrid(map: TownMap): Uint8Array | null {
+  const glb = map.meta.glbScene;
+  if (!glb) return null;
+  let cached = glbGridCache.get(map);
+  if (!cached) {
+    cached = decodeWalkableBitset(glb.walkableBitsBase64, glb.cols * glb.rows);
+    glbGridCache.set(map, cached);
+  }
+  return cached;
+}
+
 /**
  * Resolve continuous WASD circle movement against floor bounds and collision polygons
  * with smooth wall sliding.
@@ -581,10 +679,42 @@ export function resolveCircleMovement(
   floor: number,
   map: TownMap,
 ): Point {
+  const glbWalkable = getGlbWalkableGrid(map);
+  if (glbWalkable && map.meta.glbScene) {
+    const { cols, rows } = map.meta.glbScene;
+    const cs = map.meta.navGridSizePx;
+    const isFree = (px: number, py: number) => {
+      const c = Math.floor(px / cs);
+      const r = Math.floor(py / cs);
+      if (c < 0 || c >= cols || r < 0 || r >= rows) return false;
+      return glbWalkable[r * cols + c] === 1;
+    };
+    const totalDist = Math.hypot(toX - fromX, toY - fromY);
+    const subSteps = Math.max(1, Math.ceil(totalDist / Math.max(4, cs * 0.45)));
+    let curX = fromX;
+    let curY = fromY;
+    const stepDx = (toX - fromX) / subSteps;
+    const stepDy = (toY - fromY) / subSteps;
+    for (let s = 0; s < subSteps; s++) {
+      const nx = Math.max(radius, Math.min(map.meta.canvasWidth - radius, curX + stepDx));
+      const ny = Math.max(radius, Math.min(map.meta.canvasHeight - radius, curY + stepDy));
+      if (isFree(nx, ny)) {
+        curX = nx;
+        curY = ny;
+      } else if (isFree(nx, curY)) {
+        curX = nx;
+      } else if (isFree(curX, ny)) {
+        curY = ny;
+      }
+    }
+    return { x: curX, y: curY };
+  }
+
   const totalDist = Math.hypot(toX - fromX, toY - fromY);
   const maxStep = Math.max(4, radius * 0.5);
   const subSteps = Math.max(1, Math.ceil(totalDist / maxStep));
-  const polys = getEffectiveCollisionPolygons(map, floor);
+  const spatialGrid = getCollisionSpatialGrid(map, floor);
+  const tested = new Set<IndexedPoly>();
 
   // On floor >= 2, stay inside the building's floor bounds so avatar cannot walk into mid-air.
   let activeFloorRect: WorldRect | null = null;
@@ -620,47 +750,68 @@ export function resolveCircleMovement(
 
     for (let iter = 0; iter < 4; iter++) {
       let pushed = false;
-      for (const pts of polys) {
-        if (pts.length < 3) continue;
+      tested.clear();
+      const pad = radius + 2;
+      const c0 = Math.floor((x - pad) / COLLISION_GRID_CELL);
+      const c1 = Math.floor((x + pad) / COLLISION_GRID_CELL);
+      const r0 = Math.floor((y - pad) / COLLISION_GRID_CELL);
+      const r1 = Math.floor((y + pad) / COLLISION_GRID_CELL);
+      for (let gy = r0; gy <= r1; gy++) {
+        for (let gx = c0; gx <= c1; gx++) {
+          const bucket = spatialGrid.get(gridCellKey(gx, gy));
+          if (!bucket) continue;
+          for (const entry of bucket) {
+            if (tested.has(entry)) continue;
+            tested.add(entry);
+            if (
+              x + pad < entry.minX ||
+              x - pad > entry.maxX ||
+              y + pad < entry.minY ||
+              y - pad > entry.maxY
+            ) {
+              continue;
+            }
+            const pts = entry.pts;
+            let bestDistSq = Infinity;
+            let bestCp: Point = pts[0];
+            for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+              const cp = closestPointOnSegment(x, y, pts[j].x, pts[j].y, pts[i].x, pts[i].y);
+              const dx = x - cp.x;
+              const dy = y - cp.y;
+              const dSq = dx * dx + dy * dy;
+              if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                bestCp = cp;
+              }
+            }
 
-        let bestDistSq = Infinity;
-        let bestCp: Point = pts[0];
-        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-          const cp = closestPointOnSegment(x, y, pts[j].x, pts[j].y, pts[i].x, pts[i].y);
-          const dx = x - cp.x;
-          const dy = y - cp.y;
-          const dSq = dx * dx + dy * dy;
-          if (dSq < bestDistSq) {
-            bestDistSq = dSq;
-            bestCp = cp;
+            const inside = pointInPolygon(x, y, pts);
+            if (inside) {
+              const dx = bestCp.x - x;
+              const dy = bestCp.y - y;
+              const dist = Math.hypot(dx, dy);
+              if (dist > 1e-6) {
+                const push = dist + radius + 0.5;
+                x += (dx / dist) * push;
+                y += (dy / dist) * push;
+              } else {
+                x = curX;
+                y = curY;
+              }
+              pushed = true;
+            } else if (bestDistSq < radius * radius) {
+              const dist = Math.sqrt(bestDistSq);
+              const overlap = radius - dist + 0.25;
+              if (dist > 1e-6) {
+                x += ((x - bestCp.x) / dist) * overlap;
+                y += ((y - bestCp.y) / dist) * overlap;
+              } else {
+                x = curX;
+                y = curY;
+              }
+              pushed = true;
+            }
           }
-        }
-
-        const inside = pointInPolygon(x, y, pts);
-        if (inside) {
-          const dx = bestCp.x - x;
-          const dy = bestCp.y - y;
-          const dist = Math.hypot(dx, dy);
-          if (dist > 1e-6) {
-            const push = dist + radius + 0.5;
-            x += (dx / dist) * push;
-            y += (dy / dist) * push;
-          } else {
-            x = curX;
-            y = curY;
-          }
-          pushed = true;
-        } else if (bestDistSq < radius * radius) {
-          const dist = Math.sqrt(bestDistSq);
-          const overlap = radius - dist + 0.25;
-          if (dist > 1e-6) {
-            x += ((x - bestCp.x) / dist) * overlap;
-            y += ((y - bestCp.y) / dist) * overlap;
-          } else {
-            x = curX;
-            y = curY;
-          }
-          pushed = true;
         }
       }
       if (!pushed) break;

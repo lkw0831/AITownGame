@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Clock,
+  Compass,
   Eye,
   EyeOff,
   Footprints,
@@ -59,6 +60,7 @@ interface TopBarProps {
   onOpenLlmSettings: () => void;
   onToggleCutawayAll: () => void;
   onToggleRunMode: () => void;
+  onResetCameraYaw: () => void;
   onToggleMute: () => void;
   onToggleVoice: () => void;
   onVolumeChange: (v: number) => void;
@@ -120,6 +122,17 @@ export function TopBar(props: TopBarProps) {
             <span>{props.runMode ? '奔跑' : '步行'}</span>
           </button>
         )}
+
+        {/* Reset 360° Orbit Camera to Default Southeast View */}
+        <button
+          type="button"
+          onClick={props.onResetCameraYaw}
+          className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 font-medium transition"
+          title="右键拖拽可 360° 环绕旋转视角，点击一键回正默认东南视角"
+        >
+          <Compass className="w-3.5 h-3.5 text-sky-300" />
+          <span>回正视角</span>
+        </button>
 
         {/* NPC Voice Playback Toggle (default ON) */}
         <button

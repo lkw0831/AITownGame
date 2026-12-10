@@ -211,6 +211,39 @@ export const PortalSchema = z.object({
 });
 export type Portal = z.infer<typeof PortalSchema>;
 
+export const GlbLightboxSchema = z.object({
+  id: z.string().min(1),
+  nodeName: z.string().min(1),
+  centerX: z.number().finite(),
+  centerY: z.number().finite(),
+  centerZ: z.number().finite(),
+  sizeX: z.number().positive(),
+  sizeY: z.number().positive(),
+  sizeZ: z.number().positive(),
+  facingYaw: z.number().finite(),
+  boundShopName: z.string().min(1),
+  boundBuildingId: z.string().nullable(),
+});
+export type GlbLightbox = z.infer<typeof GlbLightboxSchema>;
+
+export const GlbSceneMetaSchema = z.object({
+  slug: z.string().min(1),
+  modelUrl: z.string().min(1),
+  pxPerMeter: z.number().positive(),
+  bounds: z.object({
+    minX: z.number().finite(),
+    maxX: z.number().finite(),
+    minZ: z.number().finite(),
+    maxZ: z.number().finite(),
+  }),
+  cellSizeMeters: z.number().positive(),
+  cols: z.number().int().positive(),
+  rows: z.number().int().positive(),
+  walkableBitsBase64: z.string().min(1),
+  lightboxes: z.array(GlbLightboxSchema),
+});
+export type GlbSceneMeta = z.infer<typeof GlbSceneMetaSchema>;
+
 export const TownMapMetaSchema = z.object({
   townName: z.string().min(1),
   version: z.string().min(1),
@@ -219,6 +252,8 @@ export const TownMapMetaSchema = z.object({
   humanReferenceHeightPx: z.number().positive(),
   navGridSizePx: z.number().int().min(8).max(64).default(24),
   avatarRadiusPx: z.number().positive().default(14),
+  sceneMode: z.enum(['legacy', 'glb']).optional(),
+  glbScene: GlbSceneMetaSchema.optional(),
 });
 export type TownMapMeta = z.infer<typeof TownMapMetaSchema>;
 

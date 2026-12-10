@@ -178,6 +178,10 @@ export interface ResidentSnapshot {
   moodCue: ResidentMoodCue;
   talkingToName: string | null;
   vehicle?: 'delivery_scooter' | null;
+  /** True when the resident has stepped inside a closed GLB building shell (室内隐身态). */
+  indoors?: boolean;
+  indoorsBuildingId?: string | null;
+  indoorsBuildingName?: string | null;
 }
 
 export interface TownClockState {

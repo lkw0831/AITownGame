@@ -7,6 +7,7 @@ import {
   screenToIso,
   type Building,
 } from '@aitown/shared';
+import { buildYulinSchool3D } from './modularBuildings.js';
 
 export interface Building3DHandle {
   group: THREE.Group;
@@ -100,8 +101,8 @@ function loadBuildingGlbTemplate(url: string): Promise<THREE.Group | null> {
         };
         wrapper.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
-            obj.castShadow = true;
-            obj.receiveShadow = true;
+            obj.castShadow = false;
+            obj.receiveShadow = false;
           }
         });
         resolve(wrapper);
@@ -216,6 +217,17 @@ export function buildChengduBuilding3D(
   aoMesh.position.y = 0.018;
   group.add(aoMesh);
 
+  // Dual-Track Modular PBR Prototype (`yulin_school` flagship): 360° crisp architectural geometry + decoupled 3D signage
+  if (b.preset === 'yulin_school') {
+    const modular = buildYulinSchool3D(b, su, sw, maxAnisotropy);
+    group.add(modular.group);
+    return {
+      group,
+      setNight: (isNight: boolean) => modular.setNight(isNight),
+      setCutaway: (open: boolean) => modular.setCutaway(open),
+    };
+  }
+
   // Compute exact orthographic projected screen width of the (su x sw) footprint along the isometric camera plane
   const projWidthM = (su * Math.cos(YAW_RAD) + sw * Math.sin(YAW_RAD)) * (PRESET_FACADE_SPEC[b.preset]?.widthBoost ?? 1.04);
   const spec = PRESET_FACADE_SPEC[b.preset] ?? PRESET_FACADE_SPEC.apt_old_3;
@@ -287,6 +299,10 @@ export function buildChengduBuilding3D(
       }
       // Sink 6cm into pavement so uneven AI-reconstructed wall bases never hover above ground
       clone.position.set(0, -0.06, 0);
+      clone.traverse((obj) => {
+        obj.matrixAutoUpdate = false;
+        obj.updateMatrix();
+      });
       group.add(clone);
       glbInstance = clone;
       extMesh.visible = false;

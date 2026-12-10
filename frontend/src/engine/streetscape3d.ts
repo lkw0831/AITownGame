@@ -73,6 +73,19 @@ function loadTreeGlbTemplate(url: string, targetHeightM = 8.6): Promise<TreeGlbM
         }
         const mesh = firstMesh as THREE.Mesh;
         const geom = mesh.geometry.clone();
+        // De-quantize KHR_mesh_quantization Int16 attributes to Float32 before scaling geometry to 8-9m meters
+        for (const attrName of ['position', 'normal'] as const) {
+          const attr = geom.getAttribute(attrName);
+          if (attr && !(attr.array instanceof Float32Array)) {
+            const arr = new Float32Array(attr.count * attr.itemSize);
+            for (let i = 0; i < attr.count; i++) {
+              arr[i * 3] = attr.getX(i);
+              arr[i * 3 + 1] = attr.getY(i);
+              arr[i * 3 + 2] = attr.getZ(i);
+            }
+            geom.setAttribute(attrName, new THREE.BufferAttribute(arr, 3));
+          }
+        }
         geom.applyMatrix4(mesh.matrixWorld);
         geom.computeBoundingBox();
         const box = geom.boundingBox!;
@@ -178,6 +191,10 @@ export function buildChengduStreetscape3D(
       });
       pitInst.receiveShadow = true;
       soilInst.receiveShadow = true;
+      pitInst.computeBoundingSphere();
+      soilInst.computeBoundingSphere();
+      pitInst.userData.smallDetail = true;
+      soilInst.userData.smallDetail = true;
       group.add(pitInst, soilInst);
     }
 
@@ -197,9 +214,11 @@ export function buildChengduStreetscape3D(
       dummy.updateMatrix();
       shInst.setMatrixAt(i, dummy.matrix);
     });
+    shInst.computeBoundingSphere();
     group.add(shInst);
 
-    // Photorealistic AI tree sprites + per-species `.glb` hot-slots (plane 8.8m, ficus 8.0m, ginkgo 9.2m)
+    // 4x4 spatial chunking (~95m cells) per species so GPU frustum-culls 75-90% of off-screen trees!
+    const CHUNK_M = 95;
     const variantSpecs: ReadonlyArray<{ texUrl: string; glbUrl: string; heightM: number; cardW: number; cardH: number }> = [
       { texUrl: '/assets/realistic/plane_tree.webp', glbUrl: '/assets/models/tree_plane.glb', heightM: 8.8, cardW: 7.0, cardH: 7.8 },
       { texUrl: '/assets/realistic/ficus_tree.webp', glbUrl: '/assets/models/tree_ficus.glb', heightM: 8.0, cardW: 7.6, cardH: 7.4 },
@@ -209,6 +228,18 @@ export function buildChengduStreetscape3D(
       const subset = treeSpots.filter((t) => t.variant === v);
       if (subset.length === 0) continue;
       const vs = variantSpecs[v];
+
+      const chunks = new Map<string, typeof subset>();
+      for (const t of subset) {
+        const key = `${Math.floor(t.u / CHUNK_M)},${Math.floor(t.w / CHUNK_M)}`;
+        let arr = chunks.get(key);
+        if (!arr) {
+          arr = [];
+          chunks.set(key, arr);
+        }
+        arr.push(t);
+      }
+
       const geo = new THREE.PlaneGeometry(vs.cardW, vs.cardH);
       geo.translate(0, vs.cardH / 2, 0);
       const mat = new THREE.MeshBasicMaterial({
@@ -218,32 +249,43 @@ export function buildChengduStreetscape3D(
         side: THREE.DoubleSide,
         toneMapped: false,
       });
-      const inst = new THREE.InstancedMesh(geo, mat, subset.length);
-      subset.forEach((t, i) => {
-        dummy.position.set(t.u, t.pit ? 0.14 : 0.04, t.w);
-        dummy.rotation.set(0, YAW_RAD, 0);
-        dummy.scale.set(t.scale, t.scale, t.scale);
-        dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
-      });
-      group.add(inst);
+      const fallbackChunkMeshes: THREE.InstancedMesh[] = [];
+      for (const chunk of chunks.values()) {
+        const inst = new THREE.InstancedMesh(geo, mat, chunk.length);
+        chunk.forEach((t, i) => {
+          dummy.position.set(t.u, t.pit ? 0.14 : 0.04, t.w);
+          dummy.rotation.set(0, YAW_RAD, 0);
+          dummy.scale.set(t.scale, t.scale, t.scale);
+          dummy.updateMatrix();
+          inst.setMatrixAt(i, dummy.matrix);
+        });
+        inst.computeBoundingSphere();
+        inst.matrixAutoUpdate = false;
+        inst.updateMatrix();
+        group.add(inst);
+        fallbackChunkMeshes.push(inst);
+      }
 
-      // Hot-slot upgrade to GPU-Instanced TRUE 3D `.glb` for this species (1 draw call for all trees of this species!)
+      // Hot-slot upgrade to frustum-culled 4x4 chunked GPU-Instanced TRUE 3D `.glb` trees
       if (availableModels.has(vs.glbUrl)) {
         void loadTreeGlbTemplate(vs.glbUrl, vs.heightM).then((tpl) => {
           if (!tpl) return;
-          const glbInst = new THREE.InstancedMesh(tpl.geometry, tpl.material, subset.length);
           const m = new THREE.Object3D();
-          subset.forEach((t, i) => {
-            m.position.set(t.u, t.pit ? 0.14 : 0.02, t.w);
-            m.rotation.set(0, ((t.u * 13 + t.w * 7) % 360) * (Math.PI / 180), 0);
-            m.scale.setScalar(t.scale);
-            m.updateMatrix();
-            glbInst.setMatrixAt(i, m.matrix);
-          });
-          glbInst.receiveShadow = true;
-          group.add(glbInst);
-          inst.visible = false;
+          for (const chunk of chunks.values()) {
+            const glbInst = new THREE.InstancedMesh(tpl.geometry, tpl.material, chunk.length);
+            chunk.forEach((t, i) => {
+              m.position.set(t.u, t.pit ? 0.14 : 0.02, t.w);
+              m.rotation.set(0, ((t.u * 13 + t.w * 7) % 360) * (Math.PI / 180), 0);
+              m.scale.setScalar(t.scale);
+              m.updateMatrix();
+              glbInst.setMatrixAt(i, m.matrix);
+            });
+            glbInst.computeBoundingSphere();
+            glbInst.matrixAutoUpdate = false;
+            glbInst.updateMatrix();
+            group.add(glbInst);
+          }
+          for (const fb of fallbackChunkMeshes) fb.visible = false;
         });
       }
     }
@@ -310,7 +352,8 @@ export function buildChengduStreetscape3D(
       dummy.updateMatrix();
       bInst.setMatrixAt(i, dummy.matrix);
     });
-    bInst.castShadow = true;
+    bInst.computeBoundingSphere();
+    bInst.userData.smallDetail = true;
     group.add(bInst);
   }
 

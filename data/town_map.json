@@ -1,7 +1,7 @@
 {
   "meta": {
     "townName": "成都·玉林社区",
-    "version": "0.4.0",
+    "version": "0.4.2",
     "canvasWidth": 24200,
     "canvasHeight": 9800,
     "humanReferenceHeightPx": 68,
@@ -556,9 +556,9 @@
       "name": "玉林西路小酒馆",
       "preset": "yulin_tavern",
       "category": "commercial_complex",
-      "x": 10582,
-      "y": 1841,
-      "width": 576,
+      "x": 10601,
+      "y": 1832,
+      "width": 310,
       "height": 248,
       "scale": 1,
       "floors": [
@@ -569,35 +569,35 @@
       "enterable": true,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -192,
+        "offsetX": -110,
         "offsetY": -148,
-        "w": 384,
+        "w": 220,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -192,
+          "offsetX": -110,
           "offsetY": -148,
-          "w": 384,
+          "w": 220,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 10586,
-          "y": 1631
+          "x": 10692,
+          "y": 1675
         },
         {
-          "x": 11128,
-          "y": 1778
+          "x": 10984,
+          "y": 1754
         },
         {
-          "x": 10853,
-          "y": 1915
+          "x": 10747,
+          "y": 1871
         },
         {
-          "x": 10311,
-          "y": 1768
+          "x": 10455,
+          "y": 1792
         }
       ],
       "textures": {
@@ -666,9 +666,9 @@
       "name": "玉林生活广场（1F 永辉超市 / 2F 太平洋电影院）",
       "preset": "mall_complex",
       "category": "commercial_complex",
-      "x": 16808,
-      "y": 3588,
-      "width": 1008,
+      "x": 16800,
+      "y": 3592,
+      "width": 605,
       "height": 496,
       "scale": 1,
       "floors": [
@@ -680,41 +680,41 @@
       "enterable": true,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
-        "offsetY": -161,
-        "w": 540,
-        "h": 195
+        "offsetX": -202,
+        "offsetY": -165,
+        "w": 404,
+        "h": 199
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
-          "offsetY": -161,
-          "w": 540,
+          "offsetX": -202,
+          "offsetY": -165,
+          "w": 404,
           "h": 148
         },
         "2": {
-          "offsetX": -270,
-          "offsetY": -335,
-          "w": 540,
+          "offsetX": -202,
+          "offsetY": -339,
+          "w": 404,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 16685,
-          "y": 3285
+          "x": 16883,
+          "y": 3333
         },
         {
-          "x": 17633,
-          "y": 3543
+          "x": 17452,
+          "y": 3487
         },
         {
-          "x": 17282,
-          "y": 3716
+          "x": 17085,
+          "y": 3669
         },
         {
-          "x": 16334,
-          "y": 3459
+          "x": 16515,
+          "y": 3515
         }
       ],
       "textures": {
@@ -728,9 +728,9 @@
       "name": "玉林老火锅（1F 九宫格大堂 / 2F 观景包间）",
       "preset": "hotpot_restaurant",
       "category": "commercial_complex",
-      "x": 17976,
-      "y": 3866,
-      "width": 936,
+      "x": 17996,
+      "y": 3856,
+      "width": 541,
       "height": 372,
       "scale": 1,
       "floors": [
@@ -742,41 +742,41 @@
       "enterable": true,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -180,
         "offsetY": -148,
-        "w": 540,
+        "w": 360,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -180,
           "offsetY": -148,
-          "w": 540,
+          "w": 360,
           "h": 148
         },
         "2": {
-          "offsetX": -270,
+          "offsetX": -180,
           "offsetY": -322,
-          "w": 540,
+          "w": 360,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 17837,
-          "y": 3598
+          "x": 18003,
+          "y": 3658
         },
         {
-          "x": 18718,
-          "y": 3837
+          "x": 18511,
+          "y": 3796
         },
         {
-          "x": 18417,
-          "y": 3986
+          "x": 18251,
+          "y": 3925
         },
         {
-          "x": 17536,
-          "y": 3747
+          "x": 17742,
+          "y": 3787
         }
       ],
       "textures": {
@@ -792,7 +792,7 @@
       "category": "office_building",
       "x": 19611,
       "y": 4329,
-      "width": 1008,
+      "width": 855,
       "height": 868,
       "scale": 1,
       "floors": [
@@ -825,20 +825,20 @@
       },
       "basePolygon": [
         {
-          "x": 19463,
-          "y": 4039
+          "x": 19535,
+          "y": 4058
         },
         {
-          "x": 20412,
-          "y": 4296
+          "x": 20340,
+          "y": 4277
         },
         {
-          "x": 20086,
-          "y": 4458
+          "x": 20014,
+          "y": 4438
         },
         {
-          "x": 19137,
-          "y": 4200
+          "x": 19209,
+          "y": 4220
         }
       ],
       "textures": {
@@ -854,7 +854,7 @@
       "category": "low_rise_residential",
       "x": 7677,
       "y": 3475,
-      "width": 1044,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -866,41 +866,41 @@
       "enterable": true,
       "compoundId": "compound_guanai",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -204,
         "offsetY": -148,
-        "w": 540,
+        "w": 408,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -148,
-          "w": 540,
+          "w": 408,
           "h": 148
         },
         "2": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -322,
-          "w": 540,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 7487,
-          "y": 3193
+          "x": 7690,
+          "y": 3248
         },
         {
-          "x": 8469,
-          "y": 3459
+          "x": 8266,
+          "y": 3404
         },
         {
-          "x": 8168,
-          "y": 3608
+          "x": 7965,
+          "y": 3553
         },
         {
-          "x": 7186,
-          "y": 3342
+          "x": 7389,
+          "y": 3397
         }
       ],
       "textures": {
@@ -916,7 +916,7 @@
       "category": "low_rise_residential",
       "x": 13792,
       "y": 5134,
-      "width": 1008,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -928,41 +928,41 @@
       "enterable": true,
       "compoundId": "compound_guihua",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -149,
-        "w": 540,
+        "w": 412,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -149,
-          "w": 540,
+          "w": 412,
           "h": 148
         },
         "2": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -323,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 13619,
-          "y": 4856
+          "x": 13803,
+          "y": 4906
         },
         {
-          "x": 14567,
-          "y": 5113
+          "x": 14384,
+          "y": 5064
         },
         {
-          "x": 14267,
-          "y": 5263
+          "x": 14083,
+          "y": 5213
         },
         {
-          "x": 13318,
-          "y": 5005
+          "x": 13502,
+          "y": 5055
         }
       ],
       "textures": {
@@ -978,7 +978,7 @@
       "category": "high_rise_residential",
       "x": 16385,
       "y": 5876,
-      "width": 864,
+      "width": 773,
       "height": 1364,
       "scale": 1,
       "floors": [
@@ -990,41 +990,41 @@
       "enterable": true,
       "compoundId": "compound_highrise",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -258,
         "offsetY": -161,
-        "w": 540,
+        "w": 515,
         "h": 195
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -258,
           "offsetY": -161,
-          "w": 540,
+          "w": 515,
           "h": 148
         },
         "2": {
-          "offsetX": -270,
+          "offsetX": -258,
           "offsetY": -335,
-          "w": 540,
+          "w": 515,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 16329,
-          "y": 5591
+          "x": 16372,
+          "y": 5603
         },
         {
-          "x": 17142,
-          "y": 5812
+          "x": 17099,
+          "y": 5800
         },
         {
-          "x": 16791,
-          "y": 5986
+          "x": 16748,
+          "y": 5974
         },
         {
-          "x": 15978,
-          "y": 5765
+          "x": 16021,
+          "y": 5777
         }
       ],
       "textures": {
@@ -1040,7 +1040,7 @@
       "category": "low_rise_residential",
       "x": 4919,
       "y": 4841,
-      "width": 1044,
+      "width": 674,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1052,41 +1052,41 @@
       "enterable": true,
       "compoundId": "compound_wenxin",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -225,
         "offsetY": -148,
-        "w": 540,
+        "w": 449,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -148,
-          "w": 540,
+          "w": 449,
           "h": 148
         },
         "2": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -322,
-          "w": 540,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 4729,
-          "y": 4559
+          "x": 4903,
+          "y": 4606
         },
         {
-          "x": 5711,
-          "y": 4825
+          "x": 5537,
+          "y": 4778
         },
         {
-          "x": 5410,
-          "y": 4975
+          "x": 5236,
+          "y": 4927
         },
         {
-          "x": 4428,
-          "y": 4708
+          "x": 4602,
+          "y": 4755
         }
       ],
       "textures": {
@@ -1102,7 +1102,7 @@
       "category": "commercial_complex",
       "x": 4799,
       "y": 5693,
-      "width": 1296,
+      "width": 537,
       "height": 248,
       "scale": 1,
       "floors": [
@@ -1113,35 +1113,35 @@
       "enterable": true,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -179,
         "offsetY": -186,
-        "w": 540,
+        "w": 358,
         "h": 220
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -179,
           "offsetY": -186,
-          "w": 540,
+          "w": 358,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 4641,
-          "y": 5304
+          "x": 4998,
+          "y": 5401
         },
         {
-          "x": 5860,
-          "y": 5635
+          "x": 5503,
+          "y": 5538
         },
         {
-          "x": 5409,
-          "y": 5858
+          "x": 5052,
+          "y": 5761
         },
         {
-          "x": 4190,
-          "y": 5527
+          "x": 4547,
+          "y": 5624
         }
       ],
       "textures": {
@@ -1155,9 +1155,9 @@
       "name": "玉林派出所",
       "preset": "police_station",
       "category": "public_service",
-      "x": 8404,
-      "y": 6478,
-      "width": 936,
+      "x": 8448,
+      "y": 6457,
+      "width": 495,
       "height": 372,
       "scale": 1,
       "floors": [
@@ -1168,35 +1168,35 @@
       "enterable": true,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
-        "offsetY": -160,
-        "w": 540,
-        "h": 194
+        "offsetX": -165,
+        "offsetY": -148,
+        "w": 330,
+        "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
-          "offsetY": -160,
-          "w": 540,
+          "offsetX": -165,
+          "offsetY": -148,
+          "w": 330,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 8315,
-          "y": 6185
+          "x": 8478,
+          "y": 6263
         },
         {
-          "x": 9196,
-          "y": 6424
+          "x": 8944,
+          "y": 6390
         },
         {
-          "x": 8845,
-          "y": 6598
+          "x": 8681,
+          "y": 6520
         },
         {
-          "x": 7964,
-          "y": 6359
+          "x": 8215,
+          "y": 6393
         }
       ],
       "textures": {
@@ -1212,7 +1212,7 @@
       "category": "public_service",
       "x": 12676,
       "y": 7791,
-      "width": 936,
+      "width": 386,
       "height": 372,
       "scale": 1,
       "floors": [
@@ -1223,35 +1223,35 @@
       "enterable": true,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -129,
         "offsetY": -161,
-        "w": 540,
+        "w": 257,
         "h": 195
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -129,
           "offsetY": -161,
-          "w": 540,
+          "w": 257,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 12586,
-          "y": 7498
+          "x": 12845,
+          "y": 7568
         },
         {
-          "x": 13467,
-          "y": 7737
+          "x": 13208,
+          "y": 7666
         },
         {
-          "x": 13116,
-          "y": 7910
+          "x": 12857,
+          "y": 7840
         },
         {
-          "x": 12235,
-          "y": 7671
+          "x": 12494,
+          "y": 7742
         }
       ],
       "textures": {
@@ -1267,7 +1267,7 @@
       "category": "low_rise_residential",
       "x": 11361,
       "y": 2053,
-      "width": 792,
+      "width": 674,
       "height": 620,
       "scale": 1,
       "floors": [
@@ -1278,35 +1278,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -264,
+        "offsetX": -225,
         "offsetY": -148,
-        "w": 528,
+        "w": 449,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -264,
+          "offsetX": -225,
           "offsetY": -148,
-          "w": 528,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 11264,
-          "y": 1815
+          "x": 11320,
+          "y": 1830
         },
         {
-          "x": 12009,
-          "y": 2017
+          "x": 11954,
+          "y": 2002
         },
         {
-          "x": 11734,
-          "y": 2154
+          "x": 11678,
+          "y": 2139
         },
         {
-          "x": 10988,
-          "y": 1951
+          "x": 11044,
+          "y": 1967
         }
       ],
       "textures": {
@@ -1322,7 +1322,7 @@
       "category": "low_rise_residential",
       "x": 12191,
       "y": 2278,
-      "width": 684,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1333,35 +1333,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -228,
+        "offsetX": -206,
         "offsetY": -148,
-        "w": 456,
+        "w": 412,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -228,
+          "offsetX": -206,
           "offsetY": -148,
-          "w": 456,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 12145,
-          "y": 2054
+          "x": 12176,
+          "y": 2062
         },
         {
-          "x": 12789,
-          "y": 2228
+          "x": 12757,
+          "y": 2220
         },
         {
-          "x": 12513,
-          "y": 2365
+          "x": 12482,
+          "y": 2357
         },
         {
-          "x": 11869,
-          "y": 2190
+          "x": 11900,
+          "y": 2199
         }
       ],
       "textures": {
@@ -1377,7 +1377,7 @@
       "category": "low_rise_residential",
       "x": 10999,
       "y": 2569,
-      "width": 1440,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1388,35 +1388,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -148,
-        "w": 540,
+        "w": 412,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -148,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 10622,
-          "y": 2237
+          "x": 11009,
+          "y": 2342
         },
         {
-          "x": 11978,
-          "y": 2604
+          "x": 11590,
+          "y": 2499
         },
         {
-          "x": 11677,
-          "y": 2753
+          "x": 11290,
+          "y": 2648
         },
         {
-          "x": 10321,
-          "y": 2386
+          "x": 10709,
+          "y": 2491
         }
       ],
       "textures": {
@@ -1432,7 +1432,7 @@
       "category": "low_rise_residential",
       "x": 9014,
       "y": 2800,
-      "width": 1080,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1443,35 +1443,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -204,
         "offsetY": -149,
-        "w": 540,
+        "w": 408,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -149,
-          "w": 540,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 8806,
-          "y": 2513
+          "x": 9027,
+          "y": 2573
         },
         {
-          "x": 9823,
-          "y": 2789
+          "x": 9603,
+          "y": 2729
         },
         {
-          "x": 9522,
-          "y": 2938
+          "x": 9302,
+          "y": 2878
         },
         {
-          "x": 8506,
-          "y": 2662
+          "x": 8726,
+          "y": 2722
         }
       ],
       "textures": {
@@ -1487,7 +1487,7 @@
       "category": "low_rise_residential",
       "x": 10166,
       "y": 3112,
-      "width": 1080,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1498,35 +1498,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -148,
-        "w": 540,
+        "w": 412,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -148,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 9958,
-          "y": 2825
+          "x": 10176,
+          "y": 2884
         },
         {
-          "x": 10975,
-          "y": 3101
+          "x": 10757,
+          "y": 3042
         },
         {
-          "x": 10674,
-          "y": 3250
+          "x": 10456,
+          "y": 3191
         },
         {
-          "x": 9657,
-          "y": 2974
+          "x": 9875,
+          "y": 3033
         }
       ],
       "textures": {
@@ -1542,7 +1542,7 @@
       "category": "low_rise_residential",
       "x": 8462,
       "y": 3073,
-      "width": 1080,
+      "width": 674,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1553,35 +1553,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -225,
         "offsetY": -149,
-        "w": 540,
+        "w": 449,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -149,
-          "w": 540,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 8255,
-          "y": 2786
+          "x": 8446,
+          "y": 2838
         },
         {
-          "x": 9271,
-          "y": 3062
+          "x": 9080,
+          "y": 3010
         },
         {
-          "x": 8970,
-          "y": 3211
+          "x": 8779,
+          "y": 3159
         },
         {
-          "x": 7954,
-          "y": 2935
+          "x": 8145,
+          "y": 2987
         }
       ],
       "textures": {
@@ -1597,7 +1597,7 @@
       "category": "low_rise_residential",
       "x": 9614,
       "y": 3385,
-      "width": 1080,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1608,35 +1608,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -204,
         "offsetY": -148,
-        "w": 540,
+        "w": 408,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -148,
-          "w": 540,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 9407,
-          "y": 3099
+          "x": 9627,
+          "y": 3158
         },
         {
-          "x": 10423,
-          "y": 3374
+          "x": 10203,
+          "y": 3315
         },
         {
-          "x": 10122,
-          "y": 3523
+          "x": 9902,
+          "y": 3464
         },
         {
-          "x": 9106,
-          "y": 3248
+          "x": 9326,
+          "y": 3307
         }
       ],
       "textures": {
@@ -1652,7 +1652,7 @@
       "category": "low_rise_residential",
       "x": 13631,
       "y": 2668,
-      "width": 1152,
+      "width": 674,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1663,35 +1663,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -225,
         "offsetY": -148,
-        "w": 540,
+        "w": 449,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -148,
-          "w": 540,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 13365,
-          "y": 2385
+          "x": 13589,
+          "y": 2446
         },
         {
-          "x": 14449,
-          "y": 2679
+          "x": 14224,
+          "y": 2618
         },
         {
-          "x": 14173,
-          "y": 2815
+          "x": 13948,
+          "y": 2754
         },
         {
-          "x": 13089,
-          "y": 2521
+          "x": 13314,
+          "y": 2582
         }
       ],
       "textures": {
@@ -1705,9 +1705,9 @@
       "name": "玉林小学实验楼",
       "preset": "yulin_school",
       "category": "public_service",
-      "x": 15038,
-      "y": 3088,
-      "width": 1512,
+      "x": 15004,
+      "y": 3079,
+      "width": 1296,
       "height": 496,
       "scale": 1,
       "floors": [
@@ -1719,34 +1719,34 @@
       "compoundId": null,
       "cutawayTriggerRect": {
         "offsetX": -270,
-        "offsetY": -154,
+        "offsetY": -155,
         "w": 540,
-        "h": 188
+        "h": 189
       },
       "floorBounds": {
         "1": {
           "offsetX": -270,
-          "offsetY": -154,
+          "offsetY": -155,
           "w": 540,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 14652,
-          "y": 2734
+          "x": 14720,
+          "y": 2752
         },
         {
-          "x": 16075,
-          "y": 3120
+          "x": 15939,
+          "y": 3083
         },
         {
-          "x": 15749,
-          "y": 3281
+          "x": 15614,
+          "y": 3245
         },
         {
-          "x": 14326,
-          "y": 2895
+          "x": 14394,
+          "y": 2914
         }
       ],
       "textures": {
@@ -1760,9 +1760,9 @@
       "name": "成都市玉林小学教学楼",
       "preset": "yulin_school",
       "category": "public_service",
-      "x": 11270,
-      "y": 3604,
-      "width": 576,
+      "x": 11654,
+      "y": 3401,
+      "width": 468,
       "height": 496,
       "scale": 1,
       "floors": [
@@ -1773,35 +1773,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -192,
-        "offsetY": -496,
-        "w": 384,
-        "h": 530
+        "offsetX": -156,
+        "offsetY": -298,
+        "w": 312,
+        "h": 332
       },
       "floorBounds": {
         "1": {
-          "offsetX": -192,
-          "offsetY": -496,
-          "w": 384,
+          "offsetX": -156,
+          "offsetY": -298,
+          "w": 312,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 12704,
-          "y": 2686
+          "x": 12337,
+          "y": 2894
         },
         {
-          "x": 13246,
-          "y": 2833
+          "x": 12777,
+          "y": 3013
         },
         {
-          "x": 11541,
-          "y": 3678
+          "x": 11875,
+          "y": 3460
         },
         {
-          "x": 10999,
-          "y": 3531
+          "x": 11434,
+          "y": 3341
         }
       ],
       "textures": {
@@ -1817,7 +1817,7 @@
       "category": "low_rise_residential",
       "x": 15965,
       "y": 4032,
-      "width": 1080,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1828,35 +1828,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -149,
-        "w": 540,
+        "w": 412,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -149,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 15757,
-          "y": 3745
+          "x": 15975,
+          "y": 3804
         },
         {
-          "x": 16774,
-          "y": 4021
+          "x": 16556,
+          "y": 3961
         },
         {
-          "x": 16473,
-          "y": 4170
+          "x": 16255,
+          "y": 4111
         },
         {
-          "x": 15456,
-          "y": 3894
+          "x": 15674,
+          "y": 3953
         }
       ],
       "textures": {
@@ -1872,7 +1872,7 @@
       "category": "commercial_complex",
       "x": 17116,
       "y": 4344,
-      "width": 936,
+      "width": 333,
       "height": 248,
       "scale": 1,
       "floors": [
@@ -1883,35 +1883,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -111,
         "offsetY": -148,
-        "w": 540,
+        "w": 222,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -111,
           "offsetY": -148,
-          "w": 540,
+          "w": 222,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 16977,
-          "y": 4076
+          "x": 17261,
+          "y": 4153
         },
         {
-          "x": 17858,
-          "y": 4315
+          "x": 17574,
+          "y": 4238
         },
         {
-          "x": 17557,
-          "y": 4464
+          "x": 17273,
+          "y": 4387
         },
         {
-          "x": 16676,
-          "y": 4225
+          "x": 16960,
+          "y": 4302
         }
       ],
       "textures": {
@@ -1927,7 +1927,7 @@
       "category": "low_rise_residential",
       "x": 14962,
       "y": 4528,
-      "width": 1080,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1938,35 +1938,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -204,
         "offsetY": -148,
-        "w": 540,
+        "w": 408,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -148,
-          "w": 540,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 14754,
-          "y": 4242
+          "x": 14974,
+          "y": 4301
         },
         {
-          "x": 15771,
-          "y": 4517
+          "x": 15551,
+          "y": 4458
         },
         {
-          "x": 15470,
-          "y": 4666
+          "x": 15250,
+          "y": 4607
         },
         {
-          "x": 14454,
-          "y": 4391
+          "x": 14674,
+          "y": 4450
         }
       ],
       "textures": {
@@ -1982,7 +1982,7 @@
       "category": "low_rise_residential",
       "x": 16114,
       "y": 4841,
-      "width": 936,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -1993,35 +1993,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -149,
-        "w": 540,
+        "w": 412,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -149,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 15974,
-          "y": 4572
+          "x": 16124,
+          "y": 4613
         },
         {
-          "x": 16855,
-          "y": 4811
+          "x": 16705,
+          "y": 4771
         },
         {
-          "x": 16554,
-          "y": 4960
+          "x": 16404,
+          "y": 4920
         },
         {
-          "x": 15673,
-          "y": 4721
+          "x": 15823,
+          "y": 4762
         }
       ],
       "textures": {
@@ -2035,8 +2035,8 @@
       "name": "玉林东路转角商住楼",
       "preset": "apt_wenxin",
       "category": "low_rise_residential",
-      "x": 20393,
-      "y": 4695,
+      "x": 20481,
+      "y": 4651,
       "width": 648,
       "height": 744,
       "scale": 1,
@@ -2049,34 +2049,34 @@
       "compoundId": null,
       "cutawayTriggerRect": {
         "offsetX": -216,
-        "offsetY": -205,
+        "offsetY": -161,
         "w": 432,
-        "h": 239
+        "h": 195
       },
       "floorBounds": {
         "1": {
           "offsetX": -216,
-          "offsetY": -205,
+          "offsetY": -161,
           "w": 432,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 20615,
-          "y": 4351
+          "x": 20527,
+          "y": 4395
         },
         {
-          "x": 21225,
-          "y": 4517
+          "x": 21137,
+          "y": 4560
         },
         {
-          "x": 20698,
-          "y": 4778
+          "x": 20786,
+          "y": 4734
         },
         {
-          "x": 20088,
-          "y": 4612
+          "x": 20176,
+          "y": 4569
         }
       ],
       "textures": {
@@ -2092,7 +2092,7 @@
       "category": "low_rise_residential",
       "x": 19082,
       "y": 4877,
-      "width": 1800,
+      "width": 674,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2103,35 +2103,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -225,
         "offsetY": -148,
-        "w": 540,
+        "w": 449,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -148,
-          "w": 540,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 18535,
-          "y": 4498
+          "x": 19065,
+          "y": 4642
         },
         {
-          "x": 20229,
-          "y": 4958
+          "x": 19699,
+          "y": 4814
         },
         {
-          "x": 19929,
-          "y": 5107
+          "x": 19399,
+          "y": 4963
         },
         {
-          "x": 18235,
-          "y": 4647
+          "x": 18764,
+          "y": 4791
         }
       ],
       "textures": {
@@ -2147,7 +2147,7 @@
       "category": "low_rise_residential",
       "x": 18079,
       "y": 5374,
-      "width": 1800,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2158,35 +2158,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -149,
-        "w": 540,
+        "w": 412,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -149,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 17533,
-          "y": 4995
+          "x": 18089,
+          "y": 5146
         },
         {
-          "x": 19227,
-          "y": 5455
+          "x": 18670,
+          "y": 5304
         },
         {
-          "x": 18926,
-          "y": 5604
+          "x": 18369,
+          "y": 5453
         },
         {
-          "x": 17232,
-          "y": 5144
+          "x": 17788,
+          "y": 5295
         }
       ],
       "textures": {
@@ -2202,7 +2202,7 @@
       "category": "low_rise_residential",
       "x": 8812,
       "y": 3783,
-      "width": 1080,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2213,35 +2213,35 @@
       "enterable": false,
       "compoundId": "compound_guanai",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -149,
-        "w": 540,
+        "w": 412,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -149,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 8605,
-          "y": 3496
+          "x": 8822,
+          "y": 3555
         },
         {
-          "x": 9621,
-          "y": 3772
+          "x": 9403,
+          "y": 3713
         },
         {
-          "x": 9320,
-          "y": 3921
+          "x": 9102,
+          "y": 3862
         },
         {
-          "x": 8304,
-          "y": 3645
+          "x": 8521,
+          "y": 3704
         }
       ],
       "textures": {
@@ -2255,8 +2255,8 @@
       "name": "关爱苑西厢楼",
       "preset": "apt_old_3",
       "category": "low_rise_residential",
-      "x": 6252,
-      "y": 3934,
+      "x": 6493,
+      "y": 3815,
       "width": 432,
       "height": 744,
       "scale": 1,
@@ -2269,34 +2269,34 @@
       "compoundId": "compound_guanai",
       "cutawayTriggerRect": {
         "offsetX": -144,
-        "offsetY": -272,
+        "offsetY": -153,
         "w": 288,
-        "h": 306
+        "h": 187
       },
       "floorBounds": {
         "1": {
           "offsetX": -144,
-          "offsetY": -272,
+          "offsetY": -153,
           "w": 288,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 6851,
-          "y": 3482
+          "x": 6610,
+          "y": 3601
         },
         {
-          "x": 7258,
-          "y": 3592
+          "x": 7016,
+          "y": 3711
         },
         {
-          "x": 6455,
-          "y": 3989
+          "x": 6696,
+          "y": 3870
         },
         {
-          "x": 6049,
-          "y": 3879
+          "x": 6290,
+          "y": 3760
         }
       ],
       "textures": {
@@ -2312,7 +2312,7 @@
       "category": "low_rise_residential",
       "x": 5872,
       "y": 4369,
-      "width": 1044,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2323,35 +2323,35 @@
       "enterable": false,
       "compoundId": "compound_guanai",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -204,
         "offsetY": -148,
-        "w": 540,
+        "w": 408,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -148,
-          "w": 540,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 5681,
-          "y": 4087
+          "x": 5885,
+          "y": 4142
         },
         {
-          "x": 6664,
-          "y": 4354
+          "x": 6461,
+          "y": 4298
         },
         {
-          "x": 6363,
-          "y": 4503
+          "x": 6160,
+          "y": 4447
         },
         {
-          "x": 5381,
-          "y": 4236
+          "x": 5584,
+          "y": 4291
         }
       ],
       "textures": {
@@ -2367,7 +2367,7 @@
       "category": "low_rise_residential",
       "x": 7007,
       "y": 4677,
-      "width": 1080,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2378,35 +2378,35 @@
       "enterable": false,
       "compoundId": "compound_guanai",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -148,
-        "w": 540,
+        "w": 412,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -148,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 6800,
-          "y": 4390
+          "x": 7017,
+          "y": 4449
         },
         {
-          "x": 7816,
-          "y": 4666
+          "x": 7598,
+          "y": 4607
         },
         {
-          "x": 7515,
-          "y": 4815
+          "x": 7297,
+          "y": 4756
         },
         {
-          "x": 6499,
-          "y": 4539
+          "x": 6716,
+          "y": 4598
         }
       ],
       "textures": {
@@ -2422,7 +2422,7 @@
       "category": "low_rise_residential",
       "x": 10641,
       "y": 4241,
-      "width": 1476,
+      "width": 674,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2433,35 +2433,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -225,
         "offsetY": -149,
-        "w": 540,
+        "w": 449,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -149,
-          "w": 540,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 10247,
-          "y": 3903
+          "x": 10624,
+          "y": 4005
         },
         {
-          "x": 11636,
-          "y": 4280
+          "x": 11259,
+          "y": 4178
         },
         {
-          "x": 11335,
-          "y": 4429
+          "x": 10958,
+          "y": 4327
         },
         {
-          "x": 9946,
-          "y": 4052
+          "x": 10324,
+          "y": 4155
         }
       ],
       "textures": {
@@ -2477,7 +2477,7 @@
       "category": "low_rise_residential",
       "x": 8786,
       "y": 5160,
-      "width": 1476,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2488,35 +2488,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -149,
-        "w": 540,
+        "w": 412,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -149,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 8392,
-          "y": 4822
+          "x": 8796,
+          "y": 4932
         },
         {
-          "x": 9781,
-          "y": 5199
+          "x": 9377,
+          "y": 5089
         },
         {
-          "x": 9480,
-          "y": 5348
+          "x": 9076,
+          "y": 5238
         },
         {
-          "x": 8091,
-          "y": 4971
+          "x": 8495,
+          "y": 5081
         }
       ],
       "textures": {
@@ -2532,7 +2532,7 @@
       "category": "low_rise_residential",
       "x": 12132,
       "y": 4684,
-      "width": 1080,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2543,35 +2543,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -204,
         "offsetY": -149,
-        "w": 540,
+        "w": 408,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -149,
-          "w": 540,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 11925,
-          "y": 4397
+          "x": 12145,
+          "y": 4456
         },
         {
-          "x": 12941,
-          "y": 4672
+          "x": 12721,
+          "y": 4613
         },
         {
-          "x": 12640,
-          "y": 4821
+          "x": 12420,
+          "y": 4762
         },
         {
-          "x": 11624,
-          "y": 4546
+          "x": 11844,
+          "y": 4605
         }
       ],
       "textures": {
@@ -2585,9 +2585,9 @@
       "name": "玉林熊猫壁画楼",
       "preset": "apt_old_3",
       "category": "low_rise_residential",
-      "x": 11280,
-      "y": 5106,
-      "width": 1080,
+      "x": 11295,
+      "y": 5098,
+      "width": 612,
       "height": 868,
       "scale": 1,
       "floors": [
@@ -2598,35 +2598,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
-        "offsetY": -161,
-        "w": 540,
-        "h": 195
+        "offsetX": -204,
+        "offsetY": -153,
+        "w": 408,
+        "h": 187
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
-          "offsetY": -161,
-          "w": 540,
+          "offsetX": -204,
+          "offsetY": -153,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 11123,
-          "y": 4794
+          "x": 11327,
+          "y": 4862
         },
         {
-          "x": 12139,
-          "y": 5070
+          "x": 11903,
+          "y": 5018
         },
         {
-          "x": 11788,
-          "y": 5244
+          "x": 11583,
+          "y": 5176
         },
         {
-          "x": 10772,
-          "y": 4968
+          "x": 11007,
+          "y": 5020
         }
       ],
       "textures": {
@@ -2642,7 +2642,7 @@
       "category": "low_rise_residential",
       "x": 10327,
       "y": 5578,
-      "width": 1080,
+      "width": 674,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2653,35 +2653,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -225,
         "offsetY": -149,
-        "w": 540,
+        "w": 449,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -149,
-          "w": 540,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 10120,
-          "y": 5291
+          "x": 10311,
+          "y": 5343
         },
         {
-          "x": 11136,
-          "y": 5567
+          "x": 10945,
+          "y": 5515
         },
         {
-          "x": 10835,
-          "y": 5716
+          "x": 10644,
+          "y": 5664
         },
         {
-          "x": 9819,
-          "y": 5440
+          "x": 10010,
+          "y": 5492
         }
       ],
       "textures": {
@@ -2697,7 +2697,7 @@
       "category": "low_rise_residential",
       "x": 14910,
       "y": 5437,
-      "width": 936,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2708,35 +2708,35 @@
       "enterable": false,
       "compoundId": "compound_guihua",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -148,
-        "w": 540,
+        "w": 412,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -148,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 14771,
-          "y": 5169
+          "x": 14921,
+          "y": 5209
         },
         {
-          "x": 15652,
-          "y": 5408
+          "x": 15502,
+          "y": 5367
         },
         {
-          "x": 15351,
-          "y": 5557
+          "x": 15201,
+          "y": 5516
         },
         {
-          "x": 14470,
-          "y": 5318
+          "x": 14620,
+          "y": 5358
         }
       ],
       "textures": {
@@ -2752,7 +2752,7 @@
       "category": "low_rise_residential",
       "x": 12739,
       "y": 5655,
-      "width": 1008,
+      "width": 674,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2763,35 +2763,35 @@
       "enterable": false,
       "compoundId": "compound_guihua",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -225,
         "offsetY": -148,
-        "w": 540,
+        "w": 449,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -148,
-          "w": 540,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 12566,
-          "y": 5378
+          "x": 12723,
+          "y": 5420
         },
         {
-          "x": 13514,
-          "y": 5635
+          "x": 13357,
+          "y": 5592
         },
         {
-          "x": 13214,
-          "y": 5784
+          "x": 13056,
+          "y": 5741
         },
         {
-          "x": 12265,
-          "y": 5527
+          "x": 12422,
+          "y": 5569
         }
       ],
       "textures": {
@@ -2807,7 +2807,7 @@
       "category": "low_rise_residential",
       "x": 13857,
       "y": 5959,
-      "width": 936,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2818,35 +2818,35 @@
       "enterable": false,
       "compoundId": "compound_guihua",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -204,
         "offsetY": -149,
-        "w": 540,
+        "w": 408,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -149,
-          "w": 540,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 13718,
-          "y": 5690
+          "x": 13870,
+          "y": 5732
         },
         {
-          "x": 14599,
-          "y": 5929
+          "x": 14446,
+          "y": 5888
         },
         {
-          "x": 14298,
-          "y": 6078
+          "x": 14145,
+          "y": 6037
         },
         {
-          "x": 13417,
-          "y": 5839
+          "x": 13569,
+          "y": 5881
         }
       ],
       "textures": {
@@ -2862,7 +2862,7 @@
       "category": "low_rise_residential",
       "x": 12479,
       "y": 6200,
-      "width": 2160,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -2873,35 +2873,35 @@
       "enterable": false,
       "compoundId": "compound_guihua",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -149,
-        "w": 540,
+        "w": 412,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -149,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 11764,
-          "y": 5775
+          "x": 12489,
+          "y": 5972
         },
         {
-          "x": 13796,
-          "y": 6327
+          "x": 13071,
+          "y": 6130
         },
         {
-          "x": 13496,
-          "y": 6476
+          "x": 12770,
+          "y": 6279
         },
         {
-          "x": 11463,
-          "y": 5924
+          "x": 12189,
+          "y": 6121
         }
       ],
       "textures": {
@@ -2972,7 +2972,7 @@
       "category": "high_rise_residential",
       "x": 14780,
       "y": 6670,
-      "width": 864,
+      "width": 773,
       "height": 1240,
       "scale": 1,
       "floors": [
@@ -2983,35 +2983,35 @@
       "enterable": false,
       "compoundId": "compound_highrise",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -258,
         "offsetY": -161,
-        "w": 540,
+        "w": 515,
         "h": 195
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -258,
           "offsetY": -161,
-          "w": 540,
+          "w": 515,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 14725,
-          "y": 6386
+          "x": 14768,
+          "y": 6398
         },
         {
-          "x": 15538,
-          "y": 6607
+          "x": 15495,
+          "y": 6595
         },
         {
-          "x": 15187,
-          "y": 6781
+          "x": 15144,
+          "y": 6769
         },
         {
-          "x": 14374,
-          "y": 6560
+          "x": 14417,
+          "y": 6572
         }
       ],
       "textures": {
@@ -3082,7 +3082,7 @@
       "category": "low_rise_residential",
       "x": 6054,
       "y": 5149,
-      "width": 1080,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -3093,35 +3093,35 @@
       "enterable": false,
       "compoundId": "compound_wenxin",
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -148,
-        "w": 540,
+        "w": 412,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -148,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 5847,
-          "y": 4862
+          "x": 6064,
+          "y": 4921
         },
         {
-          "x": 6863,
-          "y": 5138
+          "x": 6646,
+          "y": 5079
         },
         {
-          "x": 6562,
-          "y": 5287
+          "x": 6345,
+          "y": 5228
         },
         {
-          "x": 5546,
-          "y": 5011
+          "x": 5764,
+          "y": 5070
         }
       ],
       "textures": {
@@ -3137,7 +3137,7 @@
       "category": "low_rise_residential",
       "x": 3914,
       "y": 5222,
-      "width": 792,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -3148,35 +3148,35 @@
       "enterable": false,
       "compoundId": "compound_wenxin",
       "cutawayTriggerRect": {
-        "offsetX": -264,
+        "offsetX": -204,
         "offsetY": -148,
-        "w": 528,
+        "w": 408,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -264,
+          "offsetX": -204,
           "offsetY": -148,
-          "w": 528,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 3843,
-          "y": 4972
+          "x": 3927,
+          "y": 4995
         },
         {
-          "x": 4588,
-          "y": 5174
+          "x": 4503,
+          "y": 5151
         },
         {
-          "x": 4287,
-          "y": 5323
+          "x": 4202,
+          "y": 5300
         },
         {
-          "x": 3542,
-          "y": 5121
+          "x": 3626,
+          "y": 5144
         }
       ],
       "textures": {
@@ -3192,7 +3192,7 @@
       "category": "low_rise_residential",
       "x": 3263,
       "y": 5545,
-      "width": 792,
+      "width": 674,
       "height": 620,
       "scale": 1,
       "floors": [
@@ -3203,35 +3203,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -264,
+        "offsetX": -225,
         "offsetY": -148,
-        "w": 528,
+        "w": 449,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -264,
+          "offsetX": -225,
           "offsetY": -148,
-          "w": 528,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 3191,
-          "y": 5295
+          "x": 3246,
+          "y": 5310
         },
         {
-          "x": 3936,
-          "y": 5497
+          "x": 3881,
+          "y": 5482
         },
         {
-          "x": 3635,
-          "y": 5646
+          "x": 3580,
+          "y": 5631
         },
         {
-          "x": 2890,
-          "y": 5444
+          "x": 2945,
+          "y": 5459
         }
       ],
       "textures": {
@@ -3247,7 +3247,7 @@
       "category": "low_rise_residential",
       "x": 7883,
       "y": 5607,
-      "width": 1476,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -3258,35 +3258,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -204,
         "offsetY": -149,
-        "w": 540,
+        "w": 408,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -149,
-          "w": 540,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 7489,
-          "y": 5269
+          "x": 7896,
+          "y": 5380
         },
         {
-          "x": 8878,
-          "y": 5646
+          "x": 8472,
+          "y": 5536
         },
         {
-          "x": 8578,
-          "y": 5795
+          "x": 8171,
+          "y": 5685
         },
         {
-          "x": 7189,
-          "y": 5418
+          "x": 7595,
+          "y": 5529
         }
       ],
       "textures": {
@@ -3302,7 +3302,7 @@
       "category": "low_rise_residential",
       "x": 9425,
       "y": 6025,
-      "width": 1080,
+      "width": 674,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -3313,35 +3313,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -225,
         "offsetY": -149,
-        "w": 540,
+        "w": 449,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -149,
-          "w": 540,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 9217,
-          "y": 5738
+          "x": 9408,
+          "y": 5790
         },
         {
-          "x": 10234,
-          "y": 6014
+          "x": 10043,
+          "y": 5962
         },
         {
-          "x": 9933,
-          "y": 6163
+          "x": 9742,
+          "y": 6111
         },
         {
-          "x": 8916,
-          "y": 5887
+          "x": 9107,
+          "y": 5939
         }
       ],
       "textures": {
@@ -3357,7 +3357,7 @@
       "category": "low_rise_residential",
       "x": 6346,
       "y": 6381,
-      "width": 1440,
+      "width": 617,
       "height": 620,
       "scale": 1,
       "floors": [
@@ -3368,35 +3368,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -148,
-        "w": 540,
+        "w": 412,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -148,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 5969,
-          "y": 6049
+          "x": 6356,
+          "y": 6154
         },
         {
-          "x": 7324,
-          "y": 6416
+          "x": 6937,
+          "y": 6311
         },
         {
-          "x": 7023,
-          "y": 6565
+          "x": 6636,
+          "y": 6460
         },
         {
-          "x": 5668,
-          "y": 6198
+          "x": 6055,
+          "y": 6303
         }
       ],
       "textures": {
@@ -3412,7 +3412,7 @@
       "category": "low_rise_residential",
       "x": 11001,
       "y": 6491,
-      "width": 1080,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -3423,35 +3423,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -149,
-        "w": 540,
+        "w": 412,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -149,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 10793,
-          "y": 6204
+          "x": 11011,
+          "y": 6263
         },
         {
-          "x": 11810,
-          "y": 6480
+          "x": 11592,
+          "y": 6421
         },
         {
-          "x": 11509,
-          "y": 6629
+          "x": 11291,
+          "y": 6570
         },
         {
-          "x": 10492,
-          "y": 6353
+          "x": 10710,
+          "y": 6412
         }
       ],
       "textures": {
@@ -3467,7 +3467,7 @@
       "category": "low_rise_residential",
       "x": 12153,
       "y": 6803,
-      "width": 936,
+      "width": 612,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -3478,35 +3478,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -204,
         "offsetY": -148,
-        "w": 540,
+        "w": 408,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -204,
           "offsetY": -148,
-          "w": 540,
+          "w": 408,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 12013,
-          "y": 6535
+          "x": 12165,
+          "y": 6576
         },
         {
-          "x": 12894,
-          "y": 6774
+          "x": 12742,
+          "y": 6732
         },
         {
-          "x": 12593,
-          "y": 6923
+          "x": 12441,
+          "y": 6881
         },
         {
-          "x": 11712,
-          "y": 6684
+          "x": 11865,
+          "y": 6725
         }
       ],
       "textures": {
@@ -3522,7 +3522,7 @@
       "category": "low_rise_residential",
       "x": 9898,
       "y": 7037,
-      "width": 1080,
+      "width": 674,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -3533,35 +3533,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -225,
         "offsetY": -148,
-        "w": 540,
+        "w": 449,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -225,
           "offsetY": -148,
-          "w": 540,
+          "w": 449,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 9690,
-          "y": 6750
+          "x": 9881,
+          "y": 6802
         },
         {
-          "x": 10707,
-          "y": 7026
+          "x": 10516,
+          "y": 6974
         },
         {
-          "x": 10406,
-          "y": 7175
+          "x": 10215,
+          "y": 7123
         },
         {
-          "x": 9389,
-          "y": 6899
+          "x": 9580,
+          "y": 6951
         }
       ],
       "textures": {
@@ -3577,7 +3577,7 @@
       "category": "low_rise_residential",
       "x": 11050,
       "y": 7350,
-      "width": 936,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -3588,35 +3588,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -149,
-        "w": 540,
+        "w": 412,
         "h": 183
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -149,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 10910,
-          "y": 7081
+          "x": 11060,
+          "y": 7122
         },
         {
-          "x": 11791,
-          "y": 7320
+          "x": 11641,
+          "y": 7280
         },
         {
-          "x": 11490,
-          "y": 7469
+          "x": 11340,
+          "y": 7429
         },
         {
-          "x": 10609,
-          "y": 7230
+          "x": 10759,
+          "y": 7271
         }
       ],
       "textures": {
@@ -3632,7 +3632,7 @@
       "category": "low_rise_residential",
       "x": 14118,
       "y": 7336,
-      "width": 1800,
+      "width": 617,
       "height": 744,
       "scale": 1,
       "floors": [
@@ -3643,35 +3643,35 @@
       "enterable": false,
       "compoundId": null,
       "cutawayTriggerRect": {
-        "offsetX": -270,
+        "offsetX": -206,
         "offsetY": -148,
-        "w": 540,
+        "w": 412,
         "h": 182
       },
       "floorBounds": {
         "1": {
-          "offsetX": -270,
+          "offsetX": -206,
           "offsetY": -148,
-          "w": 540,
+          "w": 412,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 13571,
-          "y": 6958
+          "x": 14128,
+          "y": 7108
         },
         {
-          "x": 15265,
-          "y": 7417
+          "x": 14709,
+          "y": 7266
         },
         {
-          "x": 14965,
-          "y": 7566
+          "x": 14408,
+          "y": 7415
         },
         {
-          "x": 13271,
-          "y": 7107
+          "x": 13827,
+          "y": 7258
         }
       ],
       "textures": {
@@ -3685,8 +3685,8 @@
       "name": "玉林街转角商住楼",
       "preset": "apt_wenxin",
       "category": "low_rise_residential",
-      "x": 13223,
-      "y": 8247,
+      "x": 13424,
+      "y": 8147,
       "width": 648,
       "height": 744,
       "scale": 1,
@@ -3699,34 +3699,34 @@
       "compoundId": null,
       "cutawayTriggerRect": {
         "offsetX": -216,
-        "offsetY": -260,
+        "offsetY": -160,
         "w": 432,
-        "h": 294
+        "h": 194
       },
       "floorBounds": {
         "1": {
           "offsetX": -216,
-          "offsetY": -260,
+          "offsetY": -160,
           "w": 432,
           "h": 148
         }
       },
       "basePolygon": [
         {
-          "x": 13670,
-          "y": 7792
+          "x": 13470,
+          "y": 7891
         },
         {
-          "x": 14280,
-          "y": 7957
+          "x": 14079,
+          "y": 8057
         },
         {
-          "x": 13528,
-          "y": 8330
+          "x": 13729,
+          "y": 8230
         },
         {
-          "x": 12918,
-          "y": 8164
+          "x": 13119,
+          "y": 8065
         }
       ],
       "textures": {
@@ -3781,21 +3781,6 @@
       "rotationDeg": 0,
       "occlusionBaselineOffsetY": -6,
       "texture": "/assets/realistic/bus_stop.webp"
-    },
-    {
-      "id": "prop_tea_stall",
-      "name": "老王茶馆茶水摊",
-      "preset": "tea_stall",
-      "buildingId": null,
-      "floor": 1,
-      "x": 8206,
-      "y": 3849,
-      "width": 134,
-      "height": 112,
-      "scale": 1,
-      "rotationDeg": 0,
-      "occlusionBaselineOffsetY": -8,
-      "texture": "/assets/realistic/tea_stall.webp"
     },
     {
       "id": "prop_mahjong_1",
@@ -4925,347 +4910,347 @@
   ],
   "collisionPolygons": [
     {
-      "id": "col_bldg_yulin_tavern_f1_top",
+      "id": "col_bldg_yulin_tavern_f1_north",
       "buildingId": "bldg_yulin_tavern",
       "floor": 1,
       "points": [
         {
-          "x": 10390,
-          "y": 1693
+          "x": 10692,
+          "y": 1675
         },
         {
-          "x": 10774,
-          "y": 1693
+          "x": 10984,
+          "y": 1754
         },
         {
-          "x": 10774,
-          "y": 1707
+          "x": 10969,
+          "y": 1761
         },
         {
-          "x": 10390,
-          "y": 1707
+          "x": 10677,
+          "y": 1682
         }
       ]
     },
     {
-      "id": "col_bldg_yulin_tavern_f1_left",
+      "id": "col_bldg_yulin_tavern_f1_west",
       "buildingId": "bldg_yulin_tavern",
       "floor": 1,
       "points": [
         {
-          "x": 10390,
-          "y": 1693
+          "x": 10692,
+          "y": 1675
         },
         {
-          "x": 10404,
-          "y": 1693
+          "x": 10712,
+          "y": 1680
         },
         {
-          "x": 10404,
-          "y": 1841
+          "x": 10475,
+          "y": 1798
         },
         {
-          "x": 10390,
-          "y": 1841
+          "x": 10455,
+          "y": 1792
         }
       ]
     },
     {
-      "id": "col_bldg_yulin_tavern_f1_right",
+      "id": "col_bldg_yulin_tavern_f1_east",
       "buildingId": "bldg_yulin_tavern",
       "floor": 1,
       "points": [
         {
-          "x": 10760,
-          "y": 1693
+          "x": 10964,
+          "y": 1748
         },
         {
-          "x": 10774,
-          "y": 1693
+          "x": 10984,
+          "y": 1754
         },
         {
-          "x": 10774,
-          "y": 1841
+          "x": 10747,
+          "y": 1871
         },
         {
-          "x": 10760,
-          "y": 1841
+          "x": 10727,
+          "y": 1866
         }
       ]
     },
     {
-      "id": "col_bldg_yulin_tavern_f1_bot_l",
+      "id": "col_bldg_yulin_tavern_f1_south_l",
       "buildingId": "bldg_yulin_tavern",
       "floor": 1,
       "points": [
         {
-          "x": 10390,
-          "y": 1827
+          "x": 10470,
+          "y": 1785
         },
         {
-          "x": 10528,
-          "y": 1827
+          "x": 10565,
+          "y": 1810
         },
         {
-          "x": 10528,
-          "y": 1841
+          "x": 10550,
+          "y": 1818
         },
         {
-          "x": 10390,
-          "y": 1841
+          "x": 10455,
+          "y": 1792
         }
       ]
     },
     {
-      "id": "col_bldg_yulin_tavern_f1_bot_r",
+      "id": "col_bldg_yulin_tavern_f1_south_r",
       "buildingId": "bldg_yulin_tavern",
       "floor": 1,
       "points": [
         {
-          "x": 10636,
-          "y": 1827
+          "x": 10667,
+          "y": 1838
         },
         {
-          "x": 10774,
-          "y": 1827
+          "x": 10762,
+          "y": 1864
         },
         {
-          "x": 10774,
-          "y": 1841
+          "x": 10747,
+          "y": 1871
         },
         {
-          "x": 10636,
-          "y": 1841
+          "x": 10652,
+          "y": 1845
         }
       ]
     },
     {
-      "id": "col_bldg_hospital_f1_top",
+      "id": "col_bldg_hospital_f1_north",
       "buildingId": "bldg_hospital",
       "floor": 1,
       "points": [
         {
-          "x": 9597,
-          "y": 2099
+          "x": 9809,
+          "y": 2016
         },
         {
-          "x": 10029,
-          "y": 2099
+          "x": 10420,
+          "y": 2182
         },
         {
-          "x": 10029,
-          "y": 2113
+          "x": 10405,
+          "y": 2189
         },
         {
-          "x": 9597,
-          "y": 2113
+          "x": 9794,
+          "y": 2023
         }
       ]
     },
     {
-      "id": "col_bldg_hospital_f1_left",
+      "id": "col_bldg_hospital_f1_west",
       "buildingId": "bldg_hospital",
       "floor": 1,
       "points": [
         {
-          "x": 9597,
-          "y": 2099
+          "x": 9809,
+          "y": 2016
         },
         {
-          "x": 9611,
-          "y": 2099
+          "x": 9829,
+          "y": 2021
         },
         {
-          "x": 9611,
-          "y": 2247
+          "x": 9528,
+          "y": 2171
         },
         {
-          "x": 9597,
-          "y": 2247
+          "x": 9507,
+          "y": 2165
         }
       ]
     },
     {
-      "id": "col_bldg_hospital_f1_right",
+      "id": "col_bldg_hospital_f1_east",
       "buildingId": "bldg_hospital",
       "floor": 1,
       "points": [
         {
-          "x": 10015,
-          "y": 2099
+          "x": 10399,
+          "y": 2176
         },
         {
-          "x": 10029,
-          "y": 2099
+          "x": 10420,
+          "y": 2182
         },
         {
-          "x": 10029,
-          "y": 2247
+          "x": 10118,
+          "y": 2331
         },
         {
-          "x": 10015,
-          "y": 2247
+          "x": 10098,
+          "y": 2326
         }
       ]
     },
     {
-      "id": "col_bldg_hospital_f1_bot_l",
+      "id": "col_bldg_hospital_f1_south_l",
       "buildingId": "bldg_hospital",
       "floor": 1,
       "points": [
         {
-          "x": 9597,
-          "y": 2233
+          "x": 9522,
+          "y": 2158
         },
         {
-          "x": 9759,
-          "y": 2233
+          "x": 9777,
+          "y": 2227
         },
         {
-          "x": 9759,
-          "y": 2247
+          "x": 9762,
+          "y": 2234
         },
         {
-          "x": 9597,
-          "y": 2247
+          "x": 9507,
+          "y": 2165
         }
       ]
     },
     {
-      "id": "col_bldg_hospital_f1_bot_r",
+      "id": "col_bldg_hospital_f1_south_r",
       "buildingId": "bldg_hospital",
       "floor": 1,
       "points": [
         {
-          "x": 9867,
-          "y": 2233
+          "x": 9879,
+          "y": 2255
         },
         {
-          "x": 10029,
-          "y": 2233
+          "x": 10133,
+          "y": 2324
         },
         {
-          "x": 10029,
-          "y": 2247
+          "x": 10118,
+          "y": 2331
         },
         {
-          "x": 9867,
-          "y": 2247
+          "x": 9864,
+          "y": 2262
         }
       ]
     },
     {
-      "id": "col_bldg_mall_complex_f1_top",
+      "id": "col_bldg_mall_complex_f1_north",
       "buildingId": "bldg_mall_complex",
       "floor": 1,
       "points": [
         {
-          "x": 16538,
-          "y": 3427
+          "x": 16883,
+          "y": 3333
         },
         {
-          "x": 17078,
-          "y": 3427
+          "x": 17452,
+          "y": 3487
         },
         {
-          "x": 17078,
-          "y": 3441
+          "x": 17437,
+          "y": 3495
         },
         {
-          "x": 16538,
-          "y": 3441
+          "x": 16868,
+          "y": 3340
         }
       ]
     },
     {
-      "id": "col_bldg_mall_complex_f1_left",
+      "id": "col_bldg_mall_complex_f1_west",
       "buildingId": "bldg_mall_complex",
       "floor": 1,
       "points": [
         {
-          "x": 16538,
-          "y": 3427
+          "x": 16883,
+          "y": 3333
         },
         {
-          "x": 16552,
-          "y": 3427
+          "x": 16903,
+          "y": 3338
         },
         {
-          "x": 16552,
-          "y": 3575
+          "x": 16535,
+          "y": 3521
         },
         {
-          "x": 16538,
-          "y": 3575
+          "x": 16515,
+          "y": 3515
         }
       ]
     },
     {
-      "id": "col_bldg_mall_complex_f1_right",
+      "id": "col_bldg_mall_complex_f1_east",
       "buildingId": "bldg_mall_complex",
       "floor": 1,
       "points": [
+        {
+          "x": 17432,
+          "y": 3482
+        },
+        {
+          "x": 17452,
+          "y": 3487
+        },
+        {
+          "x": 17084,
+          "y": 3669
+        },
         {
           "x": 17064,
-          "y": 3427
-        },
-        {
-          "x": 17078,
-          "y": 3427
-        },
-        {
-          "x": 17078,
-          "y": 3575
-        },
-        {
-          "x": 17064,
-          "y": 3575
+          "y": 3664
         }
       ]
     },
     {
-      "id": "col_bldg_mall_complex_f1_bot_l",
+      "id": "col_bldg_mall_complex_f1_south_l",
       "buildingId": "bldg_mall_complex",
       "floor": 1,
       "points": [
         {
-          "x": 16538,
-          "y": 3561
+          "x": 16530,
+          "y": 3508
         },
         {
-          "x": 16740,
-          "y": 3561
+          "x": 16754,
+          "y": 3568
         },
         {
-          "x": 16740,
-          "y": 3575
+          "x": 16739,
+          "y": 3576
         },
         {
-          "x": 16538,
-          "y": 3575
+          "x": 16515,
+          "y": 3515
         }
       ]
     },
     {
-      "id": "col_bldg_mall_complex_f1_bot_r",
+      "id": "col_bldg_mall_complex_f1_south_r",
       "buildingId": "bldg_mall_complex",
       "floor": 1,
       "points": [
         {
           "x": 16876,
-          "y": 3561
+          "y": 3601
         },
         {
-          "x": 17078,
-          "y": 3561
+          "x": 17099,
+          "y": 3662
         },
         {
-          "x": 17078,
-          "y": 3575
+          "x": 17084,
+          "y": 3669
         },
         {
-          "x": 16876,
-          "y": 3575
+          "x": 16861,
+          "y": 3609
         }
       ]
     },
@@ -5275,19 +5260,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 16538,
+          "x": 16598,
           "y": 3253
         },
         {
-          "x": 17078,
+          "x": 17002,
           "y": 3253
         },
         {
-          "x": 17078,
+          "x": 17002,
           "y": 3267
         },
         {
-          "x": 16538,
+          "x": 16598,
           "y": 3267
         }
       ]
@@ -5298,19 +5283,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 16538,
+          "x": 16598,
           "y": 3253
         },
         {
-          "x": 16552,
+          "x": 16612,
           "y": 3253
         },
         {
-          "x": 16552,
+          "x": 16612,
           "y": 3401
         },
         {
-          "x": 16538,
+          "x": 16598,
           "y": 3401
         }
       ]
@@ -5321,19 +5306,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 17064,
+          "x": 16988,
           "y": 3253
         },
         {
-          "x": 17078,
+          "x": 17002,
           "y": 3253
         },
         {
-          "x": 17078,
+          "x": 17002,
           "y": 3401
         },
         {
-          "x": 17064,
+          "x": 16988,
           "y": 3401
         }
       ]
@@ -5344,135 +5329,135 @@
       "floor": 2,
       "points": [
         {
-          "x": 16538,
+          "x": 16598,
           "y": 3387
         },
         {
-          "x": 17078,
+          "x": 17002,
           "y": 3387
         },
         {
-          "x": 17078,
+          "x": 17002,
           "y": 3401
         },
         {
-          "x": 16538,
+          "x": 16598,
           "y": 3401
         }
       ]
     },
     {
-      "id": "col_bldg_hotpot_f1_top",
+      "id": "col_bldg_hotpot_f1_north",
       "buildingId": "bldg_hotpot",
       "floor": 1,
       "points": [
         {
-          "x": 17706,
-          "y": 3718
+          "x": 18003,
+          "y": 3658
         },
         {
-          "x": 18246,
-          "y": 3718
+          "x": 18512,
+          "y": 3796
         },
         {
-          "x": 18246,
-          "y": 3732
+          "x": 18496,
+          "y": 3803
         },
         {
-          "x": 17706,
-          "y": 3732
+          "x": 17988,
+          "y": 3665
         }
       ]
     },
     {
-      "id": "col_bldg_hotpot_f1_left",
+      "id": "col_bldg_hotpot_f1_west",
       "buildingId": "bldg_hotpot",
       "floor": 1,
       "points": [
         {
-          "x": 17706,
-          "y": 3718
+          "x": 18003,
+          "y": 3658
         },
         {
-          "x": 17720,
-          "y": 3718
+          "x": 18023,
+          "y": 3663
         },
         {
-          "x": 17720,
-          "y": 3866
+          "x": 17762,
+          "y": 3793
         },
         {
-          "x": 17706,
-          "y": 3866
+          "x": 17742,
+          "y": 3787
         }
       ]
     },
     {
-      "id": "col_bldg_hotpot_f1_right",
+      "id": "col_bldg_hotpot_f1_east",
       "buildingId": "bldg_hotpot",
       "floor": 1,
       "points": [
         {
-          "x": 18232,
-          "y": 3718
+          "x": 18491,
+          "y": 3790
         },
         {
-          "x": 18246,
-          "y": 3718
+          "x": 18512,
+          "y": 3796
         },
         {
-          "x": 18246,
-          "y": 3866
+          "x": 18251,
+          "y": 3925
         },
         {
-          "x": 18232,
-          "y": 3866
+          "x": 18231,
+          "y": 3920
         }
       ]
     },
     {
-      "id": "col_bldg_hotpot_f1_bot_l",
+      "id": "col_bldg_hotpot_f1_south_l",
       "buildingId": "bldg_hotpot",
       "floor": 1,
       "points": [
         {
-          "x": 17706,
-          "y": 3852
+          "x": 17757,
+          "y": 3780
         },
         {
-          "x": 17908,
-          "y": 3852
+          "x": 17951,
+          "y": 3832
         },
         {
-          "x": 17908,
-          "y": 3866
+          "x": 17935,
+          "y": 3839
         },
         {
-          "x": 17706,
-          "y": 3866
+          "x": 17742,
+          "y": 3787
         }
       ]
     },
     {
-      "id": "col_bldg_hotpot_f1_bot_r",
+      "id": "col_bldg_hotpot_f1_south_r",
       "buildingId": "bldg_hotpot",
       "floor": 1,
       "points": [
         {
-          "x": 18044,
-          "y": 3852
+          "x": 18072,
+          "y": 3865
         },
         {
-          "x": 18246,
-          "y": 3852
+          "x": 18266,
+          "y": 3918
         },
         {
-          "x": 18246,
-          "y": 3866
+          "x": 18251,
+          "y": 3925
         },
         {
-          "x": 18044,
-          "y": 3866
+          "x": 18057,
+          "y": 3873
         }
       ]
     },
@@ -5482,20 +5467,20 @@
       "floor": 2,
       "points": [
         {
-          "x": 17706,
-          "y": 3544
+          "x": 17816,
+          "y": 3534
         },
         {
-          "x": 18246,
-          "y": 3544
+          "x": 18176,
+          "y": 3534
         },
         {
-          "x": 18246,
-          "y": 3558
+          "x": 18176,
+          "y": 3548
         },
         {
-          "x": 17706,
-          "y": 3558
+          "x": 17816,
+          "y": 3548
         }
       ]
     },
@@ -5505,20 +5490,20 @@
       "floor": 2,
       "points": [
         {
-          "x": 17706,
-          "y": 3544
+          "x": 17816,
+          "y": 3534
         },
         {
-          "x": 17720,
-          "y": 3544
+          "x": 17830,
+          "y": 3534
         },
         {
-          "x": 17720,
-          "y": 3692
+          "x": 17830,
+          "y": 3682
         },
         {
-          "x": 17706,
-          "y": 3692
+          "x": 17816,
+          "y": 3682
         }
       ]
     },
@@ -5528,20 +5513,20 @@
       "floor": 2,
       "points": [
         {
-          "x": 18232,
-          "y": 3544
+          "x": 18162,
+          "y": 3534
         },
         {
-          "x": 18246,
-          "y": 3544
+          "x": 18176,
+          "y": 3534
         },
         {
-          "x": 18246,
-          "y": 3692
+          "x": 18176,
+          "y": 3682
         },
         {
-          "x": 18232,
-          "y": 3692
+          "x": 18162,
+          "y": 3682
         }
       ]
     },
@@ -5551,135 +5536,135 @@
       "floor": 2,
       "points": [
         {
-          "x": 17706,
-          "y": 3678
+          "x": 17816,
+          "y": 3668
         },
         {
-          "x": 18246,
-          "y": 3678
+          "x": 18176,
+          "y": 3668
         },
         {
-          "x": 18246,
-          "y": 3692
+          "x": 18176,
+          "y": 3682
         },
         {
-          "x": 17706,
-          "y": 3692
+          "x": 17816,
+          "y": 3682
         }
       ]
     },
     {
-      "id": "col_bldg_office_tower_f1_top",
+      "id": "col_bldg_office_tower_f1_north",
       "buildingId": "bldg_office_tower",
       "floor": 1,
       "points": [
         {
-          "x": 19341,
-          "y": 4174
+          "x": 19535,
+          "y": 4058
         },
         {
-          "x": 19881,
-          "y": 4174
+          "x": 20341,
+          "y": 4277
         },
         {
-          "x": 19881,
-          "y": 4188
+          "x": 20326,
+          "y": 4284
         },
         {
-          "x": 19341,
-          "y": 4188
+          "x": 19520,
+          "y": 4065
         }
       ]
     },
     {
-      "id": "col_bldg_office_tower_f1_left",
+      "id": "col_bldg_office_tower_f1_west",
       "buildingId": "bldg_office_tower",
       "floor": 1,
       "points": [
         {
-          "x": 19341,
-          "y": 4174
+          "x": 19535,
+          "y": 4058
         },
         {
-          "x": 19355,
-          "y": 4174
+          "x": 19555,
+          "y": 4064
         },
         {
-          "x": 19355,
-          "y": 4322
+          "x": 19229,
+          "y": 4225
         },
         {
-          "x": 19341,
-          "y": 4322
+          "x": 19208,
+          "y": 4220
         }
       ]
     },
     {
-      "id": "col_bldg_office_tower_f1_right",
+      "id": "col_bldg_office_tower_f1_east",
       "buildingId": "bldg_office_tower",
       "floor": 1,
       "points": [
         {
-          "x": 19867,
-          "y": 4174
+          "x": 20321,
+          "y": 4271
         },
         {
-          "x": 19881,
-          "y": 4174
+          "x": 20341,
+          "y": 4277
         },
         {
-          "x": 19881,
-          "y": 4322
+          "x": 20014,
+          "y": 4438
         },
         {
-          "x": 19867,
-          "y": 4322
+          "x": 19994,
+          "y": 4433
         }
       ]
     },
     {
-      "id": "col_bldg_office_tower_f1_bot_l",
+      "id": "col_bldg_office_tower_f1_south_l",
       "buildingId": "bldg_office_tower",
       "floor": 1,
       "points": [
         {
-          "x": 19341,
-          "y": 4308
+          "x": 19223,
+          "y": 4212
         },
         {
-          "x": 19543,
-          "y": 4308
+          "x": 19565,
+          "y": 4305
         },
         {
-          "x": 19543,
-          "y": 4322
+          "x": 19550,
+          "y": 4313
         },
         {
-          "x": 19341,
-          "y": 4322
+          "x": 19208,
+          "y": 4220
         }
       ]
     },
     {
-      "id": "col_bldg_office_tower_f1_bot_r",
+      "id": "col_bldg_office_tower_f1_south_r",
       "buildingId": "bldg_office_tower",
       "floor": 1,
       "points": [
         {
-          "x": 19679,
-          "y": 4308
+          "x": 19687,
+          "y": 4338
         },
         {
-          "x": 19881,
-          "y": 4308
+          "x": 20029,
+          "y": 4431
         },
         {
-          "x": 19881,
-          "y": 4322
+          "x": 20014,
+          "y": 4438
         },
         {
-          "x": 19679,
-          "y": 4322
+          "x": 19672,
+          "y": 4346
         }
       ]
     },
@@ -5776,117 +5761,117 @@
       ]
     },
     {
-      "id": "col_bldg_apt_old_3_f1_top",
+      "id": "col_bldg_apt_old_3_f1_north",
       "buildingId": "bldg_apt_old_3",
       "floor": 1,
       "points": [
         {
-          "x": 7407,
-          "y": 3327
+          "x": 7690,
+          "y": 3248
         },
         {
-          "x": 7947,
-          "y": 3327
+          "x": 8266,
+          "y": 3404
         },
         {
-          "x": 7947,
-          "y": 3341
+          "x": 8251,
+          "y": 3411
         },
         {
-          "x": 7407,
-          "y": 3341
+          "x": 7675,
+          "y": 3255
         }
       ]
     },
     {
-      "id": "col_bldg_apt_old_3_f1_left",
+      "id": "col_bldg_apt_old_3_f1_west",
       "buildingId": "bldg_apt_old_3",
       "floor": 1,
       "points": [
         {
-          "x": 7407,
-          "y": 3327
+          "x": 7690,
+          "y": 3248
         },
         {
-          "x": 7421,
-          "y": 3327
+          "x": 7710,
+          "y": 3253
         },
         {
-          "x": 7421,
-          "y": 3475
+          "x": 7409,
+          "y": 3403
         },
         {
-          "x": 7407,
-          "y": 3475
+          "x": 7389,
+          "y": 3397
         }
       ]
     },
     {
-      "id": "col_bldg_apt_old_3_f1_right",
+      "id": "col_bldg_apt_old_3_f1_east",
       "buildingId": "bldg_apt_old_3",
       "floor": 1,
       "points": [
         {
-          "x": 7933,
-          "y": 3327
+          "x": 8246,
+          "y": 3398
         },
         {
-          "x": 7947,
-          "y": 3327
+          "x": 8266,
+          "y": 3404
         },
         {
-          "x": 7947,
-          "y": 3475
+          "x": 7965,
+          "y": 3553
         },
         {
-          "x": 7933,
-          "y": 3475
+          "x": 7945,
+          "y": 3548
         }
       ]
     },
     {
-      "id": "col_bldg_apt_old_3_f1_bot_l",
+      "id": "col_bldg_apt_old_3_f1_south_l",
       "buildingId": "bldg_apt_old_3",
       "floor": 1,
       "points": [
         {
-          "x": 7407,
+          "x": 7404,
+          "y": 3390
+        },
+        {
+          "x": 7641,
+          "y": 3454
+        },
+        {
+          "x": 7626,
           "y": 3461
         },
         {
-          "x": 7623,
-          "y": 3461
-        },
-        {
-          "x": 7623,
-          "y": 3475
-        },
-        {
-          "x": 7407,
-          "y": 3475
+          "x": 7389,
+          "y": 3397
         }
       ]
     },
     {
-      "id": "col_bldg_apt_old_3_f1_bot_r",
+      "id": "col_bldg_apt_old_3_f1_south_r",
       "buildingId": "bldg_apt_old_3",
       "floor": 1,
       "points": [
         {
-          "x": 7731,
-          "y": 3461
+          "x": 7743,
+          "y": 3481
         },
         {
-          "x": 7947,
-          "y": 3461
+          "x": 7980,
+          "y": 3546
         },
         {
-          "x": 7947,
-          "y": 3475
+          "x": 7965,
+          "y": 3553
         },
         {
-          "x": 7731,
-          "y": 3475
+          "x": 7728,
+          "y": 3489
         }
       ]
     },
@@ -5896,19 +5881,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 7407,
+          "x": 7473,
           "y": 3153
         },
         {
-          "x": 7947,
+          "x": 7881,
           "y": 3153
         },
         {
-          "x": 7947,
+          "x": 7881,
           "y": 3167
         },
         {
-          "x": 7407,
+          "x": 7473,
           "y": 3167
         }
       ]
@@ -5919,19 +5904,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 7407,
+          "x": 7473,
           "y": 3153
         },
         {
-          "x": 7421,
+          "x": 7487,
           "y": 3153
         },
         {
-          "x": 7421,
+          "x": 7487,
           "y": 3301
         },
         {
-          "x": 7407,
+          "x": 7473,
           "y": 3301
         }
       ]
@@ -5942,19 +5927,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 7933,
+          "x": 7867,
           "y": 3153
         },
         {
-          "x": 7947,
+          "x": 7881,
           "y": 3153
         },
         {
-          "x": 7947,
+          "x": 7881,
           "y": 3301
         },
         {
-          "x": 7933,
+          "x": 7867,
           "y": 3301
         }
       ]
@@ -5965,135 +5950,135 @@
       "floor": 2,
       "points": [
         {
-          "x": 7407,
+          "x": 7473,
           "y": 3287
         },
         {
-          "x": 7947,
+          "x": 7881,
           "y": 3287
         },
         {
-          "x": 7947,
+          "x": 7881,
           "y": 3301
         },
         {
-          "x": 7407,
+          "x": 7473,
           "y": 3301
         }
       ]
     },
     {
-      "id": "col_bldg_apt_guihua_f1_top",
+      "id": "col_bldg_apt_guihua_f1_north",
       "buildingId": "bldg_apt_guihua",
       "floor": 1,
       "points": [
         {
-          "x": 13522,
-          "y": 4985
+          "x": 13803,
+          "y": 4906
         },
         {
-          "x": 14062,
-          "y": 4985
+          "x": 14385,
+          "y": 5064
         },
         {
-          "x": 14062,
-          "y": 4999
+          "x": 14369,
+          "y": 5071
         },
         {
-          "x": 13522,
-          "y": 4999
+          "x": 13788,
+          "y": 4913
         }
       ]
     },
     {
-      "id": "col_bldg_apt_guihua_f1_left",
+      "id": "col_bldg_apt_guihua_f1_west",
       "buildingId": "bldg_apt_guihua",
       "floor": 1,
       "points": [
         {
-          "x": 13522,
-          "y": 4985
+          "x": 13803,
+          "y": 4906
         },
         {
-          "x": 13536,
-          "y": 4985
-        },
-        {
-          "x": 13536,
-          "y": 5133
+          "x": 13823,
+          "y": 4911
         },
         {
           "x": 13522,
-          "y": 5133
+          "y": 5061
+        },
+        {
+          "x": 13501,
+          "y": 5055
         }
       ]
     },
     {
-      "id": "col_bldg_apt_guihua_f1_right",
+      "id": "col_bldg_apt_guihua_f1_east",
       "buildingId": "bldg_apt_guihua",
       "floor": 1,
       "points": [
         {
-          "x": 14048,
-          "y": 4985
+          "x": 14364,
+          "y": 5058
         },
         {
-          "x": 14062,
-          "y": 4985
+          "x": 14385,
+          "y": 5064
         },
         {
-          "x": 14062,
-          "y": 5133
+          "x": 14083,
+          "y": 5213
         },
         {
-          "x": 14048,
-          "y": 5133
+          "x": 14063,
+          "y": 5208
         }
       ]
     },
     {
-      "id": "col_bldg_apt_guihua_f1_bot_l",
+      "id": "col_bldg_apt_guihua_f1_south_l",
       "buildingId": "bldg_apt_guihua",
       "floor": 1,
       "points": [
         {
-          "x": 13522,
-          "y": 5119
+          "x": 13517,
+          "y": 5048
         },
         {
-          "x": 13738,
-          "y": 5119
+          "x": 13757,
+          "y": 5113
         },
         {
-          "x": 13738,
-          "y": 5133
+          "x": 13741,
+          "y": 5120
         },
         {
-          "x": 13522,
-          "y": 5133
+          "x": 13501,
+          "y": 5055
         }
       ]
     },
     {
-      "id": "col_bldg_apt_guihua_f1_bot_r",
+      "id": "col_bldg_apt_guihua_f1_south_r",
       "buildingId": "bldg_apt_guihua",
       "floor": 1,
       "points": [
         {
-          "x": 13846,
-          "y": 5119
+          "x": 13858,
+          "y": 5140
         },
         {
-          "x": 14062,
-          "y": 5119
+          "x": 14098,
+          "y": 5206
         },
         {
-          "x": 14062,
-          "y": 5133
+          "x": 14083,
+          "y": 5213
         },
         {
-          "x": 13846,
-          "y": 5133
+          "x": 13843,
+          "y": 5148
         }
       ]
     },
@@ -6103,19 +6088,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 13522,
+          "x": 13586,
           "y": 4811
         },
         {
-          "x": 14062,
+          "x": 13998,
           "y": 4811
         },
         {
-          "x": 14062,
+          "x": 13998,
           "y": 4825
         },
         {
-          "x": 13522,
+          "x": 13586,
           "y": 4825
         }
       ]
@@ -6126,19 +6111,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 13522,
+          "x": 13586,
           "y": 4811
         },
         {
-          "x": 13536,
+          "x": 13600,
           "y": 4811
         },
         {
-          "x": 13536,
+          "x": 13600,
           "y": 4959
         },
         {
-          "x": 13522,
+          "x": 13586,
           "y": 4959
         }
       ]
@@ -6149,19 +6134,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 14048,
+          "x": 13984,
           "y": 4811
         },
         {
-          "x": 14062,
+          "x": 13998,
           "y": 4811
         },
         {
-          "x": 14062,
+          "x": 13998,
           "y": 4959
         },
         {
-          "x": 14048,
+          "x": 13984,
           "y": 4959
         }
       ]
@@ -6172,135 +6157,135 @@
       "floor": 2,
       "points": [
         {
-          "x": 13522,
+          "x": 13586,
           "y": 4945
         },
         {
-          "x": 14062,
+          "x": 13998,
           "y": 4945
         },
         {
-          "x": 14062,
+          "x": 13998,
           "y": 4959
         },
         {
-          "x": 13522,
+          "x": 13586,
           "y": 4959
         }
       ]
     },
     {
-      "id": "col_bldg_apt_highrise_f1_top",
+      "id": "col_bldg_apt_highrise_f1_north",
       "buildingId": "bldg_apt_highrise",
       "floor": 1,
       "points": [
         {
-          "x": 16115,
-          "y": 5715
+          "x": 16372,
+          "y": 5603
         },
         {
-          "x": 16655,
-          "y": 5715
+          "x": 17099,
+          "y": 5800
         },
         {
-          "x": 16655,
-          "y": 5729
+          "x": 17084,
+          "y": 5807
         },
         {
-          "x": 16115,
-          "y": 5729
+          "x": 16357,
+          "y": 5610
         }
       ]
     },
     {
-      "id": "col_bldg_apt_highrise_f1_left",
+      "id": "col_bldg_apt_highrise_f1_west",
       "buildingId": "bldg_apt_highrise",
       "floor": 1,
       "points": [
         {
-          "x": 16115,
-          "y": 5715
+          "x": 16372,
+          "y": 5603
         },
         {
-          "x": 16129,
-          "y": 5715
+          "x": 16393,
+          "y": 5608
         },
         {
-          "x": 16129,
-          "y": 5863
+          "x": 16041,
+          "y": 5782
         },
         {
-          "x": 16115,
-          "y": 5863
+          "x": 16021,
+          "y": 5777
         }
       ]
     },
     {
-      "id": "col_bldg_apt_highrise_f1_right",
+      "id": "col_bldg_apt_highrise_f1_east",
       "buildingId": "bldg_apt_highrise",
       "floor": 1,
       "points": [
         {
-          "x": 16641,
-          "y": 5715
+          "x": 17079,
+          "y": 5795
         },
         {
-          "x": 16655,
-          "y": 5715
+          "x": 17099,
+          "y": 5800
         },
         {
-          "x": 16655,
-          "y": 5863
+          "x": 16748,
+          "y": 5974
         },
         {
-          "x": 16641,
-          "y": 5863
+          "x": 16727,
+          "y": 5969
         }
       ]
     },
     {
-      "id": "col_bldg_apt_highrise_f1_bot_l",
+      "id": "col_bldg_apt_highrise_f1_south_l",
       "buildingId": "bldg_apt_highrise",
       "floor": 1,
       "points": [
         {
-          "x": 16115,
-          "y": 5849
+          "x": 16036,
+          "y": 5770
         },
         {
-          "x": 16331,
-          "y": 5849
+          "x": 16349,
+          "y": 5854
         },
         {
-          "x": 16331,
-          "y": 5863
+          "x": 16333,
+          "y": 5862
         },
         {
-          "x": 16115,
-          "y": 5863
+          "x": 16021,
+          "y": 5777
         }
       ]
     },
     {
-      "id": "col_bldg_apt_highrise_f1_bot_r",
+      "id": "col_bldg_apt_highrise_f1_south_r",
       "buildingId": "bldg_apt_highrise",
       "floor": 1,
       "points": [
         {
-          "x": 16439,
-          "y": 5849
+          "x": 16450,
+          "y": 5882
         },
         {
-          "x": 16655,
-          "y": 5849
+          "x": 16763,
+          "y": 5967
         },
         {
-          "x": 16655,
-          "y": 5863
+          "x": 16748,
+          "y": 5974
         },
         {
-          "x": 16439,
-          "y": 5863
+          "x": 16435,
+          "y": 5889
         }
       ]
     },
@@ -6310,19 +6295,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 16115,
+          "x": 16127,
           "y": 5541
         },
         {
-          "x": 16655,
+          "x": 16642,
           "y": 5541
         },
         {
-          "x": 16655,
+          "x": 16642,
           "y": 5555
         },
         {
-          "x": 16115,
+          "x": 16127,
           "y": 5555
         }
       ]
@@ -6333,19 +6318,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 16115,
+          "x": 16127,
           "y": 5541
         },
         {
-          "x": 16129,
+          "x": 16141,
           "y": 5541
         },
         {
-          "x": 16129,
+          "x": 16141,
           "y": 5689
         },
         {
-          "x": 16115,
+          "x": 16127,
           "y": 5689
         }
       ]
@@ -6356,19 +6341,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 16641,
+          "x": 16628,
           "y": 5541
         },
         {
-          "x": 16655,
+          "x": 16642,
           "y": 5541
         },
         {
-          "x": 16655,
+          "x": 16642,
           "y": 5689
         },
         {
-          "x": 16641,
+          "x": 16628,
           "y": 5689
         }
       ]
@@ -6379,135 +6364,135 @@
       "floor": 2,
       "points": [
         {
-          "x": 16115,
+          "x": 16127,
           "y": 5675
         },
         {
-          "x": 16655,
+          "x": 16642,
           "y": 5675
         },
         {
-          "x": 16655,
+          "x": 16642,
           "y": 5689
         },
         {
-          "x": 16115,
+          "x": 16127,
           "y": 5689
         }
       ]
     },
     {
-      "id": "col_bldg_apt_wenxin_f1_top",
+      "id": "col_bldg_apt_wenxin_f1_north",
       "buildingId": "bldg_apt_wenxin",
       "floor": 1,
       "points": [
         {
-          "x": 4649,
-          "y": 4693
+          "x": 4903,
+          "y": 4606
         },
         {
-          "x": 5189,
-          "y": 4693
+          "x": 5537,
+          "y": 4778
         },
         {
-          "x": 5189,
-          "y": 4707
+          "x": 5522,
+          "y": 4785
         },
         {
-          "x": 4649,
-          "y": 4707
+          "x": 4888,
+          "y": 4613
         }
       ]
     },
     {
-      "id": "col_bldg_apt_wenxin_f1_left",
+      "id": "col_bldg_apt_wenxin_f1_west",
       "buildingId": "bldg_apt_wenxin",
       "floor": 1,
       "points": [
         {
-          "x": 4649,
-          "y": 4693
+          "x": 4903,
+          "y": 4606
         },
         {
-          "x": 4663,
-          "y": 4693
+          "x": 4923,
+          "y": 4611
         },
         {
-          "x": 4663,
-          "y": 4841
+          "x": 4622,
+          "y": 4761
         },
         {
-          "x": 4649,
-          "y": 4841
+          "x": 4602,
+          "y": 4755
         }
       ]
     },
     {
-      "id": "col_bldg_apt_wenxin_f1_right",
+      "id": "col_bldg_apt_wenxin_f1_east",
       "buildingId": "bldg_apt_wenxin",
       "floor": 1,
       "points": [
         {
-          "x": 5175,
-          "y": 4693
+          "x": 5517,
+          "y": 4772
         },
         {
-          "x": 5189,
-          "y": 4693
+          "x": 5537,
+          "y": 4778
         },
         {
-          "x": 5189,
-          "y": 4841
+          "x": 5236,
+          "y": 4927
         },
         {
-          "x": 5175,
-          "y": 4841
+          "x": 5216,
+          "y": 4922
         }
       ]
     },
     {
-      "id": "col_bldg_apt_wenxin_f1_bot_l",
+      "id": "col_bldg_apt_wenxin_f1_south_l",
       "buildingId": "bldg_apt_wenxin",
       "floor": 1,
       "points": [
         {
-          "x": 4649,
+          "x": 4617,
+          "y": 4748
+        },
+        {
+          "x": 4883,
+          "y": 4820
+        },
+        {
+          "x": 4868,
           "y": 4827
         },
         {
-          "x": 4865,
-          "y": 4827
-        },
-        {
-          "x": 4865,
-          "y": 4841
-        },
-        {
-          "x": 4649,
-          "y": 4841
+          "x": 4602,
+          "y": 4755
         }
       ]
     },
     {
-      "id": "col_bldg_apt_wenxin_f1_bot_r",
+      "id": "col_bldg_apt_wenxin_f1_south_r",
       "buildingId": "bldg_apt_wenxin",
       "floor": 1,
       "points": [
         {
-          "x": 4973,
-          "y": 4827
+          "x": 4985,
+          "y": 4847
         },
         {
-          "x": 5189,
-          "y": 4827
+          "x": 5251,
+          "y": 4920
         },
         {
-          "x": 5189,
-          "y": 4841
+          "x": 5236,
+          "y": 4927
         },
         {
-          "x": 4973,
-          "y": 4841
+          "x": 4970,
+          "y": 4855
         }
       ]
     },
@@ -6517,19 +6502,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 4649,
+          "x": 4694,
           "y": 4519
         },
         {
-          "x": 5189,
+          "x": 5143,
           "y": 4519
         },
         {
-          "x": 5189,
+          "x": 5143,
           "y": 4533
         },
         {
-          "x": 4649,
+          "x": 4694,
           "y": 4533
         }
       ]
@@ -6540,19 +6525,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 4649,
+          "x": 4694,
           "y": 4519
         },
         {
-          "x": 4663,
+          "x": 4708,
           "y": 4519
         },
         {
-          "x": 4663,
+          "x": 4708,
           "y": 4667
         },
         {
-          "x": 4649,
+          "x": 4694,
           "y": 4667
         }
       ]
@@ -6563,19 +6548,19 @@
       "floor": 2,
       "points": [
         {
-          "x": 5175,
+          "x": 5129,
           "y": 4519
         },
         {
-          "x": 5189,
+          "x": 5143,
           "y": 4519
         },
         {
-          "x": 5189,
+          "x": 5143,
           "y": 4667
         },
         {
-          "x": 5175,
+          "x": 5129,
           "y": 4667
         }
       ]
@@ -6586,365 +6571,365 @@
       "floor": 2,
       "points": [
         {
-          "x": 4649,
+          "x": 4694,
           "y": 4653
         },
         {
-          "x": 5189,
+          "x": 5143,
           "y": 4653
         },
         {
-          "x": 5189,
+          "x": 5143,
           "y": 4667
         },
         {
-          "x": 4649,
+          "x": 4694,
           "y": 4667
         }
       ]
     },
     {
-      "id": "col_bldg_yulin_market_f1_top",
+      "id": "col_bldg_yulin_market_f1_north",
       "buildingId": "bldg_yulin_market",
       "floor": 1,
       "points": [
         {
-          "x": 4529,
-          "y": 5507
+          "x": 4997,
+          "y": 5401
         },
         {
-          "x": 5069,
-          "y": 5507
+          "x": 5503,
+          "y": 5538
         },
         {
-          "x": 5069,
-          "y": 5521
+          "x": 5488,
+          "y": 5545
         },
         {
-          "x": 4529,
-          "y": 5521
+          "x": 4982,
+          "y": 5408
         }
       ]
     },
     {
-      "id": "col_bldg_yulin_market_f1_left",
+      "id": "col_bldg_yulin_market_f1_west",
       "buildingId": "bldg_yulin_market",
       "floor": 1,
       "points": [
         {
-          "x": 4529,
-          "y": 5507
+          "x": 4997,
+          "y": 5401
         },
         {
-          "x": 4543,
-          "y": 5507
+          "x": 5018,
+          "y": 5406
         },
         {
-          "x": 4543,
-          "y": 5655
+          "x": 4567,
+          "y": 5630
         },
         {
-          "x": 4529,
-          "y": 5655
+          "x": 4547,
+          "y": 5624
         }
       ]
     },
     {
-      "id": "col_bldg_yulin_market_f1_right",
+      "id": "col_bldg_yulin_market_f1_east",
       "buildingId": "bldg_yulin_market",
       "floor": 1,
       "points": [
         {
-          "x": 5055,
-          "y": 5507
+          "x": 5483,
+          "y": 5532
         },
         {
-          "x": 5069,
-          "y": 5507
+          "x": 5503,
+          "y": 5538
         },
         {
-          "x": 5069,
-          "y": 5655
+          "x": 5053,
+          "y": 5761
         },
         {
-          "x": 5055,
-          "y": 5655
+          "x": 5032,
+          "y": 5756
         }
       ]
     },
     {
-      "id": "col_bldg_yulin_market_f1_bot_l",
+      "id": "col_bldg_yulin_market_f1_south_l",
       "buildingId": "bldg_yulin_market",
       "floor": 1,
       "points": [
         {
-          "x": 4529,
-          "y": 5641
+          "x": 4562,
+          "y": 5617
         },
         {
-          "x": 4731,
-          "y": 5641
+          "x": 4754,
+          "y": 5669
         },
         {
-          "x": 4731,
-          "y": 5655
+          "x": 4739,
+          "y": 5676
         },
         {
-          "x": 4529,
-          "y": 5655
+          "x": 4547,
+          "y": 5624
         }
       ]
     },
     {
-      "id": "col_bldg_yulin_market_f1_bot_r",
+      "id": "col_bldg_yulin_market_f1_south_r",
       "buildingId": "bldg_yulin_market",
       "floor": 1,
       "points": [
         {
-          "x": 4867,
-          "y": 5641
+          "x": 4876,
+          "y": 5702
         },
         {
-          "x": 5069,
-          "y": 5641
+          "x": 5068,
+          "y": 5754
         },
         {
-          "x": 5069,
-          "y": 5655
+          "x": 5053,
+          "y": 5761
         },
         {
-          "x": 4867,
-          "y": 5655
+          "x": 4861,
+          "y": 5709
         }
       ]
     },
     {
-      "id": "col_bldg_police_station_f1_top",
+      "id": "col_bldg_police_station_f1_north",
       "buildingId": "bldg_police_station",
       "floor": 1,
       "points": [
         {
-          "x": 8134,
-          "y": 6318
+          "x": 8478,
+          "y": 6263
         },
         {
-          "x": 8674,
-          "y": 6318
+          "x": 8945,
+          "y": 6390
         },
         {
-          "x": 8674,
-          "y": 6332
+          "x": 8930,
+          "y": 6397
         },
         {
-          "x": 8134,
-          "y": 6332
+          "x": 8463,
+          "y": 6270
         }
       ]
     },
     {
-      "id": "col_bldg_police_station_f1_left",
+      "id": "col_bldg_police_station_f1_west",
       "buildingId": "bldg_police_station",
       "floor": 1,
       "points": [
         {
-          "x": 8134,
-          "y": 6318
+          "x": 8478,
+          "y": 6263
         },
         {
-          "x": 8148,
-          "y": 6318
+          "x": 8498,
+          "y": 6268
         },
         {
-          "x": 8148,
-          "y": 6466
+          "x": 8235,
+          "y": 6399
         },
         {
-          "x": 8134,
-          "y": 6466
+          "x": 8214,
+          "y": 6393
         }
       ]
     },
     {
-      "id": "col_bldg_police_station_f1_right",
+      "id": "col_bldg_police_station_f1_east",
       "buildingId": "bldg_police_station",
       "floor": 1,
       "points": [
         {
-          "x": 8660,
-          "y": 6318
+          "x": 8924,
+          "y": 6384
         },
         {
-          "x": 8674,
-          "y": 6318
+          "x": 8945,
+          "y": 6390
         },
         {
-          "x": 8674,
-          "y": 6466
+          "x": 8681,
+          "y": 6520
         },
         {
-          "x": 8660,
-          "y": 6466
+          "x": 8661,
+          "y": 6515
         }
       ]
     },
     {
-      "id": "col_bldg_police_station_f1_bot_l",
+      "id": "col_bldg_police_station_f1_south_l",
       "buildingId": "bldg_police_station",
       "floor": 1,
       "points": [
         {
-          "x": 8134,
-          "y": 6452
+          "x": 8229,
+          "y": 6386
         },
         {
-          "x": 8350,
-          "y": 6452
+          "x": 8412,
+          "y": 6436
         },
         {
-          "x": 8350,
-          "y": 6466
+          "x": 8397,
+          "y": 6443
         },
         {
-          "x": 8134,
-          "y": 6466
+          "x": 8214,
+          "y": 6393
         }
       ]
     },
     {
-      "id": "col_bldg_police_station_f1_bot_r",
+      "id": "col_bldg_police_station_f1_south_r",
       "buildingId": "bldg_police_station",
       "floor": 1,
       "points": [
         {
-          "x": 8458,
-          "y": 6452
+          "x": 8514,
+          "y": 6463
         },
         {
-          "x": 8674,
-          "y": 6452
+          "x": 8696,
+          "y": 6513
         },
         {
-          "x": 8674,
-          "y": 6466
+          "x": 8681,
+          "y": 6520
         },
         {
-          "x": 8458,
-          "y": 6466
+          "x": 8499,
+          "y": 6471
         }
       ]
     },
     {
-      "id": "col_bldg_bank_f1_top",
+      "id": "col_bldg_bank_f1_north",
       "buildingId": "bldg_bank",
       "floor": 1,
       "points": [
         {
-          "x": 12406,
-          "y": 7630
+          "x": 12846,
+          "y": 7568
         },
         {
-          "x": 12946,
-          "y": 7630
+          "x": 13208,
+          "y": 7666
         },
         {
-          "x": 12946,
-          "y": 7644
+          "x": 13193,
+          "y": 7673
         },
         {
-          "x": 12406,
-          "y": 7644
+          "x": 12831,
+          "y": 7575
         }
       ]
     },
     {
-      "id": "col_bldg_bank_f1_left",
+      "id": "col_bldg_bank_f1_west",
       "buildingId": "bldg_bank",
       "floor": 1,
       "points": [
         {
-          "x": 12406,
-          "y": 7630
+          "x": 12846,
+          "y": 7568
         },
         {
-          "x": 12420,
-          "y": 7630
+          "x": 12866,
+          "y": 7573
         },
         {
-          "x": 12420,
-          "y": 7778
+          "x": 12514,
+          "y": 7747
         },
         {
-          "x": 12406,
-          "y": 7778
+          "x": 12494,
+          "y": 7742
         }
       ]
     },
     {
-      "id": "col_bldg_bank_f1_right",
+      "id": "col_bldg_bank_f1_east",
       "buildingId": "bldg_bank",
       "floor": 1,
       "points": [
         {
-          "x": 12932,
-          "y": 7630
+          "x": 13188,
+          "y": 7661
         },
         {
-          "x": 12946,
-          "y": 7630
+          "x": 13208,
+          "y": 7666
         },
         {
-          "x": 12946,
-          "y": 7778
+          "x": 12856,
+          "y": 7840
         },
         {
-          "x": 12932,
-          "y": 7778
+          "x": 12836,
+          "y": 7835
         }
       ]
     },
     {
-      "id": "col_bldg_bank_f1_bot_l",
+      "id": "col_bldg_bank_f1_south_l",
       "buildingId": "bldg_bank",
       "floor": 1,
       "points": [
         {
-          "x": 12406,
-          "y": 7764
+          "x": 12509,
+          "y": 7735
         },
         {
-          "x": 12622,
-          "y": 7764
+          "x": 12639,
+          "y": 7770
         },
         {
-          "x": 12622,
-          "y": 7778
+          "x": 12624,
+          "y": 7777
         },
         {
-          "x": 12406,
-          "y": 7778
+          "x": 12494,
+          "y": 7742
         }
       ]
     },
     {
-      "id": "col_bldg_bank_f1_bot_r",
+      "id": "col_bldg_bank_f1_south_r",
       "buildingId": "bldg_bank",
       "floor": 1,
       "points": [
         {
-          "x": 12730,
-          "y": 7764
+          "x": 12741,
+          "y": 7797
         },
         {
-          "x": 12946,
-          "y": 7764
+          "x": 12871,
+          "y": 7833
         },
         {
-          "x": 12946,
-          "y": 7778
+          "x": 12856,
+          "y": 7840
         },
         {
-          "x": 12730,
-          "y": 7778
+          "x": 12726,
+          "y": 7805
         }
       ]
     },
@@ -6954,20 +6939,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 11264,
-          "y": 1815
+          "x": 11320,
+          "y": 1830
         },
         {
-          "x": 12009,
-          "y": 2017
+          "x": 11954,
+          "y": 2002
         },
         {
-          "x": 11734,
-          "y": 2154
+          "x": 11678,
+          "y": 2139
         },
         {
-          "x": 10988,
-          "y": 1951
+          "x": 11044,
+          "y": 1967
         }
       ]
     },
@@ -6977,20 +6962,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 12145,
-          "y": 2054
+          "x": 12176,
+          "y": 2062
         },
         {
-          "x": 12789,
-          "y": 2228
+          "x": 12757,
+          "y": 2220
         },
         {
-          "x": 12513,
-          "y": 2365
+          "x": 12482,
+          "y": 2357
         },
         {
-          "x": 11869,
-          "y": 2190
+          "x": 11900,
+          "y": 2199
         }
       ]
     },
@@ -7000,20 +6985,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 10622,
-          "y": 2237
+          "x": 11009,
+          "y": 2342
         },
         {
-          "x": 11978,
-          "y": 2604
+          "x": 11590,
+          "y": 2499
         },
         {
-          "x": 11677,
-          "y": 2753
+          "x": 11290,
+          "y": 2648
         },
         {
-          "x": 10321,
-          "y": 2386
+          "x": 10709,
+          "y": 2491
         }
       ]
     },
@@ -7023,20 +7008,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 8806,
-          "y": 2513
+          "x": 9027,
+          "y": 2573
         },
         {
-          "x": 9823,
-          "y": 2789
+          "x": 9603,
+          "y": 2729
         },
         {
-          "x": 9522,
-          "y": 2938
+          "x": 9302,
+          "y": 2878
         },
         {
-          "x": 8506,
-          "y": 2662
+          "x": 8726,
+          "y": 2722
         }
       ]
     },
@@ -7046,20 +7031,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 9958,
-          "y": 2825
+          "x": 10176,
+          "y": 2884
         },
         {
-          "x": 10975,
-          "y": 3101
+          "x": 10757,
+          "y": 3042
         },
         {
-          "x": 10674,
-          "y": 3250
+          "x": 10456,
+          "y": 3191
         },
         {
-          "x": 9657,
-          "y": 2974
+          "x": 9875,
+          "y": 3033
         }
       ]
     },
@@ -7069,20 +7054,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 8255,
-          "y": 2786
+          "x": 8446,
+          "y": 2838
         },
         {
-          "x": 9271,
-          "y": 3062
+          "x": 9080,
+          "y": 3010
         },
         {
-          "x": 8970,
-          "y": 3211
+          "x": 8779,
+          "y": 3159
         },
         {
-          "x": 7954,
-          "y": 2935
+          "x": 8145,
+          "y": 2987
         }
       ]
     },
@@ -7092,20 +7077,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 9407,
-          "y": 3099
+          "x": 9627,
+          "y": 3158
         },
         {
-          "x": 10423,
-          "y": 3374
+          "x": 10203,
+          "y": 3315
         },
         {
-          "x": 10122,
-          "y": 3523
+          "x": 9902,
+          "y": 3464
         },
         {
-          "x": 9106,
-          "y": 3248
+          "x": 9326,
+          "y": 3307
         }
       ]
     },
@@ -7115,20 +7100,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 13365,
-          "y": 2385
+          "x": 13589,
+          "y": 2446
         },
         {
-          "x": 14449,
-          "y": 2679
+          "x": 14224,
+          "y": 2618
         },
         {
-          "x": 14173,
-          "y": 2815
+          "x": 13948,
+          "y": 2754
         },
         {
-          "x": 13089,
-          "y": 2521
+          "x": 13314,
+          "y": 2582
         }
       ]
     },
@@ -7138,20 +7123,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 14652,
-          "y": 2734
+          "x": 14720,
+          "y": 2752
         },
         {
-          "x": 16075,
-          "y": 3120
+          "x": 15939,
+          "y": 3083
         },
         {
-          "x": 15749,
-          "y": 3281
+          "x": 15614,
+          "y": 3245
         },
         {
-          "x": 14326,
-          "y": 2895
+          "x": 14394,
+          "y": 2914
         }
       ]
     },
@@ -7161,20 +7146,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 12704,
-          "y": 2686
+          "x": 12337,
+          "y": 2894
         },
         {
-          "x": 13246,
-          "y": 2833
+          "x": 12777,
+          "y": 3013
         },
         {
-          "x": 11541,
-          "y": 3678
+          "x": 11875,
+          "y": 3460
         },
         {
-          "x": 10999,
-          "y": 3531
+          "x": 11434,
+          "y": 3341
         }
       ]
     },
@@ -7184,20 +7169,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 15757,
-          "y": 3745
+          "x": 15975,
+          "y": 3804
         },
         {
-          "x": 16774,
-          "y": 4021
+          "x": 16556,
+          "y": 3961
         },
         {
-          "x": 16473,
-          "y": 4170
+          "x": 16255,
+          "y": 4111
         },
         {
-          "x": 15456,
-          "y": 3894
+          "x": 15674,
+          "y": 3953
         }
       ]
     },
@@ -7207,20 +7192,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 16977,
-          "y": 4076
+          "x": 17261,
+          "y": 4153
         },
         {
-          "x": 17858,
-          "y": 4315
+          "x": 17574,
+          "y": 4238
         },
         {
-          "x": 17557,
-          "y": 4464
+          "x": 17273,
+          "y": 4387
         },
         {
-          "x": 16676,
-          "y": 4225
+          "x": 16960,
+          "y": 4302
         }
       ]
     },
@@ -7230,20 +7215,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 14754,
-          "y": 4242
+          "x": 14974,
+          "y": 4301
         },
         {
-          "x": 15771,
-          "y": 4517
+          "x": 15551,
+          "y": 4458
         },
         {
-          "x": 15470,
-          "y": 4666
+          "x": 15250,
+          "y": 4607
         },
         {
-          "x": 14454,
-          "y": 4391
+          "x": 14674,
+          "y": 4450
         }
       ]
     },
@@ -7253,20 +7238,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 15974,
-          "y": 4572
+          "x": 16124,
+          "y": 4613
         },
         {
-          "x": 16855,
-          "y": 4811
+          "x": 16705,
+          "y": 4771
         },
         {
-          "x": 16554,
-          "y": 4960
+          "x": 16404,
+          "y": 4920
         },
         {
-          "x": 15673,
-          "y": 4721
+          "x": 15823,
+          "y": 4762
         }
       ]
     },
@@ -7276,20 +7261,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 20615,
-          "y": 4351
+          "x": 20527,
+          "y": 4395
         },
         {
-          "x": 21225,
-          "y": 4517
+          "x": 21137,
+          "y": 4560
         },
         {
-          "x": 20698,
-          "y": 4778
+          "x": 20786,
+          "y": 4734
         },
         {
-          "x": 20088,
-          "y": 4612
+          "x": 20176,
+          "y": 4569
         }
       ]
     },
@@ -7299,20 +7284,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 18535,
-          "y": 4498
+          "x": 19065,
+          "y": 4642
         },
         {
-          "x": 20229,
-          "y": 4958
+          "x": 19699,
+          "y": 4814
         },
         {
-          "x": 19929,
-          "y": 5107
+          "x": 19399,
+          "y": 4963
         },
         {
-          "x": 18235,
-          "y": 4647
+          "x": 18764,
+          "y": 4791
         }
       ]
     },
@@ -7322,20 +7307,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 17533,
-          "y": 4995
+          "x": 18089,
+          "y": 5146
         },
         {
-          "x": 19227,
-          "y": 5455
+          "x": 18670,
+          "y": 5304
         },
         {
-          "x": 18926,
-          "y": 5604
+          "x": 18369,
+          "y": 5453
         },
         {
-          "x": 17232,
-          "y": 5144
+          "x": 17788,
+          "y": 5295
         }
       ]
     },
@@ -7345,20 +7330,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 8605,
-          "y": 3496
+          "x": 8822,
+          "y": 3555
         },
         {
-          "x": 9621,
-          "y": 3772
+          "x": 9403,
+          "y": 3713
         },
         {
-          "x": 9320,
-          "y": 3921
+          "x": 9102,
+          "y": 3862
         },
         {
-          "x": 8304,
-          "y": 3645
+          "x": 8521,
+          "y": 3704
         }
       ]
     },
@@ -7368,20 +7353,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 6851,
-          "y": 3482
+          "x": 6610,
+          "y": 3601
         },
         {
-          "x": 7258,
-          "y": 3592
+          "x": 7016,
+          "y": 3711
         },
         {
-          "x": 6455,
-          "y": 3989
+          "x": 6696,
+          "y": 3870
         },
         {
-          "x": 6049,
-          "y": 3879
+          "x": 6290,
+          "y": 3760
         }
       ]
     },
@@ -7391,20 +7376,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 5681,
-          "y": 4087
+          "x": 5885,
+          "y": 4142
         },
         {
-          "x": 6664,
-          "y": 4354
+          "x": 6461,
+          "y": 4298
         },
         {
-          "x": 6363,
-          "y": 4503
+          "x": 6160,
+          "y": 4447
         },
         {
-          "x": 5381,
-          "y": 4236
+          "x": 5584,
+          "y": 4291
         }
       ]
     },
@@ -7414,20 +7399,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 6800,
-          "y": 4390
+          "x": 7017,
+          "y": 4449
         },
         {
-          "x": 7816,
-          "y": 4666
+          "x": 7598,
+          "y": 4607
         },
         {
-          "x": 7515,
-          "y": 4815
+          "x": 7297,
+          "y": 4756
         },
         {
-          "x": 6499,
-          "y": 4539
+          "x": 6716,
+          "y": 4598
         }
       ]
     },
@@ -7437,20 +7422,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 10247,
-          "y": 3903
+          "x": 10624,
+          "y": 4005
         },
         {
-          "x": 11636,
-          "y": 4280
+          "x": 11259,
+          "y": 4178
         },
         {
-          "x": 11335,
-          "y": 4429
+          "x": 10958,
+          "y": 4327
         },
         {
-          "x": 9946,
-          "y": 4052
+          "x": 10324,
+          "y": 4155
         }
       ]
     },
@@ -7460,20 +7445,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 8392,
-          "y": 4822
+          "x": 8796,
+          "y": 4932
         },
         {
-          "x": 9781,
-          "y": 5199
+          "x": 9377,
+          "y": 5089
         },
         {
-          "x": 9480,
-          "y": 5348
+          "x": 9076,
+          "y": 5238
         },
         {
-          "x": 8091,
-          "y": 4971
+          "x": 8495,
+          "y": 5081
         }
       ]
     },
@@ -7483,20 +7468,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 11925,
-          "y": 4397
+          "x": 12145,
+          "y": 4456
         },
         {
-          "x": 12941,
-          "y": 4672
+          "x": 12721,
+          "y": 4613
         },
         {
-          "x": 12640,
-          "y": 4821
+          "x": 12420,
+          "y": 4762
         },
         {
-          "x": 11624,
-          "y": 4546
+          "x": 11844,
+          "y": 4605
         }
       ]
     },
@@ -7506,20 +7491,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 11123,
-          "y": 4794
+          "x": 11327,
+          "y": 4862
         },
         {
-          "x": 12139,
-          "y": 5070
+          "x": 11903,
+          "y": 5018
         },
         {
-          "x": 11788,
-          "y": 5244
+          "x": 11583,
+          "y": 5176
         },
         {
-          "x": 10772,
-          "y": 4968
+          "x": 11007,
+          "y": 5020
         }
       ]
     },
@@ -7529,20 +7514,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 10120,
-          "y": 5291
+          "x": 10311,
+          "y": 5343
         },
         {
-          "x": 11136,
-          "y": 5567
+          "x": 10945,
+          "y": 5515
         },
         {
-          "x": 10835,
-          "y": 5716
+          "x": 10644,
+          "y": 5664
         },
         {
-          "x": 9819,
-          "y": 5440
+          "x": 10010,
+          "y": 5492
         }
       ]
     },
@@ -7552,20 +7537,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 14771,
-          "y": 5169
+          "x": 14921,
+          "y": 5209
         },
         {
-          "x": 15652,
-          "y": 5408
+          "x": 15502,
+          "y": 5367
         },
         {
-          "x": 15351,
-          "y": 5557
+          "x": 15201,
+          "y": 5516
         },
         {
-          "x": 14470,
-          "y": 5318
+          "x": 14620,
+          "y": 5358
         }
       ]
     },
@@ -7575,20 +7560,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 12566,
-          "y": 5378
+          "x": 12723,
+          "y": 5420
         },
         {
-          "x": 13514,
-          "y": 5635
+          "x": 13357,
+          "y": 5592
         },
         {
-          "x": 13214,
-          "y": 5784
+          "x": 13056,
+          "y": 5741
         },
         {
-          "x": 12265,
-          "y": 5527
+          "x": 12422,
+          "y": 5569
         }
       ]
     },
@@ -7598,20 +7583,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 13718,
-          "y": 5690
+          "x": 13870,
+          "y": 5732
         },
         {
-          "x": 14599,
-          "y": 5929
+          "x": 14446,
+          "y": 5888
         },
         {
-          "x": 14298,
-          "y": 6078
+          "x": 14145,
+          "y": 6037
         },
         {
-          "x": 13417,
-          "y": 5839
+          "x": 13569,
+          "y": 5881
         }
       ]
     },
@@ -7621,20 +7606,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 11764,
-          "y": 5775
+          "x": 12489,
+          "y": 5972
         },
         {
-          "x": 13796,
-          "y": 6327
+          "x": 13071,
+          "y": 6130
         },
         {
-          "x": 13496,
-          "y": 6476
+          "x": 12770,
+          "y": 6279
         },
         {
-          "x": 11463,
-          "y": 5924
+          "x": 12189,
+          "y": 6121
         }
       ]
     },
@@ -7667,20 +7652,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 14725,
-          "y": 6386
+          "x": 14768,
+          "y": 6398
         },
         {
-          "x": 15538,
-          "y": 6607
+          "x": 15495,
+          "y": 6595
         },
         {
-          "x": 15187,
-          "y": 6781
+          "x": 15144,
+          "y": 6769
         },
         {
-          "x": 14374,
-          "y": 6560
+          "x": 14417,
+          "y": 6572
         }
       ]
     },
@@ -7713,20 +7698,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 5847,
-          "y": 4862
+          "x": 6064,
+          "y": 4921
         },
         {
-          "x": 6863,
-          "y": 5138
+          "x": 6646,
+          "y": 5079
         },
         {
-          "x": 6562,
-          "y": 5287
+          "x": 6345,
+          "y": 5228
         },
         {
-          "x": 5546,
-          "y": 5011
+          "x": 5764,
+          "y": 5070
         }
       ]
     },
@@ -7736,20 +7721,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 3843,
-          "y": 4972
+          "x": 3927,
+          "y": 4995
         },
         {
-          "x": 4588,
-          "y": 5174
+          "x": 4503,
+          "y": 5151
         },
         {
-          "x": 4287,
-          "y": 5323
+          "x": 4202,
+          "y": 5300
         },
         {
-          "x": 3542,
-          "y": 5121
+          "x": 3626,
+          "y": 5144
         }
       ]
     },
@@ -7759,20 +7744,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 3191,
-          "y": 5295
+          "x": 3246,
+          "y": 5310
         },
         {
-          "x": 3936,
-          "y": 5497
+          "x": 3881,
+          "y": 5482
         },
         {
-          "x": 3635,
-          "y": 5646
+          "x": 3580,
+          "y": 5631
         },
         {
-          "x": 2890,
-          "y": 5444
+          "x": 2945,
+          "y": 5459
         }
       ]
     },
@@ -7782,20 +7767,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 7489,
-          "y": 5269
+          "x": 7896,
+          "y": 5380
         },
         {
-          "x": 8878,
-          "y": 5646
+          "x": 8472,
+          "y": 5536
         },
         {
-          "x": 8578,
-          "y": 5795
+          "x": 8171,
+          "y": 5685
         },
         {
-          "x": 7189,
-          "y": 5418
+          "x": 7595,
+          "y": 5529
         }
       ]
     },
@@ -7805,20 +7790,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 9217,
-          "y": 5738
+          "x": 9408,
+          "y": 5790
         },
         {
-          "x": 10234,
-          "y": 6014
+          "x": 10043,
+          "y": 5962
         },
         {
-          "x": 9933,
-          "y": 6163
+          "x": 9742,
+          "y": 6111
         },
         {
-          "x": 8916,
-          "y": 5887
+          "x": 9107,
+          "y": 5939
         }
       ]
     },
@@ -7828,20 +7813,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 5969,
-          "y": 6049
+          "x": 6356,
+          "y": 6154
         },
         {
-          "x": 7324,
-          "y": 6416
+          "x": 6937,
+          "y": 6311
         },
         {
-          "x": 7023,
-          "y": 6565
+          "x": 6636,
+          "y": 6460
         },
         {
-          "x": 5668,
-          "y": 6198
+          "x": 6055,
+          "y": 6303
         }
       ]
     },
@@ -7851,20 +7836,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 10793,
-          "y": 6204
+          "x": 11011,
+          "y": 6263
         },
         {
-          "x": 11810,
-          "y": 6480
+          "x": 11592,
+          "y": 6421
         },
         {
-          "x": 11509,
-          "y": 6629
+          "x": 11291,
+          "y": 6570
         },
         {
-          "x": 10492,
-          "y": 6353
+          "x": 10710,
+          "y": 6412
         }
       ]
     },
@@ -7874,20 +7859,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 12013,
-          "y": 6535
+          "x": 12165,
+          "y": 6576
         },
         {
-          "x": 12894,
-          "y": 6774
+          "x": 12742,
+          "y": 6732
         },
         {
-          "x": 12593,
-          "y": 6923
+          "x": 12441,
+          "y": 6881
         },
         {
-          "x": 11712,
-          "y": 6684
+          "x": 11865,
+          "y": 6725
         }
       ]
     },
@@ -7897,20 +7882,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 9690,
-          "y": 6750
+          "x": 9881,
+          "y": 6802
         },
         {
-          "x": 10707,
-          "y": 7026
+          "x": 10516,
+          "y": 6974
         },
         {
-          "x": 10406,
-          "y": 7175
+          "x": 10215,
+          "y": 7123
         },
         {
-          "x": 9389,
-          "y": 6899
+          "x": 9580,
+          "y": 6951
         }
       ]
     },
@@ -7920,20 +7905,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 10910,
-          "y": 7081
+          "x": 11060,
+          "y": 7122
         },
         {
-          "x": 11791,
-          "y": 7320
+          "x": 11641,
+          "y": 7280
         },
         {
-          "x": 11490,
-          "y": 7469
+          "x": 11340,
+          "y": 7429
         },
         {
-          "x": 10609,
-          "y": 7230
+          "x": 10759,
+          "y": 7271
         }
       ]
     },
@@ -7943,20 +7928,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 13571,
-          "y": 6958
+          "x": 14128,
+          "y": 7108
         },
         {
-          "x": 15265,
-          "y": 7417
+          "x": 14709,
+          "y": 7266
         },
         {
-          "x": 14965,
-          "y": 7566
+          "x": 14408,
+          "y": 7415
         },
         {
-          "x": 13271,
-          "y": 7107
+          "x": 13827,
+          "y": 7258
         }
       ]
     },
@@ -7966,296 +7951,20 @@
       "floor": 1,
       "points": [
         {
-          "x": 13670,
-          "y": 7792
+          "x": 13470,
+          "y": 7891
         },
         {
-          "x": 14280,
-          "y": 7957
+          "x": 14079,
+          "y": 8057
         },
         {
-          "x": 13528,
-          "y": 8330
+          "x": 13729,
+          "y": 8230
         },
         {
-          "x": 12918,
-          "y": 8164
-        }
-      ]
-    },
-    {
-      "id": "col_prop_tea_stall",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 8172,
-          "y": 3831
-        },
-        {
-          "x": 8240,
-          "y": 3831
-        },
-        {
-          "x": 8240,
-          "y": 3849
-        },
-        {
-          "x": 8172,
-          "y": 3849
-        }
-      ]
-    },
-    {
-      "id": "col_prop_mahjong_1",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 7804,
-          "y": 3958
-        },
-        {
-          "x": 7872,
-          "y": 3958
-        },
-        {
-          "x": 7872,
-          "y": 3980
-        },
-        {
-          "x": 7804,
-          "y": 3980
-        }
-      ]
-    },
-    {
-      "id": "col_prop_mahjong_2",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 8346,
-          "y": 4105
-        },
-        {
-          "x": 8414,
-          "y": 4105
-        },
-        {
-          "x": 8414,
-          "y": 4127
-        },
-        {
-          "x": 8346,
-          "y": 4127
-        }
-      ]
-    },
-    {
-      "id": "col_prop_mahjong_3",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 7503,
-          "y": 4107
-        },
-        {
-          "x": 7571,
-          "y": 4107
-        },
-        {
-          "x": 7571,
-          "y": 4129
-        },
-        {
-          "x": 7503,
-          "y": 4129
-        }
-      ]
-    },
-    {
-      "id": "col_prop_mahjong_4",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 8045,
-          "y": 4254
-        },
-        {
-          "x": 8113,
-          "y": 4254
-        },
-        {
-          "x": 8113,
-          "y": 4276
-        },
-        {
-          "x": 8045,
-          "y": 4276
-        }
-      ]
-    },
-    {
-      "id": "col_prop_bench_plaza_1",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 9251,
-          "y": 4476
-        },
-        {
-          "x": 9307,
-          "y": 4476
-        },
-        {
-          "x": 9307,
-          "y": 4486
-        },
-        {
-          "x": 9251,
-          "y": 4486
-        }
-      ]
-    },
-    {
-      "id": "col_prop_bench_plaza_2",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 10200,
-          "y": 4734
-        },
-        {
-          "x": 10256,
-          "y": 4734
-        },
-        {
-          "x": 10256,
-          "y": 4744
-        },
-        {
-          "x": 10200,
-          "y": 4744
-        }
-      ]
-    },
-    {
-      "id": "col_prop_stone_table_1",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 9396,
-          "y": 4588
-        },
-        {
-          "x": 9436,
-          "y": 4588
-        },
-        {
-          "x": 9436,
-          "y": 4600
-        },
-        {
-          "x": 9396,
-          "y": 4600
-        }
-      ]
-    },
-    {
-      "id": "col_prop_stone_table_2",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 9871,
-          "y": 4717
-        },
-        {
-          "x": 9911,
-          "y": 4717
-        },
-        {
-          "x": 9911,
-          "y": 4729
-        },
-        {
-          "x": 9871,
-          "y": 4729
-        }
-      ]
-    },
-    {
-      "id": "col_prop_bingfen_cart",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 5047,
-          "y": 5905
-        },
-        {
-          "x": 5099,
-          "y": 5905
-        },
-        {
-          "x": 5099,
-          "y": 5921
-        },
-        {
-          "x": 5047,
-          "y": 5921
-        }
-      ]
-    },
-    {
-      "id": "col_prop_police_car",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 8427,
-          "y": 6593
-        },
-        {
-          "x": 8555,
-          "y": 6593
-        },
-        {
-          "x": 8555,
-          "y": 6617
-        },
-        {
-          "x": 8427,
-          "y": 6617
-        }
-      ]
-    },
-    {
-      "id": "col_prop_bulletin_board",
-      "buildingId": null,
-      "floor": 1,
-      "points": [
-        {
-          "x": 10117,
-          "y": 4904
-        },
-        {
-          "x": 10177,
-          "y": 4904
-        },
-        {
-          "x": 10177,
-          "y": 4914
-        },
-        {
-          "x": 10117,
-          "y": 4914
+          "x": 13119,
+          "y": 8065
         }
       ]
     }
@@ -8354,8 +8063,8 @@
       "name": "关爱苑 1栋 1F 院坝住户",
       "buildingId": "bldg_apt_old_3",
       "floor": 1,
-      "x": 7721,
-      "y": 3410,
+      "x": 7869,
+      "y": 3412,
       "facing": "down",
       "interactionType": "seat",
       "capacity": 6
@@ -8376,8 +8085,8 @@
       "name": "桂花园 1栋 1F 102 室",
       "buildingId": "bldg_apt_guihua",
       "floor": 1,
-      "x": 13836,
-      "y": 5068,
+      "x": 13984,
+      "y": 5071,
       "facing": "down",
       "interactionType": "seat",
       "capacity": 5
@@ -8398,8 +8107,8 @@
       "name": "温馨苑 1栋 1F 101 室",
       "buildingId": "bldg_apt_wenxin",
       "floor": 1,
-      "x": 4963,
-      "y": 4776,
+      "x": 5111,
+      "y": 4778,
       "facing": "down",
       "interactionType": "seat",
       "capacity": 4
@@ -8420,8 +8129,8 @@
       "name": "玉林东路电梯公寓 1F 入户大堂",
       "buildingId": "bldg_apt_highrise",
       "floor": 1,
-      "x": 16425,
-      "y": 5798,
+      "x": 16598,
+      "y": 5799,
       "facing": "down",
       "interactionType": "seat",
       "capacity": 5
@@ -8453,8 +8162,8 @@
       "name": "玉林生活广场 1F 永辉超市生鲜区",
       "buildingId": "bldg_mall_complex",
       "floor": 1,
-      "x": 16852,
-      "y": 3510,
+      "x": 17025,
+      "y": 3512,
       "facing": "up",
       "interactionType": "counter",
       "capacity": 6
@@ -8464,7 +8173,7 @@
       "name": "玉林生活广场 2F 太平洋电影院",
       "buildingId": "bldg_mall_complex",
       "floor": 2,
-      "x": 16868,
+      "x": 16860,
       "y": 3336,
       "facing": "right",
       "interactionType": "seat",
@@ -8475,8 +8184,8 @@
       "name": "玉林老火锅 1F 九宫格大堂",
       "buildingId": "bldg_hotpot",
       "floor": 1,
-      "x": 18016,
-      "y": 3801,
+      "x": 18164,
+      "y": 3802,
       "facing": "up",
       "interactionType": "seat",
       "capacity": 8
@@ -8486,8 +8195,8 @@
       "name": "玉林老火锅 2F 观景包间",
       "buildingId": "bldg_hotpot",
       "floor": 2,
-      "x": 18024,
-      "y": 3627,
+      "x": 18044,
+      "y": 3617,
       "facing": "down",
       "interactionType": "seat",
       "capacity": 8
@@ -8497,7 +8206,7 @@
       "name": "玉林综合市场 1F 鲜蔬卤菜摊区",
       "buildingId": "bldg_yulin_market",
       "floor": 1,
-      "x": 4835,
+      "x": 5059,
       "y": 5590,
       "facing": "up",
       "interactionType": "counter",
@@ -8508,8 +8217,8 @@
       "name": "玉林西路小酒馆 1F 民谣吧台",
       "buildingId": "bldg_yulin_tavern",
       "floor": 1,
-      "x": 10614,
-      "y": 1776,
+      "x": 10750,
+      "y": 1781,
       "facing": "up",
       "interactionType": "seat",
       "capacity": 8
@@ -8519,8 +8228,8 @@
       "name": "玉林派出所 社区警务调解室",
       "buildingId": "bldg_police_station",
       "floor": 1,
-      "x": 8436,
-      "y": 6401,
+      "x": 8610,
+      "y": 6400,
       "facing": "down",
       "interactionType": "seat",
       "capacity": 4
@@ -8530,8 +8239,8 @@
       "name": "成都农商银行玉林支行 储蓄柜台",
       "buildingId": "bldg_bank",
       "floor": 1,
-      "x": 12676,
-      "y": 7713,
+      "x": 12851,
+      "y": 7704,
       "facing": "up",
       "interactionType": "counter",
       "capacity": 4
@@ -8541,8 +8250,8 @@
       "name": "玉林北路社区卫生服务站 中医诊室",
       "buildingId": "bldg_hospital",
       "floor": 1,
-      "x": 9829,
-      "y": 2182,
+      "x": 9979,
+      "y": 2178,
       "facing": "up",
       "interactionType": "seat",
       "capacity": 4
@@ -8554,8 +8263,8 @@
       "name": "关爱苑步梯 1F→2F",
       "buildingId": "bldg_apt_old_3",
       "floor": 1,
-      "x": 7475,
-      "y": 3419,
+      "x": 7628,
+      "y": 3346,
       "radius": 36,
       "targetPortalId": "portal_apt3_2f"
     },
@@ -8564,7 +8273,7 @@
       "name": "关爱苑步梯 2F→1F",
       "buildingId": "bldg_apt_old_3",
       "floor": 2,
-      "x": 7475,
+      "x": 7541,
       "y": 3245,
       "radius": 36,
       "targetPortalId": "portal_apt3_1f"
@@ -8574,8 +8283,8 @@
       "name": "桂花园步梯 1F→2F",
       "buildingId": "bldg_apt_guihua",
       "floor": 1,
-      "x": 13590,
-      "y": 5077,
+      "x": 13740,
+      "y": 5005,
       "radius": 36,
       "targetPortalId": "portal_guihua_2f"
     },
@@ -8584,7 +8293,7 @@
       "name": "桂花园步梯 2F→1F",
       "buildingId": "bldg_apt_guihua",
       "floor": 2,
-      "x": 13590,
+      "x": 13654,
       "y": 4903,
       "radius": 36,
       "targetPortalId": "portal_guihua_1f"
@@ -8594,8 +8303,8 @@
       "name": "温馨苑步梯 1F→2F",
       "buildingId": "bldg_apt_wenxin",
       "floor": 1,
-      "x": 4717,
-      "y": 4785,
+      "x": 4840,
+      "y": 4704,
       "radius": 36,
       "targetPortalId": "portal_wenxin_2f"
     },
@@ -8604,7 +8313,7 @@
       "name": "温馨苑步梯 2F→1F",
       "buildingId": "bldg_apt_wenxin",
       "floor": 2,
-      "x": 4717,
+      "x": 4762,
       "y": 4611,
       "radius": 36,
       "targetPortalId": "portal_wenxin_1f"
@@ -8614,8 +8323,8 @@
       "name": "电梯公寓电梯 1F→2F",
       "buildingId": "bldg_apt_highrise",
       "floor": 1,
-      "x": 16183,
-      "y": 5807,
+      "x": 16285,
+      "y": 5714,
       "radius": 36,
       "targetPortalId": "portal_highrise_2f"
     },
@@ -8624,7 +8333,7 @@
       "name": "电梯公寓电梯 2F→1F",
       "buildingId": "bldg_apt_highrise",
       "floor": 2,
-      "x": 16183,
+      "x": 16195,
       "y": 5633,
       "radius": 36,
       "targetPortalId": "portal_highrise_1f"
@@ -8634,8 +8343,8 @@
       "name": "玉林文创楼电梯 1F→2F",
       "buildingId": "bldg_office_tower",
       "floor": 1,
-      "x": 19409,
-      "y": 4266,
+      "x": 19460,
+      "y": 4163,
       "radius": 36,
       "targetPortalId": "portal_office_2f"
     },
@@ -8654,8 +8363,8 @@
       "name": "玉林生活广场扶梯 1F→2F",
       "buildingId": "bldg_mall_complex",
       "floor": 1,
-      "x": 16606,
-      "y": 3519,
+      "x": 16787,
+      "y": 3448,
       "radius": 36,
       "targetPortalId": "portal_mall_2f"
     },
@@ -8664,7 +8373,7 @@
       "name": "玉林生活广场扶梯 2F→1F",
       "buildingId": "bldg_mall_complex",
       "floor": 2,
-      "x": 16606,
+      "x": 16666,
       "y": 3345,
       "radius": 36,
       "targetPortalId": "portal_mall_1f"
@@ -8674,8 +8383,8 @@
       "name": "玉林老火锅木梯 1F→2F",
       "buildingId": "bldg_hotpot",
       "floor": 1,
-      "x": 17774,
-      "y": 3810,
+      "x": 17960,
+      "y": 3746,
       "radius": 36,
       "targetPortalId": "portal_hotpot_2f"
     },
@@ -8684,8 +8393,8 @@
       "name": "玉林老火锅木梯 2F→1F",
       "buildingId": "bldg_hotpot",
       "floor": 2,
-      "x": 17774,
-      "y": 3636,
+      "x": 17884,
+      "y": 3626,
       "radius": 36,
       "targetPortalId": "portal_hotpot_1f"
     }

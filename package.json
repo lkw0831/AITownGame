@@ -9,8 +9,11 @@
   ],
   "scripts": {
     "dev": "concurrently -k -n BACK,FRONT -c blue,green \"npm --workspace backend run dev\" \"npm --workspace frontend run dev\"",
+    "dev:glb": "concurrently -k -n BACK-GLB,FRONT -c magenta,green \"WORLD_MODE=glb npm --workspace backend run dev\" \"npm --workspace frontend run dev\"",
     "build": "npm --workspace frontend run build",
     "start": "npm --workspace backend run start",
+    "start:glb": "WORLD_MODE=glb npm --workspace backend run start",
+    "import:glb": "node scripts/import-scene-glb.mjs",
     "typecheck": "npm --workspace packages/shared run typecheck && npm --workspace backend run typecheck && npm --workspace frontend run typecheck"
   },
   "devDependencies": {

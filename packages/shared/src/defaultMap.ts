@@ -360,10 +360,10 @@ export function createDefaultTownMap(): TownMap {
     sc('scenery_xieshou_3', '携手苑 3栋', 'apt_wenxin', 'low_rise_residential', 24, 118, 54, 130, 6),
     sc('scenery_xieshou_4', '携手苑 4栋', 'apt_old_3', 'low_rise_residential', 58, 118, 88, 130, 6),
 
-    // Col 2 North (玉林东路沿街 & 成都市玉林小学)
+    // Col 2 North (玉林东路沿街 & 成都市玉林小学 — true 2.75:1 sleek teaching building proportions)
     sc('scenery_north_shop_1', '玉林东路老街底商楼', 'apt_wenxin', 'low_rise_residential', 106, 25, 138, 36, 6),
-    sc('scenery_yulin_school_2', '玉林小学实验楼', 'yulin_school', 'public_service', 144, 25, 186, 38, 4),
-    sc('scenery_yulin_school_1', '成都市玉林小学教学楼', 'yulin_school', 'public_service', 105, 50, 121, 118, 4),
+    sc('scenery_yulin_school_2', '玉林小学实验楼', 'yulin_school', 'public_service', 146, 25, 182, 38, 4),
+    sc('scenery_yulin_school_1', '成都市玉林小学教学楼', 'yulin_school', 'public_service', 106, 66, 119, 102, 4),
 
     // Col 3 North (枇杷园 & 玉林四巷文创街)
     sc('scenery_pipa_1', '枇杷园 1栋', 'apt_guihua', 'low_rise_residential', 204, 62, 234, 74, 6),
@@ -702,7 +702,7 @@ export function createDefaultTownMap(): TownMap {
   return {
     meta: {
       townName: '成都·玉林社区',
-      version: '0.4.1',
+      version: '0.4.2',
       canvasWidth: 24200,
       canvasHeight: 9800,
       humanReferenceHeightPx: 68,

@@ -1274,6 +1274,7 @@ export function App() {
             return next;
           })
         }
+        onResetCameraYaw={() => stageRef.current?.resetCameraYaw()}
         onToggleMute={() => setMuted((m) => !m)}
         onToggleVoice={() => setVoiceEnabled((v) => !v)}
         onVolumeChange={(v) => setVolume(v)}
@@ -1435,7 +1436,8 @@ export function App() {
         <div className="absolute left-3 bottom-3 bg-slate-900/82 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 z-20">
           <span className="text-amber-300 font-semibold">WASD</span> 走动 ·{' '}
           <span className="text-sky-300 font-semibold">点地/空椅/街坊</span> 寻路搭话 ·{' '}
-          <span className="text-emerald-300 font-semibold">左键拖屏</span> 浏览全景 ·{' '}
+          <span className="text-emerald-300 font-semibold">左键拖屏</span> 平移 ·{' '}
+          <span className="text-sky-300 font-semibold">右键拖拽</span> 360°旋转 ·{' '}
           <span className="text-amber-200 font-semibold">E</span> 互动/切楼层 ·{' '}
           <span className="text-emerald-200 font-semibold">P</span> 手机 ·{' '}
           <span className="text-sky-200 font-semibold">Enter</span> 聊天

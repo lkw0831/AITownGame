@@ -1,25 +1,33 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  GLB_MAP_VERSION,
   createDefaultTownMap,
+  createGlbTownMap,
   TownMapSchema,
   type TownMap,
 } from '@aitown/shared';
 
-export async function loadOrSeedMap(mapFilePath: string): Promise<TownMap> {
+export type WorldMode = 'legacy' | 'glb';
+
+export async function loadOrSeedMap(
+  mapFilePath: string,
+  worldMode: WorldMode = 'legacy',
+): Promise<TownMap> {
+  const expectedVersion = worldMode === 'glb' ? GLB_MAP_VERSION : '0.4.2';
+  const createSeed = () => (worldMode === 'glb' ? createGlbTownMap() : createDefaultTownMap());
   try {
     const raw = await fs.readFile(mapFilePath, 'utf8');
     const parsed = TownMapSchema.parse(JSON.parse(raw));
-    // Clean-break upgrade to 1:1 Yulin True-3D Urban Fabric 0.4.1 (exact 3D-aligned collisions)
-    if (parsed.meta.version !== '0.4.1') {
-      const upgraded = createDefaultTownMap();
+    if (parsed.meta.version !== expectedVersion) {
+      const upgraded = createSeed();
       await saveMapAtomically(mapFilePath, upgraded);
       return upgraded;
     }
     return parsed;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      const initial = createDefaultTownMap();
+      const initial = createSeed();
       await saveMapAtomically(mapFilePath, initial);
       return initial;
     }

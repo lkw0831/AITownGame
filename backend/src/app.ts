@@ -15,7 +15,7 @@ import {
 import { CinemaNowShowingService } from './cinemaBoard.js';
 import { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
-import { loadOrSeedMap, saveMapAtomically } from './mapStore.js';
+import { loadOrSeedMap, saveMapAtomically, type WorldMode } from './mapStore.js';
 import { TownRealtime, type PhoneNotifier } from './realtime.js';
 import type { ResidentEngine } from './residentEngine.js';
 import { createWriteGuard, detectImageFormat } from './security.js';
@@ -25,6 +25,7 @@ import type { WebSearchFn } from './webSearch.js';
 
 export interface AppOptions {
   dataDir: string;
+  worldMode?: WorldMode;
   editorToken?: string;
   staticDir?: string;
   inviteCode?: string;
@@ -93,10 +94,11 @@ export function createApp(options: AppOptions) {
     express.static(uploadsDir),
   );
 
-  // Hot-serve user-dropped .glb models & optional ambient audio directly (zero rebuild needed!)
-  const repoPublicAssets = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../frontend/public/assets');
-  app.use('/assets/models', express.static(path.join(repoPublicAssets, 'models')));
-  app.use('/assets/audio', express.static(path.join(repoPublicAssets, 'audio')));
+  // Hot-serve user-dropped .glb models & scene GLBs directly (zero rebuild needed!)
+  const repoPublicDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../frontend/public');
+  app.use('/assets/models', express.static(path.join(repoPublicDir, 'assets/models')));
+  app.use('/assets/audio', express.static(path.join(repoPublicDir, 'assets/audio')));
+  app.use('/models/scenes', express.static(path.join(repoPublicDir, 'models/scenes')));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -122,7 +124,7 @@ export function createApp(options: AppOptions) {
         res.status(403).json({ ok: false, error: '邀请码不正确' });
         return;
       }
-      const map = await loadOrSeedMap(mapFilePath);
+      const map = await loadOrSeedMap(mapFilePath, options.worldMode ?? 'legacy');
       const spawn = map.landmarks.find((l) => l.id === 'lm_plaza_center') ?? {
         x: 1998,
         y: 1649,
@@ -455,7 +457,7 @@ export function createApp(options: AppOptions) {
 
   app.get('/api/map', async (_req, res, next) => {
     try {
-      const map = await loadOrSeedMap(mapFilePath);
+      const map = await loadOrSeedMap(mapFilePath, options.worldMode ?? 'legacy');
       res.json(map);
     } catch (err) {
       next(err);
@@ -703,6 +705,29 @@ export function createApp(options: AppOptions) {
     }
   });
 
+  // Knock on a closed GLB building door to summon an indoors resident outside
+  app.post('/api/residents/:id/knock', (req, res) => {
+    const token = extractBearerToken(req);
+    const accountId = token ? db.verifyToken(token) : null;
+    if (!accountId) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    const account = db.getAccountById(accountId);
+    const engine = options.getResidentEngine?.();
+    if (!account || !engine) {
+      res.status(503).json({ ok: false, error: '街坊引擎未就绪' });
+      return;
+    }
+    const id = String(req.params.id ?? '');
+    const result = engine.knockResidentOutdoors(id, account.displayName);
+    if (!result.ok) {
+      res.status(404).json(result);
+      return;
+    }
+    res.json(result);
+  });
+
   // Localhost / EDITOR_TOKEN diagnostic-only inspection of a resident's private SQLite memory DB
   app.get('/api/residents/:id/debug', writeGuard, (req, res) => {
     const id = String(req.params.id ?? '');
@@ -796,7 +821,10 @@ export async function createTownServer(options: AppOptions): Promise<{
   close: () => Promise<void>;
 }> {
   const db = options.db ?? new TownDatabase(options.dataDir, { authSecret: options.authSecret });
-  const initialMap = await loadOrSeedMap(path.join(options.dataDir, 'town_map.json'));
+  const initialMap = await loadOrSeedMap(
+    path.join(options.dataDir, 'town_map.json'),
+    options.worldMode ?? 'legacy',
+  );
   const savedLlm = db.loadLlmConfig();
   const initialLlmConfig = options.llmConfig ?? (savedLlm
     ? { baseUrl: savedLlm.baseUrl, apiKey: savedLlm.apiKey, model: savedLlm.model }

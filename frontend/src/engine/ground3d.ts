@@ -331,14 +331,14 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
   const spanU = uMax - uMin;
   const spanW = wMax - wMin;
 
-  // 1. Continuous weathered cool-grey Chengdu concrete/granite substrate (matte PBR, no white blowout)
+  // 1. Continuous clean cool-grey Chengdu concrete/granite substrate (balanced under HDR exposure)
   const baseMat = makePbrMaterial('sidewalk', {
     repeatX: spanU / 4.2,
     repeatY: spanW / 4.2,
-    color: 0x9fa5ab,
-    roughness: 0.94,
+    color: 0xc2c8ce,
+    roughness: 0.93,
     normalScale: 0.85,
-    envMapIntensity: 0.24,
+    envMapIntensity: 0.3,
     maxAnisotropy,
   });
   const baseMesh = new THREE.Mesh(new THREE.PlaneGeometry(spanU, spanW), baseMat);
@@ -390,14 +390,14 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
     const cu = (u0 + u1) / 2;
     const cw = (w0 + w1) / 2;
 
-    // Real CC0 weathered asphalt roadbed (authentic dark matte Chengdu asphalt)
+    // Real CC0 weathered asphalt roadbed (crisp slate-grey Chengdu asphalt contrasting with clean sidewalks)
     const roadMat = makePbrMaterial('asphalt', {
       repeatX: su / 5.5,
       repeatY: sw / 5.5,
-      color: opts.isMain ? 0x6e747c : 0x7b818a,
-      roughness: 0.95,
+      color: opts.isMain ? 0x7a818a : 0x878e98,
+      roughness: 0.94,
       normalScale: 0.95,
-      envMapIntensity: 0.2,
+      envMapIntensity: 0.26,
       maxAnisotropy,
     });
     const roadMesh = new THREE.Mesh(new THREE.PlaneGeometry(su, sw), roadMat);
@@ -666,11 +666,11 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
       const sqTex = new THREE.CanvasTexture(makeFitnessSquareCanvas());
       sqTex.colorSpace = THREE.SRGBColorSpace;
       sqTex.anisotropy = maxAnisotropy;
-      const sideMat = new THREE.MeshStandardMaterial({ color: 0x7c8288, roughness: 0.9, envMapIntensity: 0.25 });
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x8d939a, roughness: 0.88, envMapIntensity: 0.28 });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(su, 0.12, sw), [
         sideMat,
         sideMat,
-        new THREE.MeshStandardMaterial({ map: sqTex, color: 0xbac0c6, roughness: 0.9, envMapIntensity: 0.24 }),
+        new THREE.MeshStandardMaterial({ map: sqTex, color: 0xd0d6dc, roughness: 0.88, envMapIntensity: 0.28 }),
         sideMat,
         sideMat,
         sideMat,
@@ -683,14 +683,14 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
     }
 
     if (z.kind === 'courtyard' || z.kind === 'teahouse_yard') {
-      // Flush interlocking PBR courtyard pavers (y = 0.015 so zero ground-slicing with buildings!)
+      // Flush interlocking PBR courtyard pavers (clean cool stone tint, never muddy brown)
       const topMat = makePbrMaterial('courtyard', {
         repeatX: su / 3.8,
         repeatY: sw / 3.8,
-        color: z.kind === 'teahouse_yard' ? 0xa7a197 : 0x9499a0,
-        roughness: 0.93,
+        color: z.kind === 'teahouse_yard' ? 0xc4beb4 : 0xb8bec5,
+        roughness: 0.92,
         normalScale: 0.88,
-        envMapIntensity: 0.24,
+        envMapIntensity: 0.3,
         maxAnisotropy,
       });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(su, sw), topMat);
@@ -732,10 +732,10 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
   const wallBrickMat = makePbrMaterial('brick_grey', {
     repeatX: 4,
     repeatY: 1,
-    color: 0xb8bec4,
-    roughness: 0.92,
+    color: 0xc8ced4,
+    roughness: 0.9,
     normalScale: 0.75,
-    envMapIntensity: 0.3,
+    envMapIntensity: 0.32,
     maxAnisotropy,
   });
   const wallCopingMat = new THREE.MeshStandardMaterial({ color: 0x434952, roughness: 0.85, envMapIntensity: 0.3 });
@@ -806,5 +806,12 @@ export function buildChengduGround3D(map: TownMap, maxAnisotropy = 8): THREE.Gro
     group.add(makeStreetSignMesh(label, u, w));
   }
 
+  // Ground stays clean of long harsh directional shadows (Chengdu overcast streets); buildings cast crisp self-shadows!
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    }
+  });
   return group;
 }

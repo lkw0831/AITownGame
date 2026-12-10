@@ -4,6 +4,7 @@ import {
   getEffectiveCollisionPolygons,
   pointInRect,
 } from './geometry.js';
+import { decodeWalkableBitset } from './glbWorld.js';
 import type { Point, Portal, TownMap } from './schema.js';
 
 export type RouteStep =
@@ -94,6 +95,18 @@ export class FloorNavGrid {
   }
 
   rebuild(map: TownMap): void {
+    // Fast path for Scene GLB Worlds: directly load the offline-baked 0.5m collision bitset.
+    const glb = map.meta.glbScene;
+    if (glb) {
+      if (this.floor === 1 && glb.cols === this.cols && glb.rows === this.rows) {
+        const bits = decodeWalkableBitset(glb.walkableBitsBase64, this.cols * this.rows);
+        this.walkable.set(bits);
+      } else {
+        this.walkable.fill(0);
+      }
+      return;
+    }
+
     const radius = map.meta.avatarRadiusPx;
     const cs = this.cellSize;
 

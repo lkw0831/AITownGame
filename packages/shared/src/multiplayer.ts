@@ -148,8 +148,28 @@ export function computeApproachPoint(
 
 export function deriveInteractionSlots(map: TownMap): InteractionSlot[] {
   const slots: InteractionSlot[] = [];
+  const isGlb = map.meta.sceneMode === 'glb' && Boolean(map.meta.glbScene);
 
   for (const prop of map.props) {
+    if (isGlb) {
+      if (prop.preset === 'bench') {
+        const rotRad = ((prop.rotationDeg ?? 0) * Math.PI) / 180;
+        slots.push({
+          id: `slot_${prop.id}_0`,
+          label: prop.name,
+          statusText: '路边歇脚',
+          kind: 'seat',
+          sourceKind: 'prop',
+          sourceId: prop.id,
+          buildingId: prop.buildingId,
+          floor: prop.floor,
+          x: Math.round(prop.x),
+          y: Math.round(prop.y),
+          yawRad: rotRad,
+        });
+      }
+      continue;
+    }
     const center = screenToIso(prop.x, prop.y);
     const rotRad = ((prop.rotationDeg ?? 0) * Math.PI) / 180;
     const cos = Math.cos(rotRad);
@@ -208,10 +228,10 @@ export function deriveInteractionSlots(map: TownMap): InteractionSlot[] {
     }
   }
 
-  // Indoor / landmark slots (skip outdoor mahjong landmarks since mahjong_table props already derive 4 seats)
+  // Indoor / landmark slots (skip outdoor mahjong landmarks since mahjong_table props already derive 4 seats in legacy mode)
   for (const lm of map.landmarks) {
     if (lm.interactionType === 'walk') continue;
-    if (lm.interactionType === 'mahjong' && lm.buildingId === null) continue;
+    if (!isGlb && lm.interactionType === 'mahjong' && lm.buildingId === null) continue;
     const count = Math.min(4, Math.max(1, lm.capacity));
     const spacing = 26;
     const startOffset = -((count - 1) * spacing) / 2;
