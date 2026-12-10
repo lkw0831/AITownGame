@@ -265,6 +265,21 @@ export async function fetchTtsStatus(): Promise<{ ready: boolean }> {
   return (await res.json()) as { ready: boolean };
 }
 
+export async function knockResidentApi(
+  token: string,
+  residentId: string,
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const res = await fetch(`/api/residents/${encodeURIComponent(residentId)}/knock`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  return (await res.json().catch(() => ({ ok: false, error: '敲门请求失败' }))) as {
+    ok: boolean;
+    message?: string;
+    error?: string;
+  };
+}
+
 export async function fetchCinemaNowShowing(): Promise<CinemaMarqueeState> {
   const res = await fetch('/api/cinema/now-showing');
   if (!res.ok) return { movies: [], updatedAt: 0 };

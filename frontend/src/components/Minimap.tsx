@@ -26,20 +26,38 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
     const lm = lmById.get(id);
     return lm ? { label, x: lm.x, y: lm.y, floor: lm.floor } : null;
   };
-  const quickSpots = [
-    lmOf('七巷广场', 'lm_plaza_center'),
-    spotOf('关爱苑', 'bldg_apt_old_3'),
-    spotOf('桂花园', 'bldg_apt_guihua'),
-    spotOf('温馨苑', 'bldg_apt_wenxin'),
-    spotOf('电梯公寓', 'bldg_apt_highrise'),
-    spotOf('综合市场', 'bldg_yulin_market'),
-    spotOf('生活广场', 'bldg_mall_complex'),
-    spotOf('玉林火锅', 'bldg_hotpot'),
-    spotOf('小酒馆', 'bldg_yulin_tavern'),
-    spotOf('文创办公', 'bldg_office_tower'),
-    lmOf('玉林四巷', 'lm_lane4_corner'),
-    spotOf('玉林小学', 'scenery_yulin_school_1') ?? lmOf('玉林小学', 'lm_school_gate'),
-  ].filter((s): s is { label: string; x: number; y: number; floor: number } => s !== null);
+  const isGlb = map.meta.sceneMode === 'glb';
+  const quickSpots = (
+    isGlb
+      ? [
+          lmOf('中心广场', 'lm_plaza_center'),
+          lmOf('鹤鸣茶社', 'lm_teahouse_mj1'),
+          lmOf('悦来茶馆', 'lm_teahouse_mj2'),
+          lmOf('玉林老火锅', 'lm_hotpot_1f_hall'),
+          lmOf('锦城影院', 'lm_mall_2f_cinema'),
+          lmOf('锦里汇', 'lm_yulin_market_hall'),
+          lmOf('惠民超市', 'lm_mall_1f_supermarket'),
+          lmOf('生活广场', 'lm_police_mediation'),
+          lmOf('芙蓉药房', 'lm_hospital_clinic'),
+          lmOf('蓉城银行', 'lm_bank_counter'),
+          lmOf('写字楼', 'lm_office_2f_desk'),
+          lmOf('美食串串', 'lm_lane4_corner'),
+        ]
+      : [
+          lmOf('七巷广场', 'lm_plaza_center'),
+          spotOf('关爱苑', 'bldg_apt_old_3'),
+          spotOf('桂花园', 'bldg_apt_guihua'),
+          spotOf('温馨苑', 'bldg_apt_wenxin'),
+          spotOf('电梯公寓', 'bldg_apt_highrise'),
+          spotOf('综合市场', 'bldg_yulin_market'),
+          spotOf('生活广场', 'bldg_mall_complex'),
+          spotOf('玉林火锅', 'bldg_hotpot'),
+          spotOf('小酒馆', 'bldg_yulin_tavern'),
+          spotOf('文创办公', 'bldg_office_tower'),
+          lmOf('玉林四巷', 'lm_lane4_corner'),
+          spotOf('玉林小学', 'scenery_yulin_school_1') ?? lmOf('玉林小学', 'lm_school_gate'),
+        ]
+  ).filter((s): s is { label: string; x: number; y: number; floor: number } => s !== null);
 
   return (
     <div className="absolute right-3 bottom-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl overflow-hidden z-20 text-xs w-60">
@@ -50,7 +68,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
       >
         <span className="flex items-center gap-1.5 font-semibold">
           <Compass className="w-3.5 h-3.5 text-amber-300" />
-          玉林街区小地图（365×360m）
+          {isGlb ? '成都社区小地图（3D 实景）' : '玉林街区小地图（365×360m）'}
         </span>
         {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
       </button>

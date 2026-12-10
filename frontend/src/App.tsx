@@ -37,6 +37,7 @@ import {
   fetchPhoneMessages,
   fetchTownMap,
   fetchTtsStatus,
+  knockResidentApi,
   leavePhoneGroup,
   markPhoneThreadRead,
   openPhoneDm,
@@ -73,6 +74,7 @@ import {
   type NearAction,
   type SelectionTarget,
 } from './engine/TownStage.js';
+import { GlbTownStage } from './glbScene/GlbTownStage.js';
 
 const VOICE_ENABLED_KEY = 'aitown_npc_voice_enabled_v1';
 
@@ -88,7 +90,7 @@ function isInputFocused(target: EventTarget | null): boolean {
 
 export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const stageRef = useRef<TownStage | null>(null);
+  const stageRef = useRef<TownStage | GlbTownStage | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const cinemaMoviesRef = useRef<NowShowingMovie[]>([]);
 
@@ -136,6 +138,11 @@ export function App() {
   const [showResidents, setShowResidents] = useState(false);
   const [showLlmSettings, setShowLlmSettings] = useState(false);
   const [showBulletinBoard, setShowBulletinBoard] = useState(false);
+  const [indoorRoster, setIndoorRoster] = useState<{
+    buildingId: string;
+    buildingName: string;
+    residents: ResidentSnapshot[];
+  } | null>(null);
 
   // Town Phone (Mini-OS) & Public Street Feed state
   const [showPhone, setShowPhone] = useState(false);
@@ -379,20 +386,28 @@ export function App() {
     if (!loaded || !containerRef.current) return;
     let disposed = false;
 
-    TownStage.create(containerRef.current, history.present, {
-      onAvatarChange: (st) => setAvatar(st),
-      onNearActionChange: (act) => setNearAction(act),
-      onSelect: (sel) => setSelection(sel),
-      onMapCommit: (nextMap) => history.commit(nextMap),
+    const stageCallbacks = {
+      onAvatarChange: (st: AvatarState) => setAvatar(st),
+      onNearActionChange: (act: NearAction) => setNearAction(act),
+      onSelect: (sel: SelectionTarget) => setSelection(sel),
+      onMapCommit: (nextMap: TownMap) => history.commit(nextMap),
       onToast: showToast,
-      onDraftCountChange: (c) => setDraftCount(c),
-      onLocalMove: (mv) => {
+      onDraftCountChange: (c: number) => setDraftCount(c),
+      onLocalMove: (mv: {
+        x: number;
+        y: number;
+        floor: number;
+        yawRad: number;
+        moving: boolean;
+        sprinting: boolean;
+        teleport?: boolean;
+      }) => {
         socketRef.current?.emit('player:move', mv);
       },
-      onPortalUse: (portal) => {
+      onPortalUse: (portal: { id: string }) => {
         socketRef.current?.emit('player:portal', { portalId: portal.id });
       },
-      onSitRequest: (slotId) => {
+      onSitRequest: (slotId: string) => {
         const sock = socketRef.current;
         if (!sock?.connected) return;
         sock.emit(
@@ -410,14 +425,28 @@ export function App() {
       onStandRequest: () => {
         socketRef.current?.emit('interact:stand');
       },
-      onResidentInteract: (resident) => {
+      onResidentInteract: (resident: ResidentSnapshot) => {
         setChatTarget({ kind: 'resident', id: resident.residentId });
         setChatFocusSignal((n) => n + 1);
       },
       onOpenBulletinBoard: () => {
         setShowBulletinBoard(true);
       },
-    }).then((stage) => {
+      onBuildingRosterClick: (
+        buildingId: string,
+        buildingName: string,
+        list: ResidentSnapshot[],
+      ) => {
+        setIndoorRoster({ buildingId, buildingName, residents: list });
+      },
+    };
+
+    const createStage: Promise<TownStage | GlbTownStage> =
+      history.present.meta.sceneMode === 'glb'
+        ? GlbTownStage.create(containerRef.current, history.present, stageCallbacks)
+        : TownStage.create(containerRef.current, history.present, stageCallbacks);
+
+    createStage.then((stage) => {
       if (disposed) {
         stage.destroy();
         return;
@@ -1249,7 +1278,13 @@ export function App() {
         saving={saving}
         canUndo={history.canUndo}
         canRedo={history.canRedo}
-        onToggleMode={() => setMode((m) => (m === 'explore' ? 'editor' : 'explore'))}
+        onToggleMode={() => {
+          if (history.present.meta.sceneMode === 'glb') {
+            showToast('3D 整图社区由 GLB 自动烘焙碰撞，无需手动摆建筑');
+            return;
+          }
+          setMode((m) => (m === 'explore' ? 'editor' : 'explore'));
+        }}
         onCycleLighting={handleCycleLighting}
         onToggleResidents={() =>
           setShowResidents((v) => {
@@ -1488,6 +1523,66 @@ export function App() {
             );
           }}
         />
+      )}
+
+      {indoorRoster && (
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 w-80 bg-slate-900/95 backdrop-blur-md border border-amber-400/60 rounded-2xl shadow-2xl p-4 z-40 text-slate-100">
+          <div className="flex items-center justify-between mb-3">
+            <div className="font-semibold text-sm text-amber-300">
+              🏠 {indoorRoster.buildingName}（屋内 {indoorRoster.residents.length} 人）
+            </div>
+            <button
+              type="button"
+              onClick={() => setIndoorRoster(null)}
+              className="text-xs text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800"
+            >
+              关闭
+            </button>
+          </div>
+          <div className="space-y-2 max-h-64 overflow-y-auto">
+            {indoorRoster.residents.map((r) => (
+              <div
+                key={r.residentId}
+                className="flex items-center justify-between gap-2 bg-slate-800/80 border border-slate-700/70 rounded-xl px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-100 truncate">
+                    {r.nickname} · <span className="text-slate-400 font-normal">{r.occupation}</span>
+                  </div>
+                  <div className="text-[11px] text-amber-200/80 truncate">{r.activityLabel}</div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!token) return;
+                      const res = await knockResidentApi(token, r.residentId);
+                      if (res.ok) {
+                        showToast(res.message ?? `已敲门叫出${r.nickname}`);
+                        setIndoorRoster(null);
+                      } else {
+                        showToast(res.error ?? '敲门失败');
+                      }
+                    }}
+                    className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-[11px] font-semibold text-white"
+                  >
+                    敲门叫出
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIndoorRoster(null);
+                      void handleOpenResidentDm(r.residentId);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-[11px] font-semibold text-white"
+                  >
+                    发微聊
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {toast && (

@@ -96,8 +96,9 @@ export function createApp(options: AppOptions) {
 
   // Hot-serve user-dropped .glb models & scene GLBs directly (zero rebuild needed!)
   const repoPublicDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../frontend/public');
-  app.use('/assets/models', express.static(path.join(repoPublicDir, 'assets/models')));
-  app.use('/assets/audio', express.static(path.join(repoPublicDir, 'assets/audio')));
+  const repoPublicAssets = path.join(repoPublicDir, 'assets');
+  app.use('/assets/models', express.static(path.join(repoPublicAssets, 'models')));
+  app.use('/assets/audio', express.static(path.join(repoPublicAssets, 'audio')));
   app.use('/models/scenes', express.static(path.join(repoPublicDir, 'models/scenes')));
 
   app.get('/api/health', (_req, res) => {
