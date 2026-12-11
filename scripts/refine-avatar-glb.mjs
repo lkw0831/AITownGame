@@ -22,9 +22,9 @@ if (!rawGlbPath || !rigGlbPath || !portraitPath || !outGlbPath) {
 }
 
 const pyCode = `
-import json, struct, io, sys, math
+import json, struct, io, sys, math, os
 from collections import deque
-from PIL import Image
+from PIL import Image, ImageFilter, ImageEnhance
 
 raw_path, rig_path, img_path, out_path = sys.argv[1:5]
 
@@ -57,16 +57,22 @@ def read_accessor(gltf, buf, acc_idx):
 raw_gltf, raw_buf = load_glb(raw_path)
 rig_gltf, rig_buf = load_glb(rig_path)
 
-# 1. Decode portrait and compute exact foreground mask via low-saturation studio gradient flood-fill
-photo_im = Image.open(img_path).convert("RGB")
-PW, PH = photo_im.size
+# 1. Decode portrait, gently sharpen micro-details (eyelashes/eyes/lips/fabric), and compute foreground mask
+photo_raw = Image.open(img_path).convert("RGB")
+PW, PH = photo_raw.size
+photo_mask_px = photo_raw.tobytes()
+
+# Crisp photo enhancement for 3D projection (counters WebGL linear filtering & ACES highlight washout)
+photo_im = photo_raw.filter(ImageFilter.UnsharpMask(radius=1.1, percent=135, threshold=2))
+photo_im = ImageEnhance.Contrast(photo_im).enhance(1.07)
+photo_im = ImageEnhance.Color(photo_im).enhance(1.06)
 photo_px = photo_im.tobytes()
 
 is_bg = bytearray(PW * PH)
 q = deque()
 def is_studio_grey(idx):
     p = idx * 3
-    r, g, b = photo_px[p], photo_px[p + 1], photo_px[p + 2]
+    r, g, b = photo_mask_px[p], photo_mask_px[p + 1], photo_mask_px[p + 2]
     sat = max(r, g, b) - min(r, g, b)
     lum = (r + g + b) / 3.0
     # Neutral studio backdrop / soft floor gradient: very low chroma and light grey/white
@@ -80,7 +86,7 @@ def try_push(x, y, prev_r, prev_g, prev_b):
         return
     p = idx * 3
     # Smooth gradient continuity check so we don't cross into bright white sneakers/socks (which have crisp dark outline/sole)
-    if abs(photo_px[p] - prev_r) + abs(photo_px[p+1] - prev_g) + abs(photo_px[p+2] - prev_b) <= 24:
+    if abs(photo_mask_px[p] - prev_r) + abs(photo_mask_px[p+1] - prev_g) + abs(photo_mask_px[p+2] - prev_b) <= 24:
         is_bg[idx] = 1
         q.append((x, y))
 
@@ -100,7 +106,7 @@ for y in range(PH):
 while q:
     cx, cy = q.popleft()
     cp = (cy * PW + cx) * 3
-    pr, pg, pb = photo_px[cp], photo_px[cp+1], photo_px[cp+2]
+    pr, pg, pb = photo_mask_px[cp], photo_mask_px[cp+1], photo_mask_px[cp+2]
     for nx, ny in ((cx-1, cy), (cx+1, cy), (cx, cy-1), (cx, cy+1)):
         if 0 <= nx < PW and 0 <= ny < PH:
             try_push(nx, ny, pr, pg, pb)
@@ -138,11 +144,14 @@ while dq:
 
 print(f"[refine] Photo {PW}x{PH}, fg box=({fg_xmin},{fg_ymin})..({fg_xmax},{fg_ymax}) ({fg_xmax-fg_xmin}x{fg_ymax-fg_ymin})")
 
-# 2. Extract existing base albedo texture from RIG (2048x2048)
+# 2. Extract existing base albedo texture from RIG and upscale to 4096x4096 for razor-sharp face UV texels
 base_img_meta = rig_gltf["images"][0]
 base_bv = rig_gltf["bufferViews"][base_img_meta["bufferView"]]
 base_raw = rig_buf[base_bv.get("byteOffset", 0):base_bv.get("byteOffset", 0) + base_bv["byteLength"]]
-base_im = Image.open(io.BytesIO(base_raw)).convert("RGB")
+base_im_orig = Image.open(io.BytesIO(base_raw)).convert("RGB")
+BW, BH = base_im_orig.size
+TARGET_TEX = 4096
+base_im = base_im_orig.resize((TARGET_TEX, TARGET_TEX), Image.LANCZOS) if max(BW, BH) < TARGET_TEX else base_im_orig
 TW, TH = base_im.size
 out_px = bytearray(base_im.tobytes())
 
@@ -203,7 +212,7 @@ def sample_rgb(buf_bytes, w, h, x, y):
     p = (iy * w + ix) * 3
     return buf_bytes[p], buf_bytes[p+1], buf_bytes[p+2]
 
-base_orig = base_im.tobytes()
+base_orig = base_im_orig.tobytes()
 best_cfg = (1, 1, 0, 1e18)
 for front_sign in (1, -1):
     for x_sign in (1, -1):
@@ -223,7 +232,7 @@ for front_sign in (1, -1):
                     cnt += 1
                     continue
                 pr, pg, pb = sample_rgb(photo_px, PW, PH, px, py)
-                br, bg2, bb = sample_rgb(base_orig, TW, TH, u * TW, vv * TH)
+                br, bg2, bb = sample_rgb(base_orig, BW, BH, u * BW, vv * BH)
                 err += abs(pr - br) + abs(pg - bg2) + abs(pb - bb)
                 cnt += 1
             score = err / max(1, cnt)
@@ -233,53 +242,72 @@ for front_sign in (1, -1):
 front_sign, x_sign, v_flip, best_score = best_cfg
 print(f"[refine] Auto-orientation: frontSign={front_sign}, xSign={x_sign}, vFlip={v_flip}, avgColorDiff={best_score:.1f}")
 
-# Fine-tune (dx, dy, sx, sy) over face+torso to get sub-pixel eye/lip alignment!
+# Pass 1: Whole-body sub-pixel alignment (dx, dy, sx, sy)
 sample_verts = [i for i in range(0, n_verts, 3) if raw_nrm[i][2] * front_sign > 0.55 and raw_pos[i][1] > ry_min + 0.35 * rh]
 cx_raw = (rx_min + rx_max) * 0.5
 cy_raw = (ry_min + ry_max) * 0.5
 cx_fg = (fg_xmin + fg_xmax) * 0.5
 cy_fg = (fg_ymin + fg_ymax) * 0.5
 
-def eval_align(dx, dy, sx, sy):
+def eval_align(verts_list, dx_, dy_, sx_, sy_):
     err = 0.0
-    for i in sample_verts:
+    for i in verts_list:
         x, y, z = raw_pos[i]
         u, v = raw_uv[i]
         vv = (1.0 - v) if v_flip else v
-        px = cx_fg + (x - cx_raw) * x_sign / rw * fw * sx + dx
-        py = cy_fg - (y - cy_raw) / rh * fh * sy + dy
+        px = cx_fg + (x - cx_raw) * x_sign / rw * fw * sx_ + dx_
+        py = cy_fg - (y - cy_raw) / rh * fh * sy_ + dy_
         ix = max(0, min(PW - 1, int(px)))
         iy = max(0, min(PH - 1, int(py)))
         if is_bg[iy * PW + ix]:
             err += 220.0
             continue
         p = (iy * PW + ix) * 3
-        q2 = (max(0, min(TH - 1, int(vv * TH))) * TW + max(0, min(TW - 1, int(u * TW)))) * 3
+        q2 = (max(0, min(BH - 1, int(vv * BH))) * BW + max(0, min(BW - 1, int(u * BW)))) * 3
         err += abs(photo_px[p] - base_orig[q2]) + abs(photo_px[p+1] - base_orig[q2+1]) + abs(photo_px[p+2] - base_orig[q2+2])
-    return err / max(1, len(sample_verts))
+    return err / max(1, len(verts_list))
 
-# Coarse-to-fine coordinate search
-dx, dy, sx, sy = 0.0, 0.0, 1.0, 1.0
-cur = eval_align(dx, dy, sx, sy)
-for step_p, step_s in ((8.0, 0.03), (3.0, 0.012), (1.0, 0.004)):
-    improved = True
-    while improved:
-        improved = False
-        for ddx, ddy, dsx, dsy in (
-            (step_p,0,0,0), (-step_p,0,0,0), (0,step_p,0,0), (0,-step_p,0,0),
-            (0,0,step_s,0), (0,0,-step_s,0), (0,0,0,step_s), (0,0,0,-step_s)
-        ):
-            sc = eval_align(dx+ddx, dy+ddy, sx+dsx, sy+dsy)
-            if sc < cur - 0.05:
-                dx, dy, sx, sy, cur = dx+ddx, dy+ddy, sx+dsx, sy+dsy, sc
-                improved = True
+def optimize_align(verts_list, init_params, steps_list):
+    dx_, dy_, sx_, sy_ = init_params
+    cur_ = eval_align(verts_list, dx_, dy_, sx_, sy_)
+    for step_p, step_s in steps_list:
+        improved = True
+        while improved:
+            improved = False
+            for ddx, ddy, dsx, dsy in (
+                (step_p,0,0,0), (-step_p,0,0,0), (0,step_p,0,0), (0,-step_p,0,0),
+                (0,0,step_s,0), (0,0,-step_s,0), (0,0,0,step_s), (0,0,0,-step_s)
+            ):
+                sc = eval_align(verts_list, dx_+ddx, dy_+ddy, sx_+dsx, sy_+dsy)
+                if sc < cur_ - 0.03:
+                    dx_, dy_, sx_, sy_, cur_ = dx_+ddx, dy_+ddy, sx_+dsx, sy_+dsy, sc
+                    improved = True
+    return dx_, dy_, sx_, sy_, cur_
 
-print(f"[refine] Sub-pixel alignment: dx={dx:.1f}px, dy={dy:.1f}px, sx={sx:.4f}, sy={sy:.4f}, colorDiff={cur:.1f}")
+dx, dy, sx, sy, cur = optimize_align(sample_verts, (0.0, 0.0, 1.0, 1.0), ((8.0, 0.03), (3.0, 0.012), (1.0, 0.004)))
+print(f"[refine] Body alignment: dx={dx:.1f}px, dy={dy:.1f}px, sx={sx:.4f}, sy={sy:.4f}, colorDiff={cur:.1f}")
+
+# Pass 2: Dedicated HEAD/FACE-only 0.5px sub-pixel alignment so eyes/nose/lips lock cleanly onto 3D facial mesh!
+head_verts = [i for i in range(n_verts) if raw_nrm[i][2] * front_sign > 0.45 and raw_pos[i][1] > ry_min + 0.78 * rh]
+fdx, fdy, fsx, fsy, fcur = optimize_align(head_verts, (dx, dy, sx, sy), ((4.0, 0.015), (1.5, 0.006), (0.5, 0.002)))
+# Keep face offset tightly bounded so neck transition stays seamless
+fdx = max(dx - 14.0, min(dx + 14.0, fdx))
+fdy = max(dy - 14.0, min(dy + 14.0, fdy))
+print(f"[refine] Face alignment: fdx={fdx:.1f}px, fdy={fdy:.1f}px, fsx={fsx:.4f}, fsy={fsy:.4f}, faceDiff={fcur:.1f}")
+
+def smoothstep(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3.0 - 2.0 * t)
 
 def proj_xy(x, y):
+    hf = smoothstep(ry_min + 0.72 * rh, ry_min + 0.80 * rh, y)
+    use_dx = dx * (1.0 - hf) + fdx * hf
+    use_dy = dy * (1.0 - hf) + fdy * hf
+    use_sx = sx * (1.0 - hf) + fsx * hf
+    use_sy = sy * (1.0 - hf) + fsy * hf
     return (
-        cx_fg + (x - cx_raw) * x_sign / rw * fw * sx + dx,
-        cy_fg - (y - cy_raw) / rh * fh * sy + dy,
+        cx_fg + (x - cx_raw) * x_sign / rw * fw * use_sx + use_dx,
+        cy_fg - (y - cy_raw) / rh * fh * use_sy + use_dy,
     )
 
 # 4. Build front-view Z-buffer so occluded back surfaces never get projected
@@ -393,7 +421,7 @@ for t in range(0, len(raw_idx), 3):
 print(f"[refine] Projected crisp photo onto {projected_texels} UV texels")
 new_albedo_im = Image.frombytes("RGB", (TW, TH), bytes(out_px))
 albedo_out = io.BytesIO()
-new_albedo_im.save(albedo_out, format="JPEG", quality=96, optimize=True)
+new_albedo_im.save(albedo_out, format="JPEG", quality=93, optimize=True)
 new_albedo_bytes = albedo_out.getvalue()
 
 # Tiny 4x4 placeholder for secondary metallicRoughness texture (unused by denoised resident shader)

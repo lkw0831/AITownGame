@@ -569,6 +569,45 @@ export class Avatar3D {
       const gltf = await loader.loadAsync(modelUrl);
       const model = gltf.scene;
       model.updateMatrixWorld(true);
+
+      // Auto-straighten whole-body forward/backward lean from single-image 3D reconstruction
+      // (aligns Head directly above ankle midpoint before bounding-box & Mixamo rest-pose capture)
+      if (gltf.animations.length === 0) {
+        const findByRe = (re: RegExp): THREE.Object3D | null => {
+          let hit: THREE.Object3D | null = null;
+          model.traverse((obj) => {
+            if (!hit && re.test(obj.name)) hit = obj;
+          });
+          return hit;
+        };
+        const headBone = findByRe(/head$/i);
+        const lFootBone = findByRe(/leftfoot$/i);
+        const rFootBone = findByRe(/rightfoot$/i);
+        if (headBone && (lFootBone || rFootBone)) {
+          const hp = new THREE.Vector3();
+          const fp = new THREE.Vector3();
+          headBone.getWorldPosition(hp);
+          if (lFootBone && rFootBone) {
+            const lp = new THREE.Vector3();
+            const rp = new THREE.Vector3();
+            lFootBone.getWorldPosition(lp);
+            rFootBone.getWorldPosition(rp);
+            fp.addVectors(lp, rp).multiplyScalar(0.5);
+          } else {
+            (lFootBone ?? rFootBone)!.getWorldPosition(fp);
+          }
+          const dy = hp.y - fp.y;
+          const dz = hp.z - fp.z;
+          if (dy > 0.2) {
+            const leanRad = Math.atan2(dz, dy);
+            if (Math.abs(leanRad) > 0.02 && Math.abs(leanRad) < 0.35) {
+              model.rotation.x -= leanRad;
+              model.updateMatrixWorld(true);
+            }
+          }
+        }
+      }
+
       const box = new THREE.Box3().setFromObject(model);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
@@ -589,16 +628,17 @@ export class Avatar3D {
           for (const m of mats) {
             if (m instanceof THREE.MeshStandardMaterial) {
               if (m.map) {
-                m.map.anisotropy = 8;
+                m.map.anisotropy = 16;
                 m.map.needsUpdate = true;
               }
-              // Strip noisy AI-reconstructed roughness/metalness maps that cause bright speckles on clothes/skin
+              // Counter daytime sunlight washout & strip noisy roughness maps so facial features stay crisp & photo-true
               if (this.isResident) {
+                m.color.setRGB(0.84, 0.84, 0.84);
                 m.roughnessMap = null;
                 m.metalnessMap = null;
                 m.metalness = 0.0;
-                m.roughness = 0.84;
-                m.envMapIntensity = 0.22;
+                m.roughness = 0.9;
+                m.envMapIntensity = 0.12;
                 m.needsUpdate = true;
               }
             }
@@ -708,8 +748,8 @@ export class Avatar3D {
       this.applyCharRot(rb, TMP_Q2, lerp);
     };
 
-    // Compensate Make-It-Animatable rest Head bone forward tilt (+0.19 rad) so characters look naturally ahead
-    const headRestLift = -0.15;
+    // Whole-body lean is already auto-straightened at load; keep a subtle poised chin lift
+    const headRestLift = -0.04;
 
     if (this.vehicle === 'delivery_scooter') {
       this.glbRoot.position.y += (-0.16 - this.glbRoot.position.y) * lerp;
