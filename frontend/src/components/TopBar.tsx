@@ -333,6 +333,14 @@ export function TopBar(props: TopBarProps) {
           )}
         </button>
 
+        <a
+          href="/?diorama=1"
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 font-semibold transition"
+          title="进入 120m 纯手写 Three.js 精品微缩沙盘"
+        >
+          <span>✨ 精品沙盘</span>
+        </a>
+
         {/* Signed-in Player Badge + Quick Outfit Switch & Logout */}
         {props.account && (
           <div className="relative">

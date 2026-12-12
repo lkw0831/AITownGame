@@ -1,0 +1,700 @@
+import * as THREE from 'three';
+import {
+  DIORAMA_COLORS,
+  type DioramaLightingPreset,
+  type DioramaTextureSet,
+  type DioramaWeather,
+  createSignTexture,
+  mergeGroupByMaterial,
+} from './dioramaPalette';
+
+export interface InfrastructureHandle {
+  group: THREE.Group;
+  puddleSpots: Array<{ x: number; z: number; rx: number; rz: number }>;
+  courtLampPositions: Array<[number, number, number]>;
+  update: (elapsed: number, dt: number) => void;
+  applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
+  dispose: () => void;
+}
+
+export const PLINTH_SIZE = 300; // [-150 .. +150]
+export const HALF = PLINTH_SIZE / 2;
+export const SIDEWALK_Y = 0.16;
+
+// Main 2x2 cross-avenue centerlines: x = -52, +52 and z = -52, +52 (width = 12m, asphalt spans ±6m)
+export const ROAD_CENTERS = [-52, 52] as const;
+export const ROAD_HALF_W = 6.0;
+
+function createBasketballCourtTexture(): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 680;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = DIORAMA_COLORS.courtApron;
+  ctx.fillRect(0, 0, w, h);
+
+  const padX = 52;
+  const padY = 44;
+  const cw = w - padX * 2;
+  const ch = h - padY * 2;
+  ctx.fillStyle = DIORAMA_COLORS.courtBlue;
+  ctx.fillRect(padX, padY, cw, ch);
+
+  let seed = 777;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) | 0;
+    return ((seed >>> 0) % 10000) / 10000;
+  };
+  for (let i = 0; i < 4200; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.032)' : 'rgba(18,28,42,0.04)';
+    ctx.fillRect(padX + rand() * cw, padY + rand() * ch, 2.5, 2.5);
+  }
+
+  const keyW = cw * 0.195;
+  const keyH = ch * 0.34;
+  const keyY = padY + (ch - keyH) / 2;
+  ctx.fillStyle = DIORAMA_COLORS.courtTerracotta;
+  ctx.fillRect(padX, keyY, keyW, keyH);
+  ctx.fillRect(padX + cw - keyW, keyY, keyW, keyH);
+
+  const cx = w / 2;
+  const cy = h / 2;
+  const centerR = ch * 0.135;
+  ctx.beginPath();
+  ctx.arc(cx, cy, centerR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = DIORAMA_COLORS.courtLine;
+  ctx.lineWidth = 6.5;
+  ctx.strokeRect(padX, padY, cw, ch);
+  ctx.beginPath();
+  ctx.moveTo(cx, padY);
+  ctx.lineTo(cx, padY + ch);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, centerR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, centerR * 0.34, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const ftR = keyH * 0.42;
+  const threeR = ch * 0.42;
+  const cornerLineLen = keyW * 0.42;
+  ctx.strokeRect(padX, keyY, keyW, keyH);
+  ctx.beginPath();
+  ctx.arc(padX + keyW, cy, ftR, -Math.PI / 2, Math.PI / 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(padX, padY + ch * 0.08);
+  ctx.lineTo(padX + cornerLineLen, padY + ch * 0.08);
+  ctx.arc(padX + keyW * 0.32, cy, threeR, -Math.PI * 0.415, Math.PI * 0.415);
+  ctx.lineTo(padX, padY + ch * 0.92);
+  ctx.stroke();
+
+  ctx.strokeRect(padX + cw - keyW, keyY, keyW, keyH);
+  ctx.beginPath();
+  ctx.arc(padX + cw - keyW, cy, ftR, Math.PI / 2, (Math.PI * 3) / 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(padX + cw, padY + ch * 0.08);
+  ctx.lineTo(padX + cw - cornerLineLen, padY + ch * 0.08);
+  ctx.arc(padX + cw - keyW * 0.32, cy, threeR, Math.PI * 0.585, Math.PI * 1.415);
+  ctx.lineTo(padX + cw, padY + ch * 0.92);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+export function buildCityInfrastructure(textures: DioramaTextureSet): InfrastructureHandle {
+  const root = new THREE.Group();
+  root.name = 'CityInfrastructure300m';
+  const staticRaw = new THREE.Group();
+
+  const ownedMaterials: THREE.Material[] = [];
+  const ownedTextures: THREE.Texture[] = [];
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    ownedMaterials.push(m);
+    return m;
+  };
+
+  // Shared materials
+  const plinthRimMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.plinthRim, map: textures.stucco, roughness: 0.86 }));
+  const plinthTopMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.plinthRockTop, map: textures.stucco, roughness: 0.92 }));
+  const plinthBotMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.plinthRockBottom, roughness: 0.95 }));
+  const plinthBaseMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.plinthBase, roughness: 0.92 }));
+  const sidewalkMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.sidewalkStone, map: textures.sidewalk, roughness: 0.86 }));
+  const walkwayMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.sidewalkWalkway, map: textures.walkwaySlate, roughness: 0.82 }));
+  const tactileMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.tactileYellow, roughness: 0.72 }));
+  const curbMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.curbStone, map: textures.stucco, roughness: 0.84 }));
+  const grateMat = trackMat(new THREE.MeshStandardMaterial({ color: '#39404a', roughness: 0.52, metalness: 0.62 }));
+  const asphaltMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.asphalt, map: textures.asphalt, roughness: 0.82, metalness: 0.04 }));
+  const alleyMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.alleyStone, map: textures.sidewalk, roughness: 0.86 }));
+  const roadLineMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.roadLine, roughness: 0.75 }));
+  const grassMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.parkGrass, map: textures.stucco, roughness: 0.92 }));
+  const trackMatRed = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.trackRed, map: textures.stucco, roughness: 0.85 }));
+  const hedgeMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.foliageDeep, roughness: 0.9, flatShading: true }));
+  const parkPathMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.parkPath, map: textures.sidewalk, roughness: 0.84 }));
+  const woodMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.woodBench, map: textures.wood, roughness: 0.8 }));
+  const metalDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.metalDark, roughness: 0.45, metalness: 0.55 }));
+  const orangeRimMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e0572b', roughness: 0.42, metalness: 0.25 }));
+  const whiteMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f2eee6', roughness: 0.72 }));
+  const sportsWallMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e6dfd1', map: textures.stucco, roughness: 0.84 }));
+  const sportsRoofMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4c6d85', roughness: 0.58, metalness: 0.22 }));
+  const glassHallMat = trackMat(new THREE.MeshPhysicalMaterial({ color: '#2e587a', emissive: '#ffcf7d', emissiveIntensity: 0.2, roughness: 0.06, metalness: 0.16, clearcoat: 1.0, clearcoatRoughness: 0.03, reflectivity: 1.0, envMapIntensity: 2.3 }));
+  const pondWaterMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.pondWater, roughness: 0.08, metalness: 0.52 }));
+  const bulbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fff4da', emissive: '#ffc266', emissiveIntensity: 0.0, roughness: 0.25 }));
+
+  const addBox = (
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+    cast = true,
+    recv = true,
+    rotY = 0,
+  ) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    if (rotY) m.rotation.y = rotY;
+    m.castShadow = cast;
+    m.receiveShadow = recv;
+    staticRaw.add(m);
+    return m;
+  };
+
+  // =========================================================================
+  // 1. 300m × 300m FLOATING ARCHITECTURAL SCALE-MODEL THICK PLINTH
+  // =========================================================================
+  addBox(PLINTH_SIZE, 0.5, PLINTH_SIZE, 0, -0.25, 0, asphaltMat, false, true);
+  // Crisp outer chamfer rim framing all 300m
+  const rimT = 1.6;
+  const rimH = 0.85;
+  addBox(PLINTH_SIZE + rimT * 2, rimH, rimT, 0, -0.15, -HALF - rimT / 2, plinthRimMat, true, true);
+  addBox(PLINTH_SIZE + rimT * 2, rimH, rimT, 0, -0.15, HALF + rimT / 2, plinthRimMat, true, true);
+  addBox(rimT, rimH, PLINTH_SIZE, -HALF - rimT / 2, -0.15, 0, plinthRimMat, true, true);
+  addBox(rimT, rimH, PLINTH_SIZE, HALF + rimT / 2, -0.15, 0, plinthRimMat, true, true);
+
+  // Stratified dark architectural stone cut-section underneath
+  addBox(PLINTH_SIZE + 2.0, 5.5, PLINTH_SIZE + 2.0, 0, -3.3, 0, plinthTopMat, false, true);
+  addBox(PLINTH_SIZE + 0.6, 4.5, PLINTH_SIZE + 0.6, 0, -8.3, 0, plinthBotMat, false, false);
+  addBox(PLINTH_SIZE - 4.0, 1.8, PLINTH_SIZE - 4.0, 0, -11.4, 0, plinthBaseMat, false, false);
+
+  const plinthShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: textures.plinthShadow, transparent: true, opacity: 0.68, depthWrite: false }),
+  );
+  const plinthShadow = new THREE.Mesh(new THREE.PlaneGeometry(390, 390), plinthShadowMat);
+  plinthShadow.rotation.x = -Math.PI / 2;
+  plinthShadow.position.y = -15.5;
+  plinthShadow.userData.noMerge = true;
+  root.add(plinthShadow);
+
+  // =========================================================================
+  // 2. 9 RAISED SIDEWALK BLOCKS (B1~B9) + CURBS + 2×2 AVENUES + ALLEYS
+  // =========================================================================
+  // 3 ranges along X and Z: [-149.5..-58.2], [-45.8..+45.8], [+58.2..+149.5]
+  const blockRanges: Array<[number, number]> = [
+    [-149.5, -58.2],
+    [-45.8, 45.8],
+    [58.2, 149.5],
+  ];
+  for (const [x0, x1] of blockRanges) {
+    for (const [z0, z1] of blockRanges) {
+      const w = x1 - x0;
+      const d = z1 - z0;
+      const cx = (x0 + x1) / 2;
+      const cz = (z0 + z1) / 2;
+      // Raised inner plaza slab (y = 0.16 top)
+      addBox(w, 0.16, d, cx, 0.08, cz, sidewalkMat, false, true);
+      // Distinct 3.2m-wide cool-slate roadside sidewalk bands + continuous yellow tactile strip (盲道) + granite curb!
+      const cw = 0.42;
+      const walkW = 3.2;
+      const tacW = 0.38;
+      if (x0 > -140) {
+        addBox(walkW, 0.03, d, x0 + walkW / 2, 0.165, cz, walkwayMat, false, true);
+        addBox(tacW, 0.018, d - 1.2, x0 + 1.25, 0.184, cz, tactileMat, false, true);
+        addBox(cw, 0.19, d, x0 + cw / 2, 0.095, cz, curbMat, true, true);
+      }
+      if (x1 < 140) {
+        addBox(walkW, 0.03, d, x1 - walkW / 2, 0.165, cz, walkwayMat, false, true);
+        addBox(tacW, 0.018, d - 1.2, x1 - 1.25, 0.184, cz, tactileMat, false, true);
+        addBox(cw, 0.19, d, x1 - cw / 2, 0.095, cz, curbMat, true, true);
+      }
+      if (z0 > -140) {
+        addBox(w, 0.03, walkW, cx, 0.165, z0 + walkW / 2, walkwayMat, false, true);
+        addBox(w - 1.2, 0.018, tacW, cx, 0.184, z0 + 1.25, tactileMat, false, true);
+        addBox(w, 0.19, cw, cx, 0.095, z0 + cw / 2, curbMat, true, true);
+      }
+      if (z1 < 140) {
+        addBox(w, 0.03, walkW, cx, 0.165, z1 - walkW / 2, walkwayMat, false, true);
+        addBox(w - 1.2, 0.018, tacW, cx, 0.184, z1 - 1.25, tactileMat, false, true);
+        addBox(w, 0.19, cw, cx, 0.095, z1 - cw / 2, curbMat, true, true);
+      }
+    }
+  }
+
+  // Main 12m Asphalt Road Strips (4 strips spanning 300m)
+  for (const rc of ROAD_CENTERS) {
+    addBox(PLINTH_SIZE, 0.04, 12.4, 0, 0.02, rc, asphaltMat, false, true);
+    addBox(12.4, 0.04, PLINTH_SIZE, rc, 0.02, 0, asphaltMat, false, true);
+  }
+
+  // Intimate 4m Chengdu Lifestyle Alleys cutting through dense blocks
+  const alleys: Array<[number, number, number, number]> = [
+    [-104, 13, 91, 3.8], // B4 alley separating Market/Barber from Hardware/Lottery/Pawnshop
+    [104, -3, 91, 3.8], // B6 food-street alley between Hotpot/Ranmian/Qiaojiao and Snacks/Supermarket
+    [0, 1.5, 91, 3.6], // B5 central promenade between Court/Cafe and Park/24H Store
+    [-105, 104, 3.6, 91], // B7 alley between Tutoring/Print and Stepped Apt
+    [118, -104, 3.6, 91], // B3 cultural walk between Concert Hall and Teahouse
+  ];
+  for (const [ax, az, aw, ad] of alleys) {
+    addBox(aw, 0.03, ad, ax, 0.168, az, alleyMat, false, true);
+  }
+
+  // Road Markings: Dashed centerlines, 4×4 Zebra Crosswalks, Stop Lines & Manholes
+  const isNearIntersection = (v: number) => Math.abs(v + 52) < 11.5 || Math.abs(v - 52) < 11.5;
+  for (const rc of ROAD_CENTERS) {
+    for (let d = -144; d <= 144; d += 7.5) {
+      if (isNearIntersection(d)) continue;
+      addBox(3.4, 0.02, 0.2, d, 0.05, rc, roadLineMat, false, true);
+      addBox(0.2, 0.02, 3.4, rc, 0.05, d, roadLineMat, false, true);
+    }
+  }
+  // 4 Major Intersections: (±52, ±52)
+  for (const ix of ROAD_CENTERS) {
+    for (const iz of ROAD_CENTERS) {
+      for (let s = -4.6; s <= 4.6; s += 1.15) {
+        addBox(2.8, 0.02, 0.52, ix - 8.2, 0.05, iz + s, roadLineMat, false, true);
+        addBox(2.8, 0.02, 0.52, ix + 8.2, 0.05, iz + s, roadLineMat, false, true);
+        addBox(0.52, 0.02, 2.8, ix + s, 0.05, iz - 8.2, roadLineMat, false, true);
+        addBox(0.52, 0.02, 2.8, ix + s, 0.05, iz + 8.2, roadLineMat, false, true);
+      }
+      // Stop bars
+      addBox(0.36, 0.02, 5.2, ix - 10.6, 0.05, iz + 2.9, roadLineMat, false, true);
+      addBox(0.36, 0.02, 5.2, ix + 10.6, 0.05, iz - 2.9, roadLineMat, false, true);
+      addBox(5.2, 0.02, 0.36, ix - 2.9, 0.05, iz - 10.6, roadLineMat, false, true);
+      addBox(5.2, 0.02, 0.36, ix + 2.9, 0.05, iz + 10.6, roadLineMat, false, true);
+    }
+  }
+  // Cast-iron round manhole covers (roads & sidewalks) + rectangular curbside rainwater grates (雨水篦子)
+  const addManhole = (mx: number, my: number, mz: number) => {
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 0.035, 14), curbMat);
+    rim.position.set(mx, my, mz);
+    rim.receiveShadow = true;
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 0.045, 14), grateMat);
+    lid.position.set(mx, my + 0.008, mz);
+    lid.receiveShadow = true;
+    staticRaw.add(rim, lid);
+  };
+  for (const [mx, mz] of [
+    [-54.5, -18], [-49.5, 22], [49.5, -24], [54.5, 18],
+    [-16, -49.5], [22, -54.5], [-22, 54.5], [18, 49.5],
+    [-98, -49.5], [96, -54.5], [-92, 54.5], [98, 49.5],
+    [-54.5, -102], [49.5, -96], [-49.5, 98], [54.5, 106],
+  ]) {
+    addManhole(mx, 0.044, mz);
+  }
+  // Sidewalk utility manholes + curbside stormwater drainage grates
+  for (const rc of ROAD_CENTERS) {
+    for (let d = -132; d <= 132; d += 28) {
+      if (isNearIntersection(d)) continue;
+      // Gutter grates along both sides of road
+      addBox(0.82, 0.025, 0.46, d, 0.048, rc - 5.65, grateMat, false, true);
+      addBox(0.82, 0.025, 0.46, d + 12, 0.048, rc + 5.65, grateMat, false, true);
+      addBox(0.46, 0.025, 0.82, rc - 5.65, 0.048, d, grateMat, false, true);
+      addBox(0.46, 0.025, 0.82, rc + 5.65, 0.048, d + 12, grateMat, false, true);
+      if (Math.abs(d) % 56 < 28) {
+        addManhole(d + 5, 0.178, rc - 7.8);
+        addManhole(rc + 7.8, 0.178, d - 6);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 3. B5 HERO CORNER BASKETBALL COURT (x: -41..-3, z: -38..-7)
+  // =========================================================================
+  const courtCx = -21.5;
+  const courtCz = -22.5;
+  const courtW = 36.0;
+  const courtD = 24.0;
+  const courtTex = createBasketballCourtTexture();
+  ownedTextures.push(courtTex);
+  const courtMat = trackMat(new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.76, metalness: 0.04 }));
+  const courtSlab = new THREE.Mesh(new THREE.BoxGeometry(courtW, 0.06, courtD), courtMat);
+  courtSlab.position.set(courtCx, 0.18, courtCz);
+  courtSlab.receiveShadow = true;
+  courtSlab.userData.noMerge = true;
+  root.add(courtSlab);
+
+  const cX0 = courtCx - courtW / 2;
+  const cX1 = courtCx + courtW / 2;
+  const cZ0 = courtCz - courtD / 2;
+  const cZ1 = courtCz + courtD / 2;
+  addBox(courtW + 0.5, 0.14, 0.36, courtCx, 0.21, cZ0 - 0.15, curbMat);
+  addBox(courtW + 0.5, 0.14, 0.36, courtCx, 0.21, cZ1 + 0.15, curbMat);
+  addBox(0.36, 0.14, courtD, cX0 - 0.15, 0.21, courtCz, curbMat);
+  addBox(0.36, 0.14, courtD, cX1 + 0.15, 0.21, courtCz, curbMat);
+
+  // Full 3.4m Chain-Link Fence with clean corner entrances
+  const fenceH = 3.4;
+  const addFenceRun = (xA: number, zA: number, xB: number, zB: number) => {
+    const dx = xB - xA;
+    const dz = zB - zA;
+    const len = Math.hypot(dx, dz);
+    const angle = Math.atan2(dx, dz);
+    const mx = (xA + xB) / 2;
+    const mz = (zA + zB) / 2;
+    const count = Math.max(2, Math.round(len / 3.8) + 1);
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, fenceH, 8), metalDarkMat);
+      post.position.set(xA + dx * t, 0.2 + fenceH / 2, zA + dz * t);
+      post.castShadow = true;
+      staticRaw.add(post);
+    }
+    for (const ry of [0.32, 1.9, fenceH + 0.18]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.065, len), metalDarkMat);
+      rail.position.set(mx, ry, mz);
+      rail.rotation.y = angle;
+      rail.castShadow = true;
+      staticRaw.add(rail);
+    }
+    const pTex = textures.chainLink.clone();
+    pTex.needsUpdate = true;
+    pTex.repeat.set(Math.max(1, Math.round(len * 1.3)), 4.6);
+    ownedTextures.push(pTex);
+    const pMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: pTex,
+        transparent: true,
+        opacity: 0.84,
+        roughness: 0.55,
+        metalness: 0.45,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(len, fenceH - 0.14), pMat);
+    panel.position.set(mx, 0.22 + fenceH / 2, mz);
+    panel.rotation.y = angle + Math.PI / 2;
+    panel.userData.noMerge = true;
+    root.add(panel);
+  };
+  addFenceRun(cX0 + 3.8, cZ0, cX1, cZ0);
+  addFenceRun(cX1, cZ0, cX1, cZ1 - 3.6);
+  addFenceRun(cX0, cZ1, courtCx - 2.2, cZ1);
+  addFenceRun(courtCx + 2.2, cZ1, cX1, cZ1);
+  addFenceRun(cX0, cZ0 + 3.8, cX0, cZ1);
+
+  // Two Sculpted Basketball Hoops + Acrylic Backboards + Nets
+  const acrylicMat = trackMat(
+    new THREE.MeshPhysicalMaterial({ color: '#ebf3fa', roughness: 0.1, transmission: 0.55, transparent: true, opacity: 0.78 }),
+  );
+  const netMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f5f2ea', roughness: 0.85, wireframe: true }));
+  for (const side of [-1, 1] as const) {
+    const baseX = courtCx + side * (courtW / 2 - 1.2);
+    const dir = -side;
+    addBox(0.58, 0.95, 0.58, baseX, 0.68, courtCz, metalDarkMat);
+    addBox(0.18, 3.7, 0.18, baseX, 2.05, courtCz, metalDarkMat);
+    addBox(1.5, 0.16, 0.16, baseX + dir * 0.75, 3.66, courtCz, metalDarkMat);
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.08), metalDarkMat);
+    brace.position.set(baseX + dir * 0.48, 3.22, courtCz);
+    brace.rotation.z = dir * 0.65;
+    brace.castShadow = true;
+    staticRaw.add(brace);
+
+    const boardX = baseX + dir * 1.48;
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.18, 1.9), acrylicMat);
+    board.position.set(boardX, 3.66, courtCz);
+    board.castShadow = true;
+    board.userData.noMerge = true;
+    root.add(board);
+    addBox(0.08, 0.07, 1.94, boardX, 4.25, courtCz, whiteMat);
+    addBox(0.08, 0.07, 1.94, boardX, 3.07, courtCz, whiteMat);
+    addBox(0.08, 1.22, 0.07, boardX, 3.66, courtCz - 0.94, whiteMat);
+    addBox(0.08, 1.22, 0.07, boardX, 3.66, courtCz + 0.94, whiteMat);
+
+    const rimX = boardX + dir * 0.36;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 8, 18), orangeRimMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(rimX, 3.26, courtCz);
+    rim.castShadow = true;
+    staticRaw.add(rim);
+    const net = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.13, 0.44, 10, 3, true), netMat);
+    net.position.set(rimX, 3.02, courtCz);
+    net.userData.noMerge = true;
+    root.add(net);
+  }
+  // Court benches
+  for (const bx of [courtCx - 6.5, courtCx + 6.5]) {
+    addBox(3.0, 0.09, 0.56, bx, 0.64, cZ1 - 1.1, woodMat);
+    addBox(3.0, 0.08, 0.34, bx, 0.96, cZ1 - 0.86, woodMat);
+    addBox(0.1, 0.44, 0.48, bx - 1.25, 0.42, cZ1 - 1.1, metalDarkMat);
+    addBox(0.1, 0.44, 0.48, bx + 1.25, 0.42, cZ1 - 1.1, metalDarkMat);
+  }
+  // Live animated bouncing orange basketball
+  const ballMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.basketballOrange, roughness: 0.58 }));
+  const basketball = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), ballMat);
+  basketball.castShadow = true;
+  basketball.position.set(courtCx - 2.4, 0.48, courtCz + 1.2);
+  basketball.userData.noMerge = true;
+  root.add(basketball);
+  const ballShadowMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.contactShadow, transparent: true, opacity: 0.6, depthWrite: false }));
+  const ballShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), ballShadowMat);
+  ballShadow.rotation.x = -Math.PI / 2;
+  ballShadow.position.set(courtCx - 2.4, 0.225, courtCz + 1.2);
+  ballShadow.userData.noMerge = true;
+  root.add(ballShadow);
+
+  // Four corner court floodlamps
+  const courtLampPositions: Array<[number, number, number]> = [];
+  const courtBulbRaw = new THREE.Group();
+  for (const [lx, lz, rot] of [
+    [cX0 + 0.6, cZ0 + 0.6, Math.PI * 0.25],
+    [cX1 - 0.6, cZ0 + 0.6, -Math.PI * 0.25],
+    [cX0 + 0.6, cZ1 - 0.6, Math.PI * 0.75],
+    [cX1 - 0.6, cZ1 - 0.6, -Math.PI * 0.75],
+  ] as Array<[number, number, number]>) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 6.4, 8), metalDarkMat);
+    pole.position.set(lx, 3.4, lz);
+    pole.castShadow = true;
+    staticRaw.add(pole);
+    addBox(0.68, 0.16, 0.34, lx, 6.62, lz, metalDarkMat, true, true, rot);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.26), bulbMat);
+    bulb.position.set(lx, 6.52, lz);
+    bulb.rotation.y = rot;
+    courtBulbRaw.add(bulb);
+    courtLampPositions.push([lx, 6.52, lz]);
+  }
+  root.add(mergeGroupByMaterial(courtBulbRaw));
+
+  // =========================================================================
+  // 4. B5 SUNKEN POCKET PARK & CIRCULAR FOUNTAIN POND (x: -41..12, z: 6..42)
+  // =========================================================================
+  const pkCx = -14.5;
+  const pkCz = 24.0;
+  const pkW = 52.0;
+  const pkD = 34.0;
+  addBox(pkW, 0.34, pkD, pkCx, 0.33, pkCz, grassMat, false, true);
+  // Retaining stone walls with clean openings
+  addBox(19.5, 0.48, 0.55, pkCx - 16.2, 0.4, pkCz - pkD / 2, curbMat);
+  addBox(19.5, 0.48, 0.55, pkCx + 16.2, 0.4, pkCz - pkD / 2, curbMat);
+  addBox(19.5, 0.48, 0.55, pkCx - 16.2, 0.4, pkCz + pkD / 2, curbMat);
+  addBox(19.5, 0.48, 0.55, pkCx + 16.2, 0.4, pkCz + pkD / 2, curbMat);
+  addBox(0.55, 0.48, 12.0, pkCx - pkW / 2, 0.4, pkCz - 11.0, curbMat);
+  addBox(0.55, 0.48, 12.0, pkCx - pkW / 2, 0.4, pkCz + 11.0, curbMat);
+  addBox(0.55, 0.48, 12.0, pkCx + pkW / 2, 0.4, pkCz - 11.0, curbMat);
+  addBox(0.55, 0.48, 12.0, pkCx + pkW / 2, 0.4, pkCz + 11.0, curbMat);
+  // Promenade paths
+  addBox(pkW - 1.2, 0.06, 3.6, pkCx, 0.52, pkCz, parkPathMat, false, true);
+  addBox(3.6, 0.06, pkD - 1.2, pkCx, 0.52, pkCz, parkPathMat, false, true);
+  // Circular reflecting pool + tiered stone fountain + arched wooden bridge
+  const pondR = 6.6;
+  const pRing = new THREE.Mesh(new THREE.TorusGeometry(pondR, 0.36, 8, 28), curbMat);
+  pRing.rotation.x = Math.PI / 2;
+  pRing.position.set(pkCx, 0.68, pkCz);
+  pRing.castShadow = true;
+  pRing.receiveShadow = true;
+  staticRaw.add(pRing);
+  const pondDisc = new THREE.Mesh(new THREE.CylinderGeometry(pondR - 0.12, pondR - 0.12, 0.1, 28), pondWaterMat);
+  pondDisc.position.set(pkCx, 0.57, pkCz);
+  pondDisc.receiveShadow = true;
+  pondDisc.userData.noMerge = true;
+  root.add(pondDisc);
+  const fBase = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.5, 0.5, 12), curbMat);
+  fBase.position.set(pkCx, 0.82, pkCz);
+  fBase.castShadow = true;
+  staticRaw.add(fBase);
+  const fStem = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.48, 1.1, 10), curbMat);
+  fStem.position.set(pkCx, 1.45, pkCz);
+  fStem.castShadow = true;
+  staticRaw.add(fStem);
+  const fBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.48, 0.32, 12), curbMat);
+  fBowl.position.set(pkCx, 2.02, pkCz);
+  fBowl.castShadow = true;
+  staticRaw.add(fBowl);
+  // Arched wooden footbridge
+  const brX = pkCx + 4.2;
+  for (let i = -4; i <= 4; i++) {
+    const t = i / 4;
+    const archY = 0.78 + (1 - t * t) * 0.48;
+    addBox(1.85, 0.09, 0.52, brX, archY, pkCz + i * 0.56, woodMat);
+  }
+  for (const rx of [-0.82, 0.82]) {
+    addBox(0.09, 0.08, 4.4, brX + rx, 1.52, pkCz, woodMat);
+  }
+  // Boxwood hedges & park benches
+  for (const [hx, hz, hw, hd] of [
+    [pkCx - 16.5, pkCz - 10.5, 12.0, 1.2],
+    [pkCx + 16.5, pkCz - 10.5, 12.0, 1.2],
+    [pkCx - 16.5, pkCz + 10.5, 12.0, 1.2],
+    [pkCx + 16.5, pkCz + 10.5, 12.0, 1.2],
+  ]) {
+    addBox(hw, 0.78, hd, hx, 0.88, hz, hedgeMat);
+  }
+  for (const [bx, bz] of [
+    [pkCx - 11.5, pkCz - 2.6],
+    [pkCx + 11.5, pkCz - 2.6],
+    [pkCx - 11.5, pkCz + 2.6],
+    [pkCx + 11.5, pkCz + 2.6],
+  ]) {
+    addBox(2.5, 0.09, 0.56, bx, 0.92, bz, woodMat);
+    addBox(0.1, 0.38, 0.48, bx - 1.0, 0.7, bz, metalDarkMat);
+    addBox(0.1, 0.38, 0.48, bx + 1.0, 0.7, bz, metalDarkMat);
+  }
+
+  // =========================================================================
+  // 5. B9 WATERFRONT JOGGING PARK & COMMUNITY SPORTS HALL (SE: x 62..146, z 62..146)
+  // =========================================================================
+  const wpCx = 104.0;
+  const wpCz = 104.0;
+  addBox(82.0, 0.32, 82.0, wpCx, 0.32, wpCz, grassMat, false, true);
+  // Red rubberized jogging track ring around the park!
+  addBox(74.0, 0.06, 3.2, wpCx, 0.5, wpCz - 35.5, trackMatRed, false, true);
+  addBox(74.0, 0.06, 3.2, wpCx, 0.5, wpCz + 35.5, trackMatRed, false, true);
+  addBox(3.2, 0.06, 74.0, wpCx - 35.5, 0.5, wpCz, trackMatRed, false, true);
+  addBox(3.2, 0.06, 74.0, wpCx + 35.5, 0.5, wpCz, trackMatRed, false, true);
+
+  // Sculpted Ecological Waterfront Lake + Wooden Boardwalk Deck!
+  const lakeShape = new THREE.Shape();
+  lakeShape.moveTo(-24, -10);
+  lakeShape.bezierCurveTo(-18, -26, 8, -28, 16, -12);
+  lakeShape.bezierCurveTo(26, 2, 18, 22, -4, 24);
+  lakeShape.bezierCurveTo(-24, 24, -30, 6, -24, -10);
+  const lakeGeo = new THREE.ExtrudeGeometry(lakeShape, { depth: 0.14, bevelEnabled: false });
+  lakeGeo.rotateX(Math.PI / 2);
+  const lakeMesh = new THREE.Mesh(lakeGeo, pondWaterMat);
+  lakeMesh.position.set(wpCx - 8, 0.56, wpCz + 6);
+  lakeMesh.receiveShadow = true;
+  lakeMesh.userData.noMerge = true;
+  root.add(lakeMesh);
+  // Wooden waterfront boardwalk & viewing pier jutting over the lake!
+  addBox(26.0, 0.14, 3.4, wpCx - 8, 0.66, wpCz + 6, woodMat);
+  addBox(6.8, 0.16, 8.2, wpCx + 4, 0.68, wpCz + 6, woodMat);
+  for (let i = -12; i <= 12; i += 3) {
+    addBox(0.12, 0.85, 0.12, wpCx - 8 + i, 1.05, wpCz + 4.4, woodMat);
+    addBox(0.12, 0.85, 0.12, wpCx - 8 + i, 1.05, wpCz + 7.6, woodMat);
+  }
+  addBox(26.0, 0.08, 0.08, wpCx - 8, 1.48, wpCz + 4.4, woodMat);
+  addBox(26.0, 0.08, 0.08, wpCx - 8, 1.48, wpCz + 7.6, woodMat);
+
+  // Arched-Roof Community Sports Pavilion (羽毛球/乒乓球文体馆) in NE corner of B9!
+  const spX = wpCx + 18;
+  const spZ = wpCz - 18;
+  addBox(24.0, 6.2, 18.0, spX, 0.48 + 3.1, spZ, sportsWallMat);
+  addBox(20.0, 3.8, 0.2, spX, 0.48 + 2.4, spZ + 9.08, glassHallMat, false, false);
+  addBox(0.2, 3.8, 13.0, spX - 12.08, 0.48 + 2.4, spZ, glassHallMat, false, false);
+  // Curved barrel-vault sports roof!
+  const vaultGeo = new THREE.CylinderGeometry(9.6, 9.6, 25.2, 18, 1, false, 0, Math.PI);
+  vaultGeo.rotateZ(Math.PI / 2);
+  vaultGeo.scale(1, 0.38, 1);
+  const vaultMesh = new THREE.Mesh(vaultGeo, sportsRoofMat);
+  vaultMesh.position.set(spX, 0.48 + 6.1, spZ);
+  vaultMesh.castShadow = true;
+  vaultMesh.receiveShadow = true;
+  staticRaw.add(vaultMesh);
+
+  const spSignTex = createSignTexture('社区文体馆', '羽毛球 · 乒乓球 · 健身', '#23445c', '#f5f2ea', '#74b5db');
+  ownedTextures.push(spSignTex);
+  const spSignMat = trackMat(new THREE.MeshStandardMaterial({ map: spSignTex, emissiveMap: spSignTex, emissive: '#ffe9c4', emissiveIntensity: 0.22, roughness: 0.45 }));
+  const spSign = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.5, 0.16), spSignMat);
+  spSign.position.set(spX, 0.48 + 5.5, spZ + 9.25);
+  spSign.userData.noMerge = true;
+  root.add(spSign);
+
+  // =========================================================================
+  // 6. CRISP ORGANIC REFLECTIVE PUDDLES (Batched into 1 Single Draw Call!)
+  // =========================================================================
+  const puddleGroup = new THREE.Group();
+  const puddleMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: '#5a82a6',
+      alphaMap: textures.puddleAlpha,
+      transparent: true,
+      opacity: 0.52,
+      roughness: 0.035,
+      metalness: 0.78,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  );
+  const puddleSpecs: Array<{ x: number; y: number; z: number; rx: number; rz: number; rot: number }> = [
+    // Basketball court hero puddles
+    { x: courtCx + 9.5, y: 0.222, z: courtCz + 5.2, rx: 9.8, rz: 6.6, rot: 0.35 },
+    { x: courtCx - 8.2, y: 0.222, z: courtCz - 4.5, rx: 8.0, rz: 5.2, rot: -0.26 },
+    // Main avenues & intersections
+    { x: -50.2, y: 0.055, z: -22, rx: 6.2, rz: 9.4, rot: 0.14 },
+    { x: 54.0, y: 0.055, z: -18, rx: 6.4, rz: 9.2, rot: -0.18 },
+    { x: -16, y: 0.055, z: -50.2, rx: 9.6, rz: 5.4, rot: 0.08 },
+    { x: 24, y: 0.055, z: 54.0, rx: 9.2, rz: 5.6, rot: -0.12 },
+    { x: -84, y: 0.055, z: -54.0, rx: 8.8, rz: 5.2, rot: 0.22 },
+    { x: 88, y: 0.055, z: 50.2, rx: 8.4, rz: 5.2, rot: -0.15 },
+    { x: 50.2, y: 0.055, z: 22, rx: 5.8, rz: 8.8, rot: 0.18 },
+    { x: -54.0, y: 0.055, z: 26, rx: 5.8, rz: 8.6, rot: -0.22 },
+  ];
+  const puddleSpots: Array<{ x: number; z: number; rx: number; rz: number }> = [];
+  const puddlesRaw = new THREE.Group();
+  for (const p of puddleSpecs) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(p.rx, p.rz), puddleMat);
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.z = p.rot;
+    m.position.set(p.x, p.y, p.z);
+    m.receiveShadow = true;
+    puddlesRaw.add(m);
+    puddleSpots.push({ x: p.x, z: p.z, rx: p.rx * 0.36, rz: p.rz * 0.36 });
+  }
+  puddleGroup.add(mergeGroupByMaterial(puddlesRaw));
+  root.add(puddleGroup);
+
+  root.add(mergeGroupByMaterial(staticRaw));
+
+  return {
+    group: root,
+    puddleSpots,
+    courtLampPositions,
+    update: (elapsed: number, _dt: number) => {
+      const cycle = (elapsed * 1.65) % 1;
+      const bounce = Math.abs(Math.sin(cycle * Math.PI));
+      const h = Math.pow(bounce, 0.72) * 1.5;
+      basketball.position.y = 0.48 + h;
+      basketball.rotation.z = elapsed * 2.2;
+      basketball.rotation.x = elapsed * 1.4;
+      const sc = 1 - h * 0.24;
+      ballShadow.scale.set(sc, sc, 1);
+      ballShadowMat.opacity = 0.52 * sc;
+    },
+    applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => {
+      const wet = weather === 'puddles' || weather === 'rain';
+      puddleGroup.visible = wet;
+      puddleMat.color.set(preset.puddleTint);
+      puddleMat.opacity = weather === 'rain' ? Math.min(0.9, preset.puddleOpacity + 0.12) : preset.puddleOpacity;
+      puddleMat.roughness = preset.puddleRoughness;
+      asphaltMat.roughness = weather === 'rain' ? 0.34 : weather === 'puddles' ? 0.62 : 0.82;
+      courtMat.roughness = weather === 'rain' ? 0.42 : weather === 'puddles' ? 0.62 : 0.76;
+      pondWaterMat.color.set(preset.lampGlow > 0.6 ? '#224557' : DIORAMA_COLORS.pondWater);
+      bulbMat.emissiveIntensity = preset.lampGlow * 2.8;
+      glassHallMat.emissiveIntensity = 0.2 + preset.interiorGlow * 1.1;
+      glassHallMat.envMapIntensity = preset.glassEnvIntensity;
+      spSignMat.emissiveIntensity = 0.2 + preset.lampGlow * 1.1;
+    },
+    dispose: () => {
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+      });
+      for (const m of ownedMaterials) m.dispose();
+      for (const t of ownedTextures) t.dispose();
+    },
+  };
+}
