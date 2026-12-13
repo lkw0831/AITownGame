@@ -645,7 +645,7 @@ export class TownStage {
     this.scene.add(this.overlayGroup);
     this.scene.add(this.ghostGroup);
 
-    this.avatar = new Avatar3D(this.availableModels);
+    this.avatar = new Avatar3D();
     this.scene.add(this.avatar.root);
     this.syncAvatarTransform();
 
@@ -681,13 +681,6 @@ export class TownStage {
       const data = (await res.json()) as { models?: string[] };
       if (!data.models || this.destroyed) return;
       this.availableModels = new Set(data.models);
-      this.avatar.loadIfAvailable(this.availableModels);
-      for (const remote of this.remoteAvatars.values()) {
-        remote.avatar.loadIfAvailable(this.availableModels);
-      }
-      for (const resident of this.residentAvatars.values()) {
-        resident.avatar.loadIfAvailable(this.availableModels);
-      }
       this.upgradeAvailablePropModels();
       const hasWorldGlb = data.models.some((m) => m.includes('/bldg_') || m.includes('/tree_'));
       if (hasWorldGlb) {
@@ -2188,9 +2181,10 @@ export class TownStage {
       seen.add(p.accountId);
       let vis = this.remoteAvatars.get(p.accountId);
       if (!vis) {
-        const av = new Avatar3D(this.availableModels, {
+        const av = new Avatar3D({
           outfitHex: getOutfitHex(p.outfitColor),
           displayName: p.displayName,
+          seed: [...p.accountId].reduce((h, c) => h + c.charCodeAt(0), 0),
         });
         const iso = screenToIso(p.x, p.y);
         av.root.position.set(iso.u, groundHeightAt(iso.u, iso.w, p.floor), iso.w);
@@ -2274,11 +2268,11 @@ export class TownStage {
               : `${moodPrefix}${s.activityLabel}`;
       const labelKey = `${s.nickname}|${subText}`;
       if (!vis) {
-        const av = new Avatar3D(this.availableModels, {
+        const av = new Avatar3D({
           displayName: s.nickname,
           isResident: true,
           appearance: s.appearance,
-          modelUrl: `/assets/models/residents/${s.residentId}.glb`,
+          residentId: s.residentId,
         });
         av.setNameplate(s.nickname, subText);
         const iso = screenToIso(s.x, s.y);

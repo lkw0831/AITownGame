@@ -50,7 +50,7 @@ const MIN_PITCH = 0.28;
 const MAX_PITCH = 1.24;
 const MOVE_SYNC_INTERVAL_MS = 110;
 const SEAT_NEAR_RADIUS_M = 2.6;
-const EMPTY_MODELS = new Set<string>();
+
 
 interface ResidentEntity {
   snapshot: ResidentSnapshot;
@@ -262,7 +262,7 @@ export class BoutiqueDioramaStage {
     this.playerX = spawnLm?.x ?? Math.round(this.map.meta.canvasWidth / 2);
     this.playerY = spawnLm?.y ?? Math.round(this.map.meta.canvasHeight / 2);
 
-    this.selfAvatar = new Avatar3D(EMPTY_MODELS, {
+    this.selfAvatar = new Avatar3D({
       displayName: '我',
       outfitHex: 0x3b82f6,
       isResident: false,
@@ -472,10 +472,11 @@ export class BoutiqueDioramaStage {
       const wp = this.mapToWorld(snap.x, snap.y);
       let ent = this.residents.get(snap.residentId);
       if (!ent) {
-        const avatar = new Avatar3D(EMPTY_MODELS, {
+        const avatar = new Avatar3D({
           displayName: snap.nickname,
           isResident: true,
           appearance: snap.appearance,
+          residentId: snap.residentId,
         });
         avatar.root.userData.residentId = snap.residentId;
         avatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
@@ -522,10 +523,11 @@ export class BoutiqueDioramaStage {
       const wp = this.mapToWorld(p.x, p.y);
       let ent = this.remotePlayers.get(p.accountId);
       if (!ent) {
-        const avatar = new Avatar3D(EMPTY_MODELS, {
+        const avatar = new Avatar3D({
           displayName: p.displayName,
           outfitHex: hexStringToNumber(p.outfitColor),
           isResident: false,
+          seed: [...p.accountId].reduce((h, c) => h + c.charCodeAt(0), 0),
         });
         avatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
         this.remoteRoot.add(avatar.root);

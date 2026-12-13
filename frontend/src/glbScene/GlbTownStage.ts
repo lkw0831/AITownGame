@@ -345,7 +345,7 @@ export class GlbTownStage {
     this.scene.add(this.clickRipple);
 
     // Local 1:1 3D avatar (1.74m baseline)
-    this.selfAvatar = new Avatar3D(undefined, { outfitHex: getOutfitHex('olive'), displayName: '我' });
+    this.selfAvatar = new Avatar3D({ outfitHex: getOutfitHex('olive'), displayName: '我' });
     this.avatarsGroup.add(this.selfAvatar.root);
     this.syncSelfWorldPosition();
 
@@ -1146,10 +1146,11 @@ export class GlbTownStage {
       activeIds.add(snap.residentId);
       let vis = this.residents.get(snap.residentId);
       if (!vis) {
-        const av = new Avatar3D(undefined, {
+        const av = new Avatar3D({
           displayName: snap.nickname,
           isResident: true,
           appearance: snap.appearance,
+          residentId: snap.residentId,
         });
         av.root.userData.residentId = snap.residentId;
         this.avatarsGroup.add(av.root);
@@ -1200,9 +1201,10 @@ export class GlbTownStage {
       seen.add(p.accountId);
       let rp = this.remotePlayers.get(p.accountId);
       if (!rp) {
-        const av = new Avatar3D(undefined, {
+        const av = new Avatar3D({
           outfitHex: getOutfitHex(p.outfitColor),
           displayName: p.displayName,
+          seed: [...p.accountId].reduce((h, c) => h + c.charCodeAt(0), 0),
         });
         this.avatarsGroup.add(av.root);
         rp = {

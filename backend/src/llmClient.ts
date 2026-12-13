@@ -257,6 +257,24 @@ const DISABLE_THINKING_FIELDS = {
  * - Stable per-resident system prompt prefix (maximizes upstream prompt-cache hits)
  * - Graceful Sichuan local fallback on missing key, timeout, or 429 rate-limit
  */
+export interface NearbyListener {
+  residentId: string;
+  nickname: string;
+  occupation: string;
+  activityLabel: string;
+  areaName: string;
+  /** 与说话人的亲密度 -100..100 */
+  affinity: number;
+  talkingToSpeaker: boolean;
+}
+
+export interface NearbyRelevanceVerdict {
+  residentId: string;
+  relevant: boolean;
+  /** 无关但被吸引注意时的小动作；null = 没动作 */
+  action: 'phone' | 'think' | null;
+}
+
 export class ResidentLlmClient {
   private baseUrl: string;
   private apiKey: string;
@@ -457,6 +475,61 @@ export class ResidentLlmClient {
         clearTimeout(timer);
       }
     });
+  }
+
+  /**
+   * 大声说话时，周围 N 米内每个街坊各自判断这句话跟自己有没有关系（一次调用返回所有人的判断）。
+   * 无关的人直接不理睬，最多 3 人开口。
+   */
+  async judgeNearbyRelevance(params: {
+    speakerName: string;
+    utterance: string;
+    clockText: string;
+    listeners: NearbyListener[];
+  }): Promise<NearbyRelevanceVerdict[]> {
+    if (params.listeners.length === 0) return [];
+    const fallback = (): NearbyRelevanceVerdict[] =>
+      params.listeners.map((l) => ({
+        residentId: l.residentId,
+        relevant: l.talkingToSpeaker || params.utterance.includes(l.nickname),
+        action: null,
+      }));
+
+    const roster = params.listeners
+      .map(
+        (l) =>
+          `- ${l.residentId}｜${l.nickname}｜${l.occupation}｜正在：${l.areaName}（${l.activityLabel}）｜与说话人亲密度 ${l.affinity}${l.talkingToSpeaker ? '｜正在跟说话人聊天' : ''}`,
+      )
+      .join('\n');
+    const systemPrompt = `你是成都玉林社区的街坊群像模拟器。${params.speakerName}在街上大声说了一句话，周围这些街坊都听见了。请分别站在每个街坊的立场上判断：这句话跟自己有没有关系、要不要开口回应。`;
+    const userPrompt = [
+      `小镇时间：${params.clockText}`,
+      `${params.speakerName}大声说：「${params.utterance}」`,
+      `听见这句话的街坊：\n${roster}`,
+      `判断标准：`,
+      `1. 点到自己名字或身份、问的是自己职业/擅长领域的事、正在跟说话人聊天、或明显在招呼大家 → relevant=true。`,
+      `2. 跟自己毫无关系（别人之间的私事、听不懂的梗、纯路人闲聊）→ relevant=false，不要强行插话。`,
+      `3. 无关但被吸引注意时可给 action："phone"（掏手机看）或 "think"（托腮琢磨）；否则 action 填 null。`,
+      `4. 最多 3 人 relevant=true，其余一律 false。`,
+      `请返回 JSON：{"verdicts":[{"residentId":"上面给的 id","relevant":false,"action":null}]}`,
+    ].join('\n\n');
+
+    const json = await this.chatJson(systemPrompt, userPrompt, 6);
+    const raw = Array.isArray(json?.verdicts) ? (json.verdicts as unknown[]) : null;
+    if (!raw) return fallback();
+
+    const byId = new Map<string, NearbyRelevanceVerdict>();
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const id = rec.residentId;
+      if (typeof id !== 'string' || !params.listeners.some((l) => l.residentId === id)) continue;
+      const action = rec.action === 'phone' || rec.action === 'think' ? rec.action : null;
+      byId.set(id, { residentId: id, relevant: rec.relevant === true, action });
+    }
+    return params.listeners.map(
+      (l) => byId.get(l.residentId) ?? { residentId: l.residentId, relevant: false, action: null },
+    );
   }
 
   private buildSystemPrompt(resident: ResidentProfile, retentionDays: number): string {

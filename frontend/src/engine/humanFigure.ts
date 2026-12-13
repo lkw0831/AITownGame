@@ -61,6 +61,8 @@ export interface HumanFigure {
   mouth: THREE.Mesh;
   /** 每个 figure 独占的上装材质，供 setOutfitHex 改色 */
   topMat: THREE.MeshPhysicalMaterial;
+  /** 释放独占材质（共享材质与几何体由模块缓存持有，不随单个 figure 释放） */
+  dispose: () => void;
   /** 未缩放的髋枢轴高度，坐姿/骑行偏移以它为基准 */
   hipY: number;
   stoopRad: number;
@@ -93,6 +95,7 @@ function makeMat(kind: MatKind, hex: number): THREE.MeshPhysicalMaterial {
         sheenRoughness: 0.55,
         sheenColor: color.clone().lerp(new THREE.Color(0xffffff), 0.35),
         side: THREE.DoubleSide,
+        shadowSide: THREE.BackSide,
       });
     case 'skin':
       return new THREE.MeshPhysicalMaterial({
@@ -101,7 +104,12 @@ function makeMat(kind: MatKind, hex: number): THREE.MeshPhysicalMaterial {
         emissive: color.clone().multiplyScalar(0.07),
       });
     case 'hair':
-      return new THREE.MeshPhysicalMaterial({ color, roughness: 0.58, side: THREE.DoubleSide });
+      return new THREE.MeshPhysicalMaterial({
+        color,
+        roughness: 0.58,
+        side: THREE.DoubleSide,
+        shadowSide: THREE.BackSide,
+      });
     case 'leather':
       return new THREE.MeshPhysicalMaterial({ color, roughness: 0.36, clearcoat: 0.55, clearcoatRoughness: 0.35 });
     case 'matte':
@@ -147,7 +155,8 @@ class Part {
     for (const [mat, geos] of this.buckets) {
       const mesh = new THREE.Mesh(geos.length === 1 ? geos[0] : (mergeGeometries(geos, false) ?? geos[0]), mat);
       mesh.castShadow = true;
-      mesh.receiveShadow = receiveShadow;
+      // 薄壳（裙摆、大衣下摆、头发）双面渲染时前后表面深度几乎相同，接收阴影必然出现条纹
+      mesh.receiveShadow = receiveShadow && mat.side !== THREE.DoubleSide;
       target.add(mesh);
     }
   }
@@ -208,8 +217,8 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
   const buildK = spec.build === 'slim' ? 0.9 : sturdy ? 1.14 : 1;
   const hipR = (female ? 0.172 : 0.164) * (sturdy ? 1.08 : buildK);
   const waistR = (female ? 0.124 : 0.146) * buildK;
-  const chestR = (female ? 0.152 : 0.172) * (sturdy ? 1.06 : 1);
-  const shoulderR = (female ? 0.142 : 0.168) * (sturdy ? 1.05 : 1);
+  const chestR = (female ? 0.142 : 0.158) * (sturdy ? 1.06 : 1);
+  const shoulderR = (female ? 0.136 : 0.16) * (sturdy ? 1.05 : 1);
   const neckR = female ? 0.046 : 0.053;
   const zK = female ? 0.64 : 0.6;
   const frontZ = chestR * zK;
@@ -218,7 +227,7 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
   const skin = sharedMat('skin', spec.skinHex);
   const hairMat = sharedMat('hair', spec.hairHex);
   const topMat = makeMat('cloth', spec.topHex);
-  const topOpen = makeMat('clothOpen', spec.topHex);
+  const topOpen = spec.bottom === 'dress' || spec.top === 'coat' ? makeMat('clothOpen', spec.topHex) : null;
   const bottomMat = sharedMat('cloth', spec.bottomHex);
   const innerMat = sharedMat('cloth', spec.innerHex);
   const accentMat = sharedMat('cloth', spec.accentHex);
@@ -269,7 +278,8 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
     ];
     bodyPart.add(bottomMat, squashZ(new THREE.LatheGeometry(pantsPts, seg(16)), zK));
   } else {
-    const skirtMat = spec.bottom === 'dress' ? topOpen : sharedMat('clothOpen', spec.bottomHex);
+    const skirtMat =
+      spec.bottom === 'dress' ? (topOpen ?? topMat) : sharedMat('clothOpen', spec.bottomHex);
     const skirtPts = [
       v2(waistR + 0.008, 0.17),
       v2(hipR + 0.018, 0.03),
@@ -278,7 +288,7 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
     ];
     bodyPart.add(skirtMat, squashZ(new THREE.LatheGeometry(skirtPts, seg(18)), 0.84, 9, 9));
   }
-  if (spec.top === 'coat') {
+  if (spec.top === 'coat' && topOpen) {
     const coatPts = [v2(waistR + 0.014, 0.17), v2(hipR + 0.03, 0), v2(hipR + 0.05, -hem)];
     bodyPart.add(topOpen, squashZ(new THREE.LatheGeometry(coatPts, seg(18)), 0.78, 9, 9));
   }
@@ -292,8 +302,8 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
         new THREE.LatheGeometry(
           frontPts.map(([y, r]) => v2(r + layered + 0.004, y)),
           seg(6),
-          -0.3,
-          0.6,
+          -0.2,
+          0.4,
         ),
         zK,
       ),
@@ -411,15 +421,15 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
   const foreLen = 0.26;
   const makeArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * (shoulderR + 0.035), 0.5, 0);
+    shoulder.position.set(side * (shoulderR + 0.03), 0.455, 0);
     body.add(shoulder);
     const upper = new Part();
-    upper.add(topMat, new THREE.SphereGeometry(0.062 + sleeve * 0.5, seg(12), seg(8)));
+    upper.add(topMat, new THREE.SphereGeometry(0.052 + sleeve * 0.5, seg(12), seg(8)));
     if (longSleeve) {
-      upper.add(topMat, new THREE.CylinderGeometry(0.052 + sleeve, 0.045 + sleeve, upperLen, seg(10)), [0, -upperLen / 2, 0]);
+      upper.add(topMat, new THREE.CylinderGeometry(0.05 + sleeve, 0.044 + sleeve, upperLen, seg(10)), [0, -upperLen / 2, 0]);
     } else {
-      upper.add(skin, new THREE.CylinderGeometry(0.05, 0.044, upperLen, seg(10)), [0, -upperLen / 2, 0]);
-      upper.add(topMat, new THREE.CylinderGeometry(0.06, 0.056, upperLen * 0.48, seg(10)), [0, -upperLen * 0.24, 0]);
+      upper.add(skin, new THREE.CylinderGeometry(0.048, 0.043, upperLen, seg(10)), [0, -upperLen / 2, 0]);
+      upper.add(topMat, new THREE.CylinderGeometry(0.057, 0.054, upperLen * 0.48, seg(10)), [0, -upperLen * 0.24, 0]);
     }
     upper.build(shoulder, receive);
 
@@ -456,12 +466,12 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
   skull.scale.setScalar(headScale);
   head.add(skull);
   const headPart = new Part();
-  headPart.add(skin, new THREE.SphereGeometry(0.115, seg(20), seg(14)), [0, 0.185, 0], [0, 0, 0], [0.9, 1.08, 0.98]);
-  headPart.add(skin, new THREE.SphereGeometry(0.085, seg(14), seg(10)), [0, 0.118, 0.012], [0, 0, 0], [0.86, 0.92, 0.94]);
+  headPart.add(skin, new THREE.SphereGeometry(0.115, seg(20), seg(14)), [0, 0.185, 0], [0, 0, 0], [0.82, 1.08, 0.98]);
+  headPart.add(skin, new THREE.SphereGeometry(0.085, seg(14), seg(10)), [0, 0.118, 0.012], [0, 0, 0], [0.8, 0.92, 0.94]);
   for (const s of [-1, 1]) {
-    headPart.add(skin, new THREE.SphereGeometry(0.028, 8, 6), [s * 0.101, 0.178, -0.004], [0, 0, 0], [0.42, 1, 0.7]);
-    headPart.add(sharedMat('matte', 0xf6f4ef), new THREE.SphereGeometry(0.021, seg(10), seg(8)), [s * 0.042, 0.2, 0.098], [0, 0, 0], [1, 0.85, 0.5]);
-    headPart.add(sharedMat('matte', 0x1b1a19), new THREE.SphereGeometry(0.011, 8, 6), [s * 0.042, 0.2, 0.106], [0, 0, 0], [1, 1, 0.6]);
+    headPart.add(skin, new THREE.SphereGeometry(0.028, 8, 6), [s * 0.092, 0.178, -0.004], [0, 0, 0], [0.42, 1, 0.7]);
+    headPart.add(sharedMat('matte', 0xf6f4ef), new THREE.SphereGeometry(0.021, seg(10), seg(8)), [s * 0.037, 0.2, 0.098], [0, 0, 0], [1, 0.85, 0.5]);
+    headPart.add(sharedMat('matte', 0x1b1a19), new THREE.SphereGeometry(0.011, 8, 6), [s * 0.037, 0.2, 0.106], [0, 0, 0], [1, 1, 0.6]);
   }
   headPart.add(skin, new THREE.SphereGeometry(0.017, 8, 6), [0, 0.162, 0.112], [0, 0, 0], [0.75, 1.15, 1.1]);
 
@@ -472,7 +482,7 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
     new THREE.SphereGeometry(buzz ? 0.117 : 0.122, seg(18), seg(10), 0, Math.PI * 2, 0, Math.PI * (buzz ? 0.5 : 0.56)),
     [0, 0.19, -0.008],
     [buzz ? -0.55 : -0.62, 0, 0],
-    [0.93, 1.08, 1.04],
+    [0.85, 1.08, 1.04],
   );
   if (spec.hair === 'messy') {
     const tufts: Array<[number, number, number, number, number]> = [
@@ -492,7 +502,7 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
       new THREE.SphereGeometry(0.126, seg(16), seg(8), (5 * Math.PI) / 6, (4 * Math.PI) / 3, 0.3 * Math.PI, 0.42 * Math.PI),
       [0, 0.185, -0.004],
       [0, 0, 0],
-      [0.95, 1.05, 1.02],
+      [0.87, 1.05, 1.02],
     );
   } else if (spec.hair === 'bun') {
     headPart.add(hairMat, new THREE.SphereGeometry(0.052, seg(12), seg(10)), [0, 0.3, -0.055]);
@@ -506,15 +516,15 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
       new THREE.SphereGeometry(0.128, seg(16), seg(10), (5 * Math.PI) / 6 - 0.15, (4 * Math.PI) / 3 + 0.3, 0.28 * Math.PI, 0.56 * Math.PI),
       [0, 0.185, -0.006],
       [0, 0, 0],
-      [0.97, 1.5, 1.0],
+      [0.89, 1.5, 1.0],
     );
   }
 
   if (has('glasses')) {
     for (const s of [-1, 1]) {
-      headPart.add(darkMat, new THREE.TorusGeometry(0.027, 0.0045, 6, seg(14)), [s * 0.043, 0.2, 0.109]);
+      headPart.add(darkMat, new THREE.TorusGeometry(0.027, 0.0045, 6, seg(14)), [s * 0.038, 0.2, 0.109]);
     }
-    headPart.add(darkMat, new THREE.BoxGeometry(0.03, 0.005, 0.005), [0, 0.203, 0.111]);
+    headPart.add(darkMat, new THREE.BoxGeometry(0.024, 0.005, 0.005), [0, 0.203, 0.111]);
   }
   if (has('hat')) {
     headPart.add(
@@ -522,32 +532,32 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
       new THREE.SphereGeometry(0.134, seg(16), seg(8), 0, Math.PI * 2, 0, 0.48 * Math.PI),
       [0, 0.225, -0.004],
       [0, 0, 0],
-      [0.95, 0.95, 1.03],
+      [0.87, 0.95, 1.03],
     );
     headPart.add(accentMat, new THREE.BoxGeometry(0.15, 0.012, 0.11), [0, 0.245, 0.145], [0.12, 0, 0]);
   }
   if (has('headphones')) {
-    headPart.add(darkMat, new THREE.TorusGeometry(0.128, 0.011, 6, seg(16), Math.PI), [0, 0.185, 0]);
+    headPart.add(darkMat, new THREE.TorusGeometry(0.118, 0.011, 6, seg(16), Math.PI), [0, 0.185, 0]);
     for (const s of [-1, 1]) {
-      headPart.add(darkMat, new THREE.CylinderGeometry(0.042, 0.042, 0.03, seg(12)), [s * 0.118, 0.18, 0], [0, 0, Math.PI / 2]);
+      headPart.add(darkMat, new THREE.CylinderGeometry(0.042, 0.042, 0.03, seg(12)), [s * 0.106, 0.18, 0], [0, 0, Math.PI / 2]);
     }
   }
   if (has('headband')) {
-    headPart.add(accentMat, new THREE.TorusGeometry(0.106, 0.012, 6, seg(18)), [0, 0.25, -0.004], [Math.PI / 2 - 0.1, 0, 0]);
+    headPart.add(accentMat, new THREE.TorusGeometry(0.098, 0.012, 6, seg(18)), [0, 0.25, -0.004], [Math.PI / 2 - 0.1, 0, 0]);
   }
   headPart.build(skull, receive);
 
   const lidPart = new Part();
   for (const s of [-1, 1]) {
-    lidPart.add(skin, new THREE.SphereGeometry(0.023, 8, 6), [s * 0.042, 0, 0.099], [0, 0, 0], [1.05, 0.95, 0.62]);
+    lidPart.add(skin, new THREE.SphereGeometry(0.023, 8, 6), [s * 0.037, 0, 0.099], [0, 0, 0], [1.05, 0.95, 0.62]);
   }
   const eyelids = lidPart.buildMesh(skull, 0.2);
   eyelids.scale.y = 0.02;
   const browGeo = new THREE.BoxGeometry(0.038, 0.009, 0.012);
   const browL = new THREE.Mesh(browGeo, hairMat);
-  browL.position.set(-0.043, 0.234, 0.1);
+  browL.position.set(-0.038, 0.234, 0.1);
   const browR = new THREE.Mesh(browGeo, hairMat);
-  browR.position.set(0.043, 0.234, 0.1);
+  browR.position.set(0.038, 0.234, 0.1);
   const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.008, 0.01), sharedMat('matte', 0x9a4a4a));
   mouth.position.set(0, 0.126, 0.103);
   skull.add(browL, browR, mouth);
@@ -574,6 +584,10 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
     browR,
     mouth,
     topMat,
+    dispose: () => {
+      topMat.dispose();
+      topOpen?.dispose();
+    },
     hipY,
     stoopRad: spec.stoop * 0.16,
     heightM: topY * spec.heightScale,
@@ -667,12 +681,14 @@ export function specForPlayer(outfitHex: number, seed: number): HumanSpec {
 
 export function specForPasserby(
   idx: number,
-  topHex: number,
-  bottomHex: number,
+  topColor: string | number,
+  bottomColor: string | number,
   hairIdx: number,
   prop: 'none' | 'bag' | 'backpack' | 'coffee',
   role: 'passerby' | 'jogger' | 'basketball',
 ): HumanSpec {
+  const topHex = new THREE.Color(topColor).getHex();
+  const bottomHex = new THREE.Color(bottomColor).getHex();
   const female = idx % 2 === 1;
   const hairByIdx: HairStyle[] = ['highTail', 'long', 'bun', 'short', 'lowTail', 'bob'];
   const accessories: Accessory[] = [];

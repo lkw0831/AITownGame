@@ -15,6 +15,7 @@ import {
   mergeGroupByMaterial,
 } from './dioramaPalette';
 import { ROAD_CENTERS, SIDEWALK_Y } from './dioramaInfrastructure';
+import { buildHumanFigure, specForPasserby } from '../engine/humanFigure';
 import { BUS_STOP_ANCHORS } from './dioramaStreetFurniture';
 
 export interface StreetLife300mHandle {
@@ -720,10 +721,7 @@ export function buildVehiclesAndPeople(
   // 2. AMBIENT CROWD TIDE: Recurring Passersby Pool (5-16) + 3-5 Basketball Players w/ 3D Ball + 2-5 Joggers!
   //    (All unlabelled so the 20 named AI Residents stand out unmistakably!)
   // =========================================================================
-  const skinTones = ['#f2cfb1', '#e8be9c', '#dfb18d'];
-  const hairColors = ['#241f1d', '#3d2c23', '#5c4130', '#c7c5c0'];
   const umbrellaColors = ['#d9534f', '#4a8ec2', '#f0b849', '#67a677', '#c97ba8'];
-  const shoeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#272c33', roughness: 0.78 }));
 
   // 10 Realistic Sidewalk+Crosswalk Transit Routes (entry from map perimeter/bus stops → stroll → exit!)
   const PASSERBY_ROUTES: Array<Array<[number, number]>> = [
@@ -753,105 +751,13 @@ export function buildVehiclesAndPeople(
     initialActive: boolean,
     baseY = GY,
   ) => {
-    const g = new THREE.Group();
-    const skinMat = trackMat(new THREE.MeshStandardMaterial({ color: skinTones[idx % skinTones.length], roughness: 0.74 }));
-    const shirtMat = trackMat(new THREE.MeshStandardMaterial({ color: shirtHex, roughness: 0.76 }));
-    const pantsMat = trackMat(new THREE.MeshStandardMaterial({ color: pantsHex, roughness: 0.84 }));
-    const hairMat = trackMat(new THREE.MeshStandardMaterial({ color: hairStyle === 5 ? hairColors[3] : hairColors[idx % 3], roughness: 0.82 }));
+    const fig = buildHumanFigure(specForPasserby(idx, shirtHex, pantsHex, hairStyle, propType, role));
+    const g = fig.root;
 
-    // Rounded capsule torso & shoulders (NO square box torso!)
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.34, 6, 10), shirtMat);
-    torso.scale.set(1.12, 1.0, 0.76);
-    torso.position.y = 1.05;
-    torso.castShadow = true;
-    g.add(torso);
-
-    // Neck + sculpted head
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.1, 8), skinMat);
-    neck.position.y = 1.38;
-    g.add(neck);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 10), skinMat);
-    head.position.y = 1.54;
-    head.castShadow = true;
-    g.add(head);
-
-    // 6 Distinct Sculpted Hairstyles!
-    const crownCap = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
-    crownCap.position.y = 1.56;
-    g.add(crownCap);
-    if (hairStyle === 0) {
-      // High ponytail
-      const pony = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.18, 4, 8), hairMat);
-      pony.position.set(0, 1.52, -0.18);
-      pony.rotation.x = 0.35;
-      g.add(pony);
-    } else if (hairStyle === 1) {
-      // Flowing shoulder-length hair
-      const backHair = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.24, 5, 8), hairMat);
-      backHair.scale.set(1.05, 1.0, 0.55);
-      backHair.position.set(0, 1.44, -0.09);
-      g.add(backHair);
-    } else if (hairStyle === 2) {
-      // Top bun
-      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), hairMat);
-      bun.position.set(0, 1.74, -0.04);
-      g.add(bun);
-    } else if (hairStyle === 3) {
-      // Sporty baseball cap with visor!
-      const capMat = trackMat(new THREE.MeshStandardMaterial({ color: '#395c78', roughness: 0.72 }));
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, 0.18), capMat);
-      visor.position.set(0, 1.62, 0.14);
-      g.add(visor);
-    }
-
-    // Articulated capsule legs + shoes
-    const buildLeg = (xOff: number) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(xOff, 0.78, 0);
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.44, 4, 8), pantsMat);
-      leg.position.y = -0.32;
-      leg.castShadow = true;
-      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.22), shoeMat);
-      shoe.position.set(0, -0.68, 0.04);
-      pivot.add(leg, shoe);
-      g.add(pivot);
-      return pivot;
-    };
-    const leftLeg = buildLeg(-0.1);
-    const rightLeg = buildLeg(0.1);
-
-    // Articulated capsule arms + lifestyle micro-props!
-    const buildArm = (xOff: number, isRight: boolean) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(xOff, 1.26, 0);
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.36, 4, 8), shirtMat);
-      arm.position.y = -0.22;
-      arm.castShadow = true;
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), skinMat);
-      hand.position.y = -0.44;
-      pivot.add(arm, hand);
-      if (isRight && propType === 'bag') {
-        const bagMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e08e48', roughness: 0.72 }));
-        const bag = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.28, 0.24), bagMat);
-        bag.position.set(0.06, -0.58, 0);
-        pivot.add(bag);
-      } else if (isRight && propType === 'coffee') {
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.14, 8), alloyMat);
-        cup.position.set(0, -0.45, 0.08);
-        pivot.add(cup);
-      }
-      g.add(pivot);
-      return pivot;
-    };
-    const leftArm = buildArm(-0.25, false);
-    const rightArm = buildArm(0.25, true);
-
-    if (propType === 'backpack') {
-      const bpMat = trackMat(new THREE.MeshStandardMaterial({ color: '#395570', roughness: 0.78 }));
-      const bp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.16), bpMat);
-      bp.position.set(0, 1.08, -0.2);
-      bp.castShadow = true;
-      g.add(bp);
+    if (propType === 'coffee') {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.14, 8), alloyMat);
+      cup.position.set(0, 0, 0.07);
+      fig.rightHand.add(cup);
     }
 
     // Pop-up colorful rain umbrella (auto-shows in rain mode!)
@@ -876,10 +782,10 @@ export function buildVehiclesAndPeople(
     root.add(g);
     citizens.push({
       group: g,
-      leftLeg,
-      rightLeg,
-      leftArm,
-      rightArm,
+      leftLeg: fig.leftLeg,
+      rightLeg: fig.rightLeg,
+      leftArm: fig.leftArm,
+      rightArm: fig.rightArm,
       umbrella,
       role,
       active: initialActive,

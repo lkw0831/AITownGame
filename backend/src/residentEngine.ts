@@ -227,7 +227,6 @@ function pickGreetingLine(age: number, playerName: string, areaName: string): st
   const pool = age >= 50 ? sichuan : mandarin;
   return pool[Math.floor(Math.random() * pool.length)];
 }
-const NEARBY_REPLY_COOLDOWN_MS = 22_000;
 const CO_SEAT_RADIUS_PX = 260;
 const EYEWITNESS_RADIUS_PX = 420;
 const CO_SEAT_DEFAULT_MS = 2 * 60 * 1000;
@@ -2175,7 +2174,11 @@ export class ResidentEngine {
     return { ok: true, speech: finalDecision.speech, familiarity };
   }
 
-  /** Nearby loud human chat (~13m) naturally triggers at most 1 closest idle resident to chime in. */
+  /** 面对面说话时点了名的街坊：只要在附近就必须回应（最多 3 位，点名优先于「只让最近的人插话」） */
+  /**
+   * 真人当街大声说话：12m（普通成人提高嗓门在街面上能被听清的距离）内、同楼层的街坊全都听见。
+   * 把这句话作为提示词交给每个听众自己判断——跟你有关就开口回应，无关就不理睬（最多 3 人开口）。
+   */
   async handleHumanNearbyChat(params: {
     accountId: string;
     displayName: string;
@@ -2186,28 +2189,55 @@ export class ResidentEngine {
   }): Promise<void> {
     this.markHumanActivity();
     const now = Date.now();
-    let best: ResidentRuntime | null = null;
-    let bestDist = CHAT_NEARBY_RADIUS_PX;
+
+    const listeners: Array<{ r: ResidentRuntime; affinity: number }> = [];
     for (const r of this.residents.values()) {
       if (r.floor !== params.floor || r.thinking) continue;
-      if (now - r.lastSpokeAt < NEARBY_REPLY_COOLDOWN_MS) continue;
-      const d = Math.hypot(r.x - params.x, r.y - params.y);
-      if (d < bestDist) {
-        bestDist = d;
-        best = r;
-      }
+      if (Math.hypot(r.x - params.x, r.y - params.y) > CHAT_NEARBY_RADIUS_PX) continue;
+      const rel = r.memory.getRelationship(params.accountId, params.displayName);
+      listeners.push({ r, affinity: rel.affinity });
     }
-    if (!best) return;
-    await this.handleHumanTalk({
-      accountId: params.accountId,
-      displayName: params.displayName,
-      residentId: best.profile.id,
+    if (listeners.length === 0) return;
+
+    const verdicts = await this.llm.judgeNearbyRelevance({
+      speakerName: params.displayName,
       utterance: params.content,
-      speakerX: params.x,
-      speakerY: params.y,
-      speakerFloor: params.floor,
-      channel: 'nearby',
+      clockText: formatTownClock(this.getClockState(now)),
+      listeners: listeners.map(({ r, affinity }) => ({
+        residentId: r.profile.id,
+        nickname: r.profile.nickname,
+        occupation: r.profile.occupation,
+        activityLabel: r.activityLabel,
+        areaName: r.areaName,
+        affinity,
+        talkingToSpeaker: r.talkingToName === params.displayName,
+      })),
     });
+
+    // 无关的人：不插话，但可能有个小动作（掏手机看 / 托腮琢磨）
+    for (const v of verdicts) {
+      if (v.relevant || !v.action) continue;
+      const r = this.residents.get(v.residentId);
+      if (!r) continue;
+      r.actionPose = v.action;
+      this.hooks.onResidentsDirty();
+    }
+
+    const responders = verdicts.filter((v) => v.relevant).slice(0, 3);
+    await Promise.all(
+      responders.map((v) =>
+        this.handleHumanTalk({
+          accountId: params.accountId,
+          displayName: params.displayName,
+          residentId: v.residentId,
+          utterance: params.content,
+          speakerX: params.x,
+          speakerY: params.y,
+          speakerFloor: params.floor,
+          channel: 'nearby',
+        }),
+      ),
+    );
   }
 
   /**
