@@ -75,6 +75,8 @@ import {
   type SelectionTarget,
 } from './engine/TownStage.js';
 import { GlbTownStage } from './glbScene/GlbTownStage.js';
+import { BoutiqueDioramaStage } from './diorama/BoutiqueDioramaStage.js';
+import type { DioramaTimeOfDay, DioramaWeather } from './diorama/dioramaPalette.js';
 
 const VOICE_ENABLED_KEY = 'aitown_npc_voice_enabled_v1';
 
@@ -90,7 +92,9 @@ function isInputFocused(target: EventTarget | null): boolean {
 
 export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const stageRef = useRef<TownStage | GlbTownStage | null>(null);
+  const stageRef = useRef<TownStage | GlbTownStage | BoutiqueDioramaStage | null>(null);
+  const [dioramaTimeMode, setDioramaTimeMode] = useState<DioramaTimeOfDay | 'auto'>('auto');
+  const [dioramaWeather, setDioramaWeather] = useState<DioramaWeather>('clear');
   const socketRef = useRef<Socket | null>(null);
   const cinemaMoviesRef = useRef<NowShowingMovie[]>([]);
 
@@ -441,10 +445,12 @@ export function App() {
       },
     };
 
-    const createStage: Promise<TownStage | GlbTownStage> =
-      history.present.meta.sceneMode === 'glb'
-        ? GlbTownStage.create(containerRef.current, history.present, stageCallbacks)
-        : TownStage.create(containerRef.current, history.present, stageCallbacks);
+    const createStage: Promise<TownStage | GlbTownStage | BoutiqueDioramaStage> =
+      history.present.meta.sceneMode === 'diorama'
+        ? BoutiqueDioramaStage.create(containerRef.current, history.present, stageCallbacks)
+        : history.present.meta.sceneMode === 'glb'
+          ? GlbTownStage.create(containerRef.current, history.present, stageCallbacks)
+          : TownStage.create(containerRef.current, history.present, stageCallbacks);
 
     createStage.then((stage) => {
       if (disposed) {
@@ -1279,8 +1285,8 @@ export function App() {
         canUndo={history.canUndo}
         canRedo={history.canRedo}
         onToggleMode={() => {
-          if (history.present.meta.sceneMode === 'glb') {
-            showToast('3D 整图社区由 GLB 自动烘焙碰撞，无需手动摆建筑');
+          if (history.present.meta.sceneMode === 'glb' || history.present.meta.sceneMode === 'diorama') {
+            showToast('300m 微缩沙盘社区已内置完整街区与寻路，无需手动摆建筑');
             return;
           }
           setMode((m) => (m === 'explore' ? 'editor' : 'explore'));
@@ -1495,6 +1501,64 @@ export function App() {
         >
           按 <kbd className="px-1.5 py-0.5 mx-1 rounded bg-slate-900/70">E</kbd> {nearAction.label}
         </button>
+      )}
+
+      {history.present.meta.sceneMode === 'diorama' && mode === 'explore' && (
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 rounded-full bg-slate-900/85 backdrop-blur-md border border-slate-700/80 px-2.5 py-1 text-[11px] text-slate-200 shadow-xl">
+          {(
+            [
+              ['auto', '实时'],
+              ['dawn', '清晨'],
+              ['day', '午后'],
+              ['dusk', '黄昏'],
+              ['night', '夜晚'],
+            ] as Array<[DioramaTimeOfDay | 'auto', string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setDioramaTimeMode(id);
+                if (stageRef.current instanceof BoutiqueDioramaStage) {
+                  stageRef.current.setDioramaTime(id);
+                }
+              }}
+              className={`px-2 py-0.5 rounded-full transition ${
+                dioramaTimeMode === id
+                  ? 'bg-amber-400 text-slate-950 font-semibold'
+                  : 'hover:bg-slate-800 text-slate-300'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="h-3 w-px bg-slate-700 mx-0.5" />
+          {(
+            [
+              ['clear', '晴'],
+              ['puddles', '雨后'],
+              ['rain', '细雨'],
+            ] as Array<[DioramaWeather, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setDioramaWeather(id);
+                if (stageRef.current instanceof BoutiqueDioramaStage) {
+                  stageRef.current.setDioramaWeather(id);
+                }
+              }}
+              className={`px-2 py-0.5 rounded-full transition ${
+                dioramaWeather === id
+                  ? 'bg-emerald-400 text-slate-950 font-semibold'
+                  : 'hover:bg-slate-800 text-slate-300'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       )}
 
       <Minimap

@@ -12,8 +12,12 @@ if (fsSync.existsSync(envPath)) {
   process.loadEnvFile(envPath);
 }
 
-const worldMode = process.env.WORLD_MODE === 'glb' ? 'glb' : 'legacy';
-const dataDir = path.join(repoRoot, worldMode === 'glb' ? 'data-glb' : 'data');
+const rawMode = process.env.WORLD_MODE;
+const worldMode = rawMode === 'legacy' ? 'legacy' : rawMode === 'glb' ? 'glb' : 'diorama';
+const dataDir = path.join(
+  repoRoot,
+  worldMode === 'diorama' ? 'data-diorama' : worldMode === 'glb' ? 'data-glb' : 'data',
+);
 const staticDir = path.join(repoRoot, 'frontend', 'dist');
 const port = Number(process.env.PORT ?? 3001);
 const editorToken = process.env.EDITOR_TOKEN || undefined;

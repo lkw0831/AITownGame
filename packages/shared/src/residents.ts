@@ -1,4 +1,5 @@
 import type { Gender } from './multiplayer.js';
+import { DIORAMA_NEIGHBORHOOD_GUIDE } from './dioramaWorld.js';
 import type { Landmark, TownMap } from './schema.js';
 
 export type AgeGroup = 'child' | 'young' | 'middle' | 'elderly';
@@ -317,8 +318,11 @@ export function formatTownLocationDirectory(map: TownMap): string {
   }
 
   const lines: string[] = [
-    `【${map.meta.townName}全街实景位置（你在这里生活多年，对每栋楼、每层楼和每个地点都门儿清，绝不说没听说过或不熟）】：`,
+    `【${map.meta.townName}全街实景位置（你在这里生活多年，对每栋楼、每条街和每个店铺都门儿清，绝不说没听说过或不熟）】：`,
   ];
+  if (map.meta.sceneMode === 'diorama') {
+    lines.push(DIORAMA_NEIGHBORHOOD_GUIDE);
+  }
 
   const zoneNames = map.zones.map((z) => z.name);
   const outdoorParts: string[] = [];
@@ -349,31 +353,48 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
   if (exact) return exact;
 
   const aliases: Array<[RegExp, string]> = [
-    [/茶馆|麻将/, 'lm_teahouse_mj1'],
-    [/玉林生活广场|永辉|超市|鸡蛋/, 'lm_mall_1f_supermarket'],
-    [/电影|太平洋/, 'lm_mall_2f_cinema'],
-    [/成都迪士尼|健身小广场|健身广场|玉林七巷.*广场|七巷广场|广场|坝坝舞/, 'lm_plaza_center'],
-    [/冰粉|夜宵/, 'lm_bingfen_stall'],
-    [/综合市场|菜市场|菜市|卤菜|买菜/, 'lm_yulin_market_hall'],
-    [/小酒馆|酒吧|喝酒|听民谣/, 'lm_yulin_tavern_bar'],
-    [/文创办公楼|文创楼|写字楼|办公楼|工位|加班/, 'lm_office_2f_desk'],
-    [/电梯公寓.*1楼|公寓大堂/, 'lm_highrise_1f_lobby'],
-    [/电梯公寓|玉林东路.*公寓|高层|白领公寓/, 'lm_highrise_2f_studio'],
-    [/桂花园.*(2楼|二楼|2F|202)/i, 'lm_guihua_2f_home'],
-    [/桂花园/, 'lm_guihua_1f_home'],
-    [/温馨苑.*(2楼|二楼|2F|203)/i, 'lm_wenxin_2f_home'],
-    [/温馨苑/, 'lm_wenxin_1f_home'],
-    [/关爱苑.*(2楼|二楼|2F|201)|201/i, 'lm_apt3_2f_home'],
-    [/关爱苑|老院|家里/, 'lm_apt3_1f_home'],
-    [/玉林小学|小学|操场/, 'lm_school_gate'],
-    [/玉林四巷|长野书局|爱转角|书店|咖啡/, 'lm_lane4_corner'],
+    [/茶馆|茶社|竹韵|麻将/, 'lm_teahouse_mj1'],
+    [/惠民.*超市|生鲜超市|大型超市|永辉|超市|鸡蛋/, 'lm_mall_1f_supermarket'],
+    [/万象汇|商场|逛街|买衣服/, 'lm_mixc_mall'],
+    [/电影|太平洋|IMAX/i, 'lm_mall_2f_cinema'],
+    [/蛋糕|甜品|烘焙|甜心/, 'lm_bakery_shop'],
+    [/音乐厅|交响|听歌|民谣|小酒馆|酒吧/, 'lm_yulin_tavern_bar'],
+    [/独立书店|知行书店|长野书局|书店|黑胶/, 'lm_bookstore'],
+    [/花店|鲜花|绿植|四季阳光/, 'lm_flower_shop'],
+    [/理发|剪头|烫染/, 'lm_barber_shop'],
+    [/母婴|奶粉|童装/, 'lm_baby_shop'],
+    [/五金|建材|螺丝|工具/, 'lm_hardware_shop'],
+    [/彩票|双色球|刮刮乐/, 'lm_lottery_shop'],
+    [/当铺|典当|聚宝斋/, 'lm_pawn_shop'],
+    [/宜宾燃面|燃面|吃面/, 'lm_ranmian_shop'],
+    [/跷脚牛肉|牛肉汤/, 'lm_qiaojiao_beef'],
+    [/便利店|24H|关东煮/i, 'lm_conv_24h'],
+    [/打印|复印|文具/, 'lm_print_shop'],
+    [/宠物|萌宠|猫粮|狗粮/, 'lm_pet_shop'],
+    [/干洗|洗衣/, 'lm_laundry_shop'],
+    [/快递|驿站|取件/, 'lm_express_station'],
+    [/滨水|慢跑|跑步|湖边|体育馆/, 'lm_waterfront_park'],
+    [/口袋公园|成都迪士尼|健身小广场|健身广场|广场|坝坝舞/, 'lm_plaza_center'],
+    [/冰粉|锅盔|串串|小吃|夜宵/, 'lm_bingfen_stall'],
+    [/综合市场|农贸|菜市场|菜市|卤菜|买菜/, 'lm_yulin_market_hall'],
+    [/天府科创|文创办公楼|写字楼|办公楼|工位|加班/, 'lm_office_2f_desk'],
+    [/梧桐公寓.*大堂|公寓大堂/, 'lm_highrise_1f_lobby'],
+    [/梧桐公寓|双子楼|电梯公寓|高层|白领公寓/, 'lm_highrise_2f_studio'],
+    [/南巷二号院.*(2楼|二楼)|桂花园.*(2楼|二楼)/i, 'lm_guihua_2f_home'],
+    [/南巷二号院|米白洋房|桂花园/, 'lm_guihua_1f_home'],
+    [/向阳退台.*(2楼|露台)|温馨苑.*(2楼|二楼)/i, 'lm_wenxin_2f_home'],
+    [/向阳退台|退台公寓|温馨苑/, 'lm_wenxin_1f_home'],
+    [/南巷一号院.*(2楼|二楼)|关爱苑.*(2楼|二楼)|201/i, 'lm_apt3_2f_home'],
+    [/南巷一号院|红砖洋房|关爱苑|老院|家里/, 'lm_apt3_1f_home'],
+    [/启明星|教培|培训|玉林小学|小学/, 'lm_school_gate'],
+    [/云朵咖啡|咖啡|爱转角|玉林四巷/, 'lm_lane4_corner'],
     [/篮球场|打球/, 'lm_basketball_court'],
-    [/派出所|调解/, 'lm_police_mediation'],
+    [/警务|派出所|调解/, 'lm_police_mediation'],
     [/通报栏|公告栏|公示/, 'lm_bulletin_board'],
-    [/银行|农商/, 'lm_bank_counter'],
-    [/卫生服务站|卫生站|医院|中医|看病|诊室/, 'lm_hospital_clinic'],
-    [/火锅.*(2楼|二楼|2F|包间)|观景包间|豪华包间/i, 'lm_hotpot_2f_vip'],
-    [/玉林老火锅|老火锅|火锅楼|火锅店|九宫格|锅底|火锅/, 'lm_hotpot_1f_hall'],
+    [/金融网点|银行|农商/, 'lm_bank_counter'],
+    [/大药房|药房|中医|卫生站|医院|看病|诊室/, 'lm_hospital_clinic'],
+    [/火锅.*(2楼|二楼|2F|包间)|观景包间|雅座/i, 'lm_hotpot_2f_vip'],
+    [/玉林老火锅|老火锅|火锅|九宫格/, 'lm_hotpot_1f_hall'],
   ];
   for (const [re, id] of aliases) {
     if (re.test(q)) {

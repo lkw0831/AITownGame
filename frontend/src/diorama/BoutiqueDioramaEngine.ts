@@ -443,9 +443,9 @@ export class BoutiqueDioramaEngine {
     this.blocks.update(elapsed);
     this.streetLife.update(elapsed, dt);
 
-    // Throttled shadow update (~12Hz) so moving vehicles & citizens stay shadowed without halving FPS!
+    // Throttled shadow update (~8Hz) for silky-smooth iGPU FPS while keeping moving traffic & citizens shadowed!
     this.shadowFrameCounter++;
-    if (this.shadowFrameCounter % 5 === 0 && this.draggingMode === 'none') {
+    if (this.shadowFrameCounter % 8 === 0 && this.draggingMode === 'none') {
       this.renderer.shadowMap.needsUpdate = true;
     }
 

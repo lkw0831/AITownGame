@@ -27,8 +27,24 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
     return lm ? { label, x: lm.x, y: lm.y, floor: lm.floor } : null;
   };
   const isGlb = map.meta.sceneMode === 'glb';
+  const isDiorama = map.meta.sceneMode === 'diorama';
   const quickSpots = (
-    isGlb
+    isDiorama
+      ? [
+          lmOf('口袋公园', 'lm_plaza_center'),
+          lmOf('篮球场', 'lm_basketball_court'),
+          lmOf('云朵咖啡', 'lm_lane4_corner'),
+          lmOf('万象汇', 'lm_mixc_mall'),
+          lmOf('IMAX影城', 'lm_mall_2f_cinema'),
+          lmOf('音乐厅', 'lm_yulin_tavern_bar'),
+          lmOf('竹韵茶社', 'lm_teahouse_mj1'),
+          lmOf('农贸市场', 'lm_yulin_market_hall'),
+          lmOf('玉林火锅', 'lm_hotpot_1f_hall'),
+          lmOf('滨水公园', 'lm_waterfront_park'),
+          lmOf('南巷洋房', 'lm_apt3_1f_home'),
+          lmOf('梧桐公寓', 'lm_highrise_1f_lobby'),
+        ]
+      : isGlb
       ? [
           lmOf('中心广场', 'lm_plaza_center'),
           lmOf('鹤鸣茶社', 'lm_teahouse_mj1'),
@@ -68,7 +84,11 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
       >
         <span className="flex items-center gap-1.5 font-semibold">
           <Compass className="w-3.5 h-3.5 text-amber-300" />
-          {isGlb ? '成都社区小地图（3D 实景）' : '玉林街区小地图（365×360m）'}
+          {isDiorama
+            ? '成都九宫格社区（300×300m）'
+            : isGlb
+              ? '成都社区小地图（3D 实景）'
+              : '玉林街区小地图（365×360m）'}
         </span>
         {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
       </button>

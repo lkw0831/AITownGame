@@ -1,0 +1,1152 @@
+import * as THREE from 'three';
+import {
+  ADULT_WALK_SPEED_MPS,
+  MultiFloorNavigator,
+  PLAYER_RUN_SPEED_MPS,
+  deriveInteractionSlots,
+  glbMapToWorld,
+  glbWorldToMap,
+  type InteractionSlot,
+  type NowShowingMovie,
+  type PlayerSnapshot,
+  type Point,
+  type ResidentSnapshot,
+  type RouteStep,
+  type TownMap,
+} from '@aitown/shared';
+import { Avatar3D } from '../engine/avatar3d.js';
+import type {
+  AppMode,
+  AvatarState,
+  EditorTool,
+  NearAction,
+  SelectionTarget,
+  StageCallbacks,
+} from '../engine/TownStage.js';
+import {
+  LIGHTING_PRESETS,
+  createDioramaTextures,
+  createSkyReflectionEquirect,
+  type DioramaTextureSet,
+  type DioramaTimeOfDay,
+  type DioramaWeather,
+} from './dioramaPalette';
+import {
+  SIDEWALK_Y,
+  buildCityInfrastructure,
+  type InfrastructureHandle,
+} from './dioramaInfrastructure';
+import { buildAllCityBlocks, type BlocksHandle } from './dioramaBlockBuilders';
+import { buildStreetFurniture, type StreetFurnitureHandle } from './dioramaStreetFurniture';
+import { buildVehiclesAndPeople, type StreetLife300mHandle } from './dioramaVehiclesAndPeople';
+
+const DEFAULT_YAW = Math.PI * 0.25;
+const DEFAULT_PITCH = 0.62;
+const DEFAULT_DIST = 64;
+const MIN_DIST = 18;
+const MAX_DIST = 265;
+const MIN_PITCH = 0.28;
+const MAX_PITCH = 1.24;
+const MOVE_SYNC_INTERVAL_MS = 110;
+const SEAT_NEAR_RADIUS_M = 2.6;
+const EMPTY_MODELS = new Set<string>();
+
+interface ResidentEntity {
+  snapshot: ResidentSnapshot;
+  avatar: Avatar3D;
+  targetX: number;
+  targetZ: number;
+  curX: number;
+  curZ: number;
+  yawRad: number;
+}
+
+interface RemotePlayerEntity {
+  snapshot: PlayerSnapshot;
+  avatar: Avatar3D;
+  targetX: number;
+  targetZ: number;
+  curX: number;
+  curZ: number;
+  yawRad: number;
+}
+
+function getAutoTimeOfDay(): DioramaTimeOfDay {
+  const cdtHour = (new Date().getUTCHours() + 8) % 24;
+  if (cdtHour >= 6 && cdtHour < 10) return 'dawn';
+  if (cdtHour >= 10 && cdtHour < 17) return 'day';
+  if (cdtHour >= 17 && cdtHour < 20) return 'dusk';
+  return 'night';
+}
+
+function hexStringToNumber(hex: string): number {
+  const clean = hex.replace(/^#/, '');
+  const n = Number.parseInt(clean, 16);
+  return Number.isFinite(n) ? n : 0x3b82f6;
+}
+
+function yawToFacing(yawRad: number): 'down' | 'up' | 'left' | 'right' {
+  const dx = Math.sin(yawRad);
+  const dz = Math.cos(yawRad);
+  if (Math.abs(dx) > Math.abs(dz)) return dx >= 0 ? 'right' : 'left';
+  return dz >= 0 ? 'down' : 'up';
+}
+
+/**
+ * Full playable live multiplayer Three.js Stage for the 300m × 300m Stylized Chengdu Diorama:
+ * - Hosts all 20 real AI Residents (named, clickable, talking, pathfinding strictly on sidewalks & crosswalks)
+ * - Hosts real human players (WASD + click-to-walk + Shift+Left-drag 360° orbit + seating)
+ * - Preserves dynamic ambient crowd tide (5-16 recurring passersby, >=3 pickup basketball w/ 3D ball, 2-5 joggers)
+ * - Syncs 1:1 real-time Chengdu lighting with optional manual time/weather preview override
+ */
+export class BoutiqueDioramaStage {
+  private container: HTMLElement;
+  private map: TownMap;
+  private callbacks: StageCallbacks;
+
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private pmrem: THREE.PMREMGenerator;
+  private envRT: THREE.WebGLRenderTarget | null = null;
+  private textures: DioramaTextureSet;
+  private infra: InfrastructureHandle;
+  private blocks: BlocksHandle;
+  private furniture: StreetFurnitureHandle;
+  private life: StreetLife300mHandle;
+
+  private hemiLight: THREE.HemisphereLight;
+  private sunLight: THREE.DirectionalLight;
+  private fillLight: THREE.DirectionalLight;
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SIDEWALK_Y);
+  private raycaster = new THREE.Raycaster();
+  private ndc = new THREE.Vector2();
+
+  private navigator: MultiFloorNavigator;
+  private interactionSlots: InteractionSlot[] = [];
+  private occupiedSlots: Record<string, string> = {};
+
+  // Player state
+  private selfAccountId: string | null = null;
+  private selfAvatar: Avatar3D;
+  private selfRing: THREE.Mesh;
+  private hoverRing: THREE.Mesh;
+  private hoverResidentId: string | null = null;
+  private playerX = 0; // map px
+  private playerY = 0; // map px
+  private playerYaw = 0;
+  private running = false;
+  private seatedSlotId: string | null = null;
+  private seatedSlotLabel: string | null = null;
+  private route: RouteStep[] = [];
+  private waypoints: Point[] = [];
+  private onRouteArrive: (() => void) | null = null;
+  private keys = new Set<string>();
+  private lastSyncAt = 0;
+  private lastNearActionKey = '';
+
+  // Entities
+  private residents = new Map<string, ResidentEntity>();
+  private remotePlayers = new Map<string, RemotePlayerEntity>();
+  private residentRoot = new THREE.Group();
+  private remoteRoot = new THREE.Group();
+  private destMarker: THREE.Mesh;
+  private destMarkerTimer = 0;
+
+  // Camera orbit & pan (Shift+Left-drag orbits 360° — never hijacks right-click!)
+  private target = new THREE.Vector3(-12, 0.5, 18);
+  private desiredTarget = new THREE.Vector3(-12, 0.5, 18);
+  private followPlayer = true;
+  private yaw = DEFAULT_YAW;
+  private desiredYaw = DEFAULT_YAW;
+  private pitch = DEFAULT_PITCH;
+  private desiredPitch = DEFAULT_PITCH;
+  private dist = DEFAULT_DIST;
+  private desiredDist = DEFAULT_DIST;
+  private draggingMode: 'none' | 'pan' | 'orbit' = 'none';
+  private pointerDownPos = { x: 0, y: 0 };
+  private lastPointer = { x: 0, y: 0 };
+  private pointerMoved = false;
+
+  // Atmosphere & Perf
+  private timeOverride: DioramaTimeOfDay | 'auto' = 'auto';
+  private activeTime: DioramaTimeOfDay = getAutoTimeOfDay();
+  private activeWeather: DioramaWeather = 'clear';
+  private shadowFrameCounter = 0;
+  private isInteracting = false;
+  private interactSettleTimer = 0;
+  private lastTimeCheck = 0;
+  private clock = new THREE.Clock();
+  private rafId = 0;
+  private destroyed = false;
+
+  private constructor(container: HTMLElement, map: TownMap, callbacks: StageCallbacks) {
+    this.container = container;
+    this.map = map;
+    this.callbacks = callbacks;
+
+    const w = Math.max(container.clientWidth, 320);
+    const h = Math.max(container.clientHeight, 240);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.16;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    container.innerHTML = '';
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(LIGHTING_PRESETS.day.bgTop);
+    this.scene.fog = new THREE.Fog(
+      LIGHTING_PRESETS.day.fogColor,
+      LIGHTING_PRESETS.day.fogNear,
+      LIGHTING_PRESETS.day.fogFar,
+    );
+
+    this.camera = new THREE.PerspectiveCamera(34, w / h, 1.5, 920);
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.pmrem.compileEquirectangularShader();
+
+    this.hemiLight = new THREE.HemisphereLight('#fffdf5', '#b8ad9c', 0.64);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight('#fff6e3', 3.05);
+    this.sunLight.position.set(130, 175, 105);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 25;
+    this.sunLight.shadow.camera.far = 520;
+    this.sunLight.shadow.camera.left = -95;
+    this.sunLight.shadow.camera.right = 95;
+    this.sunLight.shadow.camera.top = 95;
+    this.sunLight.shadow.camera.bottom = -95;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.045;
+    this.scene.add(this.sunLight, this.sunLight.target);
+
+    this.fillLight = new THREE.DirectionalLight('#cce0f5', 0.34);
+    this.fillLight.position.set(-130, 75, -110);
+    this.scene.add(this.fillLight);
+
+    // Mount all 300m handcrafted Diorama modules
+    this.textures = createDioramaTextures();
+    this.infra = buildCityInfrastructure(this.textures);
+    this.blocks = buildAllCityBlocks(this.textures);
+    this.furniture = buildStreetFurniture(this.textures);
+    this.life = buildVehiclesAndPeople(
+      this.textures,
+      this.infra.puddleSpots,
+      this.infra.courtLampPositions,
+    );
+    this.scene.add(this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
+
+    this.scene.add(this.residentRoot, this.remoteRoot);
+
+    // Navigation & interaction slots
+    this.navigator = new MultiFloorNavigator(this.map);
+    this.interactionSlots = deriveInteractionSlots(this.map);
+
+    // Spawn self avatar in B5 Center Pocket Park
+    const spawnLm = this.map.landmarks.find((l) => l.id === 'lm_plaza_center');
+    this.playerX = spawnLm?.x ?? Math.round(this.map.meta.canvasWidth / 2);
+    this.playerY = spawnLm?.y ?? Math.round(this.map.meta.canvasHeight / 2);
+
+    this.selfAvatar = new Avatar3D(EMPTY_MODELS, {
+      displayName: '我',
+      outfitHex: 0x3b82f6,
+      isResident: false,
+    });
+    const sp = this.mapToWorld(this.playerX, this.playerY);
+    this.selfAvatar.root.position.set(sp.x, SIDEWALK_Y, sp.z);
+    this.scene.add(this.selfAvatar.root);
+
+    // Glowing self beacon ring & resident hover ring
+    this.selfRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.46, 0.64, 24),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
+    );
+    this.selfRing.rotation.x = -Math.PI / 2;
+    this.selfRing.position.set(sp.x, SIDEWALK_Y + 0.05, sp.z);
+    this.scene.add(this.selfRing);
+
+    this.hoverRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.52, 0.72, 24),
+      new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    );
+    this.hoverRing.rotation.x = -Math.PI / 2;
+    this.hoverRing.visible = false;
+    this.scene.add(this.hoverRing);
+
+    this.destMarker = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.52, 20),
+      new THREE.MeshBasicMaterial({ color: '#34d399', transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    );
+    this.destMarker.rotation.x = -Math.PI / 2;
+    this.destMarker.visible = false;
+    this.scene.add(this.destMarker);
+
+    this.target.set(sp.x, 0.5, sp.z);
+    this.desiredTarget.copy(this.target);
+
+    this.applyAtmosphere(this.activeTime, this.activeWeather);
+    this.syncCamera(1);
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.bindEvents();
+    this.emitAvatarState();
+    this.rafId = requestAnimationFrame(this.tick);
+  }
+
+  static async create(
+    container: HTMLElement,
+    map: TownMap,
+    callbacks: StageCallbacks,
+  ): Promise<BoutiqueDioramaStage> {
+    return new BoutiqueDioramaStage(container, map, callbacks);
+  }
+
+  private mapToWorld(mx: number, my: number): { x: number; z: number } {
+    const glb = this.map.meta.glbScene;
+    if (!glb) return { x: 0, z: 0 };
+    return glbMapToWorld(glb, mx, my);
+  }
+
+  private worldToMap(wx: number, wz: number): Point {
+    const glb = this.map.meta.glbScene;
+    if (!glb) return { x: 0, y: 0 };
+    return glbWorldToMap(glb, wx, wz);
+  }
+
+  private getPxPerMeter(): number {
+    return this.map.meta.glbScene?.pxPerMeter ?? 40;
+  }
+
+  private isWalkablePx(x: number, y: number): boolean {
+    const grid = this.navigator.getGrid(1);
+    if (!grid) return true;
+    const cell = grid.worldToCell(x, y);
+    return grid.isCellWalkable(cell.c, cell.r);
+  }
+
+  private snapWalkablePx(x: number, y: number, maxRadiusPx = 600): Point {
+    const grid = this.navigator.getGrid(1);
+    if (!grid) return { x, y };
+    const found = grid.findNearestWalkableCell(x, y, maxRadiusPx);
+    return found ? grid.cellToWorld(found.c, found.r) : { x, y };
+  }
+
+  private applyAtmosphere(time: DioramaTimeOfDay, weather: DioramaWeather): void {
+    this.activeTime = time;
+    this.activeWeather = weather;
+    const base = LIGHTING_PRESETS[time];
+    const isRain = weather === 'rain';
+
+    const skyTex = createSkyReflectionEquirect(time);
+    const nextRT = this.pmrem.fromEquirectangular(skyTex);
+    skyTex.dispose();
+    if (this.envRT) this.envRT.dispose();
+    this.envRT = nextRT;
+    this.scene.environment = nextRT.texture;
+    this.scene.environmentIntensity = base.envIntensity;
+
+    const bgHex = isRain ? (time === 'night' ? '#0d1522' : '#7b8a9c') : base.bgTop;
+    const fogHex = isRain ? (time === 'night' ? '#101928' : '#8593a3') : base.fogColor;
+    this.scene.background = new THREE.Color(bgHex);
+    this.scene.fog = new THREE.Fog(
+      fogHex,
+      isRain ? base.fogNear * 0.72 : base.fogNear,
+      isRain ? base.fogFar * 0.78 : base.fogFar,
+    );
+    this.renderer.toneMappingExposure = isRain ? base.exposure * 0.94 : base.exposure;
+
+    this.sunLight.color.set(base.sunColor);
+    this.sunLight.intensity = isRain ? base.sunIntensity * 0.56 : base.sunIntensity;
+    this.sunLight.position.set(
+      this.target.x + base.sunPos[0] * 1.4,
+      base.sunPos[1] * 1.4,
+      this.target.z + base.sunPos[2] * 1.4,
+    );
+    this.sunLight.target.position.set(this.target.x, 0, this.target.z);
+    this.sunLight.target.updateMatrixWorld();
+
+    this.hemiLight.color.set(base.hemiSky);
+    this.hemiLight.groundColor.set(base.hemiGround);
+    this.hemiLight.intensity = isRain ? base.hemiIntensity * 0.92 : base.hemiIntensity;
+    this.fillLight.color.set(base.fillColor);
+    this.fillLight.intensity = base.fillIntensity;
+
+    this.infra.applyAtmosphere(base, weather);
+    this.blocks.applyAtmosphere(base);
+    this.life.applyAtmosphere(base, weather);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  // ── Public Diorama Preview Controls (live Time/Weather strip) ──
+  setDioramaTime(mode: DioramaTimeOfDay | 'auto'): void {
+    this.timeOverride = mode;
+    const next = mode === 'auto' ? getAutoTimeOfDay() : mode;
+    if (next !== this.activeTime) {
+      this.applyAtmosphere(next, this.activeWeather);
+    }
+  }
+
+  setDioramaWeather(weather: DioramaWeather): void {
+    if (weather !== this.activeWeather) {
+      this.applyAtmosphere(this.activeTime, weather);
+    }
+  }
+
+  // ── Standard TownStage / GlbTownStage Contract ──
+  setMap(nextMap: TownMap): void {
+    this.map = nextMap;
+    this.navigator = new MultiFloorNavigator(nextMap);
+    this.interactionSlots = deriveInteractionSlots(nextMap);
+  }
+  setMode(_mode: AppMode): void {}
+  setEditorTool(_tool: EditorTool): void {}
+  setEditorFloor(_floor: number): void {}
+  setSelection(_sel: SelectionTarget): void {}
+  setCutawayAll(_cutaway: boolean): void {}
+  setGhostOptions(_show: boolean, _side: 'left' | 'right'): void {}
+  finishDraftPolygon(): void {}
+  cancelDraftPolygon(): void {}
+
+  setNight(night: boolean): void {
+    if (this.timeOverride !== 'auto') return;
+    const next: DioramaTimeOfDay = night ? 'night' : getAutoTimeOfDay() === 'night' ? 'day' : getAutoTimeOfDay();
+    if (next !== this.activeTime) {
+      this.applyAtmosphere(next, this.activeWeather);
+    }
+  }
+
+  setAudioOptions(_muted: boolean, _volume: number): void {}
+
+  setRunMode(run: boolean): void {
+    this.running = run;
+    this.emitAvatarState();
+  }
+
+  resetCameraYaw(): void {
+    this.desiredYaw = DEFAULT_YAW;
+    this.desiredPitch = DEFAULT_PITCH;
+    this.desiredDist = DEFAULT_DIST;
+    this.followPlayer = true;
+  }
+
+  setSelfProfile(accountId: string, displayName: string, outfitColor: string): void {
+    this.selfAccountId = accountId;
+    this.selfAvatar.setOutfitHex(hexStringToNumber(outfitColor));
+    this.selfAvatar.setNameplate(displayName, null);
+  }
+
+  setCinemaMovies(_movies: NowShowingMovie[]): void {}
+
+  syncResidents(list: ResidentSnapshot[]): void {
+    const activeIds = new Set<string>();
+    for (const snap of list) {
+      activeIds.add(snap.residentId);
+      const wp = this.mapToWorld(snap.x, snap.y);
+      let ent = this.residents.get(snap.residentId);
+      if (!ent) {
+        const avatar = new Avatar3D(EMPTY_MODELS, {
+          displayName: snap.nickname,
+          isResident: true,
+          appearance: snap.appearance,
+        });
+        avatar.root.userData.residentId = snap.residentId;
+        avatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
+        this.residentRoot.add(avatar.root);
+        ent = {
+          snapshot: snap,
+          avatar,
+          targetX: wp.x,
+          targetZ: wp.z,
+          curX: wp.x,
+          curZ: wp.z,
+          yawRad: snap.yawRad,
+        };
+        this.residents.set(snap.residentId, ent);
+      } else {
+        ent.snapshot = snap;
+        ent.targetX = wp.x;
+        ent.targetZ = wp.z;
+        ent.yawRad = snap.yawRad;
+      }
+      ent.avatar.root.visible = !snap.indoors;
+      ent.avatar.setSeated(Boolean(snap.seatSlotId));
+      ent.avatar.setThinking(snap.thinking);
+      ent.avatar.setActionPose(snap.actionPose);
+      ent.avatar.setMoodCue(snap.moodCue);
+      ent.avatar.setVehicle(snap.vehicle ?? null);
+    }
+
+    for (const [id, ent] of this.residents) {
+      if (!activeIds.has(id)) {
+        this.residentRoot.remove(ent.avatar.root);
+        ent.avatar.dispose();
+        this.residents.delete(id);
+      }
+    }
+  }
+
+  syncRemotePlayers(players: PlayerSnapshot[], occupiedSlots: Record<string, string>): void {
+    this.occupiedSlots = { ...occupiedSlots };
+    const seen = new Set<string>();
+    for (const p of players) {
+      if (p.accountId === this.selfAccountId) continue;
+      seen.add(p.accountId);
+      const wp = this.mapToWorld(p.x, p.y);
+      let ent = this.remotePlayers.get(p.accountId);
+      if (!ent) {
+        const avatar = new Avatar3D(EMPTY_MODELS, {
+          displayName: p.displayName,
+          outfitHex: hexStringToNumber(p.outfitColor),
+          isResident: false,
+        });
+        avatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
+        this.remoteRoot.add(avatar.root);
+        ent = {
+          snapshot: p,
+          avatar,
+          targetX: wp.x,
+          targetZ: wp.z,
+          curX: wp.x,
+          curZ: wp.z,
+          yawRad: p.yawRad,
+        };
+        this.remotePlayers.set(p.accountId, ent);
+      } else {
+        ent.snapshot = p;
+        ent.targetX = wp.x;
+        ent.targetZ = wp.z;
+        ent.yawRad = p.yawRad;
+      }
+      ent.avatar.setSeated(Boolean(p.seatSlotId));
+    }
+
+    for (const [id, ent] of this.remotePlayers) {
+      if (!seen.has(id)) {
+        this.remoteRoot.remove(ent.avatar.root);
+        ent.avatar.dispose();
+        this.remotePlayers.delete(id);
+      }
+    }
+  }
+
+  removeRemotePlayer(accountId: string): void {
+    const ent = this.remotePlayers.get(accountId);
+    if (!ent) return;
+    this.remoteRoot.remove(ent.avatar.root);
+    ent.avatar.dispose();
+    this.remotePlayers.delete(accountId);
+  }
+
+  showPlayerChatBubble(accountId: string, content: string): void {
+    if (accountId === this.selfAccountId) {
+      this.selfAvatar.showChatBubble(content);
+      return;
+    }
+    const res = this.residents.get(accountId);
+    if (res) {
+      res.avatar.showChatBubble(content);
+      return;
+    }
+    const rem = this.remotePlayers.get(accountId);
+    if (rem) {
+      rem.avatar.showChatBubble(content);
+    }
+  }
+
+  confirmSeatedSlot(slot: InteractionSlot): void {
+    this.seatedSlotId = slot.id;
+    this.seatedSlotLabel = slot.label;
+    this.playerX = slot.x;
+    this.playerY = slot.y;
+    this.playerYaw = slot.yawRad;
+    this.route = [];
+    this.waypoints = [];
+    this.selfAvatar.setSeated(true, slot.yawRad);
+    const wp = this.mapToWorld(slot.x, slot.y);
+    this.selfAvatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
+    this.selfRing.position.set(wp.x, SIDEWALK_Y + 0.05, wp.z);
+    this.emitAvatarState();
+  }
+
+  jumpTo(x: number, y: number, _floor = 1, emitMove = true): void {
+    const safe = this.isWalkablePx(x, y) ? { x, y } : this.snapWalkablePx(x, y, 600);
+    this.playerX = safe.x;
+    this.playerY = safe.y;
+    this.route = [];
+    this.waypoints = [];
+    this.onRouteArrive = null;
+    if (this.seatedSlotId) {
+      this.seatedSlotId = null;
+      this.seatedSlotLabel = null;
+      this.selfAvatar.setSeated(false);
+      this.callbacks.onStandRequest?.();
+    }
+    const wp = this.mapToWorld(safe.x, safe.y);
+    this.selfAvatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
+    this.selfRing.position.set(wp.x, SIDEWALK_Y + 0.05, wp.z);
+    this.desiredTarget.set(wp.x, 0.5, wp.z);
+    this.target.copy(this.desiredTarget);
+    this.followPlayer = true;
+    this.emitAvatarState();
+    if (emitMove) {
+      this.callbacks.onLocalMove?.({
+        x: Math.round(safe.x),
+        y: Math.round(safe.y),
+        floor: 1,
+        yawRad: this.playerYaw,
+        moving: false,
+        sprinting: false,
+        teleport: true,
+      });
+    }
+  }
+
+  walkToTarget(x: number, y: number, _floor = 1): void {
+    const safe = this.isWalkablePx(x, y) ? { x, y } : this.snapWalkablePx(x, y, 600);
+    if (this.seatedSlotId) {
+      this.seatedSlotId = null;
+      this.seatedSlotLabel = null;
+      this.selfAvatar.setSeated(false);
+      this.callbacks.onStandRequest?.();
+    }
+    const steps = this.navigator.planRoute(
+      { x: this.playerX, y: this.playerY, floor: 1 },
+      { x: safe.x, y: safe.y, floor: 1 },
+      600,
+    );
+    if (steps && steps.length > 0) {
+      this.route = steps;
+      this.waypoints = [];
+      this.followPlayer = true;
+      const wp = this.mapToWorld(safe.x, safe.y);
+      this.destMarker.position.set(wp.x, SIDEWALK_Y + 0.06, wp.z);
+      this.destMarker.visible = true;
+      this.destMarkerTimer = 1.4;
+    }
+  }
+
+  focusWorldPoint(x: number, y: number): void {
+    const wp = this.mapToWorld(x, y);
+    this.desiredTarget.set(wp.x, 0.5, wp.z);
+    this.followPlayer = false;
+  }
+
+  approachPerson(
+    x: number,
+    y: number,
+    _floor: number,
+    opts?: {
+      kind?: 'resident' | 'player';
+      id?: string;
+      autoSelectOnArrive?: boolean;
+      onArrive?: () => void;
+    },
+  ): void {
+    const finish = () => {
+      opts?.onArrive?.();
+      if (opts?.autoSelectOnArrive && opts.kind === 'resident' && opts.id) {
+        const ent = this.residents.get(opts.id);
+        if (ent) this.callbacks.onResidentInteract?.(ent.snapshot);
+      }
+    };
+    const distPx = Math.hypot(x - this.playerX, y - this.playerY);
+    if (distPx <= 2.6 * this.getPxPerMeter()) {
+      finish();
+      return;
+    }
+    this.onRouteArrive = finish;
+    this.walkToTarget(x, y, 1);
+  }
+
+  triggerNearAction(): void {
+    if (this.seatedSlotId) {
+      this.seatedSlotId = null;
+      this.seatedSlotLabel = null;
+      this.selfAvatar.setSeated(false);
+      this.callbacks.onStandRequest?.();
+      this.emitAvatarState();
+      return;
+    }
+    const nearRes = this.findNearbyResident();
+    if (nearRes) {
+      this.callbacks.onResidentInteract?.(nearRes);
+      return;
+    }
+    const nearSlot = this.findNearbyFreeSlot();
+    if (nearSlot) {
+      this.callbacks.onSitRequest?.(nearSlot.id);
+    }
+  }
+
+  private findNearbyResident(): ResidentSnapshot | null {
+    const maxPx = 3.2 * this.getPxPerMeter();
+    let best: ResidentSnapshot | null = null;
+    let bestD = maxPx;
+    for (const ent of this.residents.values()) {
+      if (ent.snapshot.indoors) continue;
+      const d = Math.hypot(ent.snapshot.x - this.playerX, ent.snapshot.y - this.playerY);
+      if (d < bestD) {
+        bestD = d;
+        best = ent.snapshot;
+      }
+    }
+    return best;
+  }
+
+  private findNearbyFreeSlot(): InteractionSlot | null {
+    const maxPx = SEAT_NEAR_RADIUS_M * this.getPxPerMeter();
+    let best: InteractionSlot | null = null;
+    let bestD = maxPx;
+    for (const s of this.interactionSlots) {
+      if (this.occupiedSlots[s.id] && this.occupiedSlots[s.id] !== this.selfAccountId) continue;
+      const d = Math.hypot(s.x - this.playerX, s.y - this.playerY);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  private emitAvatarState(): void {
+    const state: AvatarState = {
+      x: Math.round(this.playerX),
+      y: Math.round(this.playerY),
+      floor: 1,
+      facing: yawToFacing(this.playerYaw),
+    };
+    this.callbacks.onAvatarChange(state);
+
+    let nextAction: NearAction = null;
+    if (this.seatedSlotId) {
+      nextAction = { kind: 'stand', label: `离开 ${this.seatedSlotLabel ?? '座位'}` };
+    } else {
+      const nearRes = this.findNearbyResident();
+      if (nearRes) {
+        nextAction = { kind: 'resident', resident: nearRes, label: `和 ${nearRes.nickname} 聊两句` };
+      } else {
+        const nearSlot = this.findNearbyFreeSlot();
+        if (nearSlot) {
+          nextAction = { kind: 'slot', slot: nearSlot, label: `坐下歇脚（${nearSlot.label}）` };
+        }
+      }
+    }
+    const key = nextAction ? `${nextAction.kind}:${nextAction.label}` : '';
+    if (key !== this.lastNearActionKey) {
+      this.lastNearActionKey = key;
+      this.callbacks.onNearActionChange(nextAction);
+    }
+  }
+
+  private pickResidentAtClient(clientX: number, clientY: number): ResidentEntity | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const hits = this.raycaster.intersectObjects(this.residentRoot.children, true);
+    for (const h of hits) {
+      let cur: THREE.Object3D | null = h.object;
+      while (cur) {
+        const rid = cur.userData?.residentId as string | undefined;
+        if (rid && this.residents.has(rid)) return this.residents.get(rid)!;
+        cur = cur.parent;
+      }
+    }
+    return null;
+  }
+
+  private pickGroundWorld(clientX: number, clientY: number): THREE.Vector3 | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const hit = new THREE.Vector3();
+    return this.raycaster.ray.intersectPlane(this.groundPlane, hit) ? hit : null;
+  }
+
+  private bindEvents(): void {
+    const el = this.renderer.domElement;
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      this.pointerDownPos = { x: e.clientX, y: e.clientY };
+      this.lastPointer = { x: e.clientX, y: e.clientY };
+      this.pointerMoved = false;
+      this.draggingMode = e.shiftKey ? 'orbit' : 'pan';
+      el.setPointerCapture(e.pointerId);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (this.draggingMode === 'none') {
+        const picked = this.pickResidentAtClient(e.clientX, e.clientY);
+        this.hoverResidentId = picked?.snapshot.residentId ?? null;
+        el.style.cursor = picked ? 'pointer' : 'grab';
+        return;
+      }
+      const dx = e.clientX - this.lastPointer.x;
+      const dy = e.clientY - this.lastPointer.y;
+      this.lastPointer = { x: e.clientX, y: e.clientY };
+      if (Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y) > 5) {
+        this.pointerMoved = true;
+        this.markInteracting();
+      }
+      if (this.draggingMode === 'orbit') {
+        this.desiredYaw -= dx * 0.0055;
+        this.desiredPitch = THREE.MathUtils.clamp(this.desiredPitch + dy * 0.0045, MIN_PITCH, MAX_PITCH);
+      } else if (this.draggingMode === 'pan' && this.pointerMoved) {
+        this.followPlayer = false;
+        const scale = this.dist * 0.00145;
+        const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+        const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+        this.desiredTarget.addScaledVector(right, -dx * scale);
+        this.desiredTarget.addScaledVector(fwd, dy * scale);
+        this.desiredTarget.x = THREE.MathUtils.clamp(this.desiredTarget.x, -145, 145);
+        this.desiredTarget.z = THREE.MathUtils.clamp(this.desiredTarget.z, -145, 145);
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const wasClick = !this.pointerMoved;
+      this.draggingMode = 'none';
+      try {
+        el.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      if (!wasClick) return;
+
+      // 1. Click on one of the 20 AI Residents -> approach & open chat!
+      const picked = this.pickResidentAtClient(e.clientX, e.clientY);
+      if (picked) {
+        const snap = picked.snapshot;
+        this.approachPerson(snap.x, snap.y, 1, {
+          kind: 'resident',
+          id: snap.residentId,
+          autoSelectOnArrive: true,
+        });
+        return;
+      }
+
+      // 2. Click ground -> A* walk along sidewalks & crosswalks!
+      const ground = this.pickGroundWorld(e.clientX, e.clientY);
+      if (ground && Math.abs(ground.x) <= 148 && Math.abs(ground.z) <= 148) {
+        const mp = this.worldToMap(ground.x, ground.z);
+        this.onRouteArrive = null;
+        this.walkToTarget(mp.x, mp.y, 1);
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      this.markInteracting();
+      this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.00095), MIN_DIST, MAX_DIST);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        this.keys.add(k);
+        this.route = [];
+        this.waypoints = [];
+        this.onRouteArrive = null;
+        this.followPlayer = true;
+      } else if (k === 'e') {
+        this.triggerNearAction();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      this.keys.delete(e.key.toLowerCase());
+    };
+
+    const onResize = () => {
+      const w = Math.max(this.container.clientWidth, 320);
+      const h = Math.max(this.container.clientHeight, 240);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+    };
+
+    el.addEventListener('pointerdown', onPointerDown);
+    el.addEventListener('pointermove', onPointerMove);
+    el.addEventListener('pointerup', onPointerUp);
+    el.addEventListener('pointercancel', onPointerUp);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('resize', onResize);
+
+    this.unbindEvents = () => {
+      el.removeEventListener('pointerdown', onPointerDown);
+      el.removeEventListener('pointermove', onPointerMove);
+      el.removeEventListener('pointerup', onPointerUp);
+      el.removeEventListener('pointercancel', onPointerUp);
+      el.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('resize', onResize);
+    };
+  }
+
+  private unbindEvents: () => void = () => {};
+
+  private markInteracting(): void {
+    if (!this.isInteracting) {
+      this.isInteracting = true;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.15));
+    }
+    this.interactSettleTimer = 0.22;
+  }
+
+  private syncCamera(alpha: number): void {
+    this.target.lerp(this.desiredTarget, alpha);
+    this.yaw += (this.desiredYaw - this.yaw) * alpha;
+    this.pitch += (this.desiredPitch - this.pitch) * alpha;
+    this.dist += (this.desiredDist - this.dist) * alpha;
+
+    const cp = Math.cos(this.pitch);
+    const sp = Math.sin(this.pitch);
+    this.camera.position.set(
+      this.target.x + this.dist * cp * Math.sin(this.yaw),
+      this.target.y + this.dist * sp,
+      this.target.z + this.dist * cp * Math.cos(this.yaw),
+    );
+    this.camera.lookAt(this.target);
+  }
+
+  private updatePlayer(dt: number, nowMs: number): void {
+    const pxPerM = this.getPxPerMeter();
+    const speedPx = (this.running ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS * 1.45) * pxPerM;
+    let moved = false;
+
+    // 1. WASD camera-relative movement on walkable sidewalks & crosswalks
+    let inX = 0;
+    let inZ = 0;
+    if (this.keys.has('w') || this.keys.has('arrowup')) inZ += 1;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) inZ -= 1;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) inX -= 1;
+    if (this.keys.has('d') || this.keys.has('arrowright')) inX += 1;
+
+    if (inX !== 0 || inZ !== 0) {
+      if (this.seatedSlotId) {
+        this.seatedSlotId = null;
+        this.seatedSlotLabel = null;
+        this.selfAvatar.setSeated(false);
+        this.callbacks.onStandRequest?.();
+      }
+      const len = Math.hypot(inX, inZ);
+      inX /= len;
+      inZ /= len;
+      const fwdX = -Math.sin(this.yaw);
+      const fwdZ = -Math.cos(this.yaw);
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+      const wx = fwdX * inZ + rightX * inX;
+      const wz = fwdZ * inZ + rightZ * inX;
+      const stepPx = speedPx * dt;
+      const candX = this.playerX + wx * stepPx;
+      const candY = this.playerY + wz * stepPx;
+      if (this.isWalkablePx(candX, candY)) {
+        this.playerX = candX;
+        this.playerY = candY;
+        moved = true;
+      } else if (this.isWalkablePx(candX, this.playerY)) {
+        this.playerX = candX;
+        moved = true;
+      } else if (this.isWalkablePx(this.playerX, candY)) {
+        this.playerY = candY;
+        moved = true;
+      }
+      this.playerYaw = Math.atan2(wx, wz);
+    } else if (this.waypoints.length > 0 || this.route.length > 0) {
+      // 2. Follow planned A* sidewalk+crosswalk path
+      if (this.waypoints.length === 0 && this.route.length > 0) {
+        const nextStep = this.route.shift()!;
+        if (nextStep.type === 'walk') {
+          this.waypoints = [...nextStep.waypoints];
+        }
+      }
+      if (this.waypoints.length > 0) {
+        const tgt = this.waypoints[0];
+        const dx = tgt.x - this.playerX;
+        const dy = tgt.y - this.playerY;
+        const d = Math.hypot(dx, dy);
+        const step = speedPx * dt;
+        if (d <= step + 2) {
+          this.playerX = tgt.x;
+          this.playerY = tgt.y;
+          this.waypoints.shift();
+        } else {
+          this.playerX += (dx / d) * step;
+          this.playerY += (dy / d) * step;
+        }
+        if (d > 0.5) this.playerYaw = Math.atan2(dx, dy);
+        moved = true;
+        if (this.waypoints.length === 0 && this.route.length === 0 && this.onRouteArrive) {
+          const cb = this.onRouteArrive;
+          this.onRouteArrive = null;
+          cb();
+        }
+      }
+    }
+
+    const wp = this.mapToWorld(this.playerX, this.playerY);
+    this.selfAvatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
+    this.selfRing.position.set(wp.x, SIDEWALK_Y + 0.05, wp.z);
+    this.selfAvatar.setMoveDirection(Math.sin(this.playerYaw), Math.cos(this.playerYaw));
+    this.selfAvatar.update(dt, moved, this.running);
+
+    if (this.followPlayer) {
+      this.desiredTarget.set(wp.x, 0.5, wp.z);
+    }
+
+    if (moved || nowMs - this.lastSyncAt > MOVE_SYNC_INTERVAL_MS * 4) {
+      if (nowMs - this.lastSyncAt >= MOVE_SYNC_INTERVAL_MS) {
+        this.lastSyncAt = nowMs;
+        this.emitAvatarState();
+        this.callbacks.onLocalMove?.({
+          x: Math.round(this.playerX),
+          y: Math.round(this.playerY),
+          floor: 1,
+          yawRad: this.playerYaw,
+          moving: moved,
+          sprinting: this.running,
+        });
+      }
+    }
+  }
+
+  private tick = (): void => {
+    if (this.destroyed) return;
+    this.rafId = requestAnimationFrame(this.tick);
+
+    const dt = Math.min(0.05, this.clock.getDelta());
+    const elapsed = this.clock.elapsedTime;
+    const nowMs = performance.now();
+
+    // Auto-sync live 1:1 Chengdu real-time lighting every 30s when in 'auto'
+    if (this.timeOverride === 'auto' && nowMs - this.lastTimeCheck > 30_000) {
+      this.lastTimeCheck = nowMs;
+      const auto = getAutoTimeOfDay();
+      if (auto !== this.activeTime) this.applyAtmosphere(auto, this.activeWeather);
+    }
+
+    if (this.isInteracting) {
+      this.interactSettleTimer -= dt;
+      if (this.interactSettleTimer <= 0 && this.draggingMode === 'none') {
+        this.isInteracting = false;
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      }
+    }
+
+    this.updatePlayer(dt, nowMs);
+
+    // Smoothly interpolate all 20 AI Residents & remote players
+    const lerpK = Math.min(1, dt * 8.5);
+    let hoverShown = false;
+    for (const [rid, ent] of this.residents) {
+      const dx = ent.targetX - ent.curX;
+      const dz = ent.targetZ - ent.curZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 14) {
+        ent.curX = ent.targetX;
+        ent.curZ = ent.targetZ;
+      } else {
+        ent.curX += dx * lerpK;
+        ent.curZ += dz * lerpK;
+      }
+      ent.avatar.root.position.set(ent.curX, SIDEWALK_Y, ent.curZ);
+      ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
+      ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, false);
+      if (rid === this.hoverResidentId && ent.avatar.root.visible) {
+        this.hoverRing.position.set(ent.curX, SIDEWALK_Y + 0.06, ent.curZ);
+        this.hoverRing.visible = true;
+        hoverShown = true;
+      }
+    }
+    if (!hoverShown) this.hoverRing.visible = false;
+
+    for (const ent of this.remotePlayers.values()) {
+      const dx = ent.targetX - ent.curX;
+      const dz = ent.targetZ - ent.curZ;
+      if (Math.hypot(dx, dz) > 14) {
+        ent.curX = ent.targetX;
+        ent.curZ = ent.targetZ;
+      } else {
+        ent.curX += dx * lerpK;
+        ent.curZ += dz * lerpK;
+      }
+      ent.avatar.root.position.set(ent.curX, SIDEWALK_Y, ent.curZ);
+      ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
+      ent.avatar.update(dt, ent.snapshot.moving || Math.hypot(dx, dz) > 0.08, false);
+    }
+
+    if (this.destMarkerTimer > 0) {
+      this.destMarkerTimer -= dt;
+      const s = 0.75 + Math.sin(elapsed * 8) * 0.15;
+      this.destMarker.scale.set(s, s, 1);
+      if (this.destMarkerTimer <= 0) this.destMarker.visible = false;
+    }
+
+    // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game & joggers!)
+    this.blocks.update(elapsed);
+    this.life.update(dt, elapsed);
+
+    this.syncCamera(Math.min(1, dt * 10));
+
+    // Adaptive camera-centered shadow frustum & 8Hz throttled refresh for smooth iGPU FPS
+    const preset = LIGHTING_PRESETS[this.activeTime];
+    const span = THREE.MathUtils.clamp(this.dist * 1.12, 55, 190);
+    if (Math.abs(this.sunLight.shadow.camera.right - span) > 6) {
+      this.sunLight.shadow.camera.left = -span;
+      this.sunLight.shadow.camera.right = span;
+      this.sunLight.shadow.camera.top = span;
+      this.sunLight.shadow.camera.bottom = -span;
+      this.sunLight.shadow.camera.updateProjectionMatrix();
+    }
+    this.sunLight.position.set(
+      this.target.x + preset.sunPos[0] * 1.4,
+      preset.sunPos[1] * 1.4,
+      this.target.z + preset.sunPos[2] * 1.4,
+    );
+    this.sunLight.target.position.set(this.target.x, 0, this.target.z);
+    this.sunLight.target.updateMatrixWorld();
+
+    this.shadowFrameCounter++;
+    if (this.shadowFrameCounter % 8 === 0 && this.draggingMode === 'none') {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  destroy(): void {
+    this.destroyed = true;
+    cancelAnimationFrame(this.rafId);
+    this.unbindEvents();
+    this.selfAvatar.dispose();
+    for (const ent of this.residents.values()) ent.avatar.dispose();
+    for (const ent of this.remotePlayers.values()) ent.avatar.dispose();
+    this.infra.dispose();
+    this.blocks.dispose();
+    this.furniture.dispose();
+    this.life.dispose();
+    this.textures.dispose();
+    this.envRT?.dispose();
+    this.pmrem.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}

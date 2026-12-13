@@ -1,0 +1,552 @@
+import type {
+  Building,
+  BuildingCategory,
+  BuildingPreset,
+  Facing,
+  GlbSceneMeta,
+  InteractionType,
+  Landmark,
+  Prop,
+  TownMap,
+  Zone,
+  ZoneKind,
+} from './schema.js';
+import { glbWorldToMap } from './glbWorld.js';
+
+export const DIORAMA_PX_PER_METER = 40;
+export const DIORAMA_CELL_SIZE_M = 1.0;
+export const DIORAMA_SIZE_M = 300;
+export const DIORAMA_HALF_M = 150;
+export const DIORAMA_MAP_VERSION = 'diorama-0.1.0';
+
+/** Landmarks where residents step inside closed residential/office towers (室内隐身态) upon arrival. */
+export const DIORAMA_INDOORS_LANDMARK_IDS = new Set<string>([
+  'lm_apt3_1f_home',
+  'lm_apt3_2f_home',
+  'lm_guihua_1f_home',
+  'lm_guihua_2f_home',
+  'lm_wenxin_1f_home',
+  'lm_wenxin_2f_home',
+  'lm_highrise_2f_studio',
+  'lm_office_2f_desk',
+  'lm_bank_counter',
+  'lm_mall_2f_cinema',
+  'lm_mixc_mall',
+]);
+
+interface ObstacleRect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** Exact building footprints matching `frontend/src/diorama/dioramaBlockBuilders.ts` & `dioramaInfrastructure.ts`. */
+const DIORAMA_BUILDING_OBSTACLES: ObstacleRect[] = [
+  // B1: 12F Office Tower, Print Shop, Light Food Shop, Reflecting Pool
+  { minX: -140.5, maxX: -97.5, minZ: -136.5, maxZ: -97.5 },
+  { minX: -89.5, maxX: -64.5, minZ: -137.5, maxZ: -118.5 },
+  { minX: -89.5, maxX: -64.5, minZ: -113.5, maxZ: -94.5 },
+  { minX: -116.5, maxX: -91.5, minZ: -82.5, maxZ: -69.5 },
+  // B2: MixC Mall, IMAX Cinema, French Bakery
+  { minX: -41.5, maxX: 9.5, minZ: -138.5, maxZ: -89.5 },
+  { minX: 14.5, maxX: 41.5, minZ: -137.5, maxZ: -90.5 },
+  { minX: -40.5, maxX: -7.5, minZ: -79.5, maxZ: -64.5 },
+  // B3: Concert Hall, Bamboo Teahouse, Bookstore, Flower Shop
+  { minX: 62.5, maxX: 113.5, minZ: -139.5, maxZ: -94.5 },
+  { minX: 123.5, maxX: 142.5, minZ: -135.5, maxZ: -100.5 },
+  { minX: 69.5, maxX: 114.5, minZ: -82.5, maxZ: -65.5 },
+  { minX: 116.5, maxX: 139.5, minZ: -81.5, maxZ: -66.5 },
+  // B4: Wet Market, Barber, Baby Store, Hardware, Lottery, Pawnshop
+  { minX: -142.5, maxX: -87.5, minZ: -36.5, maxZ: 6.5 },
+  { minX: -82.5, maxX: -63.5, minZ: -37.5, maxZ: -18.5 },
+  { minX: -82.5, maxX: -63.5, minZ: -13.5, maxZ: 5.5 },
+  { minX: -143.5, maxX: -118.5, minZ: 18.5, maxZ: 39.5 },
+  { minX: -114.5, maxX: -91.5, minZ: 18.5, maxZ: 39.5 },
+  { minX: -87.5, maxX: -64.5, minZ: 18.5, maxZ: 39.5 },
+  // B5: Corner Café, 24H Convenience Store
+  { minX: 13.5, maxX: 38.5, minZ: -33.5, maxZ: -10.5 },
+  { minX: 18.5, maxX: 40.5, minZ: 10.5, maxZ: 38.5 },
+  // B6: Old Hotpot, Yibin Ranmian, Qiaojiao Beef, 3 Snack Stalls, Large Supermarket
+  { minX: 66.5, maxX: 95.5, minZ: -34.5, maxZ: -11.5 },
+  { minX: 102.5, maxX: 121.5, minZ: -35.5, maxZ: -10.5 },
+  { minX: 125.5, maxX: 144.5, minZ: -35.5, maxZ: -10.5 },
+  { minX: 66.5, maxX: 95.5, minZ: 4.5, maxZ: 40.0 },
+  { minX: 104.0, maxX: 143.0, minZ: 5.0, maxZ: 38.0 },
+  // B7: Tutoring Center, Stationery/Print, Kids Cake House, Stepped Garden Apt
+  { minX: -141.5, maxX: -110.5, minZ: 65.5, maxZ: 98.5 },
+  { minX: -140.5, maxX: -111.5, minZ: 106.5, maxZ: 121.5 },
+  { minX: -140.5, maxX: -111.5, minZ: 125.5, maxZ: 140.5 },
+  { minX: -97.5, maxX: -66.5, minZ: 66.5, maxZ: 139.5 },
+  // B8: 7F Twin Tower, Gable Residence 1 & 2, 4 Bottom Shops
+  { minX: -40.5, maxX: -19.5, minZ: 66.5, maxZ: 89.5 },
+  { minX: -26.5, maxX: -3.5, minZ: 81.5, maxZ: 106.5 },
+  { minX: 5.5, maxX: 40.5, minZ: 67.5, maxZ: 82.5 },
+  { minX: 5.5, maxX: 40.5, minZ: 90.5, maxZ: 105.5 },
+  { minX: -42.0, maxX: -22.0, minZ: 120.5, maxZ: 139.5 },
+  { minX: -21.0, maxX: -1.0, minZ: 120.5, maxZ: 139.5 },
+  { minX: 1.0, maxX: 21.0, minZ: 120.5, maxZ: 139.5 },
+  { minX: 22.0, maxX: 42.0, minZ: 120.5, maxZ: 139.5 },
+  // B9: Vaulted Sports Pavilion
+  { minX: 116.5, maxX: 134.5, minZ: 91.5, maxZ: 119.5 },
+];
+
+const ROAD_CENTERS = [-52, 52] as const;
+
+function encodeBitsetBase64(bits: Uint8Array): string {
+  const byteLen = Math.ceil(bits.length / 8);
+  const bytes = new Uint8Array(byteLen);
+  for (let i = 0; i < bits.length; i++) {
+    if (bits[i] === 1) bytes[i >> 3] |= 1 << (i & 7);
+  }
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes).toString('base64');
+  }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+/**
+ * Bake deterministic 1.0m Sidewalk-Crosswalk NavGrid (300×300 cells = 90,000 bits):
+ * - Blocks outer plinth rim, all buildings (+0.7m margin), B9 lake (except timber footbridge),
+ *   and all 4 main 12m asphalt avenues EXCEPT the 16 exact zebra crosswalk strips!
+ * - Runs BFS flood-fill from B5 central plaza (0, 0) so disconnected pockets are culled.
+ */
+function bakeDioramaWalkableGrid(): Uint8Array {
+  const cols = DIORAMA_SIZE_M;
+  const rows = DIORAMA_SIZE_M;
+  const raw = new Uint8Array(cols * rows);
+  const pad = 0.7;
+
+  for (let r = 0; r < rows; r++) {
+    const wz = -DIORAMA_HALF_M + r + 0.5;
+    for (let c = 0; c < cols; c++) {
+      const wx = -DIORAMA_HALF_M + c + 0.5;
+
+      // Stay cleanly inside the 300m plinth top surface
+      if (Math.abs(wx) > 146.5 || Math.abs(wz) > 146.5) continue;
+
+      // Sidewalk-Crosswalk separation: block asphalt roadways except exact zebra crosswalk corridors!
+      let onNsRoad = false;
+      let onEwRoad = false;
+      for (const rc of ROAD_CENTERS) {
+        if (Math.abs(wx - rc) < 5.7) onNsRoad = true;
+        if (Math.abs(wz - rc) < 5.7) onEwRoad = true;
+      }
+      if (onNsRoad || onEwRoad) {
+        let onCrosswalk = false;
+        for (const ix of ROAD_CENTERS) {
+          for (const iz of ROAD_CENTERS) {
+            // Zebra strips sit at ±8.2m from each intersection center (width 3.6m for comfortable A* traversal)
+            if (!onNsRoad && onEwRoad && Math.abs(Math.abs(wx - ix) - 8.2) <= 1.8 && Math.abs(wz - iz) <= 8.8) {
+              onCrosswalk = true;
+            }
+            if (!onEwRoad && onNsRoad && Math.abs(Math.abs(wz - iz) - 8.2) <= 1.8 && Math.abs(wx - ix) <= 8.8) {
+              onCrosswalk = true;
+            }
+          }
+        }
+        if (!onCrosswalk) continue;
+      }
+
+      // Block B9 Waterfront Lake ellipse, EXCEPT the timber footbridge across z ∈ [107, 113]
+      const lx = (wx - 96) / 16.5;
+      const lz = (wz - 105) / 21.5;
+      if (lx * lx + lz * lz < 1.0 && !(wz >= 107.2 && wz <= 112.8)) {
+        continue;
+      }
+
+      // Block all 3D building footprints with comfortable clearance
+      let blocked = false;
+      for (const rect of DIORAMA_BUILDING_OBSTACLES) {
+        if (wx >= rect.minX - pad && wx <= rect.maxX + pad && wz >= rect.minZ - pad && wz <= rect.maxZ + pad) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) {
+        raw[r * cols + c] = 1;
+      }
+    }
+  }
+
+  // BFS flood-fill from B5 center (0, 0) to guarantee 1 single connected navigation graph
+  const reachable = new Uint8Array(cols * rows);
+  const startC = DIORAMA_HALF_M;
+  const startR = DIORAMA_HALF_M;
+  const startIdx = startR * cols + startC;
+  const queue = new Int32Array(cols * rows);
+  let head = 0;
+  let tail = 0;
+  if (raw[startIdx] === 1) {
+    reachable[startIdx] = 1;
+    queue[tail++] = startIdx;
+  }
+  while (head < tail) {
+    const idx = queue[head++];
+    const r = Math.floor(idx / cols);
+    const c = idx - r * cols;
+    if (c + 1 < cols && raw[idx + 1] === 1 && !reachable[idx + 1]) {
+      reachable[idx + 1] = 1;
+      queue[tail++] = idx + 1;
+    }
+    if (c > 0 && raw[idx - 1] === 1 && !reachable[idx - 1]) {
+      reachable[idx - 1] = 1;
+      queue[tail++] = idx - 1;
+    }
+    if (r + 1 < rows && raw[idx + cols] === 1 && !reachable[idx + cols]) {
+      reachable[idx + cols] = 1;
+      queue[tail++] = idx + cols;
+    }
+    if (r > 0 && raw[idx - cols] === 1 && !reachable[idx - cols]) {
+      reachable[idx - cols] = 1;
+      queue[tail++] = idx - cols;
+    }
+  }
+  return reachable;
+}
+
+function snapToWalkableWorld(
+  walkable: Uint8Array,
+  wx: number,
+  wz: number,
+  maxRadiusM = 20,
+): { x: number; z: number } {
+  const cols = DIORAMA_SIZE_M;
+  const rows = DIORAMA_SIZE_M;
+  const sc = Math.max(0, Math.min(cols - 1, Math.floor(wx + DIORAMA_HALF_M)));
+  const sr = Math.max(0, Math.min(rows - 1, Math.floor(wz + DIORAMA_HALF_M)));
+  if (walkable[sr * cols + sc] === 1) return { x: wx, z: wz };
+  for (let ring = 1; ring <= maxRadiusM; ring++) {
+    let best: { x: number; z: number } | null = null;
+    let bestD = Infinity;
+    for (let dr = -ring; dr <= ring; dr++) {
+      for (let dc = -ring; dc <= ring; dc++) {
+        if (Math.abs(dr) !== ring && Math.abs(dc) !== ring) continue;
+        const nc = sc + dc;
+        const nr = sr + dr;
+        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+        if (walkable[nr * cols + nc] !== 1) continue;
+        const cx = -DIORAMA_HALF_M + nc + 0.5;
+        const cz = -DIORAMA_HALF_M + nr + 0.5;
+        const d = Math.hypot(cx - wx, cz - wz);
+        if (d < bestD) {
+          bestD = d;
+          best = { x: cx, z: cz };
+        }
+      }
+    }
+    if (best) return best;
+  }
+  return { x: 0, z: 0 };
+}
+
+interface DioramaBuildingSpec {
+  id: string;
+  name: string;
+  preset: BuildingPreset;
+  category: BuildingCategory;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  height: number;
+  facing: Facing;
+  doorX: number;
+  doorZ: number;
+  enterable?: boolean;
+}
+
+const DIORAMA_BUILDINGS: DioramaBuildingSpec[] = [
+  // 4 Residential Compounds (Housing all 20 AI residents!)
+  { id: 'bldg_nanxiang_1', name: '南巷一号院（红砖洋房）', preset: 'yulin_scenery_shops', category: 'low_rise_residential', minX: 6, maxX: 40, minZ: 68, maxZ: 82, height: 12, facing: 'up', doorX: 23, doorZ: 64.5 },
+  { id: 'bldg_nanxiang_2', name: '南巷二号院（米白洋房）', preset: 'yulin_scenery_shops', category: 'low_rise_residential', minX: 6, maxX: 40, minZ: 91, maxZ: 105, height: 12, facing: 'up', doorX: 23, doorZ: 87.5 },
+  { id: 'bldg_wutong_apt', name: '梧桐公寓（7F双子楼）', preset: 'apt_highrise', category: 'high_rise_residential', minX: -40, maxX: -4, minZ: 67, maxZ: 106, height: 24, facing: 'up', doorX: -12, doorZ: 63.5 },
+  { id: 'bldg_xiangyang_apt', name: '向阳退台花园公寓', preset: 'yulin_scenery_shops', category: 'low_rise_residential', minX: -97, maxX: -67, minZ: 67, maxZ: 139, height: 17, facing: 'right', doorX: -63.5, doorZ: 102 },
+  // B1 Office & Print
+  { id: 'bldg_office', name: '天府科创中心', preset: 'office_tower', category: 'office_building', minX: -140, maxX: -98, minZ: -136, maxZ: -98, height: 39, facing: 'down', doorX: -119, doorZ: -94.5 },
+  { id: 'bldg_print', name: '极速图文打印', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: -89, maxX: -65, minZ: -137, maxZ: -119, height: 8, facing: 'right', doorX: -62.5, doorZ: -128 },
+  // B2 Mall, IMAX Cinema, Cake Shop
+  { id: 'bldg_mixc', name: '玉林万象汇商场', preset: 'mall_complex', category: 'commercial_complex', minX: -41, maxX: 9, minZ: -138, maxZ: -90, height: 18, facing: 'down', doorX: -6, doorZ: -86.5 },
+  { id: 'bldg_cinema', name: '太平洋IMAX影城', preset: 'mall_complex', category: 'commercial_complex', minX: 15, maxX: 41, minZ: -137, maxZ: -91, height: 16, facing: 'down', doorX: 28, doorZ: -86.5 },
+  { id: 'bldg_bakery', name: '甜心法式蛋糕坊', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: -40, maxX: -8, minZ: -79, maxZ: -65, height: 8, facing: 'down', doorX: -24, doorZ: -62.5 },
+  // B3 Concert Hall, Teahouse, Bookstore, Flower Shop
+  { id: 'bldg_concert', name: '蓉城现代音乐厅', preset: 'mall_complex', category: 'public_service', minX: 63, maxX: 113, minZ: -139, maxZ: -95, height: 18, facing: 'down', doorX: 88, doorZ: -91.5 },
+  { id: 'bldg_teahouse', name: '竹韵茶社', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 124, maxX: 142, minZ: -135, maxZ: -101, height: 6, facing: 'down', doorX: 133, doorZ: -97.5 },
+  { id: 'bldg_bookstore', name: '知行独立书店', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 70, maxX: 114, minZ: -82, maxZ: -66, height: 9, facing: 'down', doorX: 92, doorZ: -62.5 },
+  { id: 'bldg_flower', name: '四季阳光花店', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 117, maxX: 139, minZ: -81, maxZ: -67, height: 6, facing: 'down', doorX: 128, doorZ: -62.5 },
+  // B4 Wet Market & Street Shops
+  { id: 'bldg_market', name: '玉林综合农贸市场', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: -142, maxX: -88, minZ: -36, maxZ: 6, height: 13, facing: 'down', doorX: -115, doorZ: 10.5 },
+  { id: 'bldg_barber', name: '老街理发店', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: -82, maxX: -64, minZ: -37, maxZ: -19, height: 8, facing: 'right', doorX: -61.5, doorZ: -28 },
+  { id: 'bldg_baby', name: '暖心母婴生活馆', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: -82, maxX: -64, minZ: -13, maxZ: 5, height: 8, facing: 'right', doorX: -61.5, doorZ: -4 },
+  { id: 'bldg_hardware', name: '老张五金建材', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: -143, maxX: -119, minZ: 19, maxZ: 39, height: 8, facing: 'down', doorX: -131, doorZ: 42.5 },
+  { id: 'bldg_lottery', name: '中国福利彩票店', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: -114, maxX: -92, minZ: 19, maxZ: 39, height: 8, facing: 'down', doorX: -103, doorZ: 42.5 },
+  { id: 'bldg_pawn', name: '聚宝斋典当行', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: -87, maxX: -65, minZ: 19, maxZ: 39, height: 8, facing: 'down', doorX: -76, doorZ: 42.5 },
+  // B5 Center Café & 24H Store
+  { id: 'bldg_cafe', name: '云朵咖啡烘焙', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 14, maxX: 38, minZ: -33, maxZ: -11, height: 9, facing: 'down', doorX: 26, doorZ: -7.5 },
+  { id: 'bldg_conv24', name: '24H邻里便利店', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 19, maxX: 40, minZ: 11, maxZ: 38, height: 9, facing: 'left', doorX: 15.5, doorZ: 24.5 },
+  // B6 Chengdu Food Street & Supermarket
+  { id: 'bldg_hotpot', name: '玉林老火锅', preset: 'hotpot_restaurant', category: 'commercial_complex', minX: 67, maxX: 95, minZ: -34, maxZ: -12, height: 13, facing: 'down', doorX: 81, doorZ: -8.5 },
+  { id: 'bldg_ranmian', name: '正宗宜宾燃面', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 103, maxX: 121, minZ: -35, maxZ: -11, height: 8, facing: 'down', doorX: 112, doorZ: -7.5 },
+  { id: 'bldg_qiaojiao', name: '乐山跷脚牛肉', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 126, maxX: 144, minZ: -35, maxZ: -11, height: 8, facing: 'down', doorX: 135, doorZ: -7.5 },
+  { id: 'bldg_snacks', name: '冰粉糖水·锅盔·冷锅串串', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 67, maxX: 95, minZ: 5, maxZ: 39.5, height: 8, facing: 'left', doorX: 63.5, doorZ: 12 },
+  { id: 'bldg_supermarket', name: '惠民大型生鲜超市', preset: 'mall_complex', category: 'commercial_complex', minX: 104.5, maxX: 142.5, minZ: 5.5, maxZ: 37.5, height: 10, facing: 'up', doorX: 123.5, doorZ: 2.0 },
+  // B7 Tutoring
+  { id: 'bldg_tutor', name: '启明星综合教培中心', preset: 'yulin_scenery_shops', category: 'public_service', minX: -141, maxX: -111, minZ: 66, maxZ: 98, height: 15, facing: 'right', doorX: -107.5, doorZ: 82 },
+  // B8 Bottom Shops
+  { id: 'bldg_pharmacy', name: '惠民大药房（中医角）', preset: 'hospital', category: 'public_service', minX: -41.5, maxX: -22.5, minZ: 121, maxZ: 139, height: 8, facing: 'down', doorX: -32, doorZ: 142.5 },
+  { id: 'bldg_pet', name: '萌宠生活馆', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: -20.5, maxX: -1.5, minZ: 121, maxZ: 139, height: 8, facing: 'down', doorX: -11, doorZ: 142.5 },
+  { id: 'bldg_laundry', name: '洁净干洗店', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 1.5, maxX: 20.5, minZ: 121, maxZ: 139, height: 8, facing: 'down', doorX: 11, doorZ: 142.5 },
+  { id: 'bldg_express', name: '幸福快递驿站', preset: 'yulin_scenery_shops', category: 'commercial_complex', minX: 22.5, maxX: 41.5, minZ: 121, maxZ: 139, height: 8, facing: 'down', doorX: 32, doorZ: 142.5 },
+];
+
+export const DIORAMA_BENCH_SEATS: Array<{ id: string; label: string; x: number; z: number; rotDeg: number }> = [
+  { id: 'seat_park_w', label: '口袋公园木长椅', x: -12, z: 22, rotDeg: 0 },
+  { id: 'seat_park_e', label: '口袋公园东侧长椅', x: 6, z: 22, rotDeg: 180 },
+  { id: 'seat_court_s', label: '街角篮球场观赛长椅', x: -20, z: -2.5, rotDeg: 180 },
+  { id: 'seat_cafe_out', label: '云朵咖啡外摆座', x: 22, z: -6.5, rotDeg: 0 },
+  { id: 'seat_mall_plaza', label: '万象汇广场休闲椅', x: -10, z: -85, rotDeg: 0 },
+  { id: 'seat_cinema_plaza', label: '太平洋影城广场椅', x: 26, z: -85, rotDeg: 0 },
+  { id: 'seat_concert_plaza', label: '音乐厅广场休闲椅', x: 88, z: -88, rotDeg: 0 },
+  { id: 'seat_teahouse_out', label: '竹韵茶社竹椅', x: 132, z: -96, rotDeg: 0 },
+  { id: 'seat_food_street', label: '美食街休息长椅', x: 96, z: -4, rotDeg: 0 },
+  { id: 'seat_waterfront_w', label: '滨水公园湖畔长椅', x: 74, z: 105, rotDeg: 90 },
+  { id: 'seat_waterfront_n', label: '滨水跑道北岸长椅', x: 96, z: 74, rotDeg: 0 },
+  { id: 'seat_nanxiang_yard', label: '南巷洋房院落长椅', x: 16, z: 64, rotDeg: 0 },
+];
+
+/**
+ * Spatial & neighborhood flavor guide injected into every NPC's LLM prompt in `diorama` mode
+ * so all 20 residents naturally know every block, street, shop, park & neighbor compound.
+ */
+export const DIORAMA_NEIGHBORHOOD_GUIDE = [
+  '【成都烟火九宫格社区实景风貌（东西南北 300m×300m，由两条横向大道和两条纵向大道围成九大街区，过马路走斑马线）】：',
+  '- 正中核心（B5 街角活力区）：西侧是露天街角篮球场和绿树成荫的口袋公园，东侧是云朵咖啡烘焙与 24H 邻里便利店。',
+  '- 正北商圈（B2 万象影城商圈）：玉林万象汇商场、太平洋 IMAX 影城和甜心法式蛋糕坊。',
+  '- 西北办公（B1 科创办公区）：12 层天府科创中心写字楼（1 楼含金融网点）、极速图文打印、轻食小吃与雕塑水景广场。',
+  '- 东北文艺（B3 音乐人文广场）：蓉城现代音乐厅、竹韵茶社、知行独立书店和四季阳光花店。',
+  '- 正西便民（B4 农贸便民街）：拱顶玉林综合农贸市场，以及老街理发店、暖心母婴生活馆、老张五金建材、中国福利彩票店、聚宝斋典当行。',
+  '- 正东美食（B6 成都美食与超市街）：玉林老火锅、正宗宜宾燃面、乐山跷脚牛肉、冰粉糖水铺、军屯锅盔、冷锅串串，东南角是惠民大型生鲜超市。',
+  '- 西南学区公寓（B7 教培退台住区）：启明星综合教培中心、晨光文具打印、哆啦亲子蛋糕屋，以及 5 层向阳退台花园公寓（住着骑手阿飞、冰粉小宝、廖老板、老谭）。',
+  '- 正南居住院落（B8 院落住宅区）：西侧 7 层梧桐公寓双子楼（住着程序员小陈、晓雨、小孙柜员、唐糖、沈薇），东侧是南巷一号院红砖洋房（张嬢嬢、乐乐、王老板、刘大爷、陈二姐、吴婆婆）和南巷二号院米白洋房（周片警、李大夫、赵姐、赵小满、何老师），南沿街带惠民大药房中医角、萌宠生活馆、洁净干洗店与幸福快递驿站。',
+  '- 东南公园（B9 滨水慢跑公园）：环湖红色塑胶慢跑道、木栈桥、垂柳湖面与大拱顶体育馆。',
+].join('\n');
+
+let cachedDioramaMap: TownMap | null = null;
+
+export function createDioramaTownMap(): TownMap {
+  if (cachedDioramaMap) {
+    return structuredClone(cachedDioramaMap);
+  }
+
+  const pxPerMeter = DIORAMA_PX_PER_METER;
+  const cols = DIORAMA_SIZE_M;
+  const rows = DIORAMA_SIZE_M;
+  const navGridSizePx = Math.round(DIORAMA_CELL_SIZE_M * pxPerMeter); // 40px = 1.0m
+  const canvasWidth = cols * navGridSizePx;
+  const canvasHeight = rows * navGridSizePx;
+
+  const walkable = bakeDioramaWalkableGrid();
+  const walkableBitsBase64 = encodeBitsetBase64(walkable);
+
+  const glbScene: GlbSceneMeta = {
+    slug: 'chengdu-diorama-300m',
+    modelUrl: 'procedural://diorama-300m',
+    pxPerMeter,
+    bounds: {
+      minX: -DIORAMA_HALF_M,
+      maxX: DIORAMA_HALF_M,
+      minZ: -DIORAMA_HALF_M,
+      maxZ: DIORAMA_HALF_M,
+    },
+    cellSizeMeters: DIORAMA_CELL_SIZE_M,
+    cols,
+    rows,
+    walkableBitsBase64,
+    lightboxes: [],
+  };
+
+  const toMap = (wx: number, wz: number) => glbWorldToMap(glbScene, wx, wz);
+  const toSafeMap = (wx: number, wz: number) => {
+    const snapped = snapToWalkableWorld(walkable, wx, wz, 22);
+    return toMap(snapped.x, snapped.z);
+  };
+
+  const makeZone = (id: string, name: string, kind: ZoneKind, x1: number, z1: number, x2: number, z2: number): Zone => {
+    const tl = toMap(x1, z1);
+    const br = toMap(x2, z2);
+    return {
+      id,
+      name,
+      kind,
+      x: tl.x,
+      y: tl.y,
+      w: Math.max(40, br.x - tl.x),
+      h: Math.max(40, br.y - tl.y),
+    };
+  };
+
+  const zones: Zone[] = [
+    // Main 4 avenues on minimap
+    makeZone('zone_road_n', '北纬大道', 'road', -148, -58, 148, -46),
+    makeZone('zone_road_s', '南纬大道', 'road', -148, 46, 148, 58),
+    makeZone('zone_road_w', '西经大道', 'road', -58, -148, -46, 148),
+    makeZone('zone_road_e', '东经大道', 'road', 46, -148, 58, 148),
+    // 9 named districts
+    makeZone('zone_b1', 'B1 科创办公区', 'plaza', -146, -146, -60, -60),
+    makeZone('zone_b2', 'B2 万象影城商圈', 'plaza', -44, -146, 44, -60),
+    makeZone('zone_b3', 'B3 音乐人文广场', 'teahouse_yard', 60, -146, 146, -60),
+    makeZone('zone_b4', 'B4 农贸便民街', 'sidewalk', -146, -44, -60, 44),
+    makeZone('zone_b5_court', '街角篮球场', 'basketball_court', -38, -38, -4, -6),
+    makeZone('zone_b5', 'B5 中心街角广场', 'fitness_square', -44, 6, 44, 44),
+    makeZone('zone_b6', 'B6 成都美食与超市街', 'sidewalk', 60, -44, 146, 44),
+    makeZone('zone_b7', 'B7 教培与向阳退台公寓', 'courtyard', -146, 60, -60, 146),
+    makeZone('zone_b8', 'B8 梧桐公寓与南巷洋房区', 'courtyard', -44, 60, 44, 146),
+    makeZone('zone_b9', 'B9 滨水慢跑公园', 'school_track', 64, 64, 144, 144),
+  ];
+
+  const buildings: Building[] = DIORAMA_BUILDINGS.map((b) => {
+    const tl = toMap(b.minX, b.minZ);
+    const br = toMap(b.maxX, b.maxZ);
+    const width = Math.max(40, br.x - tl.x);
+    const height = Math.max(40, br.y - tl.y);
+    const center = toMap((b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2);
+    const relRect = {
+      offsetX: Math.round(-width / 2),
+      offsetY: Math.round(-height / 2),
+      w: width,
+      h: height,
+    };
+    return {
+      id: b.id,
+      name: b.name,
+      category: b.category,
+      preset: b.preset,
+      x: center.x,
+      y: center.y,
+      width,
+      height,
+      scale: 1,
+      floors: [1],
+      occlusionBaselineOffsetY: 0,
+      hasInteriorCutaway: false,
+      enterable: b.enterable ?? true,
+      cutawayTriggerRect: relRect,
+      floorBounds: { '1': relRect },
+      basePolygon: [
+        { x: tl.x, y: tl.y },
+        { x: br.x, y: tl.y },
+        { x: br.x, y: br.y },
+        { x: tl.x, y: br.y },
+      ],
+      textures: { exterior: null, interior: null, nightGlow: null },
+    };
+  });
+
+  const props: Prop[] = DIORAMA_BENCH_SEATS.map((s) => {
+    const p = toSafeMap(s.x, s.z);
+    return {
+      id: `prop_${s.id}`,
+      name: s.label,
+      preset: 'bench',
+      buildingId: null,
+      floor: 1,
+      x: p.x,
+      y: p.y,
+      width: 64,
+      height: 28,
+      scale: 1,
+      rotationDeg: s.rotDeg,
+      occlusionBaselineOffsetY: 0,
+      texture: null,
+    };
+  });
+
+  const addLm = (
+    id: string,
+    name: string,
+    wx: number,
+    wz: number,
+    buildingId: string | null = null,
+    facing: Facing = 'down',
+    interactionType: InteractionType = 'walk',
+    capacity = 6,
+  ): Landmark => {
+    const p = toSafeMap(wx, wz);
+    return { id, name, buildingId, floor: 1, x: p.x, y: p.y, facing, interactionType, capacity };
+  };
+
+  // All 25 existing resident schedule/director IDs mapped seamlessly to 300m real locations
+  // + 17 brand-new 300m Diorama venue landmarks = 42 fully reachable landmarks!
+  const landmarks: Landmark[] = [
+    // ── 4 Residential Compounds (exact doors!) ──
+    addLm('lm_apt3_1f_home', '南巷一号院（红砖洋房）', 23, 64.5, 'bldg_nanxiang_1', 'up', 'bed', 8),
+    addLm('lm_apt3_2f_home', '南巷一号院二楼', 28, 64.5, 'bldg_nanxiang_1', 'up', 'bed', 8),
+    addLm('lm_guihua_1f_home', '南巷二号院（米白洋房）', 23, 87.5, 'bldg_nanxiang_2', 'up', 'bed', 8),
+    addLm('lm_guihua_2f_home', '南巷二号院二楼', 28, 87.5, 'bldg_nanxiang_2', 'up', 'bed', 8),
+    addLm('lm_highrise_1f_lobby', '梧桐公寓大堂', -12, 63.5, 'bldg_wutong_apt', 'up', 'walk', 8),
+    addLm('lm_highrise_2f_studio', '梧桐公寓高层住户', -16, 63.5, 'bldg_wutong_apt', 'up', 'bed', 8),
+    addLm('lm_wenxin_1f_home', '向阳退台公寓一层', -63.5, 96, 'bldg_xiangyang_apt', 'right', 'bed', 8),
+    addLm('lm_wenxin_2f_home', '向阳退台公寓露台层', -63.5, 112, 'bldg_xiangyang_apt', 'right', 'bed', 8),
+
+    // ── Core Civic, Office, Commercial & Cultural Venues ──
+    addLm('lm_office_2f_desk', '天府科创中心', -119, -94.5, 'bldg_office', 'down', 'counter', 8),
+    addLm('lm_bank_counter', '天府科创中心金融网点', -106, -94.5, 'bldg_office', 'down', 'counter', 6),
+    addLm('lm_mixc_mall', '玉林万象汇商场', -6, -86.5, 'bldg_mixc', 'down', 'walk', 10),
+    addLm('lm_mall_2f_cinema', '太平洋IMAX影城', 28, -86.5, 'bldg_cinema', 'down', 'seat', 10),
+    addLm('lm_bakery_shop', '甜心法式蛋糕坊', -24, -62.5, 'bldg_bakery', 'down', 'counter', 6),
+    addLm('lm_yulin_tavern_bar', '蓉城现代音乐厅', 88, -91.5, 'bldg_concert', 'down', 'seat', 10),
+    addLm('lm_teahouse_mj1', '竹韵茶社', 133, -97.5, 'bldg_teahouse', 'down', 'mahjong', 8),
+    addLm('lm_teahouse_mj2', '竹韵茶社院落茶座', 127, -97.5, 'bldg_teahouse', 'down', 'mahjong', 8),
+    addLm('lm_bookstore', '知行独立书店', 92, -62.5, 'bldg_bookstore', 'down', 'walk', 6),
+    addLm('lm_flower_shop', '四季阳光花店', 128, -62.5, 'bldg_flower', 'down', 'walk', 6),
+    addLm('lm_yulin_market_hall', '玉林综合农贸市场', -115, 10.5, 'bldg_market', 'down', 'counter', 10),
+    addLm('lm_barber_shop', '老街理发店', -61.5, -28, 'bldg_barber', 'right', 'seat', 6),
+    addLm('lm_baby_shop', '暖心母婴生活馆', -61.5, -4, 'bldg_baby', 'right', 'counter', 6),
+    addLm('lm_hardware_shop', '老张五金建材', -131, 42.5, 'bldg_hardware', 'down', 'counter', 6),
+    addLm('lm_lottery_shop', '中国福利彩票店', -103, 42.5, 'bldg_lottery', 'down', 'counter', 6),
+    addLm('lm_pawn_shop', '聚宝斋典当行', -76, 42.5, 'bldg_pawn', 'down', 'counter', 6),
+    addLm('lm_lane4_corner', '云朵咖啡烘焙', 26, -7.5, 'bldg_cafe', 'down', 'seat', 8),
+    addLm('lm_conv_24h', '24H邻里便利店', 15.5, 24.5, 'bldg_conv24', 'left', 'counter', 6),
+    addLm('lm_basketball_court', '街角篮球场', -21, -22, null, 'down', 'walk', 10),
+    addLm('lm_plaza_center', '中心口袋公园', -12, 18, null, 'down', 'walk', 12),
+    addLm('lm_police_mediation', '社区警务巡逻点', 4, 4, null, 'down', 'walk', 6),
+    addLm('lm_bulletin_board', '社区公告与热议栏', -2, 12, null, 'down', 'walk', 6),
+    addLm('lm_hotpot_1f_hall', '玉林老火锅', 81, -8.5, 'bldg_hotpot', 'down', 'seat', 10),
+    addLm('lm_hotpot_2f_vip', '玉林老火锅观景雅座', 86, -8.5, 'bldg_hotpot', 'down', 'seat', 8),
+    addLm('lm_ranmian_shop', '正宗宜宾燃面', 112, -7.5, 'bldg_ranmian', 'down', 'seat', 6),
+    addLm('lm_qiaojiao_beef', '乐山跷脚牛肉', 135, -7.5, 'bldg_qiaojiao', 'down', 'seat', 6),
+    addLm('lm_bingfen_stall', '冰粉糖水·小吃街', 63.5, 12, 'bldg_snacks', 'left', 'counter', 8),
+    addLm('lm_mall_1f_supermarket', '惠民大型生鲜超市', 123.5, 2.0, 'bldg_supermarket', 'up', 'counter', 10),
+    addLm('lm_school_gate', '启明星综合教培中心', -107.5, 82, 'bldg_tutor', 'right', 'walk', 8),
+    addLm('lm_print_shop', '极速图文打印', -62.5, -128, 'bldg_print', 'right', 'counter', 6),
+    addLm('lm_hospital_clinic', '惠民大药房·中医角', -32, 142.5, 'bldg_pharmacy', 'down', 'counter', 6),
+    addLm('lm_pet_shop', '萌宠生活馆', -11, 142.5, 'bldg_pet', 'down', 'counter', 6),
+    addLm('lm_laundry_shop', '洁净干洗店', 11, 142.5, 'bldg_laundry', 'down', 'counter', 6),
+    addLm('lm_express_station', '幸福快递驿站', 32, 142.5, 'bldg_express', 'down', 'counter', 6),
+    addLm('lm_waterfront_park', '滨水慢跑公园', 72, 108, null, 'down', 'walk', 10),
+  ];
+
+  cachedDioramaMap = {
+    meta: {
+      townName: '成都烟火九宫格社区',
+      version: DIORAMA_MAP_VERSION,
+      canvasWidth,
+      canvasHeight,
+      humanReferenceHeightPx: Math.round(1.72 * pxPerMeter),
+      navGridSizePx,
+      avatarRadiusPx: Math.round(0.45 * pxPerMeter),
+      sceneMode: 'diorama',
+      glbScene,
+    },
+    zones,
+    buildings,
+    props,
+    collisionPolygons: [],
+    landmarks,
+    portals: [],
+  };
+
+  return structuredClone(cachedDioramaMap);
+}

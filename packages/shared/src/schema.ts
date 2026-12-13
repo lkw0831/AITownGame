@@ -252,7 +252,7 @@ export const TownMapMetaSchema = z.object({
   humanReferenceHeightPx: z.number().positive(),
   navGridSizePx: z.number().int().min(8).max(64).default(24),
   avatarRadiusPx: z.number().positive().default(14),
-  sceneMode: z.enum(['legacy', 'glb']).optional(),
+  sceneMode: z.enum(['legacy', 'glb', 'diorama']).optional(),
   glbScene: GlbSceneMetaSchema.optional(),
 });
 export type TownMapMeta = z.infer<typeof TownMapMetaSchema>;

@@ -52,12 +52,20 @@ interface WalkingCitizen {
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;
   umbrella: THREE.Object3D;
+  role: 'passerby' | 'jogger' | 'basketball';
+  active: boolean;
+  alwaysActive: boolean;
+  cooldown: number;
   waypoints: Array<[number, number]>;
   segIdx: number;
   t: number;
   speed: number;
   phase: number;
   baseY: number;
+  courtTargetX: number;
+  courtTargetZ: number;
+  courtRetargetIn: number;
+  jumpT: number;
 }
 
 export function buildVehiclesAndPeople(
@@ -82,17 +90,22 @@ export function buildVehiclesAndPeople(
 
   // ── Shared materials ──
   const metalDark = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.metalDark, roughness: 0.45, metalness: 0.55 }));
-  const tireMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1f2329', roughness: 0.88, metalness: 0.08 }));
-  const alloyMat = trackMat(new THREE.MeshStandardMaterial({ color: '#cfd6de', roughness: 0.28, metalness: 0.82 }));
+  const tireMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1b1e24', roughness: 0.86, metalness: 0.08 }));
+  const alloyMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d8dfe8', roughness: 0.24, metalness: 0.85 }));
+  const cabinInteriorMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2b3038', roughness: 0.85 }));
+  const seatMat = trackMat(new THREE.MeshStandardMaterial({ color: '#454a54', roughness: 0.8 }));
   const carGlassMat = trackMat(
     new THREE.MeshPhysicalMaterial({
-      color: '#1e3852',
-      roughness: 0.04,
-      metalness: 0.22,
+      color: '#1b3854',
+      map: textures.glassSheen,
+      transparent: true,
+      opacity: 0.68,
+      roughness: 0.03,
+      metalness: 0.24,
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
       reflectivity: 1.0,
-      envMapIntensity: 2.5,
+      envMapIntensity: 2.6,
     }),
   );
   const plateBlueMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2c68b8', roughness: 0.4 }));
@@ -108,264 +121,324 @@ export function buildVehiclesAndPeople(
   const busLedMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffcf66', emissive: '#ffb838', emissiveIntensity: 0.85, roughness: 0.3 }));
 
   // =========================================================================
-  // 1. MULTI-PART SCULPTED PURE-CODE VEHICLES (5 Distinct Types — ZERO 2-Box Cars!)
+  // 1. MULTI-PART SCULPTED AUTOMOTIVE VEHICLES (Tapered Glasshouse, Visible Seats, Wheel Wells & 5-Spoke Rims!)
   // =========================================================================
   const addWheelAssembly = (parent: THREE.Group, x: number, y: number, z: number, r = 0.34, w = 0.24) => {
-    const tireGeo = new THREE.CylinderGeometry(r, r, w, 14);
+    const wellGeo = new THREE.CylinderGeometry(r + 0.06, r + 0.06, w + 0.06, 14, 1, false, 0, Math.PI);
+    wellGeo.rotateZ(Math.PI / 2);
+    const well = new THREE.Mesh(wellGeo, tireMat);
+    well.position.set(x * 0.94, y + 0.03, z);
+    parent.add(well);
+
+    const tireGeo = new THREE.CylinderGeometry(r, r, w, 16);
     tireGeo.rotateZ(Math.PI / 2);
     const tire = new THREE.Mesh(tireGeo, tireMat);
     tire.position.set(x, y, z);
     tire.castShadow = true;
     parent.add(tire);
 
-    const rimGeo = new THREE.CylinderGeometry(r * 0.62, r * 0.62, w + 0.02, 12);
+    const rimGeo = new THREE.CylinderGeometry(r * 0.64, r * 0.64, w + 0.025, 14);
     rimGeo.rotateZ(Math.PI / 2);
     const rim = new THREE.Mesh(rimGeo, alloyMat);
     rim.position.set(x, y, z);
     parent.add(rim);
 
-    // Center hubcap boss
-    const hubGeo = new THREE.CylinderGeometry(r * 0.22, r * 0.22, w + 0.04, 8);
+    const sideSign = x >= 0 ? 1 : -1;
+    for (let s = 0; s < 5; s++) {
+      const ang = (s * Math.PI * 2) / 5;
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.03, r * 0.56, 0.045), metalDark);
+      spoke.position.set(x + sideSign * (w * 0.5 + 0.015), y + Math.cos(ang) * r * 0.28, z + Math.sin(ang) * r * 0.28);
+      spoke.rotation.x = ang;
+      parent.add(spoke);
+    }
+    const hubGeo = new THREE.CylinderGeometry(r * 0.18, r * 0.18, w + 0.045, 8);
     hubGeo.rotateZ(Math.PI / 2);
-    const hub = new THREE.Mesh(hubGeo, metalDark);
+    const hub = new THREE.Mesh(hubGeo, alloyMat);
     hub.position.set(x, y, z);
     parent.add(hub);
   };
 
-  /** Sculpted Aerodynamic City Sedan (ExtrudeGeometry bevelled body + recessed cabin + mirrors + alloy rims) */
+  /** Sculpted Modern City Sedan (Tapered glasshouse cabin, visible seats, sloped hood, 5-spoke alloys!) */
   const buildDetailedSedan = (paintHex: string, isEV = false): THREE.Group => {
     const g = new THREE.Group();
-    const paintMat = trackMat(new THREE.MeshStandardMaterial({ color: paintHex, roughness: 0.32, metalness: 0.32 }));
+    const paintMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: paintHex,
+        roughness: 0.26,
+        metalness: 0.32,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.08,
+      }),
+    );
 
-    // Sculpted side profile (X along car length [-2.15..+2.15], Y up; rotated so +Z is forward!)
-    const bodyShape = new THREE.Shape();
-    bodyShape.moveTo(-2.1, 0.32);
-    bodyShape.lineTo(2.15, 0.32);
-    bodyShape.lineTo(2.2, 0.56);
-    bodyShape.quadraticCurveTo(2.14, 0.86, 1.85, 0.90);
-    bodyShape.lineTo(1.02, 0.96); // hood line
-    bodyShape.lineTo(0.42, 1.44); // sloped windshield!
-    bodyShape.lineTo(-0.78, 1.44); // sleek roofline
-    bodyShape.lineTo(-1.46, 1.00); // fastback rear glass
-    bodyShape.lineTo(-2.06, 0.92); // trunk lip
-    bodyShape.quadraticCurveTo(-2.18, 0.84, -2.14, 0.52);
-    bodyShape.closePath();
+    const put = (
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      m: THREE.Material,
+      rx = 0,
+      ry = 0,
+      rz = 0,
+      cast = true,
+    ) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y, z);
+      if (rx) mesh.rotation.x = rx;
+      if (ry) mesh.rotation.y = ry;
+      if (rz) mesh.rotation.z = rz;
+      mesh.castShadow = cast;
+      mesh.receiveShadow = true;
+      g.add(mesh);
+    };
 
-    const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
-      depth: 1.66,
-      bevelEnabled: true,
-      bevelThickness: 0.1,
-      bevelSize: 0.07,
-      bevelSegments: 2,
-    });
-    bodyGeo.translate(0, 0, -0.83);
-    bodyGeo.rotateY(-Math.PI / 2); // now +Z is front!
-    const bodyMesh = new THREE.Mesh(bodyGeo, paintMat);
-    bodyMesh.castShadow = true;
-    bodyMesh.receiveShadow = true;
-    g.add(bodyMesh);
+    put(1.78, 0.14, 4.28, 0, 0.34, 0, metalDark);
+    put(1.80, 0.44, 4.24, 0, 0.62, 0, paintMat);
+    put(1.68, 0.16, 1.38, 0, 0.87, 1.42, paintMat, 0.09);
+    put(1.68, 0.15, 0.96, 0, 0.89, -1.62, paintMat, -0.05);
+    put(1.62, 0.08, 0.18, 0, 0.98, -2.06, metalDark, 0.22);
+    put(1.82, 0.24, 0.20, 0, 0.44, 2.14, metalDark);
+    put(1.06, 0.22, 0.12, 0, 0.62, 2.16, metalDark);
+    put(0.92, 0.04, 0.14, 0, 0.64, 2.17, alloyMat);
+    put(1.82, 0.24, 0.18, 0, 0.44, -2.12, metalDark);
+    put(0.22, 0.08, 0.10, -0.58, 0.36, -2.20, alloyMat);
+    put(0.22, 0.08, 0.10, 0.58, 0.36, -2.20, alloyMat);
 
-    // Sculpted tinted greenhouse cabin glass slightly inset/proud cleanly
-    const glassShape = new THREE.Shape();
-    glassShape.moveTo(0.92, 0.96);
-    glassShape.lineTo(0.40, 1.38);
-    glassShape.lineTo(-0.74, 1.38);
-    glassShape.lineTo(-1.36, 0.98);
-    glassShape.closePath();
-    const glassGeo = new THREE.ExtrudeGeometry(glassShape, { depth: 1.72, bevelEnabled: false });
-    glassGeo.translate(0, 0, -0.86);
-    glassGeo.rotateY(-Math.PI / 2);
-    const glassMesh = new THREE.Mesh(glassGeo, carGlassMat);
-    g.add(glassMesh);
+    // Visible cabin interior seats & dashboard
+    put(1.36, 0.24, 0.34, 0, 0.94, 0.56, cabinInteriorMat, 0, 0, 0, false);
+    put(0.32, 0.36, 0.14, -0.34, 1.06, 0.02, seatMat, -0.18, 0, 0, false);
+    put(0.32, 0.36, 0.14, 0.34, 1.06, 0.02, seatMat, -0.18, 0, 0, false);
+    put(1.18, 0.34, 0.14, 0, 1.05, -0.78, seatMat, -0.15, 0, 0, false);
 
-    // Lower front/rear bumpers & black radiator grille
-    const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.24, 0.18), metalDark);
-    frontBumper.position.set(0, 0.40, 2.20);
-    g.add(frontBumper);
-    const grille = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.22, 0.08), metalDark);
-    grille.position.set(0, 0.66, 2.23);
-    g.add(grille);
-    const grilleBar = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.04, 0.09), alloyMat);
-    grilleBar.position.set(0, 0.68, 2.24);
-    g.add(grilleBar);
-    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.24, 0.16), metalDark);
-    rearBumper.position.set(0, 0.40, -2.14);
-    g.add(rearBumper);
-
-    // Side wing mirrors!
-    for (const sx of [-0.98, 0.98]) {
-      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.14), paintMat);
-      mirror.position.set(sx, 1.02, 0.52);
-      mirror.castShadow = true;
-      g.add(mirror);
+    // Tapered Trapezoidal Roof Cap + Shark-Fin Antenna + 6 Crisp Pillars + Mirrors & Handles
+    put(1.36, 0.08, 1.54, 0, 1.44, -0.22, paintMat);
+    put(0.05, 0.13, 0.22, 0, 1.53, -0.76, paintMat, -0.3);
+    for (const sx of [-1, 1]) {
+      put(0.08, 0.72, 0.09, sx * 0.72, 1.14, 0.74, metalDark, -0.72, 0, sx * 0.24);
+      put(0.07, 0.58, 0.10, sx * 0.74, 1.15, -0.16, metalDark, 0, 0, sx * 0.24);
+      put(0.11, 0.76, 0.14, sx * 0.72, 1.14, -1.16, paintMat, 0.78, 0, sx * 0.24);
+      put(0.05, 0.04, 0.20, sx * 0.91, 0.78, 0.12, alloyMat, 0, 0, 0, false);
+      put(0.05, 0.04, 0.20, sx * 0.91, 0.78, -0.68, alloyMat, 0, 0, 0, false);
+      put(0.22, 0.12, 0.14, sx * 0.98, 0.96, 0.56, paintMat);
     }
 
-    // LED Headlights, full-width ruby taillight bar & license plates
-    for (const lx of [-0.66, 0.66]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.08), headLightMat);
-      hl.position.set(lx, 0.72, 2.21);
-      g.add(hl);
+    // Proud glossy windshield, rear glass & tapered side windows (NEVER buried inside body!)
+    const windGlass = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.04, 0.88), carGlassMat);
+    windGlass.position.set(0, 1.15, 0.78);
+    windGlass.rotation.x = 0.66;
+    windGlass.userData.noMerge = true;
+    g.add(windGlass);
+
+    const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.40, 0.04, 0.92), carGlassMat);
+    rearGlass.position.set(0, 1.15, -1.20);
+    rearGlass.rotation.x = -0.62;
+    rearGlass.userData.noMerge = true;
+    g.add(rearGlass);
+
+    for (const sx of [-1, 1]) {
+      const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.54, 1.62), carGlassMat);
+      sideGlass.position.set(sx * 0.76, 1.15, -0.22);
+      sideGlass.rotation.z = sx * 0.24;
+      sideGlass.userData.noMerge = true;
+      g.add(sideGlass);
     }
-    const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.11, 0.08), tailLightMat);
-    tailBar.position.set(0, 0.76, -2.18);
-    g.add(tailBar);
+
+    for (const lx of [-0.64, 0.64]) put(0.42, 0.13, 0.10, lx, 0.72, 2.13, headLightMat, 0, 0, 0, false);
+    put(1.66, 0.11, 0.09, 0, 0.76, -2.14, tailLightMat, 0, 0, 0, false);
     const plateMat = isEV ? plateGreenMat : plateBlueMat;
-    const pF = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.04), plateMat);
-    pF.position.set(0, 0.46, 2.29);
-    const pR = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.04), plateMat);
-    pR.position.set(0, 0.56, -2.22);
-    g.add(pF, pR);
+    put(0.46, 0.14, 0.04, 0, 0.46, 2.25, plateMat, 0, 0, 0, false);
+    put(0.46, 0.14, 0.04, 0, 0.56, -2.21, plateMat, 0, 0, 0, false);
 
-    // 4 alloy wheels with black tires
-    for (const [wx, wz] of [[-0.92, 1.32], [0.92, 1.32], [-0.92, -1.32], [0.92, -1.32]]) {
+    for (const [wx, wz] of [[-0.90, 1.32], [0.90, 1.32], [-0.90, -1.32], [0.90, -1.32]]) {
       addWheelAssembly(g, wx, 0.34, wz, 0.34, 0.24);
     }
 
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 5.1), contactMat);
     sh.rotation.x = -Math.PI / 2;
     sh.position.y = 0.04;
+    sh.userData.noMerge = true;
     g.add(sh);
     return mergeGroupByMaterial(g);
   };
 
-  /** Sculpted Modern Urban SUV (Taller bevelled body + roof luggage rails + larger wheels) */
+  /** Sculpted Modern Urban SUV (Muscular stance, tapered 3-window cabin, roof rails, skid plates!) */
   const buildDetailedSUV = (paintHex: string): THREE.Group => {
     const g = new THREE.Group();
-    const paintMat = trackMat(new THREE.MeshStandardMaterial({ color: paintHex, roughness: 0.34, metalness: 0.28 }));
+    const paintMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: paintHex,
+        roughness: 0.28,
+        metalness: 0.28,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.08,
+      }),
+    );
 
-    const suvShape = new THREE.Shape();
-    suvShape.moveTo(-2.2, 0.38);
-    suvShape.lineTo(2.25, 0.38);
-    suvShape.lineTo(2.3, 0.96);
-    suvShape.quadraticCurveTo(2.22, 1.12, 1.98, 1.14);
-    suvShape.lineTo(1.05, 1.18);
-    suvShape.lineTo(0.55, 1.72);
-    suvShape.lineTo(-1.72, 1.72);
-    suvShape.lineTo(-2.14, 1.12);
-    suvShape.lineTo(-2.22, 0.56);
-    suvShape.closePath();
+    const put = (
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      m: THREE.Material,
+      rx = 0,
+      ry = 0,
+      rz = 0,
+      cast = true,
+    ) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y, z);
+      if (rx) mesh.rotation.x = rx;
+      if (ry) mesh.rotation.y = ry;
+      if (rz) mesh.rotation.z = rz;
+      mesh.castShadow = cast;
+      mesh.receiveShadow = true;
+      g.add(mesh);
+    };
 
-    const geo = new THREE.ExtrudeGeometry(suvShape, {
-      depth: 1.76,
-      bevelEnabled: true,
-      bevelThickness: 0.1,
-      bevelSize: 0.08,
-      bevelSegments: 2,
-    });
-    geo.translate(0, 0, -0.88);
-    geo.rotateY(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, paintMat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    g.add(mesh);
+    put(1.94, 0.22, 4.48, 0, 0.44, 0, metalDark);
+    put(1.90, 0.56, 4.42, 0, 0.82, 0, paintMat);
+    put(1.78, 0.14, 1.38, 0, 1.13, 1.48, paintMat, 0.06);
+    put(1.02, 0.14, 0.16, 0, 0.42, 2.26, alloyMat);
+    put(1.14, 0.30, 0.12, 0, 0.78, 2.23, metalDark);
+    put(1.02, 0.05, 0.14, 0, 0.80, 2.25, alloyMat);
 
-    const glassShape = new THREE.Shape();
-    glassShape.moveTo(0.95, 1.18);
-    glassShape.lineTo(0.52, 1.64);
-    glassShape.lineTo(-1.62, 1.64);
-    glassShape.lineTo(-1.98, 1.18);
-    glassShape.closePath();
-    const gGeo = new THREE.ExtrudeGeometry(glassShape, { depth: 1.82, bevelEnabled: false });
-    gGeo.translate(0, 0, -0.91);
-    gGeo.rotateY(-Math.PI / 2);
-    g.add(new THREE.Mesh(gGeo, carGlassMat));
+    put(1.42, 0.26, 0.36, 0, 1.18, 0.62, cabinInteriorMat, 0, 0, 0, false);
+    put(0.36, 0.42, 0.16, -0.38, 1.32, 0.08, seatMat, -0.15, 0, 0, false);
+    put(0.36, 0.42, 0.16, 0.38, 1.32, 0.08, seatMat, -0.15, 0, 0, false);
+    put(1.28, 0.40, 0.16, 0, 1.30, -0.88, seatMat, -0.12, 0, 0, false);
 
-    // Silver rooftop luggage rails + lower dark cladding
-    for (const rx of [-0.66, 0.66]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 2.05), alloyMat);
-      rail.position.set(rx, 1.84, -0.58);
-      g.add(rail);
+    put(1.48, 0.10, 2.38, 0, 1.74, -0.58, paintMat);
+    put(0.06, 0.14, 0.22, 0, 1.84, -1.48, paintMat, -0.25);
+    for (const sx of [-1, 1]) {
+      put(0.08, 0.09, 2.12, sx * 0.62, 1.83, -0.58, alloyMat);
+      put(0.09, 0.76, 0.10, sx * 0.79, 1.42, 0.80, metalDark, -0.52, 0, sx * 0.2);
+      put(0.08, 0.64, 0.10, sx * 0.82, 1.42, 0.0, metalDark, 0, 0, sx * 0.2);
+      put(0.08, 0.64, 0.10, sx * 0.82, 1.42, -0.92, metalDark, 0, 0, sx * 0.2);
+      put(0.12, 0.70, 0.16, sx * 0.79, 1.42, -1.92, paintMat, 0.35, 0, sx * 0.2);
+      put(0.22, 0.14, 0.16, sx * 1.04, 1.20, 0.62, paintMat);
+      put(0.05, 0.04, 0.22, sx * 0.96, 0.98, 0.15, alloyMat, 0, 0, 0, false);
     }
-    const clad = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.24, 4.55), metalDark);
-    clad.position.set(0, 0.44, 0.02);
-    g.add(clad);
 
-    for (const sx of [-1.04, 1.04]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.16), paintMat);
-      m.position.set(sx, 1.24, 0.58);
-      g.add(m);
+    const windGlass = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.04, 0.82), carGlassMat);
+    windGlass.position.set(0, 1.44, 0.84);
+    windGlass.rotation.x = 0.88;
+    windGlass.userData.noMerge = true;
+    g.add(windGlass);
+
+    const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.04, 0.72), carGlassMat);
+    rearGlass.position.set(0, 1.44, -1.98);
+    rearGlass.rotation.x = -1.18;
+    rearGlass.userData.noMerge = true;
+    g.add(rearGlass);
+
+    for (const sx of [-1, 1]) {
+      const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.58, 2.52), carGlassMat);
+      sideGlass.position.set(sx * 0.83, 1.42, -0.58);
+      sideGlass.rotation.z = sx * 0.2;
+      sideGlass.userData.noMerge = true;
+      g.add(sideGlass);
     }
+
     for (const lx of [-0.68, 0.68]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.08), headLightMat);
-      hl.position.set(lx, 0.92, 2.34);
-      g.add(hl);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.08), tailLightMat);
-      tl.position.set(lx, 0.98, -2.25);
-      g.add(tl);
+      put(0.42, 0.16, 0.10, lx, 0.92, 2.24, headLightMat, 0, 0, 0, false);
+      put(0.38, 0.24, 0.10, lx, 0.98, -2.23, tailLightMat, 0, 0, 0, false);
     }
-    for (const [wx, wz] of [[-0.98, 1.42], [0.98, 1.42], [-0.98, -1.42], [0.98, -1.42]]) {
+    put(0.48, 0.15, 0.04, 0, 0.56, 2.28, plateBlueMat, 0, 0, 0, false);
+    put(0.48, 0.15, 0.04, 0, 0.68, -2.25, plateBlueMat, 0, 0, 0, false);
+
+    for (const [wx, wz] of [[-0.96, 1.42], [0.96, 1.42], [-0.96, -1.42], [0.96, -1.42]]) {
       addWheelAssembly(g, wx, 0.40, wz, 0.40, 0.28);
     }
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 5.4), contactMat);
     sh.rotation.x = -Math.PI / 2;
     sh.position.y = 0.04;
+    sh.userData.noMerge = true;
     g.add(sh);
     return mergeGroupByMaterial(g);
   };
 
-  /** Modern Chengdu Electric Transit Bus (9.2m rounded body + panoramic glass + LED route sign + rooftop AC pod!) */
+  /** Modern Chengdu Electric Transit Bus (Hollow panoramic cabin with visible rows of passenger seats inside!) */
   const buildDetailedEVBus = (): THREE.Group => {
     const g = new THREE.Group();
-    const whitePaint = trackMat(new THREE.MeshStandardMaterial({ color: '#eef2f5', roughness: 0.35, metalness: 0.15 }));
-    const mintAccent = trackMat(new THREE.MeshStandardMaterial({ color: '#45a37e', roughness: 0.38, metalness: 0.18 }));
+    const whitePaint = trackMat(new THREE.MeshPhysicalMaterial({ color: '#eef2f5', roughness: 0.3, metalness: 0.15, clearcoat: 0.7 }));
+    const mintAccent = trackMat(new THREE.MeshPhysicalMaterial({ color: '#45a37e', roughness: 0.34, metalness: 0.18, clearcoat: 0.7 }));
+    const busSeatMat = trackMat(new THREE.MeshStandardMaterial({ color: '#397aa3', roughness: 0.78 }));
 
-    // Rounded bus body
-    const busShape = new THREE.Shape();
-    busShape.moveTo(-4.4, 0.48);
-    busShape.lineTo(4.4, 0.48);
-    busShape.quadraticCurveTo(4.62, 0.65, 4.58, 2.55);
-    busShape.quadraticCurveTo(4.52, 2.95, 4.1, 2.98);
-    busShape.lineTo(-4.2, 2.98);
-    busShape.quadraticCurveTo(-4.52, 2.95, -4.54, 2.55);
-    busShape.lineTo(-4.54, 0.62);
-    busShape.closePath();
+    const lowerDeck = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.98, 9.16), mintAccent);
+    lowerDeck.position.set(0, 0.98, 0);
+    lowerDeck.castShadow = true;
+    lowerDeck.receiveShadow = true;
+    g.add(lowerDeck);
 
-    const bGeo = new THREE.ExtrudeGeometry(busShape, { depth: 2.34, bevelEnabled: true, bevelThickness: 0.09, bevelSize: 0.08, bevelSegments: 2 });
-    bGeo.translate(0, 0, -1.17);
-    bGeo.rotateY(-Math.PI / 2);
-    const body = new THREE.Mesh(bGeo, whitePaint);
-    body.castShadow = true;
-    body.receiveShadow = true;
-    g.add(body);
+    const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.38, 9.10), whitePaint);
+    roofSlab.position.set(0, 2.86, 0);
+    roofSlab.castShadow = true;
+    g.add(roofSlab);
 
-    // Mint-green Chengdu lower transit livery stripe
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.72, 9.15), mintAccent);
-    stripe.position.set(0, 0.92, 0);
-    g.add(stripe);
+    const rearWall = new THREE.Mesh(new THREE.BoxGeometry(2.46, 1.38, 0.24), whitePaint);
+    rearWall.position.set(0, 2.04, -4.46);
+    g.add(rearWall);
 
-    // Panoramic side & front tinted windows
-    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(2.55, 1.15, 7.6), carGlassMat);
-    sideGlass.position.set(0, 2.02, -0.15);
-    g.add(sideGlass);
-    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(2.22, 1.38, 0.12), carGlassMat);
-    frontGlass.position.set(0, 1.98, 4.62);
-    g.add(frontGlass);
+    for (let rz = -3.4; rz <= 3.0; rz += 1.25) {
+      const sL = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.56, 0.26), busSeatMat);
+      sL.position.set(-0.74, 1.72, rz);
+      const sR = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.56, 0.26), busSeatMat);
+      sR.position.set(0.74, 1.72, rz);
+      g.add(sL, sR);
+    }
+    for (let mz = -4.2; mz <= 4.3; mz += 1.7) {
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.24, 0.10), metalDark);
+      pL.position.set(-1.21, 2.06, mz);
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.24, 0.10), metalDark);
+      pR.position.set(1.21, 2.06, mz);
+      g.add(pL, pR);
+    }
 
-    // Glowing amber LED route display board above windshield!
-    const led = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.26, 0.08), busLedMat);
-    led.position.set(0, 2.74, 4.63);
+    const glassL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.24, 8.7), carGlassMat);
+    glassL.position.set(-1.24, 2.06, 0.08);
+    glassL.userData.noMerge = true;
+    const glassR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.24, 8.7), carGlassMat);
+    glassR.position.set(1.24, 2.06, 0.08);
+    glassR.userData.noMerge = true;
+    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(2.36, 1.38, 0.06), carGlassMat);
+    frontGlass.position.set(0, 2.04, 4.56);
+    frontGlass.userData.noMerge = true;
+    g.add(glassL, glassR, frontGlass);
+
+    const led = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.26, 0.08), busLedMat);
+    led.position.set(0, 2.78, 4.58);
     g.add(led);
-
-    // Rooftop white EV battery & AC pod
-    const pod = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.38, 5.2), whitePaint);
+    for (const sx of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.28), metalDark);
+      arm.position.set(sx * 1.32, 2.25, 4.48);
+      const mir = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.36, 0.16), metalDark);
+      mir.position.set(sx * 1.44, 2.12, 4.58);
+      g.add(arm, mir);
+    }
+    const pod = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.38, 5.4), whitePaint);
     pod.position.set(0, 3.22, -0.4);
     pod.castShadow = true;
     g.add(pod);
 
     for (const lx of [-0.9, 0.9]) {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.2, 0.08), headLightMat);
-      hl.position.set(lx, 0.88, 4.66);
+      hl.position.set(lx, 0.88, 4.62);
       g.add(hl);
       const tl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.56, 0.08), tailLightMat);
       tl.position.set(lx, 1.18, -4.60);
       g.add(tl);
     }
-    for (const [wx, wz] of [[-1.22, 2.75], [1.22, 2.75], [-1.22, -2.65], [1.22, -2.65]]) {
+    for (const [wx, wz] of [[-1.20, 2.75], [1.20, 2.75], [-1.20, -2.65], [1.20, -2.65]]) {
       addWheelAssembly(g, wx, 0.48, wz, 0.48, 0.32);
     }
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 10.2), contactMat);
     sh.rotation.x = -Math.PI / 2;
     sh.position.y = 0.04;
+    sh.userData.noMerge = true;
     g.add(sh);
     return mergeGroupByMaterial(g);
   };
@@ -619,12 +692,27 @@ export function buildVehiclesAndPeople(
   }
 
   // =========================================================================
-  // 2. ARTICULATED DETAILED STYLIZED CITIZENS (6 Hairstyles, Props & Rain Umbrellas!)
+  // 2. AMBIENT CROWD TIDE: Recurring Passersby Pool (5-16) + 3-5 Basketball Players w/ 3D Ball + 2-5 Joggers!
+  //    (All unlabelled so the 20 named AI Residents stand out unmistakably!)
   // =========================================================================
   const skinTones = ['#f2cfb1', '#e8be9c', '#dfb18d'];
   const hairColors = ['#241f1d', '#3d2c23', '#5c4130', '#c7c5c0'];
   const umbrellaColors = ['#d9534f', '#4a8ec2', '#f0b849', '#67a677', '#c97ba8'];
   const shoeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#272c33', roughness: 0.78 }));
+
+  // 10 Realistic Sidewalk+Crosswalk Transit Routes (entry from map perimeter/bus stops → stroll → exit!)
+  const PASSERBY_ROUTES: Array<Array<[number, number]>> = [
+    [[-144, -60.2], [-60.2, -60.2], [-43.8, -60.2], [43.8, -60.2], [60.2, -60.2], [144, -60.2]],
+    [[144, -43.8], [60.2, -43.8], [43.8, -43.8], [-43.8, -43.8], [-60.2, -43.8], [-144, -43.8]],
+    [[-144, 43.8], [-60.2, 43.8], [-43.8, 43.8], [43.8, 43.8], [60.2, 43.8], [144, 43.8]],
+    [[144, 60.2], [60.2, 60.2], [43.8, 60.2], [-43.8, 60.2], [-60.2, 60.2], [-144, 60.2]],
+    [[-60.2, -144], [-60.2, -60.2], [-60.2, -43.8], [-60.2, 43.8], [-60.2, 60.2], [-60.2, 144]],
+    [[-43.8, 144], [-43.8, 60.2], [-43.8, 43.8], [-43.8, -43.8], [-43.8, -60.2], [-43.8, -144]],
+    [[43.8, -144], [43.8, -60.2], [43.8, -43.8], [43.8, 43.8], [43.8, 60.2], [43.8, 144]],
+    [[60.2, 144], [60.2, 60.2], [60.2, 43.8], [60.2, -43.8], [60.2, -60.2], [60.2, -144]],
+    [[-144, -43.8], [-60.2, -43.8], [-60.2, 43.8], [-43.8, 43.8], [-43.8, 60.2], [43.8, 60.2], [43.8, 144]],
+    [[144, -60.2], [60.2, -60.2], [60.2, -43.8], [43.8, -43.8], [43.8, 43.8], [60.2, 43.8], [60.2, 144]],
+  ];
 
   const citizens: WalkingCitizen[] = [];
   const createDetailedCitizen = (
@@ -635,6 +723,9 @@ export function buildVehiclesAndPeople(
     propType: 'none' | 'bag' | 'backpack' | 'coffee',
     waypoints: Array<[number, number]>,
     speed: number,
+    role: 'passerby' | 'jogger' | 'basketball',
+    alwaysActive: boolean,
+    initialActive: boolean,
     baseY = GY,
   ) => {
     const g = new THREE.Group();
@@ -756,6 +847,7 @@ export function buildVehiclesAndPeople(
     g.add(sh);
 
     g.position.set(waypoints[0][0], baseY, waypoints[0][1]);
+    g.visible = initialActive;
     root.add(g);
     citizens.push({
       group: g,
@@ -764,67 +856,151 @@ export function buildVehiclesAndPeople(
       leftArm,
       rightArm,
       umbrella,
+      role,
+      active: initialActive,
+      alwaysActive,
+      cooldown: initialActive ? 0 : 6 + (idx * 7) % 35,
       waypoints,
-      segIdx: 0,
+      segIdx: role === 'passerby' ? idx % Math.max(1, waypoints.length - 1) : 0,
       t: (idx * 0.23) % 1,
       speed,
       phase: idx * 1.17,
       baseY,
+      courtTargetX: -21 + ((idx % 3) - 1) * 7,
+      courtTargetZ: -22 + ((idx % 2) * 2 - 1) * 5,
+      courtRetargetIn: 1.5 + (idx % 4) * 0.8,
+      jumpT: 0,
     });
   };
 
-  // 28 Active Citizens across all 9 Districts!
-  const citizenDefs: Array<[string, string, number, 'none' | 'bag' | 'backpack' | 'coffee', Array<[number, number]>, number, number?]> = [
-    // B5 Basketball players & Café/Park strollers
-    ['#d95843', '#2e3845', 3, 'none', [[-26, -24], [-18, -20], [-22, -18], [-27, -21]], 2.1],
-    ['#437ea8', '#2c333d', 4, 'none', [[-16, -21], [-23, -25], [-19, -26], [-15, -23]], 1.9],
-    ['#e6b65a', '#3c4d63', 0, 'coffee', [[12, -6], [42, -6], [42, -38], [12, -38]], 1.35],
-    ['#c97b8e', '#38414f', 1, 'bag', [[-32, 24], [-22, 24], [-14.5, 14], [-14.5, 34]], 1.2, 0.53],
-    ['#6ea378', '#424954', 5, 'none', [[-4, 24], [6, 24], [-14.5, 34], [-14.5, 14]], 1.05, 0.53],
-    // B2 Mall & Cinema shoppers
-    ['#e06e7c', '#2e3845', 1, 'bag', [[-36, -60], [36, -60], [36, -82], [-36, -82]], 1.35],
-    ['#4b7ca3', '#303945', 4, 'bag', [[34, -61], [-22, -61], [-22, -82], [34, -82]], 1.25],
-    ['#f0d8a8', '#524943', 2, 'coffee', [[-8, -61], [28, -61], [28, -74], [-8, -74]], 1.2],
-    // B1 Office commuters
-    ['#36495e', '#262d36', 4, 'coffee', [[-136, -62], [-64, -62], [-64, -92], [-136, -92]], 1.5],
-    ['#61768c', '#2e3540', 0, 'backpack', [[-62, -134], [-62, -66], [-96, -66], [-62, -66]], 1.45],
-    ['#d9d2c5', '#344152', 1, 'coffee', [[-118, -63], [-80, -63], [-80, -88], [-118, -88]], 1.35],
-    // B3 Concert Hall & Bookstore visitors
-    ['#8c6bb0', '#2d333d', 2, 'none', [[64, -62], [136, -62], [136, -90], [64, -90]], 1.2],
-    ['#e8dfd3', '#3e4a59', 0, 'bag', [[68, -92], [114, -92], [114, -63], [68, -63]], 1.25],
-    // B4 Wet Market & Street Shoppers
-    ['#cf6a48', '#3c4552', 5, 'bag', [[-138, 13], [-64, 13], [-64, 43], [-138, 43]], 1.15],
-    ['#59966e', '#323a45', 2, 'bag', [[-62, -36], [-62, 38], [-84, 13], [-62, -36]], 1.25],
-    ['#d9a54a', '#394654', 4, 'bag', [[-132, 43], [-66, 43], [-66, 13], [-132, 13]], 1.3],
-    // B6 Chengdu Food Street diners & Supermarket shoppers
-    ['#d94e4e', '#2c3540', 0, 'none', [[62, -3], [140, -3], [140, -40], [62, -40]], 1.3],
-    ['#4f88a8', '#333b45', 3, 'bag', [[62, 38], [62, -36], [100, -3], [62, 38]], 1.35],
-    ['#e0a94c', '#3c4752', 1, 'bag', [[104, -2], [142, -2], [142, 40], [104, 40]], 1.25],
-    ['#789c68', '#2d3640', 4, 'none', [[64, -40], [138, -40], [138, -3], [64, -3]], 1.3],
-    // B7 Tutoring students & parents
-    ['#f0be4a', '#2f445c', 3, 'backpack', [[-140, 62], [-105, 62], [-105, 138], [-140, 138]], 1.45],
-    ['#d67c8c', '#36414f', 0, 'backpack', [[-105, 64], [-105, 136], [-62, 136], [-62, 64]], 1.35],
-    // B8 Residential courtyard & bottom-shop strollers
-    ['#58859c', '#303945', 5, 'none', [[-40, 62], [40, 62], [40, 114], [-40, 114]], 1.1],
-    ['#d98762', '#353e4a', 1, 'bag', [[-40, 143], [40, 143], [40, 114], [-40, 114]], 1.25],
-    // B9 Waterfront Park Joggers (on the red rubber jogging ring!)
-    ['#e65c40', '#232a33', 3, 'none', [[68.5, 68.5], [139.5, 68.5], [139.5, 139.5], [68.5, 139.5]], 2.6, 0.54],
-    ['#47a387', '#262e38', 0, 'none', [[139.5, 139.5], [68.5, 139.5], [68.5, 68.5], [139.5, 68.5]], 2.4, 0.54],
-    ['#e3c15b', '#384452', 2, 'none', [[84, 110], [108, 110], [84, 110]], 1.15, 0.72],
-    ['#6889b0', '#2e3845', 4, 'none', [[118, 86], [136, 86], [136, 128], [118, 128]], 1.3, 0.54],
-    // Sidewalk & Crosswalk-Crossing Citizens (obeying 15s pedestrian traffic signals across all 4 intersections!)
-    ['#e05f75', '#2c3540', 0, 'bag', [[-70, -44.2], [-34, -44.2], [-34, -60.2], [-70, -60.2]], 1.45, 0.18],
-    ['#4f8ec9', '#2b313a', 4, 'coffee', [[34, -44.2], [72, -44.2], [72, -60.2], [34, -60.2]], 1.4, 0.18],
-    ['#e6b64c', '#344152', 1, 'bag', [[-70, 44.2], [-34, 44.2], [-34, 60.2], [-70, 60.2]], 1.35, 0.18],
-    ['#59a377', '#2d3640', 2, 'coffee', [[34, 44.2], [72, 44.2], [72, 60.2], [34, 60.2]], 1.4, 0.18],
-    ['#c97b9e', '#323a45', 1, 'bag', [[-44.2, -72], [-44.2, -32], [-60.2, -32], [-60.2, -72]], 1.35, 0.18],
-    ['#3d6a8a', '#262d36', 3, 'backpack', [[44.2, -72], [44.2, -32], [60.2, -32], [60.2, -72]], 1.5, 0.18],
-    ['#e08951', '#2e3845', 5, 'bag', [[-44.2, 32], [-44.2, 72], [-60.2, 72], [-60.2, 32]], 1.2, 0.18],
-    ['#7f6bb3', '#2d333d', 0, 'coffee', [[44.2, 32], [44.2, 72], [60.2, 72], [60.2, 32]], 1.45, 0.18],
+  // A. 5 Pickup Basketball Players on B5 Corner Court (indices 0..2 ALWAYS on court >= 3; 3..4 rotate randomly!)
+  const courtSpots: Array<[number, number]> = [
+    [-28, -24],
+    [-14, -20],
+    [-22, -16],
+    [-16, -26],
+    [-26, -18],
   ];
-  citizenDefs.forEach((d, idx) => {
-    createDetailedCitizen(idx, d[0], d[1], d[2], d[3], d[4], d[5], d[6] ?? GY);
+  const ballerSpecs: Array<[string, string, number]> = [
+    ['#d9483b', '#222831', 3],
+    ['#3b7ac7', '#1f2630', 4],
+    ['#e6b33c', '#262d36', 3],
+    ['#3d9968', '#222933', 4],
+    ['#edf1f5', '#2b333d', 0],
+  ];
+  ballerSpecs.forEach(([shirt, pants, hair], i) => {
+    createDetailedCitizen(
+      i,
+      shirt,
+      pants,
+      hair,
+      'none',
+      [courtSpots[i], courtSpots[(i + 2) % courtSpots.length]],
+      2.4 + (i % 3) * 0.25,
+      'basketball',
+      i < 3,
+      i < 4,
+      GY + 0.04,
+    );
   });
+
+  // Real 3D Bouncing / Passing / Shooting Basketball on B5 Court!
+  const bballMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e86a24', roughness: 0.62, metalness: 0.04 }));
+  const bballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), bballMat);
+  bballMesh.castShadow = true;
+  bballMesh.position.set(-21, GY + 1.0, -22);
+  root.add(bballMesh);
+  let ballHolderIdx = 0;
+  let ballMode: 'dribble' | 'pass' | 'shoot' = 'dribble';
+  let ballTimer = 2.6;
+  let ballFlightT = 0;
+  let ballFlightDur = 0.7;
+  const ballFrom = new THREE.Vector3(-21, GY + 1.1, -22);
+  const ballTo = new THREE.Vector3(-14, GY + 1.1, -20);
+  let ballNextHolder = 1;
+  const HOOP_WEST = new THREE.Vector3(-35.4, GY + 3.25, -22);
+  const HOOP_EAST = new THREE.Vector3(-6.6, GY + 3.25, -22);
+
+  // B. 5 Random Athletic Joggers on B9 Waterfront Red Track (2 always active, 3 rotate organically!)
+  const jogRingCW: Array<[number, number]> = [[68.5, 68.5], [139.5, 68.5], [139.5, 139.5], [68.5, 139.5]];
+  const jogRingCCW: Array<[number, number]> = [[139.5, 139.5], [68.5, 139.5], [68.5, 68.5], [139.5, 68.5]];
+  const joggerSpecs: Array<[string, string, number, boolean, number]> = [
+    ['#e65c40', '#232a33', 3, true, 2.75],
+    ['#47a387', '#262e38', 0, false, 2.45],
+    ['#5490d1', '#232a33', 4, true, 2.6],
+    ['#e8b848', '#2a3340', 1, false, 2.25],
+    ['#c96b98', '#242c36', 2, true, 2.5],
+  ];
+  joggerSpecs.forEach(([shirt, pants, hair, cw, spd], i) => {
+    createDetailedCitizen(
+      10 + i,
+      shirt,
+      pants,
+      hair,
+      'none',
+      cw ? jogRingCW : jogRingCCW,
+      spd,
+      'jogger',
+      i < 2,
+      i < 3,
+      0.54,
+    );
+  });
+
+  // C. 16 Recurring Neighborhood Passersby (same outfits reappear throughout the day; active count ebbs & flows 4..16!)
+  const passerbyPool: Array<[string, string, number, 'none' | 'bag' | 'backpack' | 'coffee', number]> = [
+    ['#e05f75', '#2c3540', 0, 'bag', 1.42],
+    ['#4f8ec9', '#2b313a', 4, 'coffee', 1.38],
+    ['#e6b64c', '#344152', 1, 'bag', 1.32],
+    ['#59a377', '#2d3640', 2, 'coffee', 1.4],
+    ['#c97b9e', '#323a45', 1, 'bag', 1.35],
+    ['#3d6a8a', '#262d36', 3, 'backpack', 1.48],
+    ['#e08951', '#2e3845', 5, 'bag', 1.18],
+    ['#7f6bb3', '#2d333d', 0, 'coffee', 1.44],
+    ['#d9d2c5', '#344152', 1, 'coffee', 1.34],
+    ['#61768c', '#2e3540', 0, 'backpack', 1.46],
+    ['#cf6a48', '#3c4552', 5, 'bag', 1.16],
+    ['#e06e7c', '#2e3845', 1, 'bag', 1.36],
+    ['#4b7ca3', '#303945', 4, 'bag', 1.28],
+    ['#f0d8a8', '#524943', 2, 'coffee', 1.22],
+    ['#58859c', '#303945', 5, 'none', 1.15],
+    ['#d98762', '#353e4a', 1, 'bag', 1.3],
+  ];
+  passerbyPool.forEach(([shirt, pants, hair, prop, spd], i) => {
+    createDetailedCitizen(
+      20 + i,
+      shirt,
+      pants,
+      hair,
+      prop,
+      PASSERBY_ROUTES[i % PASSERBY_ROUTES.length],
+      spd,
+      'passerby',
+      false,
+      i < 9,
+      0.18,
+    );
+  });
+
+  // Crowd Tide State (organic ebb & flow every 3-6 min + real-world hour density curve)
+  let crowdWaveTarget = 0.58;
+  let crowdWaveCurrent = 0.58;
+  let crowdWaveTimer = 18;
+  const computeDesiredPasserbyCount = (): number => {
+    const cdtHour = (new Date().getUTCHours() + 8) % 24;
+    const hourFactor =
+      cdtHour >= 7 && cdtHour < 10
+        ? 0.85
+        : cdtHour >= 11 && cdtHour < 14
+          ? 0.92
+          : cdtHour >= 17 && cdtHour < 22
+            ? 1.0
+            : cdtHour >= 23 || cdtHour < 6
+              ? 0.35
+              : 0.68;
+    const blend = Math.max(0.22, Math.min(1.0, hourFactor * 0.55 + crowdWaveCurrent * 0.45));
+    return Math.max(4, Math.min(passerbyPool.length, Math.round(4 + blend * (passerbyPool.length - 4))));
+  };
 
   // =========================================================================
   // 3. 130+ MULTI-LOBE FACETED TREES VIA 5 INSTANCED MESHES (ONLY 5 DRAW CALLS TOTAL!!)
@@ -1185,8 +1361,146 @@ export function buildVehiclesAndPeople(
         }
       }
 
-      // 3. Articulated Citizens (stopping cleanly at crosswalk curb on Pedestrian Red!)
+      // 3. Ambient Crowd Tide (Dynamic Passerby Pool + >=3 Live Basketball Pickup + Random Joggers!)
+      crowdWaveTimer -= dt;
+      if (crowdWaveTimer <= 0) {
+        crowdWaveTimer = 45 + Math.random() * 90;
+        crowdWaveTarget = 0.15 + Math.random() * 0.85;
+      }
+      crowdWaveCurrent += (crowdWaveTarget - crowdWaveCurrent) * Math.min(1, dt * 0.08);
+      const desiredPassers = computeDesiredPasserbyCount();
+      let activePassers = 0;
+      const activeBallers: WalkingCitizen[] = [];
       for (const c of citizens) {
+        if (c.role === 'passerby' && c.active) activePassers++;
+        if (c.role === 'basketball' && c.active) activeBallers.push(c);
+      }
+
+      // Live Basketball Flight & Dribble Physics (Guaranteed >= 3 Players!)
+      if (activeBallers.length >= 3) {
+        const holder = activeBallers[ballHolderIdx % activeBallers.length];
+        if (ballMode === 'dribble') {
+          ballTimer -= dt;
+          const bx = holder.group.position.x + Math.sin(holder.group.rotation.y) * 0.36;
+          const bz = holder.group.position.z + Math.cos(holder.group.rotation.y) * 0.36;
+          const bounce = Math.abs(Math.sin(elapsed * 8.5));
+          bballMesh.position.set(bx, GY + 0.18 + bounce * 0.85, bz);
+          if (ballTimer <= 0) {
+            ballFrom.copy(bballMesh.position);
+            ballFlightT = 0;
+            if (Math.random() < 0.42) {
+              // Jump shot toward nearest hoop!
+              ballMode = 'shoot';
+              ballFlightDur = 0.95;
+              const hoop = holder.group.position.x < -21 ? HOOP_WEST : HOOP_EAST;
+              ballTo.copy(hoop);
+              holder.jumpT = 0.45;
+              ballNextHolder = (ballHolderIdx + 1) % activeBallers.length;
+            } else {
+              // Crisp chest pass to a random teammate!
+              ballMode = 'pass';
+              ballFlightDur = 0.55;
+              ballNextHolder = (ballHolderIdx + 1 + Math.floor(Math.random() * (activeBallers.length - 1))) % activeBallers.length;
+              const target = activeBallers[ballNextHolder];
+              ballTo.set(target.group.position.x, GY + 1.15, target.group.position.z);
+            }
+          }
+        } else {
+          ballFlightT += dt / ballFlightDur;
+          const u = Math.min(1, ballFlightT);
+          const arcH = ballMode === 'shoot' ? 2.4 : 0.85;
+          bballMesh.position.lerpVectors(ballFrom, ballTo, u);
+          bballMesh.position.y += Math.sin(u * Math.PI) * arcH;
+          if (u >= 1) {
+            ballHolderIdx = ballNextHolder;
+            ballMode = 'dribble';
+            ballTimer = 1.6 + Math.random() * 2.2;
+          }
+        }
+      }
+
+      for (const c of citizens) {
+        if (c.role === 'basketball') {
+          // Rotate optional 4th/5th players occasionally while keeping >= 3 ALWAYS playing!
+          if (!c.alwaysActive) {
+            c.cooldown -= dt;
+            if (c.cooldown <= 0) {
+              c.active = !c.active;
+              c.group.visible = c.active;
+              c.cooldown = 35 + Math.random() * 65;
+            }
+          }
+          if (!c.active) continue;
+          c.courtRetargetIn -= dt;
+          if (c.courtRetargetIn <= 0) {
+            c.courtTargetX = -33.5 + Math.random() * 25.0;
+            c.courtTargetZ = -32.0 + Math.random() * 20.0;
+            c.courtRetargetIn = 1.6 + Math.random() * 2.4;
+          }
+          const dx = c.courtTargetX - c.group.position.x;
+          const dz = c.courtTargetZ - c.group.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.35) {
+            const step = Math.min(dist, c.speed * dt);
+            c.group.position.x += (dx / dist) * step;
+            c.group.position.z += (dz / dist) * step;
+            c.group.rotation.y = Math.atan2(dx, dz);
+            const swing = Math.sin(elapsed * 9.0 + c.phase) * 0.65;
+            c.leftLeg.rotation.x = swing;
+            c.rightLeg.rotation.x = -swing;
+            c.leftArm.rotation.x = -swing * 0.8;
+            c.rightArm.rotation.x = swing * 0.8;
+          } else {
+            // Face the basketball!
+            c.group.rotation.y = Math.atan2(
+              bballMesh.position.x - c.group.position.x,
+              bballMesh.position.z - c.group.position.z,
+            );
+            c.leftLeg.rotation.x *= 0.82;
+            c.rightLeg.rotation.x *= 0.82;
+            c.leftArm.rotation.x = -0.35;
+            c.rightArm.rotation.x = -0.35;
+          }
+          if (c.jumpT > 0) {
+            c.jumpT = Math.max(0, c.jumpT - dt);
+            c.group.position.y = c.baseY + Math.sin((c.jumpT / 0.45) * Math.PI) * 0.58;
+            c.rightArm.rotation.x = -2.4;
+            c.leftArm.rotation.x = -1.9;
+          } else {
+            c.group.position.y = c.baseY;
+          }
+          continue;
+        }
+
+        if (c.role === 'jogger') {
+          if (!c.alwaysActive) {
+            c.cooldown -= dt;
+            if (c.cooldown <= 0) {
+              c.active = !c.active;
+              c.group.visible = c.active;
+              c.cooldown = 40 + Math.random() * 80;
+            }
+          }
+          if (!c.active) continue;
+        }
+
+        if (c.role === 'passerby') {
+          if (!c.active) {
+            c.cooldown -= dt;
+            if (c.cooldown <= 0 && activePassers < desiredPassers) {
+              // Re-enter the community along a fresh random sidewalk+crosswalk route (same face, new visit!)
+              c.waypoints = PASSERBY_ROUTES[Math.floor(Math.random() * PASSERBY_ROUTES.length)];
+              c.segIdx = 0;
+              c.t = 0;
+              c.active = true;
+              c.group.visible = true;
+              activePassers++;
+            } else {
+              continue;
+            }
+          }
+        }
+
         const curA = c.waypoints[c.segIdx];
         const curB = c.waypoints[(c.segIdx + 1) % c.waypoints.length];
         const segDx = curB[0] - curA[0];
@@ -1195,28 +1509,38 @@ export function buildVehiclesAndPeople(
         const px = curA[0] + segDx * c.t;
         const pz = curA[1] + segDz * c.t;
 
-        // Check if citizen is right at a road curb about to enter a crosswalk on a Red pedestrian signal
+        // Check if passerby is right at a road curb about to enter a crosswalk on a Red pedestrian signal
         let waitingAtSignal = false;
-        const movingAlongX = Math.abs(segDx) > Math.abs(segDz);
-        const dirSign = movingAlongX ? Math.sign(segDx) : Math.sign(segDz);
-        const coord = movingAlongX ? px : pz;
-        const pedGreen = movingAlongX ? sig.ew === 'green' : sig.ns === 'green';
-        if (!pedGreen) {
-          for (const rc of ROAD_CENTERS) {
-            // Curb edge is at rc ± 6.6m; wait cleanly on sidewalk between 6.6m and 8.2m before stepping onto asphalt!
-            const curb = rc - dirSign * 6.9;
-            const distToCurb = (curb - coord) * dirSign;
-            if (distToCurb >= -0.25 && distToCurb <= 1.25) {
-              waitingAtSignal = true;
-              break;
+        if (c.role === 'passerby') {
+          const movingAlongX = Math.abs(segDx) > Math.abs(segDz);
+          const dirSign = movingAlongX ? Math.sign(segDx) : Math.sign(segDz);
+          const coord = movingAlongX ? px : pz;
+          const pedGreen = movingAlongX ? sig.ew === 'green' : sig.ns === 'green';
+          if (!pedGreen) {
+            for (const rc of ROAD_CENTERS) {
+              const curb = rc - dirSign * 6.9;
+              const distToCurb = (curb - coord) * dirSign;
+              if (distToCurb >= -0.25 && distToCurb <= 1.25) {
+                waitingAtSignal = true;
+                break;
+              }
             }
           }
         }
 
         if (!waitingAtSignal) {
-          c.t += (c.speed * dt) / segLen;
+          const moveSpeed = c.role === 'jogger' && isRaining ? c.speed * 0.58 : c.speed;
+          c.t += (moveSpeed * dt) / segLen;
           if (c.t >= 1) {
             c.t -= 1;
+            if (c.role === 'passerby' && c.segIdx + 1 >= c.waypoints.length - 1) {
+              // Exited block perimeter — leave cleanly and return later today!
+              c.active = false;
+              c.group.visible = false;
+              c.cooldown = 18 + Math.random() * 68;
+              activePassers = Math.max(0, activePassers - 1);
+              continue;
+            }
             c.segIdx = (c.segIdx + 1) % c.waypoints.length;
           }
         }

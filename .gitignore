@@ -10,5 +10,6 @@ data/residents/
 data/uploads/*
 !data/uploads/.gitkeep
 data-glb/
+data-diorama/
 *:Zone.Identifier
 .DS_Store

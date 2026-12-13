@@ -1,21 +1,29 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  DIORAMA_MAP_VERSION,
   GLB_MAP_VERSION,
   createDefaultTownMap,
+  createDioramaTownMap,
   createGlbTownMap,
   TownMapSchema,
   type TownMap,
 } from '@aitown/shared';
 
-export type WorldMode = 'legacy' | 'glb';
+export type WorldMode = 'legacy' | 'glb' | 'diorama';
 
 export async function loadOrSeedMap(
   mapFilePath: string,
-  worldMode: WorldMode = 'legacy',
+  worldMode: WorldMode = 'diorama',
 ): Promise<TownMap> {
-  const expectedVersion = worldMode === 'glb' ? GLB_MAP_VERSION : '0.4.2';
-  const createSeed = () => (worldMode === 'glb' ? createGlbTownMap() : createDefaultTownMap());
+  const expectedVersion =
+    worldMode === 'diorama' ? DIORAMA_MAP_VERSION : worldMode === 'glb' ? GLB_MAP_VERSION : '0.4.2';
+  const createSeed = () =>
+    worldMode === 'diorama'
+      ? createDioramaTownMap()
+      : worldMode === 'glb'
+        ? createGlbTownMap()
+        : createDefaultTownMap();
   try {
     const raw = await fs.readFile(mapFilePath, 'utf8');
     const parsed = TownMapSchema.parse(JSON.parse(raw));

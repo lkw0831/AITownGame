@@ -125,7 +125,7 @@ export function createApp(options: AppOptions) {
         res.status(403).json({ ok: false, error: '邀请码不正确' });
         return;
       }
-      const map = await loadOrSeedMap(mapFilePath, options.worldMode ?? 'legacy');
+      const map = await loadOrSeedMap(mapFilePath, options.worldMode ?? 'diorama');
       const spawn = map.landmarks.find((l) => l.id === 'lm_plaza_center') ?? {
         x: 1998,
         y: 1649,
@@ -458,7 +458,7 @@ export function createApp(options: AppOptions) {
 
   app.get('/api/map', async (_req, res, next) => {
     try {
-      const map = await loadOrSeedMap(mapFilePath, options.worldMode ?? 'legacy');
+      const map = await loadOrSeedMap(mapFilePath, options.worldMode ?? 'diorama');
       res.json(map);
     } catch (err) {
       next(err);
@@ -831,7 +831,7 @@ export async function createTownServer(options: AppOptions): Promise<{
   const db = options.db ?? new TownDatabase(options.dataDir, { authSecret: options.authSecret });
   const initialMap = await loadOrSeedMap(
     path.join(options.dataDir, 'town_map.json'),
-    options.worldMode ?? 'legacy',
+    options.worldMode ?? 'diorama',
   );
   const savedLlm = db.loadLlmConfig();
   const initialLlmConfig = options.llmConfig ?? (savedLlm

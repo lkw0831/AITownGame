@@ -148,7 +148,7 @@ export function computeApproachPoint(
 
 export function deriveInteractionSlots(map: TownMap): InteractionSlot[] {
   const slots: InteractionSlot[] = [];
-  const isGlb = map.meta.sceneMode === 'glb' && Boolean(map.meta.glbScene);
+  const isGlb = (map.meta.sceneMode === 'glb' || map.meta.sceneMode === 'diorama') && Boolean(map.meta.glbScene);
 
   for (const prop of map.props) {
     if (isGlb) {

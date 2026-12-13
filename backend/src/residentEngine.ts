@@ -12,6 +12,7 @@ import {
   DELIVERY_REPATH_DRIFT_PX,
   DELIVERY_REPATH_INTERVAL_MS,
   DELIVERY_TIMEOUT_MS,
+  DIORAMA_INDOORS_LANDMARK_IDS,
   ELDER_WALK_SPEED_MPS,
   GLB_INDOORS_LANDMARK_IDS,
   IDLE_DORMANCY_MS,
@@ -560,9 +561,11 @@ export class ResidentEngine {
 
   getSnapshots(): ResidentSnapshot[] {
     const now = Date.now();
-    const isGlb = this.map.meta.sceneMode === 'glb';
-    const lmById = isGlb ? new Map(this.map.landmarks.map((l) => [l.id, l])) : null;
-    const bldgById = isGlb ? new Map(this.map.buildings.map((b) => [b.id, b])) : null;
+    const mode = this.map.meta.sceneMode;
+    const isClosedShellWorld = mode === 'glb' || mode === 'diorama';
+    const indoorsSet = mode === 'diorama' ? DIORAMA_INDOORS_LANDMARK_IDS : GLB_INDOORS_LANDMARK_IDS;
+    const lmById = isClosedShellWorld ? new Map(this.map.landmarks.map((l) => [l.id, l])) : null;
+    const bldgById = isClosedShellWorld ? new Map(this.map.buildings.map((b) => [b.id, b])) : null;
     return this.residentOrder.map((id) => {
       const r = this.residents.get(id)!;
       const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
@@ -570,11 +573,11 @@ export class ResidentEngine {
       let indoorsBuildingId: string | null = null;
       let indoorsBuildingName: string | null = null;
       if (
-        isGlb &&
+        isClosedShellWorld &&
         !r.moving &&
         !r.talkingToName &&
         now >= r.summonedOutdoorsUntilMs &&
-        GLB_INDOORS_LANDMARK_IDS.has(r.currentLandmarkId)
+        indoorsSet.has(r.currentLandmarkId)
       ) {
         const lm = lmById?.get(r.currentLandmarkId);
         const host = lm?.buildingId ? bldgById?.get(lm.buildingId) : null;

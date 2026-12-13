@@ -75,6 +75,7 @@ jobs:
             --exclude 'packages/shared/node_modules' \
             --exclude 'data' \
             --exclude 'data-glb' \
+            --exclude 'data-diorama' \
             --exclude '.env' \
             --exclude 'assets_for_3d' \
             ./ "${SSH_USER}@${SSH_HOST}:/opt/aitown/"
