@@ -132,6 +132,16 @@ interface ResidentRuntime {
   talkingUntil: number;
   lastSpokeAt: number;
   recentTurns: Array<{ speaker: string; text: string }>;
+  /** 目的地区域：到达后在这个范围内踱步，而不是钉死在一个坐标上 */
+  zone: { x: number; y: number; floor: number; radiusPx: number } | null;
+  /** 已规划的目的地落点（用于其它街坊避让，防止几个人叠在一起） */
+  destX: number;
+  destY: number;
+  nextStrollAt: number;
+  /** 主动打招呼冷却：accountId -> 上次问候时间戳 */
+  greetedAt: Record<string, number>;
+  /** 正在跟随的真人账号（明确喊停或真人离线前一直跟） */
+  followAccountId: string | null;
 }
 
 export interface RomanceChangeEvent {
@@ -169,7 +179,14 @@ export interface ResidentEngineHooks {
   ) => void;
   getPlayerPosition?: (
     accountId: string,
-  ) => { x: number; y: number; floor: number; online: boolean; seatSlotId?: string | null } | null;
+  ) => {
+    x: number;
+    y: number;
+    floor: number;
+    online: boolean;
+    seatSlotId?: string | null;
+    yawRad?: number;
+  } | null;
   onDeliveryUpdate?: (order: DeliveryOrder) => void;
   onDeliveryReceived?: (accountId: string, payload: DeliveryReceivedPayload) => void;
 }
@@ -189,6 +206,27 @@ export interface ResidentEngineOptions {
 
 const PAIR_COOLDOWN_MS = 8 * 60 * 1000;
 const HURRY_DISTANCE_PX = 100 * ISO_GRID.pxPerMeter;
+/** 街坊主动打招呼：玩家进入 7m 内触发，同一对人 10 分钟内不重复 */
+const GREET_RADIUS_M = 7;
+const GREET_COOLDOWN_MS = 10 * 60 * 1000;
+/** 真人明确要求跟随 / 明确喊停（关键词兜底，LLM 不可用时也生效） */
+const FOLLOW_RE = /跟着我|跟我走|跟我来|跟在我|跟上我|跟我逛|陪我走|陪我逛|跟着你走|跟紧我/;
+const STOP_FOLLOW_RE = /不用跟|别跟|不要跟|不用再跟|别跟着|你可以走了|不用跟着|各走各的|自己逛/;
+
+function pickGreetingLine(age: number, playerName: string, areaName: string): string {
+  const sichuan = [
+    `哎，${playerName}哇，搁这儿碰到你咯！`,
+    `${playerName}，吃了没得？过来耍会儿嘛！`,
+    `哟，${playerName}，今天吹啥子风把你吹来${areaName}咯？`,
+  ];
+  const mandarin = [
+    `嗨，${playerName}，这么巧！`,
+    `${playerName}，你也来${areaName}啦？`,
+    `好久不见，${playerName}！`,
+  ];
+  const pool = age >= 50 ? sichuan : mandarin;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 const NEARBY_REPLY_COOLDOWN_MS = 22_000;
 const CO_SEAT_RADIUS_PX = 260;
 const EYEWITNESS_RADIUS_PX = 420;
@@ -250,6 +288,8 @@ export class ResidentEngine {
   private lastTickAt = Date.now();
   private lastClockEmitAt = 0;
   private lastScheduleCheckAt = 0;
+  private lastGreetCheckAt = 0;
+  private lastFollowCheckAt = 0;
   private lastMacroLlmAt = 0;
   private lastSocialScanAt = 0;
   private lastCoSeatScanAt = 0;
@@ -331,6 +371,12 @@ export class ResidentEngine {
         talkingUntil: 0,
         lastSpokeAt: 0,
         recentTurns: [],
+        zone: null,
+        destX: Math.round((lm?.x ?? 1998) + offsetX),
+        destY: Math.round((lm?.y ?? 1649) + offsetY),
+        nextStrollAt: 0,
+        greetedAt: {},
+        followAccountId: null,
       };
 
       // Try claiming a matching free seat slot immediately on spawn
@@ -572,14 +618,36 @@ export class ResidentEngine {
       let indoors = false;
       let indoorsBuildingId: string | null = null;
       let indoorsBuildingName: string | null = null;
+      // 已经走出门（离地标门口 3m 以上）或正在跟随真人时，绝不能再判定为「在楼里」而隐身
+      const lm = lmById?.get(r.currentLandmarkId);
+      const awayFromDoor =
+        !lm || Math.hypot(r.x - lm.x, r.y - lm.y) > 3 * this.pxPerMeter();
+      // 被真人叫出来 / 正在赴约或跟随：只要真人就在 8m 内，就必须看得见
+      let nearHuman = false;
+      if (r.followAccountId || now < r.commitmentUntilMs || r.summonedOutdoorsUntilMs > 0) {
+        const radiusPx = 8 * this.pxPerMeter();
+        for (const p of this.onlinePlayers) {
+          const pos = this.hooks.getPlayerPosition?.(p.accountId);
+          if (
+            pos?.online &&
+            pos.floor === r.floor &&
+            Math.hypot(pos.x - r.x, pos.y - r.y) <= radiusPx
+          ) {
+            nearHuman = true;
+            break;
+          }
+        }
+      }
       if (
         isClosedShellWorld &&
         !r.moving &&
         !r.talkingToName &&
+        !r.followAccountId &&
+        !awayFromDoor &&
+        !nearHuman &&
         now >= r.summonedOutdoorsUntilMs &&
         indoorsSet.has(r.currentLandmarkId)
       ) {
-        const lm = lmById?.get(r.currentLandmarkId);
         const host = lm?.buildingId ? bldgById?.get(lm.buildingId) : null;
         if (host) {
           indoors = true;
@@ -698,39 +766,96 @@ export class ResidentEngine {
       lm.x,
       lm.y,
     );
-    const destX = candidateSlot ? candidateSlot.x : lm.x;
-    const destY = candidateSlot ? candidateSlot.y : lm.y;
 
-    let steps = this.navigator.planRoute(
-      { x: r.x, y: r.y, floor: r.floor },
-      { x: destX, y: destY, floor: lm.floor },
-    );
-    let pendingSlotId = candidateSlot?.id ?? null;
-    if (!steps && candidateSlot) {
-      // Retry direct landmark center if the specific seat slot happened to be blocked
+    const ppm = this.pxPerMeter();
+    const zone = { x: lm.x, y: lm.y, floor: lm.floor, radiusPx: 5 * ppm };
+    let destX = lm.x;
+    let destY = lm.y;
+    let pendingSlotId: string | null = null;
+    let steps: RouteStep[] | null = null;
+
+    if (candidateSlot) {
+      destX = candidateSlot.x;
+      destY = candidateSlot.y;
+      pendingSlotId = candidateSlot.id;
       steps = this.navigator.planRoute(
         { x: r.x, y: r.y, floor: r.floor },
-        { x: lm.x, y: lm.y, floor: lm.floor },
+        { x: destX, y: destY, floor: lm.floor },
       );
-      pendingSlotId = null;
+    } else {
+      // 没有空座位：落点随机撒在地标周围 1.2~5m 的区域里，并避开其它街坊
+      const spot = this.pickZoneSpot(r, lm.x, lm.y, lm.floor, 1.2 * ppm, zone.radiusPx);
+      destX = spot.x;
+      destY = spot.y;
+      steps = spot.steps;
     }
     if (!steps) {
+      // 座位被挡或随机落点不可达时退回地标中心
       steps = this.navigator.planRoute(
         { x: r.x, y: r.y, floor: r.floor },
         { x: lm.x, y: lm.y, floor: lm.floor },
         360,
       );
       pendingSlotId = null;
+      destX = lm.x;
+      destY = lm.y;
     }
+
     r.activityLabel = activityLabel;
     r.areaName = lm.name;
     r.currentLandmarkId = lm.id;
     r.pendingSlotId = pendingSlotId;
+    r.zone = pendingSlotId ? null : zone;
+    r.destX = destX;
+    r.destY = destY;
+    r.nextStrollAt = Date.now() + 5_000 + Math.random() * 6_000;
 
     if (!this.applyPlannedSteps(r, steps)) {
       this.trySitAtPendingSlot(r);
     }
     this.hooks.onResidentsDirty();
+  }
+
+  /** 在目标点周围随机挑一个能走到、且不与其它街坊挤在一起的落点 */
+  private pickZoneSpot(
+    r: ResidentRuntime,
+    cx: number,
+    cy: number,
+    floor: number,
+    minRadiusPx: number,
+    maxRadiusPx: number,
+  ): { x: number; y: number; steps: RouteStep[] | null } {
+    const spacingPx = 1.5 * this.pxPerMeter();
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < 8; i++) {
+      const angle = baseAngle + (i * Math.PI) / 4;
+      const radius = minRadiusPx + Math.random() * Math.max(0, maxRadiusPx - minRadiusPx);
+      const x = cx + Math.cos(angle) * radius;
+      const y = cy + Math.sin(angle) * radius;
+      if (!this.isSpotFree(x, y, floor, r.profile.id, spacingPx)) continue;
+      const steps = this.navigator.planRoute(
+        { x: r.x, y: r.y, floor: r.floor },
+        { x, y, floor },
+        240,
+      );
+      if (steps && steps.length > 0) return { x, y, steps };
+    }
+    return { x: cx, y: cy, steps: null };
+  }
+
+  private isSpotFree(
+    x: number,
+    y: number,
+    floor: number,
+    selfId: string,
+    spacingPx: number,
+  ): boolean {
+    for (const o of this.residents.values()) {
+      if (o.profile.id === selfId || o.floor !== floor) continue;
+      if (Math.hypot(o.x - x, o.y - y) < spacingPx) return false;
+      if (Math.hypot(o.destX - x, o.destY - y) < spacingPx) return false;
+    }
+    return true;
   }
 
   private planResidentToPoint(
@@ -744,29 +869,22 @@ export class ResidentEngine {
     r.actionPose = null;
     r.pendingSlotId = null;
 
-    let tx = dest.x;
-    let ty = dest.y;
-    if (dest.floor === r.floor) {
-      const dx = r.x - dest.x;
-      const dy = r.y - dest.y;
-      const dist = Math.hypot(dx, dy);
-      const standOffPx = 1.3 * this.pxPerMeter();
-      if (dist > standOffPx * 1.2) {
-        tx = dest.x + (dx / dist) * standOffPx;
-        ty = dest.y + (dy / dist) * standOffPx;
-      }
-    }
-
-    let steps =
-      this.navigator.planRoute(
-        { x: r.x, y: r.y, floor: r.floor },
-        { x: tx, y: ty, floor: dest.floor },
-      ) ??
-      this.navigator.planRoute(
+    // 不钉死在一个坐标：在目标点周围 1.4~3.2m 的区域里随机落位，并避开其它街坊
+    const ppm = this.pxPerMeter();
+    const zone = { x: dest.x, y: dest.y, floor: dest.floor, radiusPx: 3.2 * ppm };
+    const spot = this.pickZoneSpot(r, dest.x, dest.y, dest.floor, 1.4 * ppm, zone.radiusPx);
+    let tx = spot.x;
+    let ty = spot.y;
+    let steps = spot.steps;
+    if (!steps) {
+      steps = this.navigator.planRoute(
         { x: r.x, y: r.y, floor: r.floor },
         { x: dest.x, y: dest.y, floor: dest.floor },
         360,
       );
+      tx = dest.x;
+      ty = dest.y;
+    }
 
     if ((!steps || steps.length === 0) && fallbackLandmarkId) {
       this.planResidentDestination(r, fallbackLandmarkId, activityLabel);
@@ -775,6 +893,10 @@ export class ResidentEngine {
 
     r.activityLabel = activityLabel;
     r.areaName = areaName;
+    r.zone = zone;
+    r.destX = tx;
+    r.destY = ty;
+    r.nextStrollAt = Date.now() + 5_000 + Math.random() * 6_000;
     const moved = this.applyPlannedSteps(r, steps);
     this.hooks.onResidentsDirty();
     return moved;
@@ -818,6 +940,9 @@ export class ResidentEngine {
 
     r.hurrying = run;
     r.activityLabel = activityLabel;
+    r.zone = null;
+    r.destX = r.x;
+    r.destY = r.y;
     const moved = this.applyPlannedSteps(r, bestSteps);
     this.hooks.onResidentsDirty();
     return moved;
@@ -834,6 +959,127 @@ export class ResidentEngine {
       r.floor = acquired.floor;
       r.yawRad = acquired.yawRad;
       r.moving = false;
+      r.zone = null;
+      r.destX = acquired.x;
+      r.destY = acquired.y;
+    }
+  }
+
+  /** 到达目的地区域后，每隔几秒在区域里换个位置踱步，别像木头一样杵着 */
+  private maybeStrollInZone(r: ResidentRuntime, now: number): void {
+    if (!r.zone || r.seatSlotId || r.thinking || r.talkingToName) return;
+    if (r.pendingCommitment) return;
+    if (r.profile.id === RIDER_RESIDENT_ID && this.activeDelivery) return;
+    if (this.isHiddenIndoors(r, now)) return;
+    if (now < r.nextStrollAt) return;
+    r.nextStrollAt = now + 6_000 + Math.random() * 8_000;
+
+    const ppm = this.pxPerMeter();
+    const spot = this.pickZoneSpot(r, r.zone.x, r.zone.y, r.zone.floor, 0.8 * ppm, r.zone.radiusPx);
+    if (!spot.steps) return;
+    r.hurrying = false;
+    r.destX = spot.x;
+    r.destY = spot.y;
+    this.applyPlannedSteps(r, spot.steps);
+    this.hooks.onResidentsDirty();
+  }
+
+  /** 真人让街坊跟着走：记下跟随对象，并保持户外可见 */
+  private startFollowing(
+    r: ResidentRuntime,
+    accountId: string,
+    partnerName: string,
+    nowMs: number,
+  ): void {
+    this.releaseResidentSeat(r);
+    r.actionPose = null;
+    r.pendingSlotId = null;
+    r.pendingCommitment = null;
+    r.followAccountId = accountId;
+    r.zone = null;
+    r.activityLabel = `跟着${partnerName}`.slice(0, 14);
+    r.summonedOutdoorsUntilMs = Math.max(r.summonedOutdoorsUntilMs, nowMs + 30 * 60_000);
+    r.commitmentUntilMs = Math.max(r.commitmentUntilMs, nowMs + 30 * 60_000);
+    this.hooks.onResidentsDirty();
+  }
+
+  /** 跟随中的街坊：始终知道真人 GPS，落后超过 3~5m 就重新规划到真人身后 */
+  private updateFollowers(now: number): void {
+    for (const r of this.residents.values()) {
+      if (!r.followAccountId || r.thinking || r.talkingToName) continue;
+      const pos = this.hooks.getPlayerPosition?.(r.followAccountId);
+      if (!pos?.online) {
+        r.followAccountId = null;
+        continue;
+      }
+      r.commitmentUntilMs = Math.max(r.commitmentUntilMs, now + 30 * 60_000);
+      r.summonedOutdoorsUntilMs = Math.max(r.summonedOutdoorsUntilMs, now + 30 * 60_000);
+
+      const ppm = this.pxPerMeter();
+      const dist = r.floor === pos.floor ? Math.hypot(r.x - pos.x, r.y - pos.y) : Infinity;
+      if (dist <= 3.2 * ppm) {
+        if (r.moving) {
+          r.route = [];
+          r.waypoints = [];
+          r.moving = false;
+          r.hurrying = false;
+          this.hooks.onResidentsDirty();
+        }
+        continue;
+      }
+      if (r.moving && dist <= 6 * ppm) continue;
+
+      // 落点取真人身后约 3.6m，再加一点随机偏移并避开其它街坊
+      const yaw = pos.yawRad ?? 0;
+      const bx = pos.x - Math.sin(yaw) * 3.6 * ppm;
+      const by = pos.y - Math.cos(yaw) * 3.6 * ppm;
+      const spot = this.pickZoneSpot(r, bx, by, pos.floor, 0, 1.4 * ppm);
+      if (!spot.steps) continue;
+      r.zone = null;
+      r.destX = spot.x;
+      r.destY = spot.y;
+      r.hurrying = dist > 12 * ppm;
+      this.applyPlannedSteps(r, spot.steps);
+      this.hooks.onResidentsDirty();
+    }
+  }
+
+  /** 沙盘/GLB 世界里，街坊走进封闭楼体后是隐身态，乱走会让人物在门口闪进闪出 */
+  private isHiddenIndoors(r: ResidentRuntime, now: number): boolean {    const mode = this.map.meta.sceneMode;
+    if (mode !== 'glb' && mode !== 'diorama') return false;
+    const indoorsSet = mode === 'diorama' ? DIORAMA_INDOORS_LANDMARK_IDS : GLB_INDOORS_LANDMARK_IDS;
+    return now >= r.summonedOutdoorsUntilMs && indoorsSet.has(r.currentLandmarkId);
+  }
+
+  /** 街坊走近在线玩家时主动打招呼（0 token 模板，每人每玩家 10 分钟冷却） */
+  private scanProactiveGreetings(now: number): void {
+    if (this.onlinePlayers.length === 0 || !this.hooks.getPlayerPosition) return;
+    const radiusPx = GREET_RADIUS_M * this.pxPerMeter();
+    for (const p of this.onlinePlayers) {
+      const pos = this.hooks.getPlayerPosition(p.accountId);
+      if (!pos?.online) continue;
+      for (const r of this.residents.values()) {
+        if (r.thinking || r.talkingToName || r.floor !== pos.floor) continue;
+        if (Math.hypot(r.x - pos.x, r.y - pos.y) > radiusPx) continue;
+        if (now - (r.greetedAt[p.accountId] ?? 0) < GREET_COOLDOWN_MS) continue;
+        if (this.isHiddenIndoors(r, now)) continue;
+        r.greetedAt[p.accountId] = now;
+        const from = this.toMeters(r.x, r.y);
+        const to = this.toMeters(pos.x, pos.y);
+        if (Math.hypot(to.u - from.u, to.w - from.w) > 1e-4) {
+          r.yawRad = Math.atan2(to.u - from.u, to.w - from.w);
+        }
+        this.hooks.onResidentSpeak({
+          residentId: r.profile.id,
+          displayName: r.profile.nickname,
+          channel: 'nearby',
+          floor: r.floor,
+          x: r.x,
+          y: r.y,
+          content: pickGreetingLine(r.profile.age, p.displayName, r.areaName),
+        });
+        this.hooks.onResidentsDirty();
+      }
     }
   }
 
@@ -906,6 +1152,7 @@ export class ResidentEngine {
           this.trySitAtPendingSlot(r);
           movedAny = true;
         }
+        this.maybeStrollInZone(r, now);
         continue;
       }
 
@@ -967,6 +1214,16 @@ export class ResidentEngine {
         r.yawRad = Math.atan2(nextIso.u - prevIso.u, nextIso.w - prevIso.w);
       }
       movedAny = true;
+    }
+
+    if (now - this.lastGreetCheckAt >= 1_000) {
+      this.lastGreetCheckAt = now;
+      this.scanProactiveGreetings(now);
+    }
+
+    if (now - this.lastFollowCheckAt >= 1_200) {
+      this.lastFollowCheckAt = now;
+      this.updateFollowers(now);
     }
 
     if (this.stepDeliveryDispatch(now)) {
@@ -1549,6 +1806,19 @@ export class ResidentEngine {
       speakerLandmark: Landmark | null;
     },
   ): boolean {
+    // 真人明确要求跟随 / 喊停：优先于任何赴约逻辑（关系不对付的街坊可以拒绝）
+    if (context?.accountId) {
+      const utterance = context.utterance ?? '';
+      const hostile = r.memory.getFamiliarity(context.accountId) === '有点不对付';
+      if (STOP_FOLLOW_RE.test(utterance) || decision.stopFollow) {
+        r.followAccountId = null;
+        this.hooks.onResidentsDirty();
+      } else if ((FOLLOW_RE.test(utterance) || decision.followPlayer) && !hostile) {
+        this.startFollowing(r, context.accountId, partnerName, nowMs);
+        return true;
+      }
+    }
+
     const withinActiveHours = this.isActiveCommitmentHours();
     if (!withinActiveHours && !decision.commitPlace) {
       return false;

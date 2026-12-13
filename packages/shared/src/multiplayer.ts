@@ -149,6 +149,7 @@ export function computeApproachPoint(
 export function deriveInteractionSlots(map: TownMap): InteractionSlot[] {
   const slots: InteractionSlot[] = [];
   const isGlb = (map.meta.sceneMode === 'glb' || map.meta.sceneMode === 'diorama') && Boolean(map.meta.glbScene);
+  const isDiorama = map.meta.sceneMode === 'diorama' && Boolean(map.meta.glbScene);
 
   for (const prop of map.props) {
     if (isGlb) {
@@ -229,7 +230,9 @@ export function deriveInteractionSlots(map: TownMap): InteractionSlot[] {
   }
 
   // Indoor / landmark slots (skip outdoor mahjong landmarks since mahjong_table props already derive 4 seats in legacy mode)
+  // 沙盘（diorama）里地标门口没有实体凳子，只保留真实长椅座位，避免人物悬空坐下
   for (const lm of map.landmarks) {
+    if (isDiorama) break;
     if (lm.interactionType === 'walk') continue;
     if (!isGlb && lm.interactionType === 'mahjong' && lm.buildingId === null) continue;
     const count = Math.min(4, Math.max(1, lm.capacity));

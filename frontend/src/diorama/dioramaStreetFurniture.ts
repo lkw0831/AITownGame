@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dioramaCollidersOfKind } from '@aitown/shared';
 import {
   DIORAMA_COLORS,
   type DioramaLightingPreset,
@@ -6,7 +7,7 @@ import {
   createSignTexture,
   mergeGroupByMaterial,
 } from './dioramaPalette';
-import { ROAD_CENTERS, SIDEWALK_Y } from './dioramaInfrastructure';
+import { SIDEWALK_Y } from './dioramaInfrastructure';
 
 export interface BusStopAnchor {
   axis: 'x' | 'z';
@@ -166,10 +167,10 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     staticRaw.add(g);
   };
 
-  addBusShelter(-18, -59.8, 0, '万象汇广场站');
-  addBusShelter(18, 59.8, Math.PI, '幸福院落南站');
-  addBusShelter(59.8, -22, -Math.PI / 2, '玉林美食街站');
-  addBusShelter(-59.8, 18, Math.PI / 2, '农贸市场站');
+  const SHELTER_STOP_NAMES = ['万象汇广场站', '幸福院落南站', '玉林美食街站', '农贸市场站'];
+  for (const c of dioramaCollidersOfKind('busShelter')) {
+    addBusShelter(c.x, c.z, c.rotY, SHELTER_STOP_NAMES[c.variant]);
+  }
 
   // =========================================================================
   // 2. DETERMINISTIC COLLISION-SAFE WOOD & IRON BENCHES (靠背长椅)
@@ -194,24 +195,8 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     staticRaw.add(g);
   };
 
-  // Curated sidewalk & plaza bench placements (avoiding intersections ±52, bus stops & doors!)
-  const benchSpecs: Array<[number, number, number]> = [
-    // Along North Avenue (z = -52)
-    [-92, -44.2, Math.PI], [-126, -60.2, 0], [-6, -44.2, Math.PI], [24, -44.2, Math.PI],
-    [12, -60.2, 0], [84, -60.2, 0], [116, -44.2, Math.PI],
-    // Along South Avenue (z = +52)
-    [-122, 44.2, 0], [-84, 60.2, Math.PI], [-22, 44.2, 0], [6, 44.2, 0],
-    [-16, 60.2, Math.PI], [86, 44.2, 0], [118, 60.2, Math.PI],
-    // Along West Avenue (x = -52)
-    [-44.2, -120, -Math.PI / 2], [-60.2, -82, Math.PI / 2], [-44.2, -22, -Math.PI / 2],
-    [-44.2, 22, -Math.PI / 2], [-60.2, -20, Math.PI / 2], [-44.2, 86, -Math.PI / 2],
-    // Along East Avenue (x = +52)
-    [44.2, -118, Math.PI / 2], [60.2, -80, -Math.PI / 2], [44.2, -18, Math.PI / 2],
-    [44.2, 22, Math.PI / 2], [60.2, 24, -Math.PI / 2], [44.2, 88, Math.PI / 2],
-    // Plazas (B1 Office Plaza, B2 Mall Square, B5 Court/Cafe Plaza)
-    [-92, -76, -Math.PI / 2], [-116, -76, Math.PI / 2], [2, -72, 0], [6, -12, Math.PI / 2],
-  ];
-  for (const [bx, bz, rot] of benchSpecs) addBench(bx, bz, rot);
+  // 坐标来自 shared 碰撞清单（ADR 0015），这里只管造型
+  for (const c of dioramaCollidersOfKind('bench')) addBench(c.x, c.z, c.rotY);
 
   // =========================================================================
   // 3. DUAL-COLOR SORTING TRASH BINS (蓝灰双色分类垃圾桶)
@@ -233,19 +218,7 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     staticRaw.add(g);
   };
 
-  const binSpecs: Array<[number, number, number]> = [
-    // Next to bus stops & key benches + crosswalk corners
-    [-14.2, -59.8, 0], [21.8, 59.8, Math.PI], [59.8, -18.2, -Math.PI / 2], [-59.8, 21.8, Math.PI / 2],
-    [-89.5, -44.2, Math.PI], [-3.5, -44.2, Math.PI], [26.5, -44.2, Math.PI], [86.5, -60.2, 0],
-    [118.5, -44.2, Math.PI], [-119.5, 44.2, 0], [-19.5, 44.2, 0], [8.5, 44.2, 0],
-    [88.5, 44.2, 0], [-44.2, -117.5, -Math.PI / 2], [-44.2, -19.5, -Math.PI / 2], [-44.2, 24.5, -Math.PI / 2],
-    [44.2, -15.5, Math.PI / 2], [44.2, 24.5, Math.PI / 2], [60.2, 26.5, -Math.PI / 2], [44.2, 90.5, Math.PI / 2],
-    // Near B5 Basketball Court, Corner Café, B2 Mall, B6 Food Street & B4 Wet Market
-    [-2, -22, Math.PI / 2], [9, -12, 0], [16, -65, 0], [-86, 10, 0],
-    [98, -6, 0], [102, 4, 0], [-102, 74, Math.PI / 2], [-22, 118, 0],
-    [76, 68, 0], [128, 72, Math.PI / 2], [-66, -66, 0], [66, -66, 0],
-  ];
-  for (const [tx, tz, rot] of binSpecs) addTrashBin(tx, tz, rot);
+  for (const c of dioramaCollidersOfKind('trashBin')) addTrashBin(c.x, c.z, c.rotY);
 
   // =========================================================================
   // 4. CLASSIC RED FIRE HYDRANTS (红色消防栓)
@@ -261,42 +234,20 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     sidePipe.position.set(x, GY + 0.52, z);
     staticRaw.add(body, cap, sidePipe);
   };
-  for (const [hx, hz] of [
-    [-72, -45.2], [-28, -45.2], [32, -45.2], [72, -45.2], [124, -45.2],
-    [-72, 45.2], [-28, 45.2], [32, 45.2], [72, 45.2], [124, 45.2],
-    [-45.2, -76], [-45.2, 6], [-45.2, 74], [45.2, -76], [45.2, 6], [45.2, 74],
-    [-60.5, -110], [60.5, 110],
-  ]) {
-    addHydrant(hx, hz);
-  }
+  for (const c of dioramaCollidersOfKind('hydrant')) addHydrant(c.x, c.z);
 
   // =========================================================================
   // 5. STONE ANTI-VEHICLE BOLLARDS (阻车石球) AT ALL 4 INTERSECTIONS & PLAZAS
   // =========================================================================
-  const bollardCoords: Array<[number, number]> = [];
-  for (const ix of ROAD_CENTERS) {
-    for (const iz of ROAD_CENTERS) {
-      // 3 stone spheres neatly guarding each of the 4 rounded street corners
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          bollardCoords.push([ix + sx * 7.2, iz + sz * 11.4]);
-          bollardCoords.push([ix + sx * 11.4, iz + sz * 7.2]);
-          bollardCoords.push([ix + sx * 7.8, iz + sz * 7.8]);
-        }
-      }
-    }
-  }
-  // Extra bollards framing B2 Mall Plaza & B1 Office Plaza entrances
-  for (let bx = -12; bx <= 12; bx += 6) bollardCoords.push([bx, -61.5]);
-  for (let bx = -114; bx <= -94; bx += 5) bollardCoords.push([bx, -61.5]);
+  const bollardColliders = dioramaCollidersOfKind('bollard');
 
   const sphGeo = new THREE.SphereGeometry(0.32, 10, 8);
-  const imBollards = new THREE.InstancedMesh(sphGeo, stoneMat, bollardCoords.length);
+  const imBollards = new THREE.InstancedMesh(sphGeo, stoneMat, bollardColliders.length);
   imBollards.castShadow = true;
   imBollards.receiveShadow = true;
   const dummy = new THREE.Object3D();
-  bollardCoords.forEach(([bx, bz], i) => {
-    dummy.position.set(bx, GY + 0.28, bz);
+  bollardColliders.forEach((b, i) => {
+    dummy.position.set(b.x, GY + 0.28, b.z);
     dummy.updateMatrix();
     imBollards.setMatrixAt(i, dummy.matrix);
   });
@@ -306,30 +257,24 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
   // =========================================================================
   // 6. UTILITY POWER BOXES (配电箱), SMART PARCEL LOCKERS (快递柜) & CORNER FLOWER PLANTERS
   // =========================================================================
-  for (const [px, pz, rot] of [
-    [-62.5, -138, 0], [-142, -62.5, Math.PI / 2], [41.5, -138, 0], [62.5, -62.5, Math.PI / 2],
-    [-142, 41.5, Math.PI / 2], [142, -41.5, -Math.PI / 2], [-62.5, 138, Math.PI], [41.5, 138, Math.PI],
-  ]) {
+  for (const c of dioramaCollidersOfKind('powerBox')) {
+    const { x: px, z: pz, rotY: rot } = c;
     addBox(1.35, 1.55, 0.72, px, GY + 0.78, pz, powerBoxMat, rot);
     addBox(1.45, 0.14, 0.82, px, GY + 1.58, pz, metalDark, rot);
     addBox(0.32, 0.28, 0.04, px, GY + 1.05, pz + (rot === 0 ? 0.37 : -0.37), yellowAccent, rot, false);
   }
 
   // Smart Express Parcel Lockers (丰巢快递柜) near B5 Convenience Store & B8 Community Shops
-  for (const [lx, lz, rot] of [[40.5, 40.2, 0], [41.8, 118, -Math.PI / 2]]) {
+  for (const c of dioramaCollidersOfKind('parcelLocker')) {
+    const { x: lx, z: lz, rotY: rot } = c;
     addBox(3.4, 2.05, 0.75, lx, GY + 1.03, lz, lockerBody, rot);
     addBox(3.52, 0.16, 0.92, lx, GY + 2.1, lz, lockerOrange, rot);
     addBox(0.56, 0.75, 0.06, lx, GY + 1.25, lz + (rot === 0 ? 0.38 : 0), yellowAccent, rot, false);
   }
 
   // Street Corner Flower Planters (组合花箱) adding rich pops of color across plazas!
-  const planterSpots: Array<[number, number]> = [
-    [-10, -64], [14, -64], [66, -92], [110, -92],
-    [-66, -40], [-66, 12], [66, -40], [66, 12],
-    [10, -34], [10, -10], [-36, -6], [10, 6],
-    [-108, 66], [-40, 66], [40, 66], [66, 66],
-  ];
-  planterSpots.forEach(([fx, fz], idx) => {
+  dioramaCollidersOfKind('planter').forEach((c) => {
+    const { x: fx, z: fz, variant: idx } = c;
     addBox(2.0, 0.56, 0.86, fx, GY + 0.28, fz, planterBrick);
     addBox(1.8, 0.34, 0.68, fx, GY + 0.68, fz, foliageMat);
     const fl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), idx % 2 === 0 ? flowerPink : flowerGold);
@@ -342,14 +287,17 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
   // =========================================================================
   // 7. STREET NAME SIGNPOSTS (蓝白路名牌) & COMMUNITY NOTICE BOARDS
   // =========================================================================
-  for (const [ix, iz, nameA, nameB] of [
-    [-52, -52, '天府大道', '玉林北街'],
-    [52, -52, '天府大道', '音乐厅东路'],
-    [-52, 52, '幸福南路', '农贸西街'],
-    [52, 52, '幸福南路', '玉林美食街'],
-  ] as Array<[number, number, string, string]>) {
-    const px = ix - 7.6;
-    const pz = iz - 12.6;
+  // 顺序同 shared 清单：(-52,-52) (-52,52) (52,-52) (52,52)
+  const SIGNPOST_NAMES: Array<[string, string]> = [
+    ['天府大道', '玉林北街'],
+    ['幸福南路', '农贸西街'],
+    ['天府大道', '音乐厅东路'],
+    ['幸福南路', '玉林美食街'],
+  ];
+  for (const c of dioramaCollidersOfKind('signpost')) {
+    const [nameA, nameB] = SIGNPOST_NAMES[c.variant];
+    const px = c.x;
+    const pz = c.z;
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 3.2, 8), metalDark);
     pole.position.set(px, GY + 1.6, pz);
     pole.castShadow = true;
@@ -368,7 +316,8 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
   }
 
   // Community Directory / Map Kiosks (社区导览栏)
-  for (const [kx, kz, rot] of [[-4, 4, 0], [-104, -64, 0], [88, -64, 0], [-20, 114, 0]]) {
+  for (const c of dioramaCollidersOfKind('kiosk')) {
+    const { x: kx, z: kz, rotY: rot } = c;
     addBox(0.1, 2.35, 0.1, kx - 1.1, GY + 1.18, kz, metalDark, rot);
     addBox(0.1, 2.35, 0.1, kx + 1.1, GY + 1.18, kz, metalDark, rot);
     addBox(2.4, 0.16, 0.42, kx, GY + 2.4, kz, metalDark, rot);

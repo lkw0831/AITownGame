@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DIORAMA_COURT, DIORAMA_PARK, dioramaCollidersOfKind } from '@aitown/shared';
 import {
   DIORAMA_COLORS,
   type DioramaLightingPreset,
@@ -322,10 +323,7 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   // =========================================================================
   // 3. B5 HERO CORNER BASKETBALL COURT (x: -41..-3, z: -38..-7)
   // =========================================================================
-  const courtCx = -21.5;
-  const courtCz = -22.5;
-  const courtW = 36.0;
-  const courtD = 24.0;
+  const { cx: courtCx, cz: courtCz, w: courtW, d: courtD } = DIORAMA_COURT;
   const courtTex = createBasketballCourtTexture();
   ownedTextures.push(courtTex);
   const courtMat = trackMat(new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.76, metalness: 0.04 }));
@@ -389,19 +387,22 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     panel.userData.noMerge = true;
     root.add(panel);
   };
-  addFenceRun(cX0 + 3.8, cZ0, cX1, cZ0);
-  addFenceRun(cX1, cZ0, cX1, cZ1 - 3.6);
-  addFenceRun(cX0, cZ1, courtCx - 2.2, cZ1);
-  addFenceRun(courtCx + 2.2, cZ1, cX1, cZ1);
-  addFenceRun(cX0, cZ0 + 3.8, cX0, cZ1);
+  // 围网坐标来自 shared 碰撞清单
+  for (const f of dioramaCollidersOfKind('fence')) {
+    const hx = f.w / 2;
+    const hz = f.d / 2;
+    if (f.w > f.d) addFenceRun(f.x - hx, f.z, f.x + hx, f.z);
+    else addFenceRun(f.x, f.z - hz, f.x, f.z + hz);
+  }
 
   // Two Sculpted Basketball Hoops + Acrylic Backboards + Nets
   const acrylicMat = trackMat(
     new THREE.MeshPhysicalMaterial({ color: '#ebf3fa', roughness: 0.1, transmission: 0.55, transparent: true, opacity: 0.78 }),
   );
   const netMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f5f2ea', roughness: 0.85, wireframe: true }));
+  const hoopXs = dioramaCollidersOfKind('hoop').map((c) => c.x);
   for (const side of [-1, 1] as const) {
-    const baseX = courtCx + side * (courtW / 2 - 1.2);
+    const baseX = hoopXs[side === -1 ? 0 : 1];
     const dir = -side;
     addBox(0.58, 0.95, 0.58, baseX, 0.68, courtCz, metalDarkMat);
     addBox(0.18, 3.7, 0.18, baseX, 2.05, courtCz, metalDarkMat);
@@ -435,11 +436,13 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     root.add(net);
   }
   // Court benches
-  for (const bx of [courtCx - 6.5, courtCx + 6.5]) {
-    addBox(3.0, 0.09, 0.56, bx, 0.64, cZ1 - 1.1, woodMat);
-    addBox(3.0, 0.08, 0.34, bx, 0.96, cZ1 - 0.86, woodMat);
-    addBox(0.1, 0.44, 0.48, bx - 1.25, 0.42, cZ1 - 1.1, metalDarkMat);
-    addBox(0.1, 0.44, 0.48, bx + 1.25, 0.42, cZ1 - 1.1, metalDarkMat);
+  for (const b of dioramaCollidersOfKind('courtBench')) {
+    const bx = b.x;
+    const bz = b.z;
+    addBox(3.0, 0.09, 0.56, bx, 0.64, bz, woodMat);
+    addBox(3.0, 0.08, 0.34, bx, 0.96, bz + 0.24, woodMat);
+    addBox(0.1, 0.44, 0.48, bx - 1.25, 0.42, bz, metalDarkMat);
+    addBox(0.1, 0.44, 0.48, bx + 1.25, 0.42, bz, metalDarkMat);
   }
   // Live animated bouncing orange basketball
   const ballMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.basketballOrange, roughness: 0.58 }));
@@ -458,12 +461,12 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   // Four corner court floodlamps
   const courtLampPositions: Array<[number, number, number]> = [];
   const courtBulbRaw = new THREE.Group();
-  for (const [lx, lz, rot] of [
-    [cX0 + 0.6, cZ0 + 0.6, Math.PI * 0.25],
-    [cX1 - 0.6, cZ0 + 0.6, -Math.PI * 0.25],
-    [cX0 + 0.6, cZ1 - 0.6, Math.PI * 0.75],
-    [cX1 - 0.6, cZ1 - 0.6, -Math.PI * 0.75],
-  ] as Array<[number, number, number]>) {
+  // 灯位来自 shared 清单；rot 按四角朝向（NW/NE/SW/SE）
+  const COURT_LAMP_ROTS = [Math.PI * 0.25, -Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.75];
+  dioramaCollidersOfKind('courtLamp').forEach((lamp, i) => {
+    const lx = lamp.x;
+    const lz = lamp.z;
+    const rot = COURT_LAMP_ROTS[i];
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 6.4, 8), metalDarkMat);
     pole.position.set(lx, 3.4, lz);
     pole.castShadow = true;
@@ -474,31 +477,22 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     bulb.rotation.y = rot;
     courtBulbRaw.add(bulb);
     courtLampPositions.push([lx, 6.52, lz]);
-  }
+  });
   root.add(mergeGroupByMaterial(courtBulbRaw));
 
   // =========================================================================
   // 4. B5 SUNKEN POCKET PARK & CIRCULAR FOUNTAIN POND (x: -41..12, z: 6..42)
   // =========================================================================
-  const pkCx = -14.5;
-  const pkCz = 24.0;
-  const pkW = 52.0;
-  const pkD = 34.0;
+  const { cx: pkCx, cz: pkCz, w: pkW, d: pkD, pondR } = DIORAMA_PARK;
   addBox(pkW, 0.34, pkD, pkCx, 0.33, pkCz, grassMat, false, true);
   // Retaining stone walls with clean openings
-  addBox(19.5, 0.48, 0.55, pkCx - 16.2, 0.4, pkCz - pkD / 2, curbMat);
-  addBox(19.5, 0.48, 0.55, pkCx + 16.2, 0.4, pkCz - pkD / 2, curbMat);
-  addBox(19.5, 0.48, 0.55, pkCx - 16.2, 0.4, pkCz + pkD / 2, curbMat);
-  addBox(19.5, 0.48, 0.55, pkCx + 16.2, 0.4, pkCz + pkD / 2, curbMat);
-  addBox(0.55, 0.48, 12.0, pkCx - pkW / 2, 0.4, pkCz - 11.0, curbMat);
-  addBox(0.55, 0.48, 12.0, pkCx - pkW / 2, 0.4, pkCz + 11.0, curbMat);
-  addBox(0.55, 0.48, 12.0, pkCx + pkW / 2, 0.4, pkCz - 11.0, curbMat);
-  addBox(0.55, 0.48, 12.0, pkCx + pkW / 2, 0.4, pkCz + 11.0, curbMat);
+  for (const wall of dioramaCollidersOfKind('parkWall')) {
+    addBox(wall.w, 0.48, wall.d, wall.x, 0.4, wall.z, curbMat);
+  }
   // Promenade paths
   addBox(pkW - 1.2, 0.06, 3.6, pkCx, 0.52, pkCz, parkPathMat, false, true);
   addBox(3.6, 0.06, pkD - 1.2, pkCx, 0.52, pkCz, parkPathMat, false, true);
   // Circular reflecting pool + tiered stone fountain + arched wooden bridge
-  const pondR = 6.6;
   const pRing = new THREE.Mesh(new THREE.TorusGeometry(pondR, 0.36, 8, 28), curbMat);
   pRing.rotation.x = Math.PI / 2;
   pRing.position.set(pkCx, 0.68, pkCz);
@@ -533,23 +527,13 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     addBox(0.09, 0.08, 4.4, brX + rx, 1.52, pkCz, woodMat);
   }
   // Boxwood hedges & park benches
-  for (const [hx, hz, hw, hd] of [
-    [pkCx - 16.5, pkCz - 10.5, 12.0, 1.2],
-    [pkCx + 16.5, pkCz - 10.5, 12.0, 1.2],
-    [pkCx - 16.5, pkCz + 10.5, 12.0, 1.2],
-    [pkCx + 16.5, pkCz + 10.5, 12.0, 1.2],
-  ]) {
-    addBox(hw, 0.78, hd, hx, 0.88, hz, hedgeMat);
+  for (const h of dioramaCollidersOfKind('hedge')) {
+    addBox(h.w, 0.78, h.d, h.x, 0.88, h.z, hedgeMat);
   }
-  for (const [bx, bz] of [
-    [pkCx - 11.5, pkCz - 2.6],
-    [pkCx + 11.5, pkCz - 2.6],
-    [pkCx - 11.5, pkCz + 2.6],
-    [pkCx + 11.5, pkCz + 2.6],
-  ]) {
-    addBox(2.5, 0.09, 0.56, bx, 0.92, bz, woodMat);
-    addBox(0.1, 0.38, 0.48, bx - 1.0, 0.7, bz, metalDarkMat);
-    addBox(0.1, 0.38, 0.48, bx + 1.0, 0.7, bz, metalDarkMat);
+  for (const b of dioramaCollidersOfKind('parkBench')) {
+    addBox(2.5, 0.09, 0.56, b.x, 0.92, b.z, woodMat);
+    addBox(0.1, 0.38, 0.48, b.x - 1.0, 0.7, b.z, metalDarkMat);
+    addBox(0.1, 0.38, 0.48, b.x + 1.0, 0.7, b.z, metalDarkMat);
   }
 
   // =========================================================================

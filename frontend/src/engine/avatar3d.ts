@@ -34,34 +34,52 @@ interface MixamoRig {
   rightLeg: RigBone | null;
 }
 
+interface LabelMeta {
+  baseW: number;
+  baseH: number;
+  baseY: number;
+  lift: number;
+}
+
+const LABEL_MAIN_FONT = '700 34px "PingFang SC", "Microsoft YaHei", sans-serif';
+const LABEL_SUB_FONT = '600 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+
+/** 画布宽度随文字自适应，文字尽量占满药丸，避免「药丸很宽、字很小」 */
 function drawRoundedLabel(
   text: string,
   opts: { bg: string; border: string; textColor: string; subText?: string | null },
-): THREE.CanvasTexture {
+): { tex: THREE.CanvasTexture; aspect: number } {
+  const main = text.slice(0, 14);
+  const sub = opts.subText ? opts.subText.slice(0, 14) : null;
   const c = document.createElement('canvas');
-  c.width = 320;
-  c.height = opts.subText ? 84 : 56;
   const ctx = c.getContext('2d')!;
+  ctx.font = LABEL_MAIN_FONT;
+  const mainW = ctx.measureText(main).width;
+  ctx.font = LABEL_SUB_FONT;
+  const subW = sub ? ctx.measureText(sub).width : 0;
+  c.width = Math.ceil(Math.max(mainW, subW) + 44);
+  c.height = sub ? 88 : 60;
+
   ctx.fillStyle = opts.bg;
   ctx.beginPath();
-  ctx.roundRect(8, 6, c.width - 16, c.height - 12, 16);
+  ctx.roundRect(5, 5, c.width - 10, c.height - 10, 18);
   ctx.fill();
   ctx.strokeStyle = opts.border;
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 3;
   ctx.stroke();
-  ctx.fillStyle = opts.textColor;
-  ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text.slice(0, 14), c.width / 2, opts.subText ? 30 : c.height / 2);
-  if (opts.subText) {
+  ctx.fillStyle = opts.textColor;
+  ctx.font = LABEL_MAIN_FONT;
+  ctx.fillText(main, c.width / 2, sub ? 31 : c.height / 2 + 1);
+  if (sub) {
     ctx.fillStyle = '#fde68a';
-    ctx.font = '600 16px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(opts.subText.slice(0, 14), c.width / 2, 58);
+    ctx.font = LABEL_SUB_FONT;
+    ctx.fillText(sub, c.width / 2, 62);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return { tex, aspect: c.width / c.height };
 }
 
 function drawChatBubble(text: string): { tex: THREE.CanvasTexture; aspect: number } {
@@ -143,6 +161,7 @@ export class Avatar3D {
   private bubbleSprite: THREE.Sprite | null = null;
   private bubbleExpiresAt = 0;
   private thinkingSprite: THREE.Sprite | null = null;
+  private labelScale = 1;
 
   private glbRoot: THREE.Group | null = null;
   private glbRequested = false;
@@ -216,7 +235,7 @@ export class Avatar3D {
       this.nameplateSprite = null;
     }
     if (!displayName) return;
-    const tex = drawRoundedLabel(displayName, {
+    const { tex, aspect } = drawRoundedLabel(displayName, {
       bg: this.isResident ? 'rgba(42, 28, 16, 0.84)' : 'rgba(15, 23, 42, 0.82)',
       border: this.isResident
         ? 'rgba(245, 158, 11, 0.88)'
@@ -229,11 +248,41 @@ export class Avatar3D {
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
     );
-    sprite.scale.set(1.85, statusText ? 0.50 : 0.34, 1);
-    sprite.position.set(0, 2.02, 0);
-    sprite.renderOrder = 200;
     this.nameplateSprite = sprite;
+    this.mountLabelSprite(sprite, statusText ? 0.62 : 0.46, aspect, 2.02, 200, 0);
+  }
+
+  /** 登记头顶文字精灵：记下基础尺寸，之后按 labelScale 等比放大且底边不动 */
+  private mountLabelSprite(
+    sprite: THREE.Sprite,
+    height: number,
+    aspect: number,
+    baseY: number,
+    renderOrder: number,
+    lift: number,
+  ): void {
+    sprite.userData.label = { baseW: height * aspect, baseH: height, baseY, lift } satisfies LabelMeta;
+    sprite.renderOrder = renderOrder;
+    this.applyLabelScale(sprite);
     this.root.add(sprite);
+  }
+
+  private applyLabelScale(sprite: THREE.Sprite): void {
+    const meta = sprite.userData.label as LabelMeta | undefined;
+    if (!meta) return;
+    const k = this.labelScale;
+    sprite.scale.set(meta.baseW * k, meta.baseH * k, 1);
+    sprite.position.y = meta.baseY + (meta.baseH * (k - 1)) / 2 + meta.lift * (k - 1);
+  }
+
+  /** 相机越远头顶文字越大，保证拉远后名字和气泡依然读得清 */
+  setViewDistance(distM: number): void {
+    const k = Math.min(5, Math.max(1, distM / 24));
+    if (Math.abs(k - this.labelScale) < 0.02) return;
+    this.labelScale = k;
+    for (const sprite of [this.nameplateSprite, this.thinkingSprite, this.bubbleSprite]) {
+      if (sprite) this.applyLabelScale(sprite);
+    }
   }
 
   setThinking(thinking: boolean): void {
@@ -242,12 +291,8 @@ export class Avatar3D {
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
       );
-      const h = 0.72;
-      sprite.scale.set(h * aspect * 0.55, h, 1);
-      sprite.position.set(0, 2.82, 0);
-      sprite.renderOrder = 215;
       this.thinkingSprite = sprite;
-      this.root.add(sprite);
+      this.mountLabelSprite(sprite, 0.72, aspect * 0.55, 2.82, 215, this.nameplateLift());
     } else if (!thinking && this.thinkingSprite) {
       this.thinkingSprite.material.map?.dispose();
       this.thinkingSprite.material.dispose();
@@ -268,13 +313,14 @@ export class Avatar3D {
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
     );
-    const h = 1.06;
-    sprite.scale.set(h * aspect, h, 1);
-    sprite.position.set(0, 2.9, 0);
-    sprite.renderOrder = 220;
     this.bubbleSprite = sprite;
+    this.mountLabelSprite(sprite, 1.06, aspect, 2.9, 220, this.nameplateLift());
     this.bubbleExpiresAt = performance.now() + durationMs;
-    this.root.add(sprite);
+  }
+
+  /** 名牌放大后气泡要跟着上抬，避免互相遮挡 */
+  private nameplateLift(): number {
+    return (this.nameplateSprite?.userData.label as LabelMeta | undefined)?.baseH ?? 0.46;
   }
 
   setSeated(seated: boolean, seatYawRad?: number): void {

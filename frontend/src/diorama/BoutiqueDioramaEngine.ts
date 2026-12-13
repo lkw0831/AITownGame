@@ -11,6 +11,7 @@ import { buildCityInfrastructure } from './dioramaInfrastructure';
 import { buildAllCityBlocks } from './dioramaBlockBuilders';
 import { buildVehiclesAndPeople } from './dioramaVehiclesAndPeople';
 import { buildStreetFurniture } from './dioramaStreetFurniture';
+import { buildStaticColliderDebug } from './dioramaColliderDebug';
 
 export interface DioramaStats {
   fps: number;
@@ -167,6 +168,9 @@ export class BoutiqueDioramaEngine {
       this.infrastructure.courtLampPositions,
     );
     this.scene.add(this.streetLife.group);
+    if (new URLSearchParams(window.location.search).has('colliders')) {
+      this.scene.add(buildStaticColliderDebug());
+    }
 
     this.applyAtmosphere();
     this.syncCamera();
@@ -441,7 +445,7 @@ export class BoutiqueDioramaEngine {
 
     this.infrastructure.update(elapsed, dt);
     this.blocks.update(elapsed);
-    this.streetLife.update(elapsed, dt);
+    this.streetLife.update({ elapsed, dt });
 
     // Throttled shadow update (~8Hz) for silky-smooth iGPU FPS while keeping moving traffic & citizens shadowed!
     this.shadowFrameCounter++;

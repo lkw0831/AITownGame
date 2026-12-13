@@ -38,6 +38,7 @@ import {
 } from './dioramaInfrastructure';
 import { buildAllCityBlocks, type BlocksHandle } from './dioramaBlockBuilders';
 import { buildStreetFurniture, type StreetFurnitureHandle } from './dioramaStreetFurniture';
+import { buildStaticColliderDebug } from './dioramaColliderDebug';
 import { buildVehiclesAndPeople, type StreetLife300mHandle } from './dioramaVehiclesAndPeople';
 
 const DEFAULT_YAW = Math.PI * 0.25;
@@ -170,6 +171,8 @@ export class BoutiqueDioramaStage {
 
   // Atmosphere & Perf
   private timeOverride: DioramaTimeOfDay | 'auto' = 'auto';
+  /** 顶部工具栏的「跟随时间 / 锁定白天 / 锁定夜晚」，实时同步时必须尊重它 */
+  private lightingLock: 'auto' | 'day' | 'night' = 'auto';
   private activeTime: DioramaTimeOfDay = getAutoTimeOfDay();
   private activeWeather: DioramaWeather = 'clear';
   private shadowFrameCounter = 0;
@@ -244,6 +247,9 @@ export class BoutiqueDioramaStage {
       this.infra.courtLampPositions,
     );
     this.scene.add(this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
+    if (new URLSearchParams(window.location.search).has('colliders')) {
+      this.scene.add(buildStaticColliderDebug());
+    }
 
     this.scene.add(this.residentRoot, this.remoteRoot);
 
@@ -389,7 +395,8 @@ export class BoutiqueDioramaStage {
   // ── Public Diorama Preview Controls (live Time/Weather strip) ──
   setDioramaTime(mode: DioramaTimeOfDay | 'auto'): void {
     this.timeOverride = mode;
-    const next = mode === 'auto' ? getAutoTimeOfDay() : mode;
+    if (mode === 'auto') this.lightingLock = 'auto';
+    const next = mode === 'auto' ? this.resolveAutoTime() : mode;
     if (next !== this.activeTime) {
       this.applyAtmosphere(next, this.activeWeather);
     }
@@ -399,6 +406,22 @@ export class BoutiqueDioramaStage {
     if (weather !== this.activeWeather) {
       this.applyAtmosphere(this.activeTime, weather);
     }
+  }
+
+  /** 顶部工具栏：跟随小镇时间 / 锁定白天 / 锁定夜晚（锁定后不再被 30s 实时同步覆盖） */
+  setLightingLock(mode: 'auto' | 'day' | 'night'): void {
+    this.lightingLock = mode;
+    if (this.timeOverride !== 'auto') return;
+    const next = this.resolveAutoTime();
+    if (next !== this.activeTime) {
+      this.applyAtmosphere(next, this.activeWeather);
+    }
+  }
+
+  private resolveAutoTime(): DioramaTimeOfDay {
+    if (this.lightingLock === 'day') return 'day';
+    if (this.lightingLock === 'night') return 'night';
+    return getAutoTimeOfDay();
   }
 
   // ── Standard TownStage / GlbTownStage Contract ──
@@ -417,11 +440,7 @@ export class BoutiqueDioramaStage {
   cancelDraftPolygon(): void {}
 
   setNight(night: boolean): void {
-    if (this.timeOverride !== 'auto') return;
-    const next: DioramaTimeOfDay = night ? 'night' : getAutoTimeOfDay() === 'night' ? 'day' : getAutoTimeOfDay();
-    if (next !== this.activeTime) {
-      this.applyAtmosphere(next, this.activeWeather);
-    }
+    this.setLightingLock(night ? 'night' : 'auto');
   }
 
   setAudioOptions(_muted: boolean, _volume: number): void {}
@@ -1007,6 +1026,7 @@ export class BoutiqueDioramaStage {
     this.selfRing.position.set(wp.x, SIDEWALK_Y + 0.05, wp.z);
     this.selfAvatar.setMoveDirection(Math.sin(this.playerYaw), Math.cos(this.playerYaw));
     this.selfAvatar.update(dt, moved, this.running);
+    this.selfAvatar.setViewDistance(this.camera.position.distanceTo(this.selfAvatar.root.position));
 
     if (this.followPlayer) {
       this.desiredTarget.set(wp.x, 0.5, wp.z);
@@ -1039,7 +1059,7 @@ export class BoutiqueDioramaStage {
     // Auto-sync live 1:1 Chengdu real-time lighting every 30s when in 'auto'
     if (this.timeOverride === 'auto' && nowMs - this.lastTimeCheck > 30_000) {
       this.lastTimeCheck = nowMs;
-      const auto = getAutoTimeOfDay();
+      const auto = this.resolveAutoTime();
       if (auto !== this.activeTime) this.applyAtmosphere(auto, this.activeWeather);
     }
 
@@ -1070,6 +1090,7 @@ export class BoutiqueDioramaStage {
       ent.avatar.root.position.set(ent.curX, SIDEWALK_Y, ent.curZ);
       ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
       ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, false);
+      ent.avatar.setViewDistance(this.camera.position.distanceTo(ent.avatar.root.position));
       if (rid === this.hoverResidentId && ent.avatar.root.visible) {
         this.hoverRing.position.set(ent.curX, SIDEWALK_Y + 0.06, ent.curZ);
         this.hoverRing.visible = true;
@@ -1091,6 +1112,7 @@ export class BoutiqueDioramaStage {
       ent.avatar.root.position.set(ent.curX, SIDEWALK_Y, ent.curZ);
       ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
       ent.avatar.update(dt, ent.snapshot.moving || Math.hypot(dx, dz) > 0.08, false);
+      ent.avatar.setViewDistance(this.camera.position.distanceTo(ent.avatar.root.position));
     }
 
     if (this.destMarkerTimer > 0) {
@@ -1102,7 +1124,7 @@ export class BoutiqueDioramaStage {
 
     // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game & joggers!)
     this.blocks.update(elapsed);
-    this.life.update(dt, elapsed);
+    this.life.update({ elapsed, dt });
 
     this.syncCamera(Math.min(1, dt * 10));
 

@@ -812,8 +812,13 @@ export function App() {
   }, [selection]);
 
   useEffect(() => {
-    stageRef.current?.setNight(isNight);
-  }, [isNight]);
+    const stage = stageRef.current;
+    if (stage instanceof BoutiqueDioramaStage) {
+      stage.setLightingLock(lightingMode);
+    } else {
+      stage?.setNight(isNight);
+    }
+  }, [isNight, lightingMode]);
 
   useEffect(() => {
     stageRef.current?.setCutawayAll(cutawayAll);
@@ -1519,6 +1524,7 @@ export function App() {
               type="button"
               onClick={() => {
                 setDioramaTimeMode(id);
+                if (id === 'auto') setLightingMode('auto');
                 if (stageRef.current instanceof BoutiqueDioramaStage) {
                   stageRef.current.setDioramaTime(id);
                 }

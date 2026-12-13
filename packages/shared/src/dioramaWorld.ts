@@ -12,6 +12,7 @@ import type {
   ZoneKind,
 } from './schema.js';
 import { glbWorldToMap } from './glbWorld.js';
+import { DIORAMA_COLLIDERS, dioramaColliderAabb } from './dioramaColliders.js';
 
 export const DIORAMA_PX_PER_METER = 40;
 export const DIORAMA_CELL_SIZE_M = 1.0;
@@ -34,63 +35,6 @@ export const DIORAMA_INDOORS_LANDMARK_IDS = new Set<string>([
   'lm_mixc_mall',
 ]);
 
-interface ObstacleRect {
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-}
-
-/** Exact building footprints matching `frontend/src/diorama/dioramaBlockBuilders.ts` & `dioramaInfrastructure.ts`. */
-const DIORAMA_BUILDING_OBSTACLES: ObstacleRect[] = [
-  // B1: 12F Office Tower, Print Shop, Light Food Shop, Reflecting Pool
-  { minX: -140.5, maxX: -97.5, minZ: -136.5, maxZ: -97.5 },
-  { minX: -89.5, maxX: -64.5, minZ: -137.5, maxZ: -118.5 },
-  { minX: -89.5, maxX: -64.5, minZ: -113.5, maxZ: -94.5 },
-  { minX: -116.5, maxX: -91.5, minZ: -82.5, maxZ: -69.5 },
-  // B2: MixC Mall, IMAX Cinema, French Bakery
-  { minX: -41.5, maxX: 9.5, minZ: -138.5, maxZ: -89.5 },
-  { minX: 14.5, maxX: 41.5, minZ: -137.5, maxZ: -90.5 },
-  { minX: -40.5, maxX: -7.5, minZ: -79.5, maxZ: -64.5 },
-  // B3: Concert Hall, Bamboo Teahouse, Bookstore, Flower Shop
-  { minX: 62.5, maxX: 113.5, minZ: -139.5, maxZ: -94.5 },
-  { minX: 123.5, maxX: 142.5, minZ: -135.5, maxZ: -100.5 },
-  { minX: 69.5, maxX: 114.5, minZ: -82.5, maxZ: -65.5 },
-  { minX: 116.5, maxX: 139.5, minZ: -81.5, maxZ: -66.5 },
-  // B4: Wet Market, Barber, Baby Store, Hardware, Lottery, Pawnshop
-  { minX: -142.5, maxX: -87.5, minZ: -36.5, maxZ: 6.5 },
-  { minX: -82.5, maxX: -63.5, minZ: -37.5, maxZ: -18.5 },
-  { minX: -82.5, maxX: -63.5, minZ: -13.5, maxZ: 5.5 },
-  { minX: -143.5, maxX: -118.5, minZ: 18.5, maxZ: 39.5 },
-  { minX: -114.5, maxX: -91.5, minZ: 18.5, maxZ: 39.5 },
-  { minX: -87.5, maxX: -64.5, minZ: 18.5, maxZ: 39.5 },
-  // B5: Corner Café, 24H Convenience Store
-  { minX: 13.5, maxX: 38.5, minZ: -33.5, maxZ: -10.5 },
-  { minX: 18.5, maxX: 40.5, minZ: 10.5, maxZ: 38.5 },
-  // B6: Old Hotpot, Yibin Ranmian, Qiaojiao Beef, 3 Snack Stalls, Large Supermarket
-  { minX: 66.5, maxX: 95.5, minZ: -34.5, maxZ: -11.5 },
-  { minX: 102.5, maxX: 121.5, minZ: -35.5, maxZ: -10.5 },
-  { minX: 125.5, maxX: 144.5, minZ: -35.5, maxZ: -10.5 },
-  { minX: 66.5, maxX: 95.5, minZ: 4.5, maxZ: 40.0 },
-  { minX: 104.0, maxX: 143.0, minZ: 5.0, maxZ: 38.0 },
-  // B7: Tutoring Center, Stationery/Print, Kids Cake House, Stepped Garden Apt
-  { minX: -141.5, maxX: -110.5, minZ: 65.5, maxZ: 98.5 },
-  { minX: -140.5, maxX: -111.5, minZ: 106.5, maxZ: 121.5 },
-  { minX: -140.5, maxX: -111.5, minZ: 125.5, maxZ: 140.5 },
-  { minX: -97.5, maxX: -66.5, minZ: 66.5, maxZ: 139.5 },
-  // B8: 7F Twin Tower, Gable Residence 1 & 2, 4 Bottom Shops
-  { minX: -40.5, maxX: -19.5, minZ: 66.5, maxZ: 89.5 },
-  { minX: -26.5, maxX: -3.5, minZ: 81.5, maxZ: 106.5 },
-  { minX: 5.5, maxX: 40.5, minZ: 67.5, maxZ: 82.5 },
-  { minX: 5.5, maxX: 40.5, minZ: 90.5, maxZ: 105.5 },
-  { minX: -42.0, maxX: -22.0, minZ: 120.5, maxZ: 139.5 },
-  { minX: -21.0, maxX: -1.0, minZ: 120.5, maxZ: 139.5 },
-  { minX: 1.0, maxX: 21.0, minZ: 120.5, maxZ: 139.5 },
-  { minX: 22.0, maxX: 42.0, minZ: 120.5, maxZ: 139.5 },
-  // B9: Vaulted Sports Pavilion
-  { minX: 116.5, maxX: 134.5, minZ: 91.5, maxZ: 119.5 },
-];
-
 const ROAD_CENTERS = [-52, 52] as const;
 
 function encodeBitsetBase64(bits: Uint8Array): string {
@@ -109,15 +53,22 @@ function encodeBitsetBase64(bits: Uint8Array): string {
 
 /**
  * Bake deterministic 1.0m Sidewalk-Crosswalk NavGrid (300×300 cells = 90,000 bits):
- * - Blocks outer plinth rim, all buildings (+0.7m margin), B9 lake (except timber footbridge),
- *   and all 4 main 12m asphalt avenues EXCEPT the 16 exact zebra crosswalk strips!
- * - Runs BFS flood-fill from B5 central plaza (0, 0) so disconnected pockets are culled.
+ * - Blocks outer plinth rim, B9 lake (except timber footbridge), all 4 main 12m asphalt avenues
+ *   EXCEPT the 16 exact zebra crosswalk strips, and every blocking collider in
+ *   `DIORAMA_COLLIDERS` (buildings +0.7m, street furniture/trees +0.3m).
+ * - Re-opens the 20 hollow-shop doorway corridors, then BFS flood-fills from B5 plaza (0, 0)
+ *   so disconnected pockets are culled.
  */
 function bakeDioramaWalkableGrid(): Uint8Array {
   const cols = DIORAMA_SIZE_M;
   const rows = DIORAMA_SIZE_M;
   const raw = new Uint8Array(cols * rows);
-  const pad = 0.7;
+
+  const blockers = DIORAMA_COLLIDERS.filter((c) => c.blocking).map((c) => {
+    const box = dioramaColliderAabb(c);
+    const pad = c.kind === 'building' ? 0.7 : 0.3;
+    return { ...box, pad, round: c.round === true, cx: c.x, cz: c.z, r: c.w / 2 + pad };
+  });
 
   for (let r = 0; r < rows; r++) {
     const wz = -DIORAMA_HALF_M + r + 0.5;
@@ -157,16 +108,43 @@ function bakeDioramaWalkableGrid(): Uint8Array {
         continue;
       }
 
-      // Block all 3D building footprints with comfortable clearance
+      // Block every blocking collider (buildings, trees, furniture, fences, pond...)
       let blocked = false;
-      for (const rect of DIORAMA_BUILDING_OBSTACLES) {
-        if (wx >= rect.minX - pad && wx <= rect.maxX + pad && wz >= rect.minZ - pad && wz <= rect.maxZ + pad) {
+      for (const b of blockers) {
+        if (b.round) {
+          if (Math.hypot(wx - b.cx, wz - b.cz) <= b.r) {
+            blocked = true;
+            break;
+          }
+        } else if (
+          wx >= b.minX - b.pad &&
+          wx <= b.maxX + b.pad &&
+          wz >= b.minZ - b.pad &&
+          wz <= b.maxZ + b.pad
+        ) {
           blocked = true;
           break;
         }
       }
       if (!blocked) {
         raw[r * cols + c] = 1;
+      }
+    }
+  }
+
+  // 门洞走廊：阻挡之后再重新置为可走，让玩家与居民能走进 20 间真掏空商铺
+  for (const c of DIORAMA_COLLIDERS) {
+    if (c.kind !== 'doorway') continue;
+    const box = dioramaColliderAabb(c);
+    const c0 = Math.max(0, Math.floor(box.minX + DIORAMA_HALF_M));
+    const c1 = Math.min(cols - 1, Math.ceil(box.maxX + DIORAMA_HALF_M) - 1);
+    const r0 = Math.max(0, Math.floor(box.minZ + DIORAMA_HALF_M));
+    const r1 = Math.min(rows - 1, Math.ceil(box.maxZ + DIORAMA_HALF_M) - 1);
+    for (let r = r0; r <= r1; r++) {
+      for (let cc = c0; cc <= c1; cc++) {
+        const wx = -DIORAMA_HALF_M + cc + 0.5;
+        const wz = -DIORAMA_HALF_M + r + 0.5;
+        if (wx >= box.minX && wx <= box.maxX && wz >= box.minZ && wz <= box.maxZ) raw[r * cols + cc] = 1;
       }
     }
   }
@@ -302,7 +280,7 @@ const DIORAMA_BUILDINGS: DioramaBuildingSpec[] = [
 ];
 
 export const DIORAMA_BENCH_SEATS: Array<{ id: string; label: string; x: number; z: number; rotDeg: number }> = [
-  { id: 'seat_park_w', label: '口袋公园木长椅', x: -12, z: 22, rotDeg: 0 },
+  { id: 'seat_park_w', label: '口袋公园木长椅', x: -26, z: 21.4, rotDeg: 0 },
   { id: 'seat_park_e', label: '口袋公园东侧长椅', x: 6, z: 22, rotDeg: 180 },
   { id: 'seat_court_s', label: '街角篮球场观赛长椅', x: -20, z: -2.5, rotDeg: 180 },
   { id: 'seat_cafe_out', label: '云朵咖啡外摆座', x: 22, z: -6.5, rotDeg: 0 },
@@ -371,6 +349,15 @@ export function createDioramaTownMap(): TownMap {
   const toSafeMap = (wx: number, wz: number) => {
     const snapped = snapToWalkableWorld(walkable, wx, wz, 22);
     return toMap(snapped.x, snapped.z);
+  };
+
+  // 烘焙自检：原始坐标必须落在可走格，否则 toSafeMap 会把它们静默挪走（只告警，不 throw）
+  const rawCheck: Array<{ id: string; wx: number; wz: number }> = [];
+  const checkRaw = (id: string, wx: number, wz: number) => {
+    const c = Math.floor(wx + DIORAMA_HALF_M);
+    const r = Math.floor(wz + DIORAMA_HALF_M);
+    const ok = c >= 0 && c < cols && r >= 0 && r < rows && walkable[r * cols + c] === 1;
+    if (!ok) rawCheck.push({ id, wx, wz });
   };
 
   const makeZone = (id: string, name: string, kind: ZoneKind, x1: number, z1: number, x2: number, z2: number): Zone => {
@@ -445,6 +432,7 @@ export function createDioramaTownMap(): TownMap {
   });
 
   const props: Prop[] = DIORAMA_BENCH_SEATS.map((s) => {
+    checkRaw(s.id, s.x, s.z);
     const p = toSafeMap(s.x, s.z);
     return {
       id: `prop_${s.id}`,
@@ -473,6 +461,7 @@ export function createDioramaTownMap(): TownMap {
     interactionType: InteractionType = 'walk',
     capacity = 6,
   ): Landmark => {
+    checkRaw(id, wx, wz);
     const p = toSafeMap(wx, wz);
     return { id, name, buildingId, floor: 1, x: p.x, y: p.y, facing, interactionType, capacity };
   };
@@ -510,7 +499,7 @@ export function createDioramaTownMap(): TownMap {
     addLm('lm_lane4_corner', '云朵咖啡烘焙', 26, -7.5, 'bldg_cafe', 'down', 'seat', 8),
     addLm('lm_conv_24h', '24H邻里便利店', 15.5, 24.5, 'bldg_conv24', 'left', 'counter', 6),
     addLm('lm_basketball_court', '街角篮球场', -21, -22, null, 'down', 'walk', 10),
-    addLm('lm_plaza_center', '中心口袋公园', -12, 18, null, 'down', 'walk', 12),
+    addLm('lm_plaza_center', '中心口袋公园', -12, 13.5, null, 'down', 'walk', 12),
     addLm('lm_police_mediation', '社区警务巡逻点', 4, 4, null, 'down', 'walk', 6),
     addLm('lm_bulletin_board', '社区公告与热议栏', -2, 12, null, 'down', 'walk', 6),
     addLm('lm_hotpot_1f_hall', '玉林老火锅', 81, -8.5, 'bldg_hotpot', 'down', 'seat', 10),
@@ -547,6 +536,13 @@ export function createDioramaTownMap(): TownMap {
     landmarks,
     portals: [],
   };
+
+  if (rawCheck.length > 0) {
+    console.error(
+      `[diorama] 碰撞烘焙切断了 ${rawCheck.length} 个地标/座位的原始坐标（已被吸附到最近可走格）：`,
+      rawCheck.map((p) => `${p.id}@(${p.wx},${p.wz})`).join(' '),
+    );
+  }
 
   return structuredClone(cachedDioramaMap);
 }

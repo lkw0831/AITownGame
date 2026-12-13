@@ -73,6 +73,10 @@ export interface DialogueDecision {
   commitActivity?: string | null;
   /** True when the human player is strongly insisting/urging the NPC to come or move. */
   strongHumanRequest?: boolean;
+  /** True when the human asked the NPC to follow them around (跟在我后面). */
+  followPlayer?: boolean;
+  /** True when the human told the NPC to stop following. */
+  stopFollow?: boolean;
 }
 
 const VALID_MOODS: ReadonlySet<string> = new Set<MoodKind>([
@@ -600,7 +604,8 @@ export class ResidentLlmClient {
    - commitPlace：去具体地点填上方实景位置里准确的建筑/地标名；出门/下楼/过来找对方填 "对方位置"；对方让你在原地附近跑几步或走两步填 "附近活动"。
    - commitDelayMinutes：0=立刻出发（对方强烈要求或就在附近等你时优先填 0），或 1~5（如说好3分钟/5分钟后出发），范围 0~10 且必须与你嘴上一致。
    - commitActivity：简短状态（6~12字，如“出门找对方”“去玉林老火锅”“附近慢跑几步”）。
-3. 普通闲聊或婉拒随口邀请且对方未强烈要求时，strongHumanRequest 填 false，commitPlace 留空字符串。`
+3. 普通闲聊或婉拒随口邀请且对方未强烈要求时，strongHumanRequest 填 false，commitPlace 留空字符串。
+4. 跟随：对方明确让你「跟着我/跟我走/跟在我后面」时，followPlayer 填 true（此时 commitPlace 可留空）；对方明确说「不用跟了/别跟着我/你可以走了」时，stopFollow 填 true。`
       : `【深夜休息时段规则（当前在 23:00-07:00）】：现在已太晚/太早，不需要勉强出门赴约，可按人设自然婉拒，strongHumanRequest 如实判断，commitPlace 留空字符串。`;
 
     const bubblesField = isPhone ? `"bubbles":["第1小段","可选第2小段"],` : '';
@@ -613,7 +618,7 @@ export class ResidentLlmClient {
     const romanceJsonFields = hasRomanceFields
       ? `"romanceDelta":0,"romanceNote":"","acceptConfession":false,"sootheJealousy":false,"acceptDateLandmark":"","matchmakeImpression":null,`
       : '';
-    const commitJsonFields = `"strongHumanRequest":false,"commitPlace":"","commitDelayMinutes":0,"commitActivity":"",`;
+    const commitJsonFields = `"strongHumanRequest":false,"commitPlace":"","commitDelayMinutes":0,"commitActivity":"","followPlayer":false,"stopFollow":false,`;
     const jsonSchemaHint = canSearch
       ? `{"needSearch":false,"searchQuery":"","lookupMode":"phone",${bubblesField}"speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"",${commitJsonFields}${romanceJsonFields}"moodShift":"","resolveObsession":false,"endConversation":false}`
       : `{${bubblesField}"speech":"${speechHint}","privateNote":"你心里暗暗记下的真实想法(绝不公开,15字内)","memorySummary":"一句话总结这轮交流(25字内)","importance":5,"affinityDelta":0,"faceDelta":0,"addFavor":"",${commitJsonFields}${romanceJsonFields}"moodShift":"","resolveObsession":false,"endConversation":false}`;
@@ -704,6 +709,8 @@ export class ResidentLlmClient {
         matchmakeImpression: hasRomanceFields ? parseMatchmakeImpression(json.matchmakeImpression) : null,
         ...(() => {
           const strongHumanRequest = Boolean(params.speakerIsHuman && json.strongHumanRequest);
+          const followPlayer = Boolean(params.speakerIsHuman && json.followPlayer);
+          const stopFollow = Boolean(params.speakerIsHuman && json.stopFollow);
           const commitPlace =
             typeof json.commitPlace === 'string' && json.commitPlace.trim()
               ? json.commitPlace.trim().slice(0, 40)
@@ -714,6 +721,8 @@ export class ResidentLlmClient {
               commitPlace: null,
               commitDelayMinutes: 0,
               commitActivity: null,
+              followPlayer,
+              stopFollow,
             };
           }
           const rawDelay = Number(json.commitDelayMinutes);
@@ -727,7 +736,14 @@ export class ResidentLlmClient {
             typeof json.commitActivity === 'string' && json.commitActivity.trim()
               ? json.commitActivity.trim().slice(0, 14)
               : null;
-          return { strongHumanRequest, commitPlace, commitDelayMinutes, commitActivity };
+          return {
+            strongHumanRequest,
+            commitPlace,
+            commitDelayMinutes,
+            commitActivity,
+            followPlayer,
+            stopFollow,
+          };
         })(),
       };
     }

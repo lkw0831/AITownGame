@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import {
+  DIORAMA_COLLIDERS,
+  DIORAMA_WIRE_RUNS,
+  dioramaColliderAabb,
+  dioramaCollidersOfKind,
+  dioramaPushOutOfCollider,
+  type DioramaCollider,
+} from '@aitown/shared';
+import {
   DIORAMA_COLORS,
   type DioramaLightingPreset,
   type DioramaTextureSet,
@@ -11,7 +19,7 @@ import { BUS_STOP_ANCHORS } from './dioramaStreetFurniture';
 
 export interface StreetLife300mHandle {
   group: THREE.Group;
-  update: (elapsed: number, dt: number) => void;
+  update: (t: { elapsed: number; dt: number }) => void;
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
   dispose: () => void;
 }
@@ -43,6 +51,10 @@ interface MovingVehicle {
   pos: number;
   busDwellTimer: number;
   busCooldown: number;
+  /** 随行盒：每帧按车道位置更新的轴对齐盒，只参与路人推挤，不进静态网格 */
+  box: DioramaCollider;
+  width: number;
+  debugLine?: THREE.LineSegments;
 }
 
 interface WalkingCitizen {
@@ -66,6 +78,15 @@ interface WalkingCitizen {
   courtTargetZ: number;
   courtRetargetIn: number;
   jumpT: number;
+  /** 相对路线的持久侧向偏移（被碰撞盒顶开后保留，否则会被迎面顶死在树干后） */
+  offX: number;
+  offZ: number;
+  /** 迎面受阻时的侧滑方向（±1） */
+  slide: number;
+  /** 连续迎面受阻的时长，超过 1.5s 换侧 */
+  blockT: number;
+  /** 累计被卡时长，超过 2.5s 允许从示意盒之间挤过去（否则石球+杆件窄缝会永久卡死） */
+  stuckT: number;
 }
 
 export function buildVehiclesAndPeople(
@@ -533,6 +554,18 @@ export function buildVehiclesAndPeople(
     pos,
     busDwellTimer: 0,
     busCooldown: 0,
+    width: isBus ? 2.48 : 1.9,
+    box: {
+      kind: 'parkedCar',
+      x: 0,
+      z: 0,
+      w: isBus ? 9.4 : 4.5,
+      d: isBus ? 2.48 : 1.9,
+      h: isBus ? 3.2 : 1.5,
+      rotY: 0,
+      blocking: false,
+      variant: 0,
+    },
   });
 
   const movingVehicles: MovingVehicle[] = [
@@ -647,15 +680,11 @@ export function buildVehiclesAndPeople(
     addLens(gG, gM, px + armDirX * 0.34, GY + 2.5, pz + armDirZ * 0.34, 0.09);
   };
 
-  for (const ix of ROAD_CENTERS) {
-    for (const iz of ROAD_CENTERS) {
-      // 4 corners around intersection (ix, iz) at ±7.1m inside sidewalks
-      addTrafficGantry(ix - 7.1, iz - 7.1, 1, 0, 'ns');  // NW corner arm over NS Southbound
-      addTrafficGantry(ix + 7.1, iz + 7.1, -1, 0, 'ns'); // SE corner arm over NS Northbound
-      addTrafficGantry(ix + 7.1, iz - 7.1, 0, 1, 'ew');  // NE corner arm over EW Westbound
-      addTrafficGantry(ix - 7.1, iz + 7.1, 0, -1, 'ew'); // SW corner arm over EW Eastbound
-    }
-  }
+  // 顺序同 shared 清单：每个路口 4 根，依次为 NW(ns) / SE(ns) / NE(ew) / SW(ew)
+  dioramaCollidersOfKind('signalPost').forEach((p, i) => {
+    const k = i % 4;
+    addTrafficGantry(p.x, p.z, k === 0 ? 1 : k === 1 ? -1 : 0, k === 2 ? 1 : k === 3 ? -1 : 0, k < 2 ? 'ns' : 'ew');
+  });
   root.add(
     mergeGroupByMaterial(tlNsRedRaw),
     mergeGroupByMaterial(tlNsYelRaw),
@@ -665,30 +694,26 @@ export function buildVehiclesAndPeople(
     mergeGroupByMaterial(tlEwGrnRaw),
   );
 
-  // Parked vehicles + Wet-Market produce trikes + Shared bike racks!
-  const parkedCars: Array<[THREE.Group, number, number, number]> = [
-    [buildDetailedSedan('#e6e2da', true), -62, -74, Math.PI / 2],
-    [buildDetailedSUV('#4a6680'), 42, -72, 0],
-    [buildDetailedSedan('#c75644', false), 62, 16, Math.PI],
-    [buildDetailedSUV('#d4a950'), -114, 62, Math.PI / 2],
+  // Parked vehicles + Wet-Market produce trikes + Shared bike racks!（坐标来自 shared 清单）
+  const PARKED_LOOKS = [
+    () => buildDetailedSedan('#e6e2da', true),
+    () => buildDetailedSUV('#4a6680'),
+    () => buildDetailedSedan('#c75644', false),
+    () => buildDetailedSUV('#d4a950'),
   ];
-  for (const [car, px, pz, ry] of parkedCars) {
-    car.position.set(px, 0.04, pz);
-    car.rotation.y = ry;
+  for (const c of dioramaCollidersOfKind('parkedCar')) {
+    const car = PARKED_LOOKS[c.variant]();
+    car.position.set(c.x, 0.04, c.z);
+    car.rotation.y = c.rotY;
     root.add(car);
   }
   // Wet-market & supermarket electric produce trikes!
-  buildProduceTrike(-84, 8.5, Math.PI * 0.15);
-  buildProduceTrike(-96, 9.2, -Math.PI * 0.45);
-  buildProduceTrike(100, 1.5, Math.PI * 0.5);
+  for (const c of dioramaCollidersOfKind('trike')) buildProduceTrike(c.x, c.z, c.rotY);
 
   // Shared bike docks at B5 Court, B1 Office Plaza & B2 Mall
-  for (const [bx, bz, rot, gold] of [
-    [-33, -35.6, 0.1, false], [-31.3, -35.6, -0.08, true], [-29.6, -35.6, 0.12, false],
-    [-128, -66.5, 0.05, true], [-126.4, -66.5, -0.05, false], [-124.8, -66.5, 0.08, true],
-    [10, -64.5, 0.04, false], [11.6, -64.5, -0.06, true],
-  ] as Array<[number, number, number, boolean]>) {
-    addDetailedBike(bx, bz, rot, gold ? bikeGold : bikeTeal);
+  const BIKE_GOLD = [false, true, false, true, false, true, false, true];
+  for (const c of dioramaCollidersOfKind('bike')) {
+    addDetailedBike(c.x, c.z, c.rotY, BIKE_GOLD[c.variant] ? bikeGold : bikeTeal);
   }
 
   // =========================================================================
@@ -870,6 +895,11 @@ export function buildVehiclesAndPeople(
       courtTargetZ: -22 + ((idx % 2) * 2 - 1) * 5,
       courtRetargetIn: 1.5 + (idx % 4) * 0.8,
       jumpT: 0,
+      offX: 0,
+      offZ: 0,
+      slide: idx % 2 === 0 ? 1 : -1,
+      blockT: 0,
+      stuckT: 0,
     });
   };
 
@@ -1008,43 +1038,29 @@ export function buildVehiclesAndPeople(
   interface TreeSpot { x: number; z: number; s: number; color: string; yBase: number; pit: boolean }
   const treeSpots: TreeSpot[] = [];
   const paletteCycle = [DIORAMA_COLORS.foliageMid, DIORAMA_COLORS.foliageDeep, DIORAMA_COLORS.foliageLight, DIORAMA_COLORS.foliageOchre];
+  // 公园树的缩放与配色（按 shared 清单的 group + variant 取）
+  const PARK5_LOOKS: Array<[number, string]> = [
+    [1.25, DIORAMA_COLORS.foliageDeep], [1.15, DIORAMA_COLORS.foliageOchre], [1.18, DIORAMA_COLORS.foliageSakura],
+    [1.22, DIORAMA_COLORS.foliageMid], [1.05, DIORAMA_COLORS.foliageLight], [1.12, DIORAMA_COLORS.foliageSakura],
+  ];
+  const PARK9_LOOKS: Array<[number, string]> = [
+    [1.35, DIORAMA_COLORS.foliageDeep], [1.2, DIORAMA_COLORS.foliageOchre], [1.25, DIORAMA_COLORS.foliageMid],
+    [1.18, DIORAMA_COLORS.foliageSakura], [1.32, DIORAMA_COLORS.foliageDeep], [1.22, DIORAMA_COLORS.foliageLight],
+    [1.28, DIORAMA_COLORS.foliageOchre], [1.35, DIORAMA_COLORS.foliageMid], [1.22, DIORAMA_COLORS.foliageSakura],
+    [1.15, DIORAMA_COLORS.foliageDeep], [1.1, DIORAMA_COLORS.foliageMid], [1.12, DIORAMA_COLORS.foliageLight],
+  ];
   let tIdx = 0;
-  const pushTree = (x: number, z: number, s = 1.0, yBase = GY, pit = false, customCol?: string) => {
-    const col = customCol ?? paletteCycle[tIdx % paletteCycle.length];
+  for (const c of dioramaCollidersOfKind('tree')) {
+    const look = c.group === 'park5' ? PARK5_LOOKS[c.variant] : c.group === 'park9' ? PARK9_LOOKS[c.variant] : null;
+    treeSpots.push({
+      x: c.x,
+      z: c.z,
+      s: look ? look[0] : 0.96 + (tIdx % 3) * 0.08,
+      color: look ? look[1] : paletteCycle[tIdx % paletteCycle.length],
+      yBase: c.group === 'park5' ? 0.5 : c.group === 'park9' ? 0.48 : GY,
+      pit: !look,
+    });
     tIdx++;
-    treeSpots.push({ x, z, s, color: col, yBase, pit });
-  };
-
-  // Boulevard avenue trees along all 4 main 12m avenues (skipping intersections ±52!)
-  const isClearOfCross = (v: number) => Math.abs(v + 52) > 13 && Math.abs(v - 52) > 13;
-  for (let d = -140; d <= 140; d += 22) {
-    if (isClearOfCross(d)) {
-      for (const rc of ROAD_CENTERS) {
-        pushTree(rc - 8.2, d, 0.96 + (tIdx % 3) * 0.08, GY, true);
-        pushTree(rc + 8.2, d, 0.94 + (tIdx % 3) * 0.09, GY, true);
-        pushTree(d, rc - 8.2, 0.96 + (tIdx % 3) * 0.08, GY, true);
-        pushTree(d, rc + 8.2, 0.95 + (tIdx % 3) * 0.08, GY, true);
-      }
-    }
-  }
-  // B5 Pocket Park lush trees (including cherry blossom pink accents!)
-  for (const [tx, tz, sc, col] of [
-    [-34, 12, 1.25, DIORAMA_COLORS.foliageDeep], [-28, 35, 1.15, DIORAMA_COLORS.foliageOchre],
-    [-4, 12, 1.18, DIORAMA_COLORS.foliageSakura], [4, 34, 1.22, DIORAMA_COLORS.foliageMid],
-    [-35, 34, 1.05, DIORAMA_COLORS.foliageLight], [5, 13, 1.12, DIORAMA_COLORS.foliageSakura],
-  ] as Array<[number, number, number, string]>) {
-    pushTree(tx, tz, sc, 0.5, false, col);
-  }
-  // B9 Waterfront Park dense ecological grove!
-  for (const [tx, tz, sc, col] of [
-    [74, 76, 1.35, DIORAMA_COLORS.foliageDeep], [86, 74, 1.2, DIORAMA_COLORS.foliageOchre],
-    [98, 76, 1.25, DIORAMA_COLORS.foliageMid], [74, 92, 1.18, DIORAMA_COLORS.foliageSakura],
-    [74, 124, 1.32, DIORAMA_COLORS.foliageDeep], [86, 132, 1.22, DIORAMA_COLORS.foliageLight],
-    [108, 132, 1.28, DIORAMA_COLORS.foliageOchre], [126, 126, 1.35, DIORAMA_COLORS.foliageMid],
-    [132, 108, 1.22, DIORAMA_COLORS.foliageSakura], [116, 118, 1.15, DIORAMA_COLORS.foliageDeep],
-    [76, 108, 1.1, DIORAMA_COLORS.foliageMid], [94, 86, 1.12, DIORAMA_COLORS.foliageLight],
-  ] as Array<[number, number, number, string]>) {
-    pushTree(tx, tz, sc, 0.48, false, col);
   }
 
   // Build InstancedMeshes (5 draw calls TOTAL for ALL ~130 trees!)
@@ -1131,14 +1147,7 @@ export function buildVehiclesAndPeople(
   // =========================================================================
   // 4. OVERHEAD UTILITY POLES + SAGGING CATENARY WIRES (Court, Wet Market & Food Street!)
   // =========================================================================
-  const wireRuns: Array<Array<[number, number]>> = [
-    // Framing B5 Basketball Court
-    [[-40.5, -36.5], [-21.5, -36.5], [-2.5, -36.5], [-2.5, -8.5], [-21.5, -8.5], [-40.5, -8.5], [-40.5, -36.5]],
-    // B4 Market & Street-Shop Alley
-    [[-142, 13], [-115, 13], [-88, 13], [-62, 13]],
-    // B6 Chengdu Food Street Alley
-    [[64, -3], [92, -3], [118, -3], [142, -3]],
-  ];
+  const wireRuns = DIORAMA_WIRE_RUNS;
   for (const run of wireRuns) {
     const tops: THREE.Vector3[] = [];
     for (let i = 0; i < run.length; i++) {
@@ -1197,21 +1206,14 @@ export function buildVehiclesAndPeople(
     bulb.position.set(lx + dx * 1.55, GY + 5.82, lz + dz * 1.55);
     bulb.rotation.y = rotY;
     lampBulbsRaw.add(bulb);
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 12.5), lampPoolMat);
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(15, 15), lampPoolMat);
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(lx + dx * 1.9, 0.08, lz + dz * 1.9);
     lampPoolsRaw.add(pool);
   };
-  for (let d = -126; d <= 126; d += 36) {
-    if (isClearOfCross(d)) {
-      addStreetLamp(-59.0, d, Math.PI / 2);
-      addStreetLamp(45.0, d, Math.PI / 2);
-      addStreetLamp(d, -59.0, 0);
-      addStreetLamp(d, 45.0, 0);
-    }
-  }
+  for (const c of dioramaCollidersOfKind('streetLamp')) addStreetLamp(c.x, c.z, c.rotY);
   for (const [cx, , cz] of courtLampPositions) {
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 14.5), lampPoolMat);
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), lampPoolMat);
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(cx, 0.235, cz);
     lampPoolsRaw.add(pool);
@@ -1219,7 +1221,7 @@ export function buildVehiclesAndPeople(
   root.add(mergeGroupByMaterial(lampBulbsRaw));
   root.add(mergeGroupByMaterial(lampPoolsRaw));
 
-  // 6 Hero Night PointLights (0 intensity in daytime, cozy warm glow at dusk/night!)
+  // 10 Hero Night PointLights (0 intensity in daytime, cozy warm glow at dusk/night!)
   const nightPointLights: THREE.PointLight[] = [];
   for (const [x, y, z, dist, col] of [
     [-21.5, 8.5, -22.5, 48, '#ffbe66'], // B5 Basketball Court
@@ -1228,11 +1230,71 @@ export function buildVehiclesAndPeople(
     [-110.0, 8.0, 13.0, 44, '#ffbd66'], // B4 Market & Street Shops
     [88.0, 7.5, -10.0, 48, '#ff7742'], // B6 Hotpot & Food Street
     [-104.0, 8.5, -76.0, 46, '#ffd28a'], // B1 Office Plaza
+    [-14.5, 7.5, 24.0, 44, '#ffc978'], // B5 Pocket Park
+    [100.0, 8.0, 110.0, 50, '#bcd9ff'], // B9 Waterfront Park
+    [-104.0, 8.0, 100.0, 48, '#ffca7a'], // B7 Apartments
+    [10.0, 8.0, 96.0, 48, '#ffca7a'], // B8 Apartments
   ] as Array<[number, number, number, number, string]>) {
     const pl = new THREE.PointLight(col, 0, dist, 1.35);
     pl.position.set(x, y, z);
     root.add(pl);
     nightPointLights.push(pl);
+  }
+
+  // 夜晚气氛探照灯：屋顶 6 束加色锥形光柱，缓慢扫动（白天完全不可见）
+  const BEAM_LEN = 92;
+  const beamMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#dbeafe',
+      vertexColors: true,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    }),
+  );
+  const beamLensMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: '#f0f9ff',
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  const beamGeo = trackGeo(new THREE.ConeGeometry(8, BEAM_LEN, 24, 1, true));
+  beamGeo.rotateX(Math.PI); // 锥尖朝下
+  beamGeo.translate(0, BEAM_LEN / 2, 0); // 锥尖落在原点，光柱沿 +Y
+  const beamPos = beamGeo.getAttribute('position');
+  const beamColors = new Float32Array(beamPos.count * 3);
+  for (let i = 0; i < beamPos.count; i++) {
+    const t = THREE.MathUtils.clamp(beamPos.getY(i) / BEAM_LEN, 0, 1);
+    const b = Math.pow(1 - t, 1.7); // 越远越暗，加色混合下黑色即不可见
+    beamColors[i * 3] = b;
+    beamColors[i * 3 + 1] = b;
+    beamColors[i * 3 + 2] = b;
+  }
+  beamGeo.setAttribute('color', new THREE.BufferAttribute(beamColors, 3));
+  const beamLensGeo = trackGeo(new THREE.SphereGeometry(0.55, 12, 8));
+  const beams: Array<{ pivot: THREE.Group; yaw0: number; phase: number; speed: number }> = [];
+  for (const [x, y, z, yaw0, phase, speed] of [
+    [88, 19, -100, 0.6, 0.0, 0.22], // B3 音乐厅屋顶
+    [-16, 19, -96, 2.4, 1.7, 0.18], // B2 万象汇屋顶
+    [-77, 9, -104, 4.1, 3.1, 0.2], // B1 写字楼裙楼
+    [122, 7.7, 86, 5.2, 4.4, 0.26], // B9 文体馆拱顶
+    [-30, 25, 78, 1.4, 2.2, 0.17], // B8 梧桐公寓
+    [-82, 18, 100, 3.5, 5.1, 0.24], // B7 向阳公寓
+  ] as Array<[number, number, number, number, number, number]>) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, y, z);
+    pivot.rotation.order = 'YXZ'; // 先倾斜再绕 Y 扫动，光柱才不会只朝一个方向摆
+    pivot.add(new THREE.Mesh(beamGeo, beamMat));
+    pivot.add(new THREE.Mesh(beamLensGeo, beamLensMat));
+    root.add(pivot);
+    beams.push({ pivot, yaw0, phase, speed });
   }
 
   // =========================================================================
@@ -1278,9 +1340,89 @@ export function buildVehiclesAndPeople(
   let isRaining = false;
   root.add(mergeGroupByMaterial(staticBatch));
 
+  // =========================================================================
+  // 7. 碰撞推挤（ADR 0015）：路人对全部静态碰撞盒 + 行驶车辆随行盒做圆-盒最小穿透推挤
+  // =========================================================================
+  const PUSH_RADIUS = 0.32;
+  const PUSH_SLIDE_SPEED = 1.8;
+  const buildPushSet = (list: DioramaCollider[]) => {
+    const aabb = new Float32Array(list.length * 4);
+    list.forEach((c, i) => {
+      const b = dioramaColliderAabb(c);
+      aabb.set([b.minX, b.maxX, b.minZ, b.maxZ], i * 4);
+    });
+    return { list, aabb };
+  };
+  // 挡路盒（建筑/树/长椅/围网…）始终推挤；示意盒（石球/杆件/垃圾桶…）在被卡住时允许挤过去
+  const BLOCK_SET = buildPushSet(DIORAMA_COLLIDERS.filter((c) => c.blocking && c.kind !== 'doorway'));
+  const MINOR_SET = buildPushSet(DIORAMA_COLLIDERS.filter((c) => !c.blocking && c.kind !== 'doorway'));
+  const vehicleBoxes = movingVehicles.map((mv) => mv.box);
+  const pushOutOf = (set: { list: DioramaCollider[]; aabb: Float32Array }, px: number, pz: number) => {
+    let x = px;
+    let z = pz;
+    let hit = false;
+    for (let i = 0; i < set.list.length; i++) {
+      const o = i * 4;
+      if (
+        x < set.aabb[o] - PUSH_RADIUS ||
+        x > set.aabb[o + 1] + PUSH_RADIUS ||
+        z < set.aabb[o + 2] - PUSH_RADIUS ||
+        z > set.aabb[o + 3] + PUSH_RADIUS
+      ) {
+        continue;
+      }
+      const res = dioramaPushOutOfCollider(set.list[i], x, z, PUSH_RADIUS);
+      if (res) {
+        x = res.x;
+        z = res.z;
+        hit = true;
+      }
+    }
+    return hit ? { x, z } : null;
+  };
+  const pushOut = (px: number, pz: number, squeeze: boolean): { x: number; z: number } | null => {
+    let x = px;
+    let z = pz;
+    let hit = false;
+    const a = pushOutOf(BLOCK_SET, x, z);
+    if (a) {
+      x = a.x;
+      z = a.z;
+      hit = true;
+    }
+    if (!squeeze) {
+      const b = pushOutOf(MINOR_SET, x, z);
+      if (b) {
+        x = b.x;
+        z = b.z;
+        hit = true;
+      }
+    }
+    for (const vb of vehicleBoxes) {
+      const res = dioramaPushOutOfCollider(vb, x, z, PUSH_RADIUS);
+      if (res) {
+        x = res.x;
+        z = res.z;
+        hit = true;
+      }
+    }
+    return hit ? { x, z } : null;
+  };
+
+  // 行驶车辆随行盒调试线框（?colliders）
+  if (new URLSearchParams(window.location.search).has('colliders')) {
+    const edges = trackGeo(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)));
+    const lineMat = trackMat(new THREE.LineBasicMaterial({ color: '#00e5ff', depthTest: false, transparent: true }));
+    for (const mv of movingVehicles) {
+      mv.debugLine = new THREE.LineSegments(edges, lineMat);
+      mv.debugLine.renderOrder = 999;
+      root.add(mv.debugLine);
+    }
+  }
+
   return {
     group: root,
-    update: (elapsed: number, dt: number) => {
+    update: ({ elapsed, dt }) => {
       // 1. Update 15s Fixed-Cycle Traffic Lights (12s Green + 3s Yellow per axis)
       const sig = getSignalStates(elapsed);
       const lensGlow = 2.6;
@@ -1356,8 +1498,20 @@ export function buildVehiclesAndPeople(
         if (mv.pos < -144) mv.pos += LOOP_SPAN;
         if (mv.axis === 'x') {
           mv.group.position.set(mv.pos, 0.04, mv.roadCenter + mv.laneOffset);
+          mv.box.x = mv.pos;
+          mv.box.z = mv.roadCenter + mv.laneOffset;
+          mv.box.w = mv.length;
+          mv.box.d = mv.width;
         } else {
           mv.group.position.set(mv.roadCenter + mv.laneOffset, 0.04, mv.pos);
+          mv.box.x = mv.roadCenter + mv.laneOffset;
+          mv.box.z = mv.pos;
+          mv.box.w = mv.width;
+          mv.box.d = mv.length;
+        }
+        if (mv.debugLine) {
+          mv.debugLine.position.set(mv.box.x, mv.box.h / 2, mv.box.z);
+          mv.debugLine.scale.set(mv.box.w, mv.box.h, mv.box.d);
         }
       }
 
@@ -1461,6 +1615,12 @@ export function buildVehiclesAndPeople(
             c.leftArm.rotation.x = -0.35;
             c.rightArm.rotation.x = -0.35;
           }
+          // 球员只在场内跑动，直接对当前位置做推挤（场边长椅、篮球架、围网）
+          const pushedBall = pushOut(c.group.position.x, c.group.position.z, false);
+          if (pushedBall) {
+            c.group.position.x = pushedBall.x;
+            c.group.position.z = pushedBall.z;
+          }
           if (c.jumpT > 0) {
             c.jumpT = Math.max(0, c.jumpT - dt);
             c.group.position.y = c.baseY + Math.sin((c.jumpT / 0.45) * Math.PI) * 0.58;
@@ -1492,6 +1652,8 @@ export function buildVehiclesAndPeople(
               c.waypoints = PASSERBY_ROUTES[Math.floor(Math.random() * PASSERBY_ROUTES.length)];
               c.segIdx = 0;
               c.t = 0;
+              c.offX = 0;
+              c.offZ = 0;
               c.active = true;
               c.group.visible = true;
               activePassers++;
@@ -1528,11 +1690,14 @@ export function buildVehiclesAndPeople(
           }
         }
 
+        const tBefore = c.t;
+        let segSwitched = false;
         if (!waitingAtSignal) {
           const moveSpeed = c.role === 'jogger' && isRaining ? c.speed * 0.58 : c.speed;
           c.t += (moveSpeed * dt) / segLen;
           if (c.t >= 1) {
             c.t -= 1;
+            segSwitched = true;
             if (c.role === 'passerby' && c.segIdx + 1 >= c.waypoints.length - 1) {
               // Exited block perimeter — leave cleanly and return later today!
               c.active = false;
@@ -1547,9 +1712,47 @@ export function buildVehiclesAndPeople(
 
         const nA = c.waypoints[c.segIdx];
         const nB = c.waypoints[(c.segIdx + 1) % c.waypoints.length];
-        const nx = nA[0] + (nB[0] - nA[0]) * c.t;
-        const nz = nA[1] + (nB[1] - nA[1]) * c.t;
-        c.group.position.set(nx, c.baseY, nz);
+        const nLen = Math.max(0.5, Math.hypot(nB[0] - nA[0], nB[1] - nA[1]));
+        const dirX = (nB[0] - nA[0]) / nLen;
+        const dirZ = (nB[1] - nA[1]) / nLen;
+        let nx = nA[0] + (nB[0] - nA[0]) * c.t;
+        let nz = nA[1] + (nB[1] - nA[1]) * c.t;
+
+        // 圆-盒推挤：路线位置 + 持久侧向偏移；迎面被顶住时路线原地等一下，人侧滑绕开树干/长椅
+        const squeeze = c.stuckT > 2.5;
+        let wantX = nx + c.offX;
+        let wantZ = nz + c.offZ;
+        let pushed = pushOut(wantX, wantZ, squeeze);
+        if (pushed && (pushed.x - wantX) * dirX + (pushed.z - wantZ) * dirZ < -1e-4) {
+          if (!segSwitched) c.t = tBefore;
+          nx = nA[0] + (nB[0] - nA[0]) * c.t;
+          nz = nA[1] + (nB[1] - nA[1]) * c.t;
+          c.stuckT += dt;
+          // 同一处被顶超过 1.5s 说明这一侧是死路（石球+信号灯柱窄缝），换另一侧
+          c.blockT += dt;
+          if (c.blockT > 1.5) {
+            c.slide = -c.slide;
+            c.blockT = 0;
+          }
+          c.offX += -dirZ * c.slide * PUSH_SLIDE_SPEED * dt;
+          c.offZ += dirX * c.slide * PUSH_SLIDE_SPEED * dt;
+          wantX = nx + c.offX;
+          wantZ = nz + c.offZ;
+          pushed = pushOut(wantX, wantZ, squeeze) ?? { x: wantX, z: wantZ };
+        } else {
+          c.blockT = 0;
+          c.stuckT = Math.max(0, c.stuckT - dt);
+        }
+        if (pushed) {
+          c.offX = pushed.x - nx;
+          c.offZ = pushed.z - nz;
+        } else {
+          // 无阻挡时缓慢回到路线，避免侧移后一路偏下去
+          const decay = 1 - Math.min(1, 0.5 * dt);
+          c.offX *= decay;
+          c.offZ *= decay;
+        }
+        c.group.position.set(nx + c.offX, c.baseY, nz + c.offZ);
         c.group.rotation.y = Math.atan2(nB[0] - nA[0], nB[1] - nA[1]);
 
         if (waitingAtSignal) {
@@ -1594,6 +1797,13 @@ export function buildVehiclesAndPeople(
           r.mat.opacity = (1 - r.phase) * 0.56;
         }
       }
+
+      // 探照灯：倾斜角小幅呼吸 + 水平大幅扫动
+      for (const b of beams) {
+        const sway = Math.sin(elapsed * b.speed + b.phase);
+        const sweep = Math.cos(elapsed * b.speed * 0.63 + b.phase * 1.7);
+        b.pivot.rotation.set(0.44 + sway * 0.15, b.yaw0 + sweep * 0.9, 0);
+      }
     },
     applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => {
       isRaining = weather === 'rain';
@@ -1607,6 +1817,11 @@ export function buildVehiclesAndPeople(
       tailLightMat.emissiveIntensity = 0.25 + preset.lampGlow * 2.3;
       carGlassMat.envMapIntensity = preset.glassEnvIntensity;
       for (const pl of nightPointLights) pl.intensity = preset.lampGlow * 28;
+
+      const beamOn = preset.lampGlow > 0.25 && !isRaining;
+      beamMat.opacity = beamOn ? Math.min(0.3, preset.lampGlow * 0.22) : 0;
+      beamLensMat.opacity = beamOn ? Math.min(0.95, preset.lampGlow * 0.7) : 0;
+      for (const b of beams) b.pivot.visible = beamOn;
     },
     dispose: () => {
       root.traverse((obj) => {

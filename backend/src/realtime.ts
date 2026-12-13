@@ -211,7 +211,14 @@ export class TownRealtime {
         getPlayerPosition: (accountId) => {
           const p = this.players.get(accountId);
           return p
-            ? { x: p.x, y: p.y, floor: p.floor, online: true, seatSlotId: p.seatSlotId }
+            ? {
+                x: p.x,
+                y: p.y,
+                floor: p.floor,
+                online: true,
+                seatSlotId: p.seatSlotId,
+                yawRad: p.yawRad,
+              }
             : null;
         },
         onDeliveryUpdate: (order) => {

@@ -8,4 +8,5 @@ export * from './residents.js';
 export * from './phone.js';
 export * from './delivery.js';
 export * from './dioramaWorld.js';
+export * from './dioramaColliders.js';
 export * from './glbWorld.js';

@@ -1,0 +1,524 @@
+/**
+ * 沙盘世界全实体碰撞清单（ADR 0015）。
+ * shared 烘焙寻路网格、frontend 建模与路人推挤读同一份数据；纯数据 + 纯几何，不依赖 three。
+ * 坐标单位 = 米，1 单位 = 1m；rotY 与 three 的 `rotation.y` 同义。
+ * 颜色、材质、造型等视觉参数留在 frontend，按 `kind` + `group` + `variant` 取。
+ */
+
+export type DioramaColliderKind =
+  | 'building'
+  | 'doorway'
+  | 'tree'
+  | 'busShelter'
+  | 'stopPole'
+  | 'bench'
+  | 'trashBin'
+  | 'hydrant'
+  | 'bollard'
+  | 'powerBox'
+  | 'parcelLocker'
+  | 'planter'
+  | 'signpost'
+  | 'kiosk'
+  | 'signalPost'
+  | 'parkedCar'
+  | 'trike'
+  | 'bike'
+  | 'streetLamp'
+  | 'utilityPole'
+  | 'courtLamp'
+  | 'fence'
+  | 'courtBench'
+  | 'hoop'
+  | 'hedge'
+  | 'parkBench'
+  | 'parkWall'
+  | 'pond';
+
+export interface DioramaCollider {
+  kind: DioramaColliderKind;
+  x: number;
+  z: number;
+  /** 本地 X 向占地（round 时为直径） */
+  w: number;
+  /** 本地 Z 向占地 */
+  d: number;
+  h: number;
+  rotY: number;
+  /** 是否烘焙进寻路网格（挡路盒）；false 为示意盒，只参与 frontend 路人推挤与调试线框 */
+  blocking: boolean;
+  round?: boolean;
+  /** 造型分组（仅树需要：avenue / park5 / park9） */
+  group?: string;
+  /** 组内序号，frontend 据此取颜色、缩放、站名等视觉参数 */
+  variant: number;
+}
+
+const ROAD_CENTERS = [-52, 52] as const;
+
+/** 建筑 footprint [minX, maxX, minZ, maxZ, 高度]，与 frontend `dioramaBlockBuilders.ts` / `dioramaInfrastructure.ts` 逐栋对应 */
+const BUILDING_RECTS: Array<[number, number, number, number, number]> = [
+  // B1: 12F 写字楼、极速图文打印、轻食小吃、雕塑水景
+  [-140.5, -97.5, -136.5, -97.5, 39],
+  [-89.5, -64.5, -137.5, -118.5, 8],
+  [-89.5, -64.5, -113.5, -94.5, 8],
+  [-116.5, -91.5, -82.5, -69.5, 1],
+  // B2: 万象汇、IMAX 影城、法式蛋糕坊
+  [-41.5, 9.5, -138.5, -89.5, 18],
+  [14.5, 41.5, -137.5, -90.5, 16],
+  [-40.5, -7.5, -79.5, -64.5, 8],
+  // B3: 音乐厅、竹韵茶社、独立书店、花店
+  [62.5, 113.5, -139.5, -94.5, 18],
+  [123.5, 142.5, -135.5, -100.5, 6],
+  [69.5, 114.5, -82.5, -65.5, 9],
+  [116.5, 139.5, -81.5, -66.5, 6],
+  // B4: 农贸市场、理发店、母婴馆、五金、彩票、典当
+  [-142.5, -87.5, -36.5, 6.5, 13],
+  [-82.5, -63.5, -37.5, -18.5, 8],
+  [-82.5, -63.5, -13.5, 5.5, 8],
+  [-143.5, -118.5, 18.5, 39.5, 8],
+  [-114.5, -91.5, 18.5, 39.5, 8],
+  [-87.5, -64.5, 18.5, 39.5, 8],
+  // B5: 云朵咖啡、24H 便利店
+  [13.5, 38.5, -33.5, -10.5, 9],
+  [18.5, 40.5, 10.5, 38.5, 9],
+  // B6: 老火锅、燃面、跷脚牛肉、小吃街、生鲜超市
+  [66.5, 95.5, -34.5, -11.5, 13],
+  [102.5, 121.5, -35.5, -10.5, 8],
+  [125.5, 144.5, -35.5, -10.5, 8],
+  [66.5, 95.5, 4.5, 40.0, 8],
+  [104.0, 143.0, 5.0, 38.0, 10],
+  // B7: 教培中心、晨光文具、哆啦蛋糕屋、向阳退台公寓
+  [-141.5, -110.5, 65.5, 98.5, 15],
+  [-140.5, -111.5, 106.5, 121.5, 8],
+  [-140.5, -111.5, 125.5, 140.5, 8],
+  [-97.5, -66.5, 66.5, 139.5, 17],
+  // B8: 梧桐公寓双子楼、南巷一号院/二号院、4 间底商
+  [-40.5, -19.5, 66.5, 89.5, 24],
+  [-26.5, -3.5, 81.5, 106.5, 24],
+  [5.5, 40.5, 67.5, 82.5, 12],
+  [5.5, 40.5, 90.5, 105.5, 12],
+  [-42.0, -22.0, 120.5, 139.5, 8],
+  [-21.0, -1.0, 120.5, 139.5, 8],
+  [1.0, 21.0, 120.5, 139.5, 8],
+  [22.0, 42.0, 120.5, 139.5, 8],
+  // B9: 拱顶文体馆（24×18，位于 (122, 86)）
+  [110.0, 134.0, 77.0, 95.0, 6.7],
+];
+
+/** 20 间真掏空商铺 [cx, cz, w, d, 朝向]，门洞中心在立面正中、宽 2.4m、进深 5.2m */
+const HOLLOW_SHOPS: Array<[number, number, number, number, 'N' | 'S' | 'E' | 'W']> = [
+  [-77, -128, 24, 18, 'E'],
+  [-77, -104, 24, 18, 'E'],
+  [-24, -72, 32, 14, 'S'],
+  [92, -74, 44, 16, 'S'],
+  [-73, -28, 18, 18, 'E'],
+  [-73, -4, 18, 18, 'E'],
+  [-131, 29, 24, 20, 'S'],
+  [-103, 29, 22, 20, 'S'],
+  [-76, 29, 22, 20, 'S'],
+  [112, -23, 18, 24, 'S'],
+  [135, -23, 18, 24, 'S'],
+  [81, 10, 28, 10.5, 'W'],
+  [81, 22, 28, 10.5, 'W'],
+  [81, 34, 28, 10.5, 'W'],
+  [-126, 114, 28, 14, 'E'],
+  [-126, 133, 28, 14, 'E'],
+  [-32, 130, 19, 18, 'S'],
+  [-11, 130, 19, 18, 'S'],
+  [11, 130, 19, 18, 'S'],
+  [32, 130, 19, 18, 'S'],
+];
+
+export const DIORAMA_DOOR_WIDTH_M = 2.4;
+const DOOR_DEPTH_IN_M = 5.2;
+const DOOR_DEPTH_OUT_M = 3.0;
+
+/** 行道树沿四条大道的位置（避开路口 ±13m），与 frontend 原生成顺序一致 */
+const AVENUE_TREE_POSITIONS = [-140, -118, -96, -74, -30, -8, 14, 36, 80, 102, 124];
+
+/** 4 个公交候车亭 [x, z, rotY] */
+const BUS_SHELTERS: Array<[number, number, number]> = [
+  [-18, -59.8, 0],
+  [18, 59.8, Math.PI],
+  [59.8, -22, -Math.PI / 2],
+  [-59.8, 18, Math.PI / 2],
+];
+
+/** 靠背长椅 [x, z, rotY] */
+const BENCHES: Array<[number, number, number]> = [
+  [-92, -44.2, Math.PI], [-126, -60.2, 0], [-6, -44.2, Math.PI], [24, -44.2, Math.PI],
+  [12, -60.2, 0], [84, -60.2, 0], [116, -44.2, Math.PI],
+  [-122, 44.2, 0], [-84, 60.2, Math.PI], [-22, 44.2, 0], [6, 44.2, 0],
+  [-16, 60.2, Math.PI], [86, 44.2, 0], [118, 60.2, Math.PI],
+  [-44.2, -120, -Math.PI / 2], [-60.2, -82, Math.PI / 2], [-44.2, -22, -Math.PI / 2],
+  [-44.2, 22, -Math.PI / 2], [-60.2, -20, Math.PI / 2], [-44.2, 86, -Math.PI / 2],
+  [44.2, -118, Math.PI / 2], [60.2, -80, -Math.PI / 2], [44.2, -18, Math.PI / 2],
+  [44.2, 22, Math.PI / 2], [60.2, 24, -Math.PI / 2], [44.2, 88, Math.PI / 2],
+  [-92, -76, -Math.PI / 2], [-116, -76, Math.PI / 2], [2, -72, 0], [6, -12, Math.PI / 2],
+];
+
+/** 分类垃圾桶 [x, z, rotY] */
+const TRASH_BINS: Array<[number, number, number]> = [
+  [-14.2, -59.8, 0], [21.8, 59.8, Math.PI], [59.8, -18.2, -Math.PI / 2], [-59.8, 21.8, Math.PI / 2],
+  [-89.5, -44.2, Math.PI], [-3.5, -44.2, Math.PI], [26.5, -44.2, Math.PI], [86.5, -60.2, 0],
+  [118.5, -44.2, Math.PI], [-119.5, 44.2, 0], [-19.5, 44.2, 0], [8.5, 44.2, 0],
+  [88.5, 44.2, 0], [-44.2, -117.5, -Math.PI / 2], [-44.2, -19.5, -Math.PI / 2], [-44.2, 24.5, -Math.PI / 2],
+  [44.2, -15.5, Math.PI / 2], [44.2, 24.5, Math.PI / 2], [60.2, 26.5, -Math.PI / 2], [44.2, 90.5, Math.PI / 2],
+  [-2, -22, Math.PI / 2], [9, -12, 0], [16, -65, 0], [-86, 10, 0],
+  [98, -6, 0], [102, 4, 0], [-102, 74, Math.PI / 2], [-22, 118, 0],
+  [76, 68, 0], [128, 72, Math.PI / 2], [-66, -66, 0], [66, -66, 0],
+];
+
+const HYDRANTS: Array<[number, number]> = [
+  [-72, -45.2], [-28, -45.2], [32, -45.2], [72, -45.2], [124, -45.2],
+  [-72, 45.2], [-28, 45.2], [32, 45.2], [72, 45.2], [124, 45.2],
+  [-45.2, -76], [-45.2, 6], [-45.2, 74], [45.2, -76], [45.2, 6], [45.2, 74],
+  [-60.5, -110], [60.5, 110],
+];
+
+/** 配电箱 [x, z, rotY] */
+const POWER_BOXES: Array<[number, number, number]> = [
+  [-62.5, -138, 0], [-142, -62.5, Math.PI / 2], [41.5, -138, 0], [62.5, -62.5, Math.PI / 2],
+  [-142, 41.5, Math.PI / 2], [142, -41.5, -Math.PI / 2], [-62.5, 138, Math.PI], [41.5, 138, Math.PI],
+];
+
+/** 丰巢快递柜 [x, z, rotY] */
+const PARCEL_LOCKERS: Array<[number, number, number]> = [
+  [40.5, 40.2, 0],
+  [41.8, 118, -Math.PI / 2],
+];
+
+const PLANTERS: Array<[number, number]> = [
+  [-10, -64], [14, -64], [66, -92], [110, -92],
+  [-66, -40], [-66, 12], [66, -40], [66, 12],
+  [10, -34], [10, -10], [-36, -6], [10, 6],
+  [-108, 66], [-40, 66], [40, 66], [66, 66],
+];
+
+/** 社区导览栏 [x, z, rotY] */
+const KIOSKS: Array<[number, number, number]> = [
+  [-4, 4, 0],
+  [-104, -64, 0],
+  [88, -64, 0],
+  [-20, 114, 0],
+];
+
+/** 停放车辆 [x, z, rotY] */
+const PARKED_CARS: Array<[number, number, number]> = [
+  [-63.5, -85, 0],
+  [42, -72, 0],
+  [62, 16, Math.PI],
+  [-114, 62, Math.PI / 2],
+];
+
+/** 农贸市场/超市电动三轮 [x, z, rotY] */
+const TRIKES: Array<[number, number, number]> = [
+  [-84, 8.5, Math.PI * 0.15],
+  [-96, 9.2, -Math.PI * 0.45],
+  [100, 1.5, Math.PI * 0.5],
+];
+
+/** 共享单车 [x, z, rotY] */
+const BIKES: Array<[number, number, number]> = [
+  [-33, -35.6, 0.1], [-31.3, -35.6, -0.08], [-29.6, -35.6, 0.12],
+  [-128, -66.5, 0.05], [-126.4, -66.5, -0.05], [-124.8, -66.5, 0.08],
+  [10, -64.5, 0.04], [11.6, -64.5, -0.06],
+];
+
+/** 路灯沿四条大道的位置（避开路口 ±13m） */
+const LAMP_POSITIONS = [-126, -108, -90, -18, 0, 18, 90, 108, 126];
+
+/** 电线杆走线（首尾重合表示闭合环，闭合点不立杆） */
+export const DIORAMA_WIRE_RUNS: Array<Array<[number, number]>> = [
+  [[-40.5, -36.5], [-21.5, -36.5], [-2.5, -36.5], [-2.5, -8.5], [-21.5, -8.5], [-40.5, -8.5], [-40.5, -36.5]],
+  [[-142, 13], [-115, 13], [-88, 13], [-62, 13]],
+  [[64, -3], [92, -3], [118, -3], [142, -3]],
+];
+
+/** 街角篮球场（中心 (-21.5, -22.5)，36×24） */
+export const DIORAMA_COURT = { cx: -21.5, cz: -22.5, w: 36, d: 24 };
+/** B5 下沉口袋公园（中心 (-14.5, 24)，52×34），中央圆形水池模型半径 6.6 + 0.36 池沿 */
+export const DIORAMA_PARK = { cx: -14.5, cz: 24, w: 52, d: 34, pondR: 6.6 };
+const POND_RIM_M = 0.36;
+
+function build(): DioramaCollider[] {
+  const out: DioramaCollider[] = [];
+  const add = (
+    kind: DioramaColliderKind,
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+    rotY = 0,
+    blocking = Math.min(w, d) >= 0.8,
+    extra: Partial<DioramaCollider> = {},
+  ) => {
+    out.push({ kind, x, z, w, d, h, rotY, blocking, variant: 0, ...extra });
+  };
+  const addList = <T>(
+    kind: DioramaColliderKind,
+    list: T[],
+    w: number,
+    d: number,
+    h: number,
+    toXZ: (item: T) => [number, number, number],
+    blocking = Math.min(w, d) >= 0.8,
+  ) => {
+    list.forEach((item, i) => {
+      const [x, z, rotY] = toXZ(item);
+      add(kind, x, z, w, d, h, rotY, blocking, { variant: i });
+    });
+  };
+
+  BUILDING_RECTS.forEach(([minX, maxX, minZ, maxZ, h], i) => {
+    add('building', (minX + maxX) / 2, (minZ + maxZ) / 2, maxX - minX, maxZ - minZ, h, 0, true, { variant: i });
+  });
+
+  // 门洞走廊：阻挡烘焙之后重新置为可走
+  HOLLOW_SHOPS.forEach(([cx, cz, w, d, facing], i) => {
+    const s = facing === 'S' || facing === 'E' ? 1 : -1;
+    const span = DOOR_DEPTH_IN_M + DOOR_DEPTH_OUT_M;
+    const offset = (DOOR_DEPTH_IN_M - DOOR_DEPTH_OUT_M) / 2;
+    const isZ = facing === 'N' || facing === 'S';
+    const x = isZ ? cx : cx + s * (w / 2 - offset);
+    const z = isZ ? cz + s * (d / 2 - offset) : cz;
+    add('doorway', x, z, isZ ? DIORAMA_DOOR_WIDTH_M : span, isZ ? span : DIORAMA_DOOR_WIDTH_M, 3.45, 0, false, { variant: i });
+  });
+
+  // 行道树（树池 1.65×1.65）
+  let tIdx = 0;
+  for (const d of AVENUE_TREE_POSITIONS) {
+    for (const rc of ROAD_CENTERS) {
+      for (const [tx, tz] of [
+        [rc - 8.2, d],
+        [rc + 8.2, d],
+        [d, rc - 8.2],
+        [d, rc + 8.2],
+      ]) {
+        add('tree', tx, tz, 1.65, 1.65, 5.4, 0, true, { group: 'avenue', variant: tIdx++ });
+      }
+    }
+  }
+  // B5 口袋公园树
+  [[-34, 12], [-28, 35], [-4, 12], [4, 34], [-35, 34], [5, 13]].forEach(([tx, tz], i) => {
+    add('tree', tx, tz, 1.2, 1.2, 6, 0, true, { group: 'park5', variant: i });
+  });
+  // B9 滨水公园树
+  [
+    [74, 76], [86, 74], [98, 76], [74, 92], [74, 124], [86, 132],
+    [108, 132], [126, 126], [132, 108], [116, 118], [76, 108], [94, 86],
+  ].forEach(([tx, tz], i) => {
+    add('tree', tx, tz, 1.2, 1.2, 6, 0, true, { group: 'park9', variant: i });
+  });
+
+  // 公交候车亭 5.6×2.1（顶棚投影）+ 站牌杆（本地 (3.2, 0.1)）
+  BUS_SHELTERS.forEach(([x, z, rotY], i) => {
+    add('busShelter', x, z, 5.6, 2.1, 2.9, rotY, true, { variant: i });
+    add('stopPole', x + 3.2 * Math.cos(rotY) + 0.1 * Math.sin(rotY), z - 3.2 * Math.sin(rotY) + 0.1 * Math.cos(rotY), 0.2, 0.2, 2.85, rotY, false, { variant: i });
+  });
+
+  addList('bench', BENCHES, 2.1, 0.8, 0.9, (b) => b);
+  addList('trashBin', TRASH_BINS, 0.92, 0.44, 0.94, (b) => b, false);
+  addList('hydrant', HYDRANTS, 0.32, 0.32, 0.8, ([x, z]) => [x, z, 0], false);
+
+  // 阻车石球：4 个路口 × 4 个转角 × 3 颗 + 万象汇/写字楼广场入口
+  const bollards: Array<[number, number]> = [];
+  for (const ix of ROAD_CENTERS) {
+    for (const iz of ROAD_CENTERS) {
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          bollards.push([ix + sx * 7.2, iz + sz * 11.4]);
+          bollards.push([ix + sx * 11.4, iz + sz * 7.2]);
+          bollards.push([ix + sx * 7.8, iz + sz * 7.8]);
+        }
+      }
+    }
+  }
+  for (let bx = -12; bx <= 12; bx += 6) bollards.push([bx, -61.5]);
+  for (let bx = -114; bx <= -94; bx += 5) bollards.push([bx, -61.5]);
+  addList('bollard', bollards, 0.64, 0.64, 0.6, ([x, z]) => [x, z, 0], false);
+
+  addList('powerBox', POWER_BOXES, 1.35, 0.72, 1.65, (b) => b, false);
+  addList('parcelLocker', PARCEL_LOCKERS, 3.4, 0.75, 2.1, (b) => b, false);
+  addList('planter', PLANTERS, 2.0, 0.86, 0.95, ([x, z]) => [x, z, 0]);
+  addList('kiosk', KIOSKS, 2.4, 0.42, 2.5, (b) => b, false);
+
+  // 路名牌杆：每个路口一根，位于 (ix-7.6, iz-12.6)
+  ROAD_CENTERS.forEach((ix, i) => {
+    ROAD_CENTERS.forEach((iz, j) => {
+      add('signpost', ix - 7.6, iz - 12.6, 0.13, 0.13, 3.2, 0, false, { variant: i * 2 + j });
+    });
+  });
+
+  // 红绿灯立柱：每个路口 4 根（±7.1m）
+  for (const ix of ROAD_CENTERS) {
+    for (const iz of ROAD_CENTERS) {
+      for (const [sx, sz] of [[-1, -1], [1, 1], [1, -1], [-1, 1]]) {
+        add('signalPost', ix + sx * 7.1, iz + sz * 7.1, 0.28, 0.28, 5.8, 0, false);
+      }
+    }
+  }
+
+  addList('parkedCar', PARKED_CARS, 1.9, 4.5, 1.5, (b) => b);
+  addList('trike', TRIKES, 1.4, 2.7, 1.7, (b) => b);
+  addList('bike', BIKES, 1.75, 0.5, 1.0, (b) => b, false);
+
+  // 路灯：四条大道两侧各一排，悬臂朝向车道
+  LAMP_POSITIONS.forEach((d, i) => {
+    add('streetLamp', -59.0, d, 0.24, 0.24, 6.0, Math.PI / 2, false, { variant: i * 8 });
+    add('streetLamp', -45.0, d, 0.24, 0.24, 6.0, -Math.PI / 2, false, { variant: i * 8 + 1 });
+    add('streetLamp', 45.0, d, 0.24, 0.24, 6.0, Math.PI / 2, false, { variant: i * 8 + 2 });
+    add('streetLamp', 59.0, d, 0.24, 0.24, 6.0, -Math.PI / 2, false, { variant: i * 8 + 3 });
+    add('streetLamp', d, -59.0, 0.24, 0.24, 6.0, 0, false, { variant: i * 8 + 4 });
+    add('streetLamp', d, -45.0, 0.24, 0.24, 6.0, Math.PI, false, { variant: i * 8 + 5 });
+    add('streetLamp', d, 45.0, 0.24, 0.24, 6.0, 0, false, { variant: i * 8 + 6 });
+    add('streetLamp', d, 59.0, 0.24, 0.24, 6.0, Math.PI, false, { variant: i * 8 + 7 });
+  });
+
+  // 电线杆
+  let poleIdx = 0;
+  for (const run of DIORAMA_WIRE_RUNS) {
+    run.forEach(([px, pz], i) => {
+      const isLoopEnd = i === run.length - 1 && run[0][0] === px && run[0][1] === pz;
+      if (isLoopEnd) return;
+      add('utilityPole', px, pz, 0.32, 0.32, 8.4, 0, false, { variant: poleIdx++ });
+    });
+  }
+
+  // 篮球场：四角照明灯、铁丝网、场边长椅、篮球架底座
+  const cX0 = DIORAMA_COURT.cx - DIORAMA_COURT.w / 2;
+  const cX1 = DIORAMA_COURT.cx + DIORAMA_COURT.w / 2;
+  const cZ0 = DIORAMA_COURT.cz - DIORAMA_COURT.d / 2;
+  const cZ1 = DIORAMA_COURT.cz + DIORAMA_COURT.d / 2;
+  [[cX0 + 0.6, cZ0 + 0.6], [cX1 - 0.6, cZ0 + 0.6], [cX0 + 0.6, cZ1 - 0.6], [cX1 - 0.6, cZ1 - 0.6]].forEach(([x, z], i) => {
+    add('courtLamp', x, z, 0.22, 0.22, 6.4, 0, false, { variant: i });
+  });
+  const fences: Array<[number, number, number, number]> = [
+    [cX0 + 3.8, cZ0, cX1, cZ0],
+    [cX1, cZ0, cX1, cZ1 - 3.6],
+    [cX0, cZ1, DIORAMA_COURT.cx - 2.2, cZ1],
+    [DIORAMA_COURT.cx + 2.2, cZ1, cX1, cZ1],
+    [cX0, cZ0 + 3.8, cX0, cZ1],
+  ];
+  fences.forEach(([xA, zA, xB, zB], i) => {
+    const alongX = Math.abs(xB - xA) > Math.abs(zB - zA);
+    const len = alongX ? Math.abs(xB - xA) : Math.abs(zB - zA);
+    add('fence', (xA + xB) / 2, (zA + zB) / 2, alongX ? len : 0.12, alongX ? 0.12 : len, 3.4, 0, true, { variant: i });
+  });
+  [DIORAMA_COURT.cx - 6.5, DIORAMA_COURT.cx + 6.5].forEach((bx, i) => {
+    add('courtBench', bx, cZ1 - 1.1, 3.0, 0.6, 1.0, 0, false, { variant: i });
+  });
+  [-1, 1].forEach((side, i) => {
+    add('hoop', DIORAMA_COURT.cx + side * (DIORAMA_COURT.w / 2 - 1.2), DIORAMA_COURT.cz, 0.58, 0.58, 3.7, 0, false, { variant: i });
+  });
+
+  // 口袋公园：挡土矮墙（留出入口）、绿篱、长椅、中央水池
+  const pkX0 = DIORAMA_PARK.cx - DIORAMA_PARK.w / 2;
+  const pkX1 = DIORAMA_PARK.cx + DIORAMA_PARK.w / 2;
+  const pkZ0 = DIORAMA_PARK.cz - DIORAMA_PARK.d / 2;
+  const pkZ1 = DIORAMA_PARK.cz + DIORAMA_PARK.d / 2;
+  for (const z of [pkZ0, pkZ1]) {
+    for (const off of [-16.2, 16.2]) {
+      add('parkWall', DIORAMA_PARK.cx + off, z, 19.5, 0.55, 0.48, 0, true);
+    }
+  }
+  for (const x of [pkX0, pkX1]) {
+    for (const off of [-11, 11]) {
+      add('parkWall', x, DIORAMA_PARK.cz + off, 0.55, 12, 0.48, 0, true);
+    }
+  }
+  for (const sz of [-1, 1]) {
+    for (const sx of [-1, 1]) {
+      add('hedge', DIORAMA_PARK.cx + sx * 16.5, DIORAMA_PARK.cz + sz * 10.5, 12, 1.2, 0.8);
+      add('parkBench', DIORAMA_PARK.cx + sx * 11.5, DIORAMA_PARK.cz + sz * 2.6, 2.5, 0.6, 0.95, 0, false);
+    }
+  }
+  add('pond', DIORAMA_PARK.cx, DIORAMA_PARK.cz, (DIORAMA_PARK.pondR + POND_RIM_M) * 2, (DIORAMA_PARK.pondR + POND_RIM_M) * 2, 0.9, 0, true, { round: true });
+
+  // variant 统一重排为 kind 内序号（树除外，树按 group 编号）
+  const counters = new Map<string, number>();
+  for (const c of out) {
+    if (c.kind === 'tree') continue;
+    c.variant = counters.get(c.kind) ?? 0;
+    counters.set(c.kind, c.variant + 1);
+  }
+  return out;
+}
+
+export const DIORAMA_COLLIDERS: DioramaCollider[] = build();
+
+export function dioramaCollidersOfKind(kind: DioramaColliderKind): DioramaCollider[] {
+  return DIORAMA_COLLIDERS.filter((c) => c.kind === kind);
+}
+
+/** 世界轴对齐包围盒（旋转只取 90° 倍数时的精确值，其余为保守外接盒） */
+export function dioramaColliderAabb(c: DioramaCollider): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const cos = Math.abs(Math.cos(c.rotY));
+  const sin = Math.abs(Math.sin(c.rotY));
+  const hx = (c.w * cos + c.d * sin) / 2;
+  const hz = (c.w * sin + c.d * cos) / 2;
+  return { minX: c.x - hx, maxX: c.x + hx, minZ: c.z - hz, maxZ: c.z + hz };
+}
+
+/**
+ * 圆（半径 r）对单个碰撞盒的最小穿透推挤；未相交返回 null。
+ * 用于 frontend 路人贴边滑开与车辆随行盒。
+ */
+export function dioramaPushOutOfCollider(
+  c: DioramaCollider,
+  px: number,
+  pz: number,
+  r: number,
+): { x: number; z: number } | null {
+  const dx = px - c.x;
+  const dz = pz - c.z;
+  const cos = Math.cos(c.rotY);
+  const sin = Math.sin(c.rotY);
+  // 世界 → 本地（three 的 rotation.y 逆变换）
+  let lx = dx * cos - dz * sin;
+  let lz = dx * sin + dz * cos;
+  let moved = false;
+
+  if (c.round) {
+    const dist = Math.hypot(lx, lz);
+    const min = c.w / 2 + r;
+    if (dist >= min) return null;
+    if (dist < 1e-6) {
+      lx = min;
+      lz = 0;
+    } else {
+      lx = (lx / dist) * min;
+      lz = (lz / dist) * min;
+    }
+    moved = true;
+  } else {
+    const hw = c.w / 2;
+    const hd = c.d / 2;
+    const qx = Math.max(-hw, Math.min(hw, lx));
+    const qz = Math.max(-hd, Math.min(hd, lz));
+    const ex = lx - qx;
+    const ez = lz - qz;
+    const dist = Math.hypot(ex, ez);
+    if (dist > 1e-6) {
+      if (dist >= r) return null;
+      lx = qx + (ex / dist) * r;
+      lz = qz + (ez / dist) * r;
+      moved = true;
+    } else {
+      // 圆心落在盒内：沿穿透最浅的轴推出
+      const penX = hw - Math.abs(lx);
+      const penZ = hd - Math.abs(lz);
+      if (penX < penZ) {
+        lx = (lx >= 0 ? 1 : -1) * (hw + r);
+      } else {
+        lz = (lz >= 0 ? 1 : -1) * (hd + r);
+      }
+      moved = true;
+    }
+  }
+
+  if (!moved) return null;
+  return { x: c.x + lx * cos + lz * sin, z: c.z - lx * sin + lz * cos };
+}
