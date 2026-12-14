@@ -8,23 +8,28 @@ import {
 } from '@aitown/shared';
 
 export async function loadOrSeedMap(mapFilePath: string): Promise<TownMap> {
+  let raw: string | null = null;
   try {
-    const raw = await fs.readFile(mapFilePath, 'utf8');
-    const parsed = TownMapSchema.parse(JSON.parse(raw));
-    if (parsed.meta.version !== DIORAMA_MAP_VERSION) {
-      const upgraded = createDioramaTownMap();
-      await saveMapAtomically(mapFilePath, upgraded);
-      return upgraded;
-    }
-    return parsed;
+    raw = await fs.readFile(mapFilePath, 'utf8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      const initial = createDioramaTownMap();
-      await saveMapAtomically(mapFilePath, initial);
-      return initial;
-    }
-    throw err;
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
+
+  if (raw !== null) {
+    try {
+      const candidate = JSON.parse(raw) as { meta?: { version?: unknown } } | null;
+      if (candidate?.meta?.version === DIORAMA_MAP_VERSION) {
+        return TownMapSchema.parse(candidate);
+      }
+    } catch {
+      // 旧版或损坏的地图文件，走下方重新生成流程
+    }
+    console.warn(`[mapStore] 地图文件与当前版本不兼容，已重新生成：${mapFilePath}`);
+  }
+
+  const initial = createDioramaTownMap();
+  await saveMapAtomically(mapFilePath, initial);
+  return initial;
 }
 
 /**
