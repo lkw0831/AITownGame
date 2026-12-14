@@ -8,10 +8,14 @@ import {
   type OutfitColorId,
   type PhoneMessage,
   type PhoneThread,
+  type StreetNote,
+  type StreetNoteComment,
   type TownMap,
 } from '@aitown/shared';
 
 export const AUTH_TOKEN_KEY = 'aitown_auth_token';
+/** 街坊笔记已读时间戳：手机壳角标据此统计新笔记数 */
+export const NOTES_LAST_READ_KEY = 'aitown_notes_last_read';
 const EDITOR_TOKEN_KEY = 'aitown_editor_token';
 
 export function getEditorToken(): string {
@@ -447,6 +451,81 @@ export async function leavePhoneGroup(token: string, threadId: string): Promise<
   if (!res.ok || !body.ok) {
     throw new Error(body.error ?? '退群失败');
   }
+}
+
+// === Street Notes (街坊笔记) API ===
+
+export async function fetchStreetNotes(
+  token: string,
+  params: { limit?: number; before?: number; authorId?: string; landmarkId?: string; tag?: string },
+): Promise<StreetNote[]> {
+  const q = new URLSearchParams();
+  if (params.limit) q.set('limit', String(params.limit));
+  if (params.before) q.set('before', String(params.before));
+  if (params.authorId) q.set('authorId', params.authorId);
+  if (params.landmarkId) q.set('landmarkId', params.landmarkId);
+  if (params.tag) q.set('tag', params.tag);
+  const res = await fetch(`/api/notes?${q.toString()}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const body = (await res.json()) as { ok: boolean; notes?: StreetNote[]; error?: string };
+  if (!res.ok || !body.ok) throw new Error(body.error ?? '读取街坊笔记失败');
+  return body.notes ?? [];
+}
+
+export async function fetchNotesUnreadCount(token: string, since: number): Promise<number> {
+  const res = await fetch(`/api/notes/unread?since=${since}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return 0;
+  const body = (await res.json()) as { count?: number };
+  return body.count ?? 0;
+}
+
+export async function postNoteComment(
+  token: string,
+  noteId: string,
+  content: string,
+  parentId: number | null,
+): Promise<StreetNoteComment> {
+  const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}/comments`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ content, parentId }),
+  });
+  const body = (await res.json()) as {
+    ok: boolean;
+    comment?: StreetNoteComment;
+    error?: string;
+  };
+  if (!res.ok || !body.ok || !body.comment) throw new Error(body.error ?? '评论失败');
+  return body.comment;
+}
+
+export async function deleteNoteComment(token: string, noteId: string, commentId: number): Promise<void> {
+  const res = await fetch(
+    `/api/notes/${encodeURIComponent(noteId)}/comments/${commentId}`,
+    { method: 'DELETE', headers: { authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok) throw new Error('删除评论失败');
+}
+
+export async function toggleNoteLike(
+  token: string,
+  noteId: string,
+): Promise<{ liked: boolean; likeCount: number }> {
+  const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}/like`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const body = (await res.json()) as {
+    ok: boolean;
+    liked?: boolean;
+    likeCount?: number;
+    error?: string;
+  };
+  if (!res.ok || !body.ok) throw new Error(body.error ?? '点赞失败');
+  return { liked: Boolean(body.liked), likeCount: body.likeCount ?? 0 };
 }
 
 // === Town Delivery (淘金闪购) API ===

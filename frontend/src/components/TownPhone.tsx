@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BatteryCharging,
   Bike,
+  BookOpen,
   Check,
   ChevronLeft,
   LogOut,
@@ -43,6 +44,7 @@ import {
   ResidentListContent,
   isResidentEventActive,
 } from './ResidentDirectory.js';
+import { AUTH_TOKEN_KEY, NOTES_LAST_READ_KEY, fetchNotesUnreadCount } from '../api.js';
 import { TownDeliveryApp } from './TownDeliveryApp.js';
 
 export type PhoneAppId = 'wechat' | 'directory' | 'delivery';
@@ -177,7 +179,16 @@ export function TownPhone(props: TownPhoneProps) {
   const [inputText, setInputText] = useState('');
   const [recentApps, setRecentApps] = useState<PhoneAppId[]>([]);
   const [showRecents, setShowRecents] = useState(false);
+  const [notesUnread, setNotesUnread] = useState(0);
   const msgEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!props.open) return;
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+    const since = Number(localStorage.getItem(NOTES_LAST_READ_KEY) ?? 0);
+    void fetchNotesUnreadCount(token, Number.isFinite(since) ? since : 0).then(setNotesUnread);
+  }, [props.open]);
 
   const activeThread = useMemo(
     () => props.threads.find((t) => t.id === props.activeThreadId) ?? null,
@@ -436,6 +447,24 @@ export function TownPhone(props: TownPhoneProps) {
                   </button>
                 );
               })}
+
+              {/* 街坊笔记：独立网页，新标签页打开（不在 348px 手机壳里显示） */}
+              <button
+                type="button"
+                onClick={() => window.open('/notes', '_blank', 'noopener')}
+                className="group flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-slate-800/60 transition"
+              >
+                <div className="relative w-13 h-13 rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 shadow-lg flex items-center justify-center text-white group-hover:scale-105 transition">
+                  <BookOpen className="w-6 h-6" />
+                  {notesUnread > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow">
+                      {notesUnread > 99 ? '99+' : notesUnread}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] font-semibold text-slate-100">街坊笔记</span>
+                <span className="text-[9px] text-slate-400 leading-none">街坊图文 · 网页版</span>
+              </button>
 
               {/* Visual cue for future extensible Mini-OS apps */}
               <div className="flex flex-col items-center gap-1.5 p-2 opacity-45">

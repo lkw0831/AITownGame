@@ -16,6 +16,7 @@ import {
 } from '@aitown/shared';
 import type { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
+import { StreetNotesService } from './notesService.js';
 import { ResidentEngine } from './residentEngine.js';
 import type { UrlReaderFn } from './urlReader.js';
 import type { WebSearchFn } from './webSearch.js';
@@ -41,6 +42,8 @@ export interface PhoneNotifier {
 export class TownRealtime {
   readonly io: SocketIOServer;
   readonly residents: ResidentEngine;
+  /** 街坊笔记（事件帖/补位帖/NPC 评论），REST 层通过它接收真人评论 */
+  notes: StreetNotesService | null = null;
   private db: TownDatabase;
   private map: TownMap;
   private slots = new Map<string, InteractionSlot>();
@@ -195,6 +198,7 @@ export class TownRealtime {
         },
         onStreetFeed: (item) => {
           this.io.emit('street:feed', item);
+          void this.notes?.publishEventNote(item);
         },
         onFamiliarityChange: (accountId, residentId, familiarity) => {
           const target = this.players.get(accountId);
@@ -232,6 +236,14 @@ export class TownRealtime {
         },
       },
     });
+
+    this.notes = new StreetNotesService(
+      db,
+      this.residents,
+      () => this.map,
+      (msg, targetAccountIds) => this.message(msg, targetAccountIds),
+      { disableTimers: options.disableResidentTimers },
+    );
 
     this.io.use((socket, next) => {
       const token =
@@ -757,6 +769,7 @@ export class TownRealtime {
       this.db.saveAccountPosition(p.accountId, p.x, p.y, p.floor);
     }
     this.residents.close();
+    this.notes?.dispose();
     this.io.close();
   }
 }

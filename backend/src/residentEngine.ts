@@ -72,8 +72,22 @@ import {
   type DialogueDecision,
   type LlmConfig,
   type RomancePromptContext,
+  type VisionPromptContext,
 } from './llmClient.js';
 import { pickProactiveTopicSeed } from './proactiveTopics.js';
+import {
+  VISION_GREET_RANGE_M,
+  VISION_MAX_PEOPLE,
+  VISION_SCAN_INTERVAL_MS,
+  scanSightings,
+  whyCannotSee,
+  type HiddenReason,
+  type MeterPoint,
+  type SightObserver,
+  type SightTarget,
+  type Sighting,
+  type VisionAction,
+} from './residentVision.js';
 import {
   ResidentMemoryStore,
   deriveMoodCue,
@@ -142,6 +156,8 @@ interface ResidentRuntime {
   greetedAt: Record<string, number>;
   /** 正在跟随的真人账号（明确喊停或真人离线前一直跟） */
   followAccountId: string | null;
+  /** 1Hz 视野扫描结果：此刻看得见的人，按距离从近到远（ADR 0018） */
+  sightings: Sighting[];
 }
 
 export interface RomanceChangeEvent {
@@ -206,8 +222,7 @@ export interface ResidentEngineOptions {
 
 const PAIR_COOLDOWN_MS = 8 * 60 * 1000;
 const HURRY_DISTANCE_PX = 100 * ISO_GRID.pxPerMeter;
-/** 街坊主动打招呼：玩家进入 7m 内触发，同一对人 10 分钟内不重复 */
-const GREET_RADIUS_M = 7;
+/** 街坊主动打招呼：看得见玩家（8m 内、玩家面朝自己）才触发，同一对人 10 分钟内不重复 */
 const GREET_COOLDOWN_MS = 10 * 60 * 1000;
 /** 真人明确要求跟随 / 明确喊停（关键词兜底，LLM 不可用时也生效） */
 const FOLLOW_RE = /跟着我|跟我走|跟我来|跟在我|跟上我|跟我逛|陪我走|陪我逛|跟着你走|跟紧我/;
@@ -307,6 +322,12 @@ export class ResidentEngine {
   private pairCooldowns = new Map<string, number>();
   private activeDelivery: ActiveDeliveryTask | null = null;
 
+  /** 楼体轮廓（米空间），视线遮挡只算楼体（ADR 0018） */
+  private visionBlockers: MeterPoint[][] = [];
+  private lastVisionScanAt = 0;
+  /** 真人上一拍的位置，用于推断走/跑（玩家状态里没有移动标记） */
+  private playerMoveSamples = new Map<string, { u: number; w: number; at: number }>();
+
   private simTimer: ReturnType<typeof setInterval> | null = null;
   private closed = false;
 
@@ -314,6 +335,7 @@ export class ResidentEngine {
     this.db = options.db;
     this.map = options.initialMap;
     this.navigator = new MultiFloorNavigator(options.initialMap);
+    this.rebuildVisionBlockers();
     this.hooks = options.hooks;
     this.llm = new ResidentLlmClient(options.llmConfig);
     this.llm.setTownMapProvider(() => this.map);
@@ -376,6 +398,7 @@ export class ResidentEngine {
         nextStrollAt: 0,
         greetedAt: {},
         followAccountId: null,
+        sightings: [],
       };
 
       // Try claiming a matching free seat slot immediately on spawn
@@ -572,6 +595,154 @@ export class ResidentEngine {
   reloadMap(nextMap: TownMap): void {
     this.map = nextMap;
     this.navigator.rebuildAll(nextMap);
+    this.rebuildVisionBlockers();
+  }
+
+  /** 把楼体 footprint 换算到米空间，作为视线遮挡物（只算楼体） */
+  private rebuildVisionBlockers(): void {
+    this.visionBlockers = this.map.buildings
+      .filter((b) => (b.basePolygon?.length ?? 0) >= 3)
+      .map((b) => b.basePolygon!.map((p) => this.toMeters(p.x, p.y)));
+  }
+
+  private describeResidentAction(r: ResidentRuntime): VisionAction {
+    if (r.talkingToName) return '正在跟人说话';
+    if (r.actionPose === 'phone') return '打电话';
+    if (r.actionPose === 'think') return '托腮思考';
+    if (r.seatSlotId) return '坐着';
+    if (r.moving) return r.hurrying ? '奔跑' : '走路';
+    return '站着';
+  }
+
+  /** 真人没有移动标记，用两次 1Hz 扫描之间的位移推断走/跑（只在扫描时更新采样） */
+  private describePlayerAction(
+    accountId: string,
+    pos: { u: number; w: number; seatSlotId?: string | null },
+    now: number,
+    updateSample: boolean,
+  ): VisionAction {
+    const prev = this.playerMoveSamples.get(accountId);
+    if (updateSample) this.playerMoveSamples.set(accountId, { u: pos.u, w: pos.w, at: now });
+    if (pos.seatSlotId) return '坐着';
+    if (!prev) return '站着';
+    const dt = (now - prev.at) / 1000;
+    if (dt <= 0 || dt > 3) return '站着';
+    const speed = Math.hypot(pos.u - prev.u, pos.w - prev.w) / dt;
+    if (speed > 2.6) return '奔跑';
+    if (speed > 0.4) return '走路';
+    return '站着';
+  }
+
+  private sightObserver(r: ResidentRuntime): SightObserver {
+    const at = this.toMeters(r.x, r.y);
+    return {
+      u: at.u,
+      w: at.w,
+      floor: r.floor,
+      yawRad: r.yawRad,
+      distracted: r.actionPose === 'phone' || r.actionPose === 'think',
+    };
+  }
+
+  /** 视野里的候选对象：同楼层、在户外的其它街坊与在线真人 */
+  private collectSightTargets(r: ResidentRuntime, now: number, updateSamples: boolean): SightTarget[] {
+    const targets: SightTarget[] = [];
+    for (const other of this.residents.values()) {
+      if (other === r || other.floor !== r.floor) continue;
+      if (this.isHiddenIndoors(other, now)) continue;
+      const at = this.toMeters(other.x, other.y);
+      targets.push({
+        id: other.profile.id,
+        name: other.profile.nickname,
+        kind: 'resident',
+        u: at.u,
+        w: at.w,
+        floor: other.floor,
+        yawRad: other.yawRad,
+        action: this.describeResidentAction(other),
+      });
+    }
+    if (this.hooks.getPlayerPosition) {
+      for (const p of this.onlinePlayers) {
+        const pos = this.hooks.getPlayerPosition(p.accountId);
+        if (!pos?.online || pos.floor !== r.floor) continue;
+        const at = this.toMeters(pos.x, pos.y);
+        targets.push({
+          id: p.accountId,
+          name: p.displayName,
+          kind: 'player',
+          u: at.u,
+          w: at.w,
+          floor: pos.floor,
+          yawRad: pos.yawRad ?? 0,
+          action: this.describePlayerAction(
+            p.accountId,
+            { ...at, seatSlotId: pos.seatSlotId },
+            now,
+            updateSamples,
+          ),
+        });
+      }
+    }
+    return targets;
+  }
+
+  /** 街坊此刻看得见的人（实时计算，不依赖 1Hz 缓存） */
+  private scanSightingsFor(r: ResidentRuntime, now: number, updateSamples = false): Sighting[] {
+    return scanSightings(
+      this.sightObserver(r),
+      this.collectSightTargets(r, now, updateSamples),
+      this.visionBlockers,
+    );
+  }
+
+  /** 对话提示词里的视野段落：看见谁、在做什么，以及看不看得见说话人 */
+  private buildVisionPromptContext(
+    r: ResidentRuntime,
+    speaker: { accountId: string; displayName: string; x: number; y: number; floor: number },
+    now: number,
+  ): VisionPromptContext {
+    const others = this.scanSightingsFor(r, now).filter(
+      (s) => !(s.kind === 'player' && s.id === speaker.accountId),
+    );
+    const vis = this.speakerVisibility(r, speaker);
+    return {
+      sightings: others.slice(0, VISION_MAX_PEOPLE).map((s) => ({
+        name: s.name,
+        distanceM: s.distanceM,
+        bearing: s.bearing,
+        action: s.action,
+        facingMe: s.facingMe,
+      })),
+      moreCount: Math.max(0, others.length - VISION_MAX_PEOPLE),
+      speakerVisible: vis.visible,
+      speakerHiddenReason: vis.reason,
+    };
+  }
+
+  /** 说话人（真人）在这位街坊眼里看不看得见；看不见时给出原因 */
+  private speakerVisibility(
+    r: ResidentRuntime,
+    speaker: { accountId: string; displayName: string; x: number; y: number; floor: number },
+  ): { visible: boolean; reason: HiddenReason | null; distanceM: number } {
+    const observer = this.sightObserver(r);
+    const at = this.toMeters(speaker.x, speaker.y);
+    const target: SightTarget = {
+      id: speaker.accountId,
+      name: speaker.displayName,
+      kind: 'player',
+      u: at.u,
+      w: at.w,
+      floor: speaker.floor,
+      yawRad: 0,
+      action: '站着',
+    };
+    const reason = whyCannotSee(observer, target, this.visionBlockers);
+    return {
+      visible: reason === null,
+      reason,
+      distanceM: Math.hypot(at.u - observer.u, at.w - observer.w),
+    };
   }
 
   private toMeters(x: number, y: number): { u: number; w: number } {
@@ -1050,18 +1221,19 @@ export class ResidentEngine {
     return now >= r.summonedOutdoorsUntilMs && indoorsSet.has(r.currentLandmarkId);
   }
 
-  /** 街坊走近在线玩家时主动打招呼（0 token 模板，每人每玩家 10 分钟冷却） */
+  /** 街坊看得见玩家（8m 内、玩家面朝自己、无遮挡）时主动打招呼（0 token 模板，每人每玩家 10 分钟冷却） */
   private scanProactiveGreetings(now: number): void {
     if (this.onlinePlayers.length === 0 || !this.hooks.getPlayerPosition) return;
-    const radiusPx = GREET_RADIUS_M * this.pxPerMeter();
     for (const p of this.onlinePlayers) {
       const pos = this.hooks.getPlayerPosition(p.accountId);
       if (!pos?.online) continue;
       for (const r of this.residents.values()) {
         if (r.thinking || r.talkingToName || r.floor !== pos.floor) continue;
-        if (Math.hypot(r.x - pos.x, r.y - pos.y) > radiusPx) continue;
         if (now - (r.greetedAt[p.accountId] ?? 0) < GREET_COOLDOWN_MS) continue;
         if (this.isHiddenIndoors(r, now)) continue;
+        // 看得见才打招呼：玩家在 8m 内、双方互相看得见（街坊视野锥 + 玩家面朝街坊 + 无楼体遮挡）
+        const seen = r.sightings.find((s) => s.kind === 'player' && s.id === p.accountId);
+        if (!seen || seen.distanceM > VISION_GREET_RANGE_M || !seen.facingMe) continue;
         r.greetedAt[p.accountId] = now;
         const from = this.toMeters(r.x, r.y);
         const to = this.toMeters(pos.x, pos.y);
@@ -1213,6 +1385,13 @@ export class ResidentEngine {
         r.yawRad = Math.atan2(nextIso.u - prevIso.u, nextIso.w - prevIso.w);
       }
       movedAny = true;
+    }
+
+    if (now - this.lastVisionScanAt >= VISION_SCAN_INTERVAL_MS) {
+      this.lastVisionScanAt = now;
+      for (const r of this.residents.values()) {
+        r.sightings = this.scanSightingsFor(r, now, true);
+      }
     }
 
     if (now - this.lastGreetCheckAt >= 1_000) {
@@ -2067,6 +2246,17 @@ export class ResidentEngine {
         lifeState,
         allowWebSearch: r.profile.cognitive.lookupStyle !== 'no_phone',
         romanceContext,
+        vision: this.buildVisionPromptContext(
+          r,
+          {
+            accountId: params.accountId,
+            displayName: params.displayName,
+            x: params.speakerX,
+            y: params.speakerY,
+            floor: params.speakerFloor,
+          },
+          now,
+        ),
       });
 
       // Two-stage live lookup performance (Stage 1 hold line + 3D phone/think pose -> live WebSearch -> Stage 2)
@@ -2203,15 +2393,27 @@ export class ResidentEngine {
       speakerName: params.displayName,
       utterance: params.content,
       clockText: formatTownClock(this.getClockState(now)),
-      listeners: listeners.map(({ r, affinity }) => ({
-        residentId: r.profile.id,
-        nickname: r.profile.nickname,
-        occupation: r.profile.occupation,
-        activityLabel: r.activityLabel,
-        areaName: r.areaName,
-        affinity,
-        talkingToSpeaker: r.talkingToName === params.displayName,
-      })),
+      listeners: listeners.map(({ r, affinity }) => {
+        const vis = this.speakerVisibility(r, {
+          accountId: params.accountId,
+          displayName: params.displayName,
+          x: params.x,
+          y: params.y,
+          floor: params.floor,
+        });
+        return {
+          residentId: r.profile.id,
+          nickname: r.profile.nickname,
+          occupation: r.profile.occupation,
+          activityLabel: r.activityLabel,
+          areaName: r.areaName,
+          affinity,
+          talkingToSpeaker: r.talkingToName === params.displayName,
+          distanceM: vis.distanceM,
+          seesSpeaker: vis.visible,
+          speakerHiddenReason: vis.reason,
+        };
+      }),
     });
 
     // 无关的人：不插话，但可能有个小动作（掏手机看 / 托腮琢磨）

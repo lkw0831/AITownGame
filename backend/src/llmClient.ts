@@ -266,6 +266,43 @@ export interface NearbyListener {
   /** 与说话人的亲密度 -100..100 */
   affinity: number;
   talkingToSpeaker: boolean;
+  /** 与说话人的距离（米） */
+  distanceM: number;
+  /** 看不看得见说话人；看不见时给出原因（背对着 / 被楼挡住 / 太远） */
+  seesSpeaker: boolean;
+  speakerHiddenReason: string | null;
+}
+
+export interface VisionPromptContext {
+  /** 此刻看得见的人，已按距离从近到远截断 */
+  sightings: Array<{
+    name: string;
+    distanceM: number;
+    bearing: string;
+    action: string;
+    facingMe: boolean;
+  }>;
+  /** 更远处还有几个人影（未列出） */
+  moreCount: number;
+  speakerVisible: boolean;
+  speakerHiddenReason: string | null;
+}
+
+function formatVisionBlock(v: VisionPromptContext, speakerName: string): string {
+  const lines = v.sightings.map(
+    (s) =>
+      `- ${s.name}（${Math.max(1, Math.round(s.distanceM))}m，你${s.bearing}，${s.action}${s.facingMe ? '，面朝你' : '，没朝向你'}）`,
+  );
+  return [
+    `【你此刻看见的人】只写你真看得见的；看不见的人或事绝不能假装知道。`,
+    lines.length > 0 ? lines.join('\n') : '（眼前没有任何人）',
+    v.moreCount > 0 ? `更远处还有 ${v.moreCount} 个人影。` : '',
+    v.speakerVisible
+      ? `${speakerName}就在你眼前。`
+      : `你看不见${speakerName}（${v.speakerHiddenReason ?? '没注意'}）。如果对方提到「看见/看到」，要如实说没注意或看不见，别顺着编。`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export interface NearbyRelevanceVerdict {
@@ -498,7 +535,7 @@ export class ResidentLlmClient {
     const roster = params.listeners
       .map(
         (l) =>
-          `- ${l.residentId}｜${l.nickname}｜${l.occupation}｜正在：${l.areaName}（${l.activityLabel}）｜与说话人亲密度 ${l.affinity}${l.talkingToSpeaker ? '｜正在跟说话人聊天' : ''}`,
+          `- ${l.residentId}｜${l.nickname}｜${l.occupation}｜正在：${l.areaName}（${l.activityLabel}）｜与说话人亲密度 ${l.affinity}｜距离 ${Math.max(1, Math.round(l.distanceM))}m｜${l.talkingToSpeaker ? '正在跟说话人聊天' : '没在跟说话人聊天'}｜${l.seesSpeaker ? '看得见说话人' : `看不见说话人（${l.speakerHiddenReason ?? '没注意'}）`}`,
       )
       .join('\n');
     const systemPrompt = `你是成都玉林社区的街坊群像模拟器。${params.speakerName}在街上大声说了一句话，周围这些街坊都听见了。请分别站在每个街坊的立场上判断：这句话跟自己有没有关系、要不要开口回应。`;
@@ -511,6 +548,7 @@ export class ResidentLlmClient {
       `2. 跟自己毫无关系（别人之间的私事、听不懂的梗、纯路人闲聊）→ relevant=false，不要强行插话。`,
       `3. 无关但被吸引注意时可给 action："phone"（掏手机看）或 "think"（托腮琢磨）；否则 action 填 null。`,
       `4. 最多 3 人 relevant=true，其余一律 false。`,
+      `5. 看不见说话人的街坊仍然听得见，可以搭话或喊一声「谁呀？」，但绝不能说出「我看见你了」这类假装看得见的话。`,
       `请返回 JSON：{"verdicts":[{"residentId":"上面给的 id","relevant":false,"action":null}]}`,
     ].join('\n\n');
 
@@ -589,6 +627,8 @@ export class ResidentLlmClient {
     allowWebSearch?: boolean;
     phoneContext?: PhoneDialogueContext | null;
     romanceContext?: RomancePromptContext | null;
+    /** 面对面说话时的视野（ADR 0018）；手机聊天不传 */
+    vision?: VisionPromptContext | null;
   }): Promise<DialogueDecision> {
     const memLines =
       params.memories.length > 0
@@ -703,6 +743,7 @@ export class ResidentLlmClient {
       romanceBlock,
       phoneBlock,
       `对话对象：${params.speakerName}（${params.speakerLocationName ? `对方此刻就在：${params.speakerLocationName}；` : ''}与你关系：亲密度 ${params.relationship.affinity}/100，面子值 ${params.relationship.face}/100，人情账：${favorsText}）`,
+      params.vision ? formatVisionBlock(params.vision, params.speakerName) : '',
       `你的近期相关记忆与听来的街坊八卦（仅保留最近 ${params.retentionDays} 天）：\n${memLines}`,
       params.askedBeyondRetention
         ? `提示：对方提到了超过你 ${params.retentionDays} 天记忆期限的往事，如上面没有记录，请自然表示时间太久记不清了。`
@@ -1171,5 +1212,80 @@ export class ResidentLlmClient {
           ? `吃醋给${params.targetName}发消息质问`
           : `主动给${params.targetName}发微信聊天`,
     };
+  }
+
+  private buildNotePersona(resident: ResidentProfile): string {
+    const isDialect = speaksSichuanDialect(resident);
+    return [
+      `你是成都玉林社区的街坊「${resident.name}」（街坊常喊你「${resident.nickname}」），${resident.age}岁，职业：${resident.occupation}。`,
+      `性格底色：${resident.personality}`,
+      `说话习惯：${resident.speechStyle}`,
+      `你正在手机上刷社区的「街坊笔记」，准备发一条图文笔记。`,
+      `语言要求：${isDialect ? '用地道自然的四川方言口语' : '用接地气的生活化普通话'}，像真人在小红书/朋友圈随手发的一样，严禁文绉绉、播音腔、客服腔和 AI 套路开头。`,
+      `严格只返回一个合法 JSON 对象，禁止代码块或额外说明。`,
+    ].join('\n');
+  }
+
+  /** 写一篇街坊笔记：事件帖如实写刚经历的事，博主帖按人设和选题写干货（失败返回 null，由调用方降级用模板）。 */
+  async generateStreetNote(params: {
+    resident: ResidentProfile;
+    clockText: string;
+    landmarkName: string | null;
+    /** 事件帖：刚经历的事；博主帖留空 */
+    eventSummary?: string;
+    /** 博主帖：人设与选题 */
+    persona?: { role: string; topic: string };
+  }): Promise<{ title: string; body: string; tags: string[] } | null> {
+    const task = params.persona
+      ? [
+          `【你的笔记人设】你是玉林社区里的${params.persona.role}，这次要发一篇关于「${params.persona.topic}」的笔记。`,
+          `写作要求：标题 6~18 字，像小红书博主那样有点击欲；正文 60~160 字，要有干货和细节（具体经验、踩过的坑、推荐或吐槽），观点明确，别泛泛而谈、别写成新闻稿或教科书；再给 1~3 个话题标签（不带 # 号）。`,
+        ]
+      : [
+          `你刚经历的这件事（必须如实写进去，别添油加醋编别的）：${params.eventSummary ?? ''}`,
+          `写作要求：标题 6~16 字，要有点网感或生活吐槽感；正文 40~110 字，讲清事情经过和你此刻的心情，可以带点自嘲；再给 1~3 个话题标签（不带 # 号）。`,
+        ];
+    const userPrompt = [
+      `小镇时间：${params.clockText}${params.landmarkName ? ` | 你此刻在：${params.landmarkName}` : ''}`,
+      ...task,
+      `请返回 JSON：{"title":"","body":"","tags":[""]}`,
+    ].join('\n\n');
+    const json = await this.chatJson(this.buildNotePersona(params.resident), userPrompt, 3);
+    const title = typeof json?.title === 'string' ? json.title.trim().slice(0, 20) : '';
+    const body = typeof json?.body === 'string' ? json.body.trim().slice(0, 200) : '';
+    if (!title || !body) return null;
+    const tags = Array.isArray(json?.tags)
+      ? (json.tags as unknown[])
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim().replace(/^#/, '').slice(0, 10))
+          .filter(Boolean)
+          .slice(0, 3)
+      : [];
+    return { title, body, tags: tags.length > 0 ? tags : ['玉林日常'] };
+  }
+
+  /** NPC 给一篇笔记写评论（失败返回 null，由调用方降级用模板）。 */
+  async generateStreetNoteComment(params: {
+    resident: ResidentProfile;
+    noteAuthorName: string;
+    noteTitle: string;
+    noteBody: string;
+    replyTo: { authorName: string; content: string } | null;
+    clockText: string;
+  }): Promise<string | null> {
+    const replyBlock = params.replyTo
+      ? `你是在回复 ${params.replyTo.authorName} 的评论：「${params.replyTo.content}」`
+      : `你是直接评论 ${params.noteAuthorName} 的这篇笔记。`;
+    const userPrompt = [
+      `小镇时间：${params.clockText}`,
+      `${params.noteAuthorName} 发的笔记标题：「${params.noteTitle}」`,
+      `笔记正文：${params.noteBody}`,
+      replyBlock,
+      `写作要求：像真人在评论区随手回一句，10~40 字，可以接茬、调侃、关心或抬杠，但别像客服夸夸，别复述原文。`,
+      `请返回 JSON：{"content":""}`,
+    ].join('\n\n');
+    const json = await this.chatJson(this.buildNotePersona(params.resident), userPrompt, 3);
+    const content = typeof json?.content === 'string' ? json.content.trim().slice(0, 60) : '';
+    return content || null;
   }
 }

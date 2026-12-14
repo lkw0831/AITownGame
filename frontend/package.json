@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@aitown/shared": "*",
+    "@pixiv/three-vrm": "^3.6.1",
     "lucide-react": "^0.479.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

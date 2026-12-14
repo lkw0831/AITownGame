@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { ResidentActionPose, ResidentAppearance, ResidentMoodCue } from '@aitown/shared';
 import { buildHumanFigure, specForPlayer, specForResident, type HumanFigure } from './humanFigure.js';
+import { VRM_RESIDENT_MODELS, VrmFigure } from './vrmFigure.js';
 
 interface LabelMeta {
   baseW: number;
   baseH: number;
-  baseY: number;
+  /** 相对头顶的偏移，底边高度 = 身高 + offset */
+  offset: number;
   lift: number;
 }
 
@@ -99,11 +101,15 @@ function drawChatBubble(text: string): { tex: THREE.CanvasTexture; aspect: numbe
  * - 暖琥珀名牌给 AI 街坊，冷色名牌给真人玩家
  * - 360° 平滑转身、行走/奔跑步态、真实 3D 坐姿、肘关节、眨眼与情绪表情
  * - 0 秒「…」思考气泡 + 6 秒头顶对话气泡（绝不是内心 OS）
+ * - `VRM_RESIDENT_MODELS` 里的街坊加载完成后换成 VRM 二次元模型，接口与行为不变
  */
 export class Avatar3D {
   readonly root = new THREE.Group();
 
   private readonly figure: HumanFigure;
+  private vrm: VrmFigure | null = null;
+  private disposed = false;
+  private heightM: number;
   private isResident: boolean;
   private phoneGroup: THREE.Group | null = null;
   private scooterGroup: THREE.Group | null = null;
@@ -142,10 +148,31 @@ export class Avatar3D {
       ? specForResident(options.residentId, options.appearance)
       : specForPlayer(options?.outfitHex ?? 0x4b5843, options?.seed ?? 0);
     this.figure = buildHumanFigure(spec);
+    this.heightM = this.figure.heightM;
     this.root.add(this.figure.root);
     this.buildPhone();
     if (options?.displayName) {
       this.setNameplate(options.displayName, null);
+    }
+
+    const modelUrl = options?.residentId ? VRM_RESIDENT_MODELS[options.residentId] : undefined;
+    if (modelUrl) {
+      void VrmFigure.load(modelUrl, spec.heightScale * 1.74)
+        .then((vrm) => {
+          if (this.disposed) {
+            vrm.dispose();
+            return;
+          }
+          this.root.remove(this.figure.root);
+          this.figure.dispose();
+          this.vrm = vrm;
+          this.heightM = vrm.heightM;
+          this.root.add(vrm.root);
+          this.retargetLabels();
+        })
+        .catch((err: unknown) => {
+          console.warn('[avatar3d] VRM 加载失败，沿用程序化人物', err);
+        });
     }
   }
 
@@ -175,7 +202,7 @@ export class Avatar3D {
       new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
     );
     this.nameplateSprite = sprite;
-    this.mountLabelSprite(sprite, statusText ? 0.62 : 0.46, aspect, this.figure.heightM + 0.3, 200, 0);
+    this.mountLabelSprite(sprite, statusText ? 0.62 : 0.46, aspect, 0.3, 200, 0);
   }
 
   /** 登记头顶文字精灵：记下基础尺寸，之后按 labelScale 等比放大且底边不动 */
@@ -183,11 +210,11 @@ export class Avatar3D {
     sprite: THREE.Sprite,
     height: number,
     aspect: number,
-    baseY: number,
+    offset: number,
     renderOrder: number,
     lift: number,
   ): void {
-    sprite.userData.label = { baseW: height * aspect, baseH: height, baseY, lift } satisfies LabelMeta;
+    sprite.userData.label = { baseW: height * aspect, baseH: height, offset, lift } satisfies LabelMeta;
     sprite.renderOrder = renderOrder;
     this.applyLabelScale(sprite);
     this.root.add(sprite);
@@ -198,7 +225,15 @@ export class Avatar3D {
     if (!meta) return;
     const k = this.labelScale;
     sprite.scale.set(meta.baseW * k, meta.baseH * k, 1);
-    sprite.position.y = meta.baseY + (meta.baseH * (k - 1)) / 2 + meta.lift * (k - 1);
+    sprite.position.y =
+      this.heightM + meta.offset + (meta.baseH * (k - 1)) / 2 + meta.lift * (k - 1);
+  }
+
+  /** 换成 VRM 后身高变了，头顶文字要跟着挪 */
+  private retargetLabels(): void {
+    for (const sprite of [this.nameplateSprite, this.thinkingSprite, this.bubbleSprite]) {
+      if (sprite) this.applyLabelScale(sprite);
+    }
   }
 
   /** 相机越远头顶文字越大，保证拉远后名字和气泡依然读得清 */
@@ -218,7 +253,7 @@ export class Avatar3D {
         new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
       );
       this.thinkingSprite = sprite;
-      this.mountLabelSprite(sprite, 0.72, aspect * 0.55, this.figure.heightM + 1.1, 215, this.nameplateLift());
+      this.mountLabelSprite(sprite, 0.72, aspect * 0.55, 1.1, 215, this.nameplateLift());
     } else if (!thinking && this.thinkingSprite) {
       this.thinkingSprite.material.map?.dispose();
       this.thinkingSprite.material.dispose();
@@ -240,7 +275,7 @@ export class Avatar3D {
       new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
     );
     this.bubbleSprite = sprite;
-    this.mountLabelSprite(sprite, 1.06, aspect, this.figure.heightM + 1.18, 220, this.nameplateLift());
+    this.mountLabelSprite(sprite, 1.06, aspect, 1.18, 220, this.nameplateLift());
     this.bubbleExpiresAt = performance.now() + durationMs;
   }
 
@@ -450,9 +485,34 @@ export class Avatar3D {
     while (delta < -Math.PI) delta += Math.PI * 2;
     const yawRate = this.vehicle === 'delivery_scooter' ? 8.5 : 14;
     this.yawRad += delta * Math.min(1, dt * yawRate);
+    if (this.scooterGroup) this.scooterGroup.rotation.y = this.yawRad;
+
+    if (this.vrm) {
+      const vrm = this.vrm;
+      vrm.root.rotation.y = this.yawRad;
+      vrm.update(dt, {
+        moving,
+        sprinting,
+        seated: this.seated,
+        actionPose: this.actionPose,
+        moodCue: this.moodCue,
+        vehicle: this.vehicle,
+      });
+      // 手机与头盔不再挂在骨骼上，改为逐帧跟随手、头的位置
+      if (this.phoneGroup) {
+        if (this.phoneGroup.parent !== vrm.root) vrm.root.add(this.phoneGroup);
+        vrm.bonePosition('rightHand', this.phoneGroup.position);
+      }
+      if (this.helmetGroup) {
+        if (this.helmetGroup.parent !== vrm.root) vrm.root.add(this.helmetGroup);
+        vrm.bonePosition('head', this.helmetGroup.position);
+        this.helmetGroup.position.y = this.heightM - 0.17;
+      }
+      return;
+    }
+
     const f = this.figure;
     f.root.rotation.y = this.yawRad;
-    if (this.scooterGroup) this.scooterGroup.rotation.y = this.yawRad;
 
     this.idlePhase += dt;
     const lerp = Math.min(1, dt * 12);
@@ -557,12 +617,14 @@ export class Avatar3D {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const sprite of [this.nameplateSprite, this.bubbleSprite, this.thinkingSprite]) {
       if (sprite) {
         sprite.material.map?.dispose();
         sprite.material.dispose();
       }
     }
-    this.figure.dispose();
+    if (this.vrm) this.vrm.dispose();
+    else this.figure.dispose();
   }
 }
