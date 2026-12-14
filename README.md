@@ -2,63 +2,178 @@
 
 # 🏮 AITownGame · Chengdu Living 3D AI Neighborhood
 
-**An open-source 3D living neighborhood where 20 autonomous LLM-powered residents walk, perceive, gossip, order delivery, and converse with real players in real time.**
+**An open-source, real-time 3D multi-agent social simulation where 20 autonomous LLM-powered Chengdu neighbors walk, perceive line-of-sight, gossip, order delivery, and converse with real players.**
 
 <p>
   <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
 <p>
+  <a href="#-how-is-aitowngame-different">Why Different</a> ·
+  <a href="#-under-the-hood-resident-agent-engine">Agent Engine</a> ·
+  <a href="#-meet-the-20-residents--9-block-diorama">20 Residents</a> ·
+  <a href="#-live-screenshots">Gallery</a> ·
+  <a href="#-architecture-overview">Architecture</a> ·
+  <a href="#-quick-start">Quick Start</a> ·
+  <a href="#-roadmap">Roadmap</a>
+</p>
+
+<p>
   <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Three.js-0.187_+_VRM-000000?logo=threedotjs&logoColor=white" alt="Three.js + VRM" />
   <img src="https://img.shields.io/badge/React-19_+_Vite_6-61DAFB?logo=react&logoColor=111" alt="React 19" />
-  <img src="https://img.shields.io/badge/Node.js-24_Native_SQLite-339933?logo=node.js&logoColor=white" alt="Node.js 24" />
+  <img src="https://img.shields.io/badge/Node.js-24_Native_SQLite-339933?logo=node.js&logoColor=white" alt="Node.js 24 Native SQLite" />
   <img src="https://img.shields.io/badge/Socket.IO-20Hz_Realtime-010101?logo=socketdotio&logoColor=white" alt="Socket.IO 20Hz" />
-  <img src="https://img.shields.io/badge/LLM-OpenAI--Compatible_Dual--Tier_ReAct-10A37F?logo=openai&logoColor=white" alt="OpenAI Compatible Dual-Tier ReAct" />
+  <img src="https://img.shields.io/badge/LLM-Dual--Tier_ReAct_+_Prefix_Cache-10A37F?logo=openai&logoColor=white" alt="Dual-Tier ReAct + Prefix Cache" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
 </p>
 
-<img src="./docs/screenshots/01-diorama-day.png" alt="AITownGame — Chengdu Living Neighborhood 300x300m 3D Procedural Diorama (Daylight)" width="100%" />
+<img src="./docs/screenshots/01-diorama-day.png" alt="AITownGame — Chengdu Living Neighborhood 300x300m 3D Procedural Diorama (Panoramic Daylight)" width="100%" />
+
+<table>
+  <tr>
+    <td align="center" width="25%"><strong>👥 20 Embodied Residents</strong><br/><sub>Ages 8–72 · Family &amp; neighbor social graph</sub></td>
+    <td align="center" width="25%"><strong>🏙️ 300×300m Procedural 3D</strong><br/><sub>Zero heavy scene GLBs · Integrated GPU ready</sub></td>
+    <td align="center" width="25%"><strong>⚡ 200–400ms Reflex</strong><br/><sub>0-Token Layer-0 turn + Dual-Tier ReAct</sub></td>
+    <td align="center" width="25%"><strong>🔑 Zero-Key Out of the Box</strong><br/><sub>Native SQLite · Hot-swap models in UI</sub></td>
+  </tr>
+</table>
 
 </div>
 
 ---
 
-## ✨ Why AITownGame?
+## ⚔️ How Is AITownGame Different?
 
-Most "AI town" demos are either 2D sprite grids with scripted bubbles or slow turn-based sandboxes. **AITownGame** is built as a **playable, real-time 3D multi-agent social simulation** inspired by Chengdu's warm neighborhood life (**成都烟火社区**) — designed to run smoothly on integrated GPUs while keeping LLM latency and token costs practical for everyday self-hosting.
+Most open-source "AI town" demos are either 2D sprite grids with scripted speech bubbles or slow, token-hungry turn-based sandboxes. **AITownGame** is engineered as a **playable, self-hostable 3D living neighborhood** inspired by Chengdu's everyday street warmth (**成都烟火社区**) — balancing integrated-GPU smoothness with production-grade LLM latency and cost control.
 
-- **🏙️ 300×300m Procedural 9-Block 3D Diorama**: Built with Three.js + VRM characters (zero heavy scene GLBs). Includes a pocket park fountain, basketball court, IMAX cinema marquee, hotpot & teahouse streets, farmers' market, buses/traffic, and real-time **Dawn / Afternoon / Dusk / Night** lighting with **Clear / Puddles / Rain** shaders.
-- **🧠 Embodied Resident Agent Architecture (Dual-Tier LLM + 3-Tool ReAct)**:
-  - **Dual-Tier Routing**: Uses a fast/low-cost `routine` model for autonomous life, crowd screening, gossip, and memory summarization, and a dedicated `chat` model (hot-configurable in the UI) for deep human face-to-face and smartphone conversations.
-  - **Inverted Prompt Prefix Caching**: Orders every prompt from town-wide byte-identical static context → per-resident static persona → own life-arc summary → frozen partner ledger → volatile Perception Frame, maximizing upstream KV prefix cache hit rates across all 20 residents.
-  - **3-Tool Embodied ReAct Loop**: Residents invoke `perform_turn` (chained gestures `nod`/`wave`/`shake`, movement, seating, speech, relationship & memory settlement), `phone_search` (live web search / URL reading with natural hold speech), and `walk_and_observe` (walk over to inspect a person or landmark before replying).
-  - **0-Token Layer-0 Reflex & Isolated Concurrency Lanes**: Residents immediately stop and turn toward approaching players within 200–400ms while LLM inference runs on reserved human-priority lanes with `AbortController` follow-up interruption.
-- **📱 Living Community Social Stack**:
-  - **In-Game Town Phone**: Community WeChat group chats, 1-on-1 DMs, `@mention` quick chips, URL sharing, **Street Notes** (Xiaohongshu-style neighborhood feed with comments & likes), and **Town Delivery** with an animated moped rider.
-  - **Persistent SQLite Memory & Social Graph**: Per-resident SQLite memory store tracking episodic memories, age-based memory retention, affinity/face/favor ledgers, romance arcs, mood/obsession states, and rolling 200-entry decision logs.
-  - **Optional Dialect TTS**: SiliconFlow `CosyVoice2` integration that automatically voices older residents in authentic Sichuan dialect and younger residents in natural Mandarin with audio caching.
-- **🔍 Built-in `F9` Agent Observatory**: Press `F9` anytime to inspect any resident's live **Perception Frame** (line-of-sight distance/bearing), ActionRunner slot, autonomous budget, Prompt Cache hit rates, and recent ReAct decision logs.
+| Dimension | Typical AI Town Demos | 🏮 AITownGame |
+| --- | --- | --- |
+| **3D World & Hardware** | 2D tiles or hundreds of MB of heavy scene GLBs | **300×300m 9-block procedural Three.js diorama** + lightweight VRM avatars; smooth even on Intel UHD integrated GPUs with real-time Dawn / Afternoon / Dusk / Night & Clear / Puddles / Rain shaders |
+| **Response Feel** | NPC freezes for 3–8s while waiting for LLM output | **0-Token Layer-0 Reflex** (stop & turn within 200–400ms) + isolated **Human vs Background concurrency lanes** + `AbortController` silent follow-up interruption |
+| **Embodied Actions** | Text bubbles decoupled from body & environment | **3-Tool ReAct Loop**: chained gestures (`nod`/`wave`/`shake`), A* walking, seating, live `phone_search` web reading, and `walk_and_observe` physical inspection |
+| **LLM Cost & Caching** | One costly model for everything; full prompt re-billed every tick | **Dual-Tier Routing** (`routine` flash model vs `chat` dialogue model) + **Inverted Prompt Prefix Cache** sharing a byte-identical town prefix across all 20 residents |
+| **Community Social Stack** | Isolated 1-on-1 chat panel | Full **Town Phone** (WeChat group & DMs, `@mentions`, link sharing), Xiaohongshu-style **Street Notes**, **Town Delivery** with an animated moped rider, and optional **Sichuan dialect TTS** |
+| **Observability & Setup** | Black-box prompts; external DBs or C++ native modules | Zero-compile **Node 24 built-in `node:sqlite`** + live **`F9` Agent Observatory** (line-of-sight Perception Frame, cache hit stats, budget gate & rolling decision logs) |
 
 ---
 
-## 📸 Screenshots
+## 🧠 Under the Hood: Resident Agent Engine
+
+Running 20 autonomous LLM residents in real time without blowing up latency or API bills requires treating prompt layout, concurrency, and perception as first-class systems problems:
+
+### 1. Inverted Prompt Prefix Cache (Cross-Resident KV Sharing)
+
+Every thinking turn orders its context strictly from **most static** to **most volatile** so upstream KV caches stay warm across all 20 residents:
+
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│ [system] ① Town-Wide Shared Static Block (100% byte-identical across 20 NPCs) │
+│            9-block neighborhood map · Social constitution · 3-tool schema  │  ◄─ Shared KV Cache Hit
+├────────────────────────────────────────────────────────────────────────────┤
+│ [system] ② Per-Resident Static Profile                                     │
+│            Persona · Speech style · Fixed ties · Age-tiered memory window  │  ◄─ Per-NPC Cache Hit
+├────────────────────────────────────────────────────────────────────────────┤
+│ [user]   ③ Own 200-Char Life-Arc Summary (lazy async routine refresh)      │
+│          ④ Conversation-Window Frozen Ledger (partner ties & memories)     │  ◄─ Session Cache Hit
+├────────────────────────────────────────────────────────────────────────────┤
+│ [user]   ⑤ Volatile Perception Frame (time · 3D LOS · heard speech · pose) │
+│          ⑥ Append-Only Multi-Step Tool Results (within 45s / 3-step cap)   │  ◄─ Fresh Delta Only
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 2. Minimal 3-Tool Embodied ReAct Loop
+
+All 20 residents share one unified 3-tool contract (with identical JSON-simulation fallback for endpoints without native function calling):
+
+| Tool | Kind | What the Resident Can Do |
+| --- | --- | --- |
+| `perform_turn` | Terminal | Execute an ordered physical sequence (`stop` / `turn` / `gesture` / `walkTo` / `sit`), speak face-to-face or send phone bubbles, and settle gameplay state (mood, obsession, affinity, face, favors, romance arcs, private notes & episodic memories) in one atomic turn. |
+| `phone_search` | Async ReAct | Look up live web facts or read a URL shared by a player — emitting natural hold speech (*"Hold on, let me pull out my phone and check..."*) before synthesizing the answer in character. |
+| `walk_and_observe` | Async ReAct | Physically walk up to 40m via A* pathfinding to inspect a landmark or person up close, then continue thinking with fresh post-arrival Perception Frame context. |
+
+### 3. Dual-Tier Routing, Focus LOD & Single-Slot Arbitration
+
+- **Dual-Tier LLM Routing**: Configure a fast/cheap **`routine`** model for autonomous walks, 12m crowd relevance screening, gossip posts, and memory compression — and optionally a stronger **`chat`** model (hot-swappable in the in-game **Models** modal) dedicated to human face-to-face and smartphone conversations.
+- **Player-Focus LOD & Budget Gate**: Replaces blind town-wide polling with a 42m player-focus salience ring, per-person cooldowns, and sliding autonomous rate limits — while **direct human interaction always bypasses throttling**.
+- **Single-Slot `ActionRunner`**: Clean 6-tier priority arbitration (`human_interaction > delivery > follow > commitment_or_phone > autonomous > stroll`) with 1.2s moving-target repathing and >20m walk stop-loss so residents never fight over conflicting animations.
+
+---
+
+## 👥 Meet the 20 Residents & 9-Block Diorama
+
+Every resident lives in a real residential building, follows a 24-hour daily routine, ages their memories differently, and maintains an evolving relationship ledger with both neighbors and real players:
+
+| Resident | Age | Role in the Neighborhood | Social Ties & Flavor |
+| --- | :---: | --- | --- |
+| **Aunt Zhang (张嬢嬢)** | 58 | Retired accountant · Courtyard gossip hub | Grandma of 8yo Lele; sharpest memory for neighborhood prices & rumors |
+| **Boss Wang (王老板)** | 54 | Teahouse owner · Mahjong regular | Peacemaker who brews Mengding tea and hosts late-night hotpot chats |
+| **Officer Zhou (周片警)** | 36 | Community police officer | Patrols the central plaza, mediates disputes & posts anti-scam alerts |
+| **Rider A-Fei (骑手阿飞)** | 25 | Town Delivery moped courier | Living shortcut map of all 9 blocks; actually rides up to deliver your orders |
+| **Coder Xiao Chen (程序员小陈)** | 29 | Backend engineer | Debugs late at the tech tower, decompresses with hotpot & folk music |
+| **Shen Wei (沈薇)** | 33 | West-Street folk tavern owner | Former indie musician; best friends with vinyl bookstore owner Lao Tan |
+| **Lele (乐乐)** | 8 | 2nd-grade student | Aunt Zhang's grandson; chases courtyard orange cats & dodges homework |
+| **Grandma Wu (吴婆婆)** | 72 | Retired high-school teacher | Morning wet-market shopper; speaks gentle, old-Chengdu Sichuan dialect |
+
+<details>
+<summary><strong>📋 Click to view all 20 residents & the 9-block (B1–B9) Chengdu diorama layout</strong></summary>
+
+#### Full 20-Resident Roster (10 Male / 10 Female · Ages 8–72)
+
+1. **张淑芬 (张嬢嬢)** · 58F · Retired accountant & courtyard intel hub
+2. **王建国 (王老板)** · 54M · Old Wang Teahouse owner
+3. **李明远 (李大夫)** · 64M · Traditional Chinese Medicine doctor at North Street Clinic
+4. **周明 (周片警)** · 36M · Community police officer
+5. **林晓雨 (晓雨)** · 26F · Brand planner at Tech & Creative Office
+6. **陈浩 (程序员小陈)** · 29M · Backend engineer at Tech & Creative Office
+7. **赵敏 (赵姐)** · 41F · Fresh-produce supervisor at MixC Supermarket
+8. **刘强 (刘大爷)** · 67M · Retired factory worker & veteran card player
+9. **孙婷 (小孙柜员)** · 24F · Teller at Chengdu Rural Commercial Bank branch
+10. **吴小宝 (冰粉小宝)** · 21M · IMAX part-timer & night-market bingfen cart vendor
+11. **陈小乐 (乐乐)** · 8M · 2nd-grade student at Jinguan Primary · Aunt Zhang's grandson
+12. **陆飞 (骑手阿飞)** · 25M · Express delivery moped rider
+13. **廖大川 (廖老板)** · 38M · Old Chengdu Hotpot proprietor
+14. **谭文博 (老谭)** · 46M · Independent bookstore & vinyl shop curator
+15. **赵小满 (赵小满)** · 16F · High-school student · Zhao Jie's daughter
+16. **唐糖 (唐糖)** · 28F · Floral café owner · Xiao Yu's best friend
+17. **沈薇 (沈薇)** · 33F · Folk tavern owner & former indie musician
+18. **何佳宁 (何老师)** · 35F · Jinguan Primary Chinese teacher · Lele's homeroom teacher
+19. **陈桂芳 (陈二姐)** · 51F · Braised-meat & butcher stall owner at the wet market
+20. **吴秀兰 (吴婆婆)** · 72F · Retired teacher & longtime courtyard resident
+
+#### 9-Block Procedural Diorama (300m × 300m)
+
+- **B1 (NW) Tech & Office District**: 12-story Tianfu Tech Tower, bank branch, print shop & sculpture fountain plaza.
+- **B2 (N) MixC & Cinema Plaza**: Jincheng MixC Mall, Pacific IMAX Cinema marquee & French bakery.
+- **B3 (NE) Music & Culture Square**: Rongcheng Modern Concert Hall, Bamboo Teahouse, independent bookstore & sunny flower shop.
+- **B4 (W) Wet Market & Convenience Lane**: Vaulted Chengdu Wet Market, old-street barbershop, hardware store, baby shop, lottery kiosk & pawnshop.
+- **B5 (Center) Pocket Park & Street Corner**: Outdoor lit basketball court, cherry-tree fountain park, Cloud Café & 24H convenience store.
+- **B6 (E) Chengdu Food Street**: Old Chengdu Hotpot, Yibin Ranmian noodles, Leshan beef, bingfen/guokui/chuanchuan stalls & fresh supermarket.
+- **B7 (SW) Tutoring & Terraced Apartments**: Qimingxing Education Center, stationery/cake shops & Xiangyang Terraced Apartments.
+- **B8 (S) Courtyards & High-Rise Living**: Wutong Twin Towers, Nanxiang Red-Brick & Cream Courtyards, TCM pharmacy, pet shop, dry cleaner & parcel station.
+- **B9 (SE) Waterfront Jogging Park**: Red rubber lakeside running track, timber footbridge, weeping willows & domed stadium.
+
+</details>
+
+---
+
+## 📸 Live Screenshots
 
 <table>
   <tr>
     <td width="50%">
       <img src="./docs/screenshots/02-diorama-night-rain.png" alt="Night Rain Atmosphere" />
-      <p align="center"><strong>Dynamic Night & Rain Atmosphere</strong><br/>Wet asphalt reflections, falling rain, glowing IMAX cinema marquee & warm streetlight pools</p>
+      <p align="center"><strong>Dynamic Night &amp; Rain Atmosphere</strong><br/>Wet asphalt reflections, falling rain, glowing IMAX cinema marquee &amp; warm streetlight pools</p>
     </td>
     <td width="50%">
       <img src="./docs/screenshots/03-town-phone-dusk.png" alt="Golden-Hour Dusk & Town Phone" />
-      <p align="center"><strong>Golden-Hour Dusk & Town Phone</strong><br/>Live neighborhood WeChat group gossip, Street Notes links & real-time multiplayer chat</p>
+      <p align="center"><strong>Golden-Hour Dusk &amp; Town Phone</strong><br/>Live neighborhood WeChat group gossip, Street Notes links &amp; real-time multiplayer chat</p>
     </td>
   </tr>
   <tr>
     <td colspan="2">
       <img src="./docs/screenshots/04-agent-inspector-f9.png" alt="F9 Real-Time Resident Agent Inspector" />
-      <p align="center"><strong><code>F9</code> Resident Agent Inspector (Read-Only Observatory)</strong><br/>Live line-of-sight Perception Frame, dual-tier Prompt Cache telemetry, autonomous rate budget & proximity interaction</p>
+      <p align="center"><strong><code>F9</code> Resident Agent Inspector (Read-Only Observatory)</strong><br/>Live line-of-sight Perception Frame, dual-tier Prompt Cache telemetry, autonomous rate budget &amp; proximity interaction</p>
     </td>
   </tr>
 </table>
@@ -99,9 +214,11 @@ Deep-dive design documents:
 
 ### Prerequisites
 
-- **Node.js `>= 22.13` (Node 24 recommended)** — uses built-in `node:sqlite` and native `process.loadEnvFile` (zero native compilation required).
-- Any **OpenAI-compatible LLM API** (OpenAI, DeepSeek, Gemini OpenAI endpoint, SiliconFlow, local vLLM/Ollama, etc.).
-  > **No API key yet?** AITownGame runs completely out of the box in **local Sichuan fallback mode** so you can explore the 3D world and inspect agents immediately, then hot-configure your models in the top-bar **模型 (Models)** modal at any time!
+- **Node.js `>= 22.13` (Node 24 recommended)** — uses built-in `node:sqlite` and native `process.loadEnvFile` (zero C++ native compilation).
+- Any **OpenAI-compatible LLM API** (OpenAI, DeepSeek, Gemini OpenAI endpoint, SiliconFlow, local vLLM / Ollama, etc.).
+
+> [!TIP]
+> **No API key yet?** AITownGame works completely out of the box in **local Sichuan fallback mode** so you can explore the 3D world, watch the 20 residents, and test every UI panel immediately — then hot-configure and live-test your `routine` / `chat` models & dialect TTS anytime from the top-bar **模型 (Models)** dialog!
 
 ### Install & Run
 
@@ -173,6 +290,18 @@ AITownGame/
 ├── docs/                  # Architecture plans, ADRs (0001–0019), and live screenshots
 └── GLOSSARY.md            # Canonical domain terminology shared across code and docs
 ```
+
+---
+
+## 🗺️ Roadmap
+
+- [x] 300×300m 9-block procedural Three.js diorama with dynamic time-of-day & rain shaders
+- [x] Dual-Tier LLM routing (`routine` vs `chat`), Inverted Prompt Prefix Cache & 3-tool embodied ReAct loop
+- [x] In-game Town Phone (WeChat group/DM, Street Notes, animated moped Town Delivery) & optional Sichuan dialect TTS
+- [x] Live `F9` read-only Agent Observatory (Perception Frame, Cache telemetry & decision logs)
+- [ ] Enterable interior mini-scenes (Hotpot hall, Teahouse courtyard & Bookstore reading corner)
+- [ ] Multi-resident collaborative group events & seasonal Chengdu festivals (Lantern Festival, Summer Night Market)
+- [ ] Custom resident creator & one-click Docker / Compose self-hosting bundle
 
 ---
 
