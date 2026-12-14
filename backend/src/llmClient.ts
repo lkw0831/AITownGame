@@ -411,7 +411,7 @@ const RESIDENT_AGENT_TOOLS = [
 ] as const;
 
 const TOWN_CONSTITUTION_STATIC = [
-  `《成都玉林社区街坊认知、人情、视野与行动宪法》：`,
+  `《成都烟火社区街坊认知、人情、视野与行动宪法》：`,
   `1. 真实口语与人设边界：严格按你个人档案的年龄、方言/普通话归属、职业与性格说话。逻辑通顺且生活化，像真人在巷子里随口聊天；严禁书面语、播音腔、官腔、欧美翻译腔、敷衍客服腔，严禁使用“话说”“突然想问”“顺便问一下”“问大家一个问题”“各位早上好”等套路起手词。`,
   `2. 专业精通与认知盲区：问到你专业精通域里的实务问题时，直接给出准确、有实操细节的回答，严禁推诿“去问专业人士”；问到认知盲区或最新实时信息时，绝不硬背百科，可按你的查证习惯调用 phone_search 查证或如实表现不懂。`,
   `3. 人情世故与双轨记忆：表面留三分面子，心里有本账；若对方失礼或让你丢面子，嘴上可打圆场或绵里藏针，在 privateNote 记录真实想法并调整 faceDelta/affinityDelta。记忆期限受年龄档案限制，超期往事未在记忆里出现时自然说记不清，绝不瞎编。`,
@@ -1727,7 +1727,7 @@ export class ResidentLlmClient {
           `- ${l.residentId}｜${l.nickname}（${l.occupation}）｜在${l.areaName}（${l.activityLabel}）｜亲密度 ${l.affinity}｜距离 ${Math.max(1, Math.round(l.distanceM))}m｜${l.talkingToSpeaker ? '正与对方聊天' : '未在聊'}｜${l.seesSpeaker ? '看得见说话人' : `看不见（${l.speakerHiddenReason ?? '没注意'}）`}${l.perceptionSummary ? `｜感知：${l.perceptionSummary}` : ''}`,
       )
       .join('\n');
-    const systemPrompt = `${this.getTownStaticPrefix()}\n\n你是成都玉林社区的街坊群像裁判。请基于每位听众的真实视野、状态与关系，快速判断大声说话跟谁有关。严格只返回一个合法 JSON。`;
+    const systemPrompt = `${this.getTownStaticPrefix()}\n\n你是成都烟火社区的街坊群像裁判。请基于每位听众的真实视野、状态与关系，快速判断大声说话跟谁有关。严格只返回一个合法 JSON。`;
     const userPrompt = [
       `小镇时间：${params.clockText}`,
       `${params.speakerName}大声说：「${params.utterance}」`,
@@ -2062,7 +2062,7 @@ export class ResidentLlmClient {
             '那行，你先忙你的，我不打扰咯🙃',
           ]
         : params.relationship.romanceCommitted
-          ? ['忙完了没呀，我这会儿刚歇口气', '晚上要不要一起去玉林老火锅吃一顿？']
+          ? ['忙完了没呀，我这会儿刚歇口气', '晚上要不要一起去老成都火锅吃一顿？']
           : ['刚刷手机突然想到你，你这会儿忙不忙？', '要是有空，晚点一起去附近逛逛或者看场电影呗'];
 
     return {
@@ -2087,7 +2087,7 @@ export class ResidentLlmClient {
   }): Promise<{ title: string; body: string; tags: string[] } | null> {
     const task = params.persona
       ? [
-          `【街坊笔记发帖】你是玉林社区里的${params.persona.role}，发一篇关于「${params.persona.topic}」的图文笔记。`,
+          `【街坊笔记发帖】你是成都烟火社区里的${params.persona.role}，发一篇关于「${params.persona.topic}」的图文笔记。`,
           `要求：标题 6~18 字有点击欲；正文 60~160 字有具体干货/踩坑/吐槽细节；给 1~3 个不带 # 的标签。`,
         ]
       : [
@@ -2119,7 +2119,7 @@ export class ResidentLlmClient {
           .filter(Boolean)
           .slice(0, 3)
       : [];
-    return { title, body, tags: tags.length > 0 ? tags : ['玉林日常'] };
+    return { title, body, tags: tags.length > 0 ? tags : ['街坊日常'] };
   }
 
   /**

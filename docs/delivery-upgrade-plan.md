@@ -10,13 +10,13 @@
 
 1. **第 12 位街坊（25 岁男外卖员）**
    - 姓名：**陆飞**，花名：**骑手阿飞**（`id: 'res_lu_fei'`），25 岁男生，日常普通话（`< 50` 岁规则），`lookupStyle: 'phone_fast'`，租住幸福巷 3 号院 2F（`lm_apt3_2f_home`）。
-   - 性格：爽朗麻利、全街路况活地图、最怕差评和电瓶车半路亏电；空单时在玉林广场 / 茶馆口 / 时代天街边等单刷手机，可正常当面聊天、加微聊、拉群。
+   - 性格：爽朗麻利、全街路况活地图、最怕差评和电瓶车半路亏电；空单时在口袋公园广场 / 茶馆口 / 商业街边等单刷手机，可正常当面聊天、加微聊、拉群。
    - **7×24 全天接单**：外卖订单优先级高于常规作息（深夜睡觉被叫醒会带一句疲惫拟人吐槽后照常出车）。
 2. **「淘金闪购」首期菜单（5 样本土商品，绑定街区真实取餐点）**
    | 商品 ID | 名称 | 展示参考价 | 取餐点（真实地标 / Prop） |
    | :--- | :--- | :---: | :--- |
-   | `egg_waffle` | 成都蛋烘糕（奶油肉松/芝麻白糖） | ¥8 | 玉林街口小吃串串摊（`prop_snack_promenade`） |
-   | `chuanchuan` | 玉林冷锅串串（微辣冒脑花配菜） | ¥18 | 时代天街串串小吃摊（`prop_snack_mall`） |
+   | `egg_waffle` | 成都蛋烘糕（奶油肉松/芝麻白糖） | ¥8 | 综合市场口小吃串串摊（`prop_snack_promenade`） |
+   | `chuanchuan` | 成都冷锅串串（微辣冒脑花配菜） | ¥18 | 美食街串串小吃摊（`prop_snack_mall`） |
    | `fresh_cake` | 现烤肉松小蛋糕（永辉烘焙） | ¥16 | 时代天街 1F 永辉超市（`lm_mall_1f_supermarket`） |
    | `bingfen` | 冰粉小宝·手搓红糖冰粉 | ¥9 | 广场手搓冰粉摊（`lm_bingfen_stall`） |
    | `jasmine_tea` | 老王茶馆·冰镇/热泡碧潭飘雪 | ¥12 | 老王茶馆（`lm_teahouse_mj1`） |
@@ -102,7 +102,7 @@
 - 在 `DEFAULT_RESIDENTS` 中新增第 12 位街坊 `res_lu_fei`：
   - `name: '陆飞'`，`nickname: '骑手阿飞'`，`age: 25`，`ageGroup: 'young'`，`occupation: '淘金闪购专送骑手'`；
   - `homeLandmarkId: 'lm_apt3_2f_home'`，`workLandmarkId: 'lm_plaza_center'`；
-  - `cognitive`: 精通成都玉林/幸福巷捷径楼栋门牌、电瓶车续航与换电、各小吃摊出餐高峰与避坑、防差评沟通技巧；盲区为金融衍生品、后端代码架构、中医把脉；`lookupStyle: 'phone_fast'`；
+  - `cognitive`: 精通成都社区各院落捷径楼栋门牌、电瓶车续航与换电、各小吃摊出餐高峰与避坑、防差评沟通技巧；盲区为金融衍生品、后端代码架构、中医把脉；`lookupStyle: 'phone_fast'`；
   - `appearance`: 亮眼的淘金闪购骑手冲锋衣配色（如明黄/暖橙 `topHex: 0xf59e0b`，深灰裤 `bottomHex: 0x1f2937`）；
   - `schedule`: 08:00~11:30 广场/天街口等单，11:30~14:30 商业街午高峰巡航，14:30~17:30 茶馆外歇脚刷手机，17:30~22:30 广场/冰粉摊周边晚高峰等单，22:30~08:00 回 3 号院 2F 休息。
 - 顺手在 `resolveResidentLandmark` 别名中补充 `/小吃|串串|蛋烘糕/`，并确保 `defaultMap.ts` 兼容（无需强改用户已有 `town_map.json`，取餐坐标可直接从 `prop_snack_promenade` / `prop_snack_mall` 实时解析并吸附最近可行走点）。

@@ -848,7 +848,7 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     }
     addBox(1.8, 0.35, 9.2, mx + 6, GY + 4.8, mz + 21, matCinemaAccent, true, true, 0, 0.52, 0);
     addBox(18.0, 3.6, 0.65, mx - 6, GY + 16.4, mz + 23.9, matCinemaAccent);
-    addSignboard('玉林万象汇 · MIXC', '潮流购物 · 品质生活中心', '#262b36', '#fce7b8', '#d9a959', 16.5, 3.0, mx - 6, GY + 16.4, mz + 24.35, 0);
+    addSignboard('锦城万象汇 · MIXC', '潮流购物 · 品质生活中心', '#262b36', '#fce7b8', '#d9a959', 16.5, 3.0, mx - 6, GY + 16.4, mz + 24.35, 0);
     for (let cx = -30; cx <= -6; cx += 6) addBox(3.8, 2.2, 3.8, cx, GY + 19.6, mz - 12, matAcUnit);
 
     // 太平洋 IMAX 电影院
@@ -1019,8 +1019,8 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     archRoof.receiveShadow = true;
     curRaw.add(archRoof);
     addBox(48, 1.5, 4.6, wx, GY + 12.6, wz, matRoofSlate);
-    addSignboard('玉林综合农贸市场', '鲜蔬瓜果 · 肉禽水产 · 烟火市集', '#245238', '#fff5d6', '#79c287', 14.0, 2.2, wx, GY + 7.2, wz + 21.35, 0);
-    addSignboard('玉林农贸市场', 'FRESH WET MARKET', '#245238', '#fff5d6', '#79c287', 12.0, 2.0, wx + 27.35, GY + 7.2, wz, Math.PI / 2);
+    addSignboard('成都综合农贸市场', '鲜蔬瓜果 · 肉禽水产 · 烟火市集', '#245238', '#fff5d6', '#79c287', 14.0, 2.2, wx, GY + 7.2, wz + 21.35, 0);
+    addSignboard('成都农贸市场', 'FRESH WET MARKET', '#245238', '#fff5d6', '#79c287', 12.0, 2.0, wx + 27.35, GY + 7.2, wz, Math.PI / 2);
 
     // 5 Adjacent Street Shops — EVERY ONE with a DIFFERENT roof silhouette & true hollow interior!!
     buildStreetShop({
@@ -1253,7 +1253,7 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       cap.position.set(hx + lx, GY + 4.65, hz + hd / 2 + 1.0);
       curRaw.add(cap);
     }
-    addSignboard('玉林老火锅', '重庆牛油老灶 · 深夜食堂', '#4a1814', '#f9df9e', '#d69c4f', 8.4, 1.75, hx, GY + 6.1, hz + hd / 2 + 0.65, 0);
+    addSignboard('老成都火锅', '重庆牛油老灶 · 深夜食堂', '#4a1814', '#f9df9e', '#d69c4f', 8.4, 1.75, hx, GY + 6.1, hz + hd / 2 + 0.65, 0);
 
     buildStreetShop({
       cx: 112, cz: -23, w: 18, d: 24, h2: 3.4,
@@ -1278,7 +1278,7 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     const snacks: Array<{ cz: number; title: string; sub: string; bg: string; awn: THREE.Material; wall: THREE.Material; roof: RoofStyle }> = [
       { cz: 10, title: '冰粉糖水铺', sub: '手搓红糖冰粉 · 凉虾', bg: '#6e3226', awn: matAwningRed, wall: matCafeWall, roof: 'monopitch_modern' },
       { cz: 22, title: '军屯老锅盔', sub: '现烤酥脆牛肉锅盔', bg: '#5e3c1b', awn: matAwningOrange, wall: matAptSand, roof: 'pitched_eaves' },
-      { cz: 34, title: '玉林冷锅串串', sub: '藤椒红油 · 一签一味', bg: '#2e4a32', awn: matAwningGreen, wall: matAptCream, roof: 'terrace_balcony' },
+      { cz: 34, title: '成都冷锅串串', sub: '藤椒红油 · 一签一味', bg: '#2e4a32', awn: matAwningGreen, wall: matAptCream, roof: 'terrace_balcony' },
     ];
     for (const sn of snacks) {
       buildStreetShop({

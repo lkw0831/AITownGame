@@ -64,8 +64,8 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
         className="w-full max-w-sm rounded-2xl bg-slate-900/95 border border-slate-700/80 shadow-2xl p-6 space-y-4 text-slate-100"
       >
         <div className="space-y-1 text-center">
-          <h1 className="text-lg font-bold text-amber-200 tracking-wide">成都·玉林社区</h1>
-          <p className="text-xs text-slate-400">登录街坊账号，走进玉林微缩街区</p>
+          <h1 className="text-lg font-bold text-amber-200 tracking-wide">成都烟火社区</h1>
+          <p className="text-xs text-slate-400">登录街坊账号，走进成都烟火微缩街区</p>
         </div>
 
         {kickedReason && (
@@ -213,7 +213,7 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
           disabled={submitting}
           className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-sm transition"
         >
-          {submitting ? '正在进玉林...' : tab === 'login' ? '走进玉林社区' : '登记并进社区'}
+          {submitting ? '正在进社区...' : tab === 'login' ? '走进成都烟火社区' : '登记并进社区'}
         </button>
       </form>
     </div>

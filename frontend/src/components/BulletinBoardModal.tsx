@@ -56,10 +56,10 @@ export function BulletinBoardModal({
           <div>
             <div className="flex items-center gap-2 font-black tracking-wider text-base">
               <Megaphone className="w-4 h-4 text-amber-300" />
-              <span>成都·玉林社区 · 社区今日通报栏</span>
+              <span>成都烟火社区 · 社区今日通报栏</span>
             </div>
             <p className="text-[11px] text-sky-100/90 mt-0.5">
-              玉林街道社区 · 玉林派出所联合公示（只记街面公开动静）
+              成都烟火社区 · 社区派出所联合公示（只记街面公开动静）
             </p>
           </div>
           <button

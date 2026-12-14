@@ -2,7 +2,7 @@
 
 # 🏮 AITownGame · 成都烟火九宫格 3D AI 社区
 
-**一个开源的 3D 实时多智能体生活社区：20 位由大语言模型驱动的成都玉林街坊在 300×300m 微缩街区中自主漫步、感知视野、群聊吃瓜、点外卖，并与真人玩家实时互动。**
+**一个开源的 3D 实时多智能体生活社区：20 位由大语言模型驱动的成都街坊在 300×300m 微缩街区中自主漫步、感知视野、群聊吃瓜、点外卖，并与真人玩家实时互动。**
 
 <p>
   <a href="./README.md">English</a> · <strong>简体中文</strong>
@@ -15,6 +15,7 @@
   <img src="https://img.shields.io/badge/Node.js-24_原生_SQLite-339933?logo=node.js&logoColor=white" alt="Node.js 24" />
   <img src="https://img.shields.io/badge/Socket.IO-20Hz_实时同步-010101?logo=socketdotio&logoColor=white" alt="Socket.IO 20Hz" />
   <img src="https://img.shields.io/badge/LLM-双档_ReAct_+_前缀缓存-10A37F?logo=openai&logoColor=white" alt="Dual-Tier ReAct" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
 </p>
 
 <img src="./docs/screenshots/01-diorama-day.png" alt="AITownGame — 成都烟火九宫格 300x300m 3D 程序化微缩沙盘（午后晴天）" width="100%" />
@@ -25,9 +26,9 @@
 
 ## ✨ 项目亮点
 
-区别于传统的 2D 像素点阵或回合制 AI 小镇演示，**AITownGame** 致力于打造一个**可真机畅玩、低成本可自托管的 3D 实时多智能体烟火社区**，原型取自成都玉林街区，兼顾核显流畅渲染与真实可控的 LLM 延迟和成本。
+区别于传统的 2D 像素点阵或回合制 AI 小镇演示，**AITownGame** 致力于打造一个**可真机畅玩、低成本可自托管的 3D 实时多智能体烟火社区（成都烟火社区）**，兼顾核显流畅渲染与真实可控的 LLM 延迟和成本。
 
-- **🏙️ 300×300m 程序化九宫格 3D 微缩沙盘**：基于 Three.js 程序化建城 + VRM 角色骨骼渲染（无需数百 MB 场景大模型）。内置口袋公园喷泉、灯光篮球场、太平洋 IMAX 影城、玉林火锅与茶馆街区、综合农贸市场、动态公交与车流，支持 **清晨 / 午后 / 黄昏 / 夜晚** 实时昼夜光影与 **晴 / 雨后 / 细雨** 天气切换。
+- **🏙️ 300×300m 程序化九宫格 3D 微缩沙盘**：基于 Three.js 程序化建城 + VRM 角色骨骼渲染（无需数百 MB 场景大模型）。内置口袋公园喷泉、灯光篮球场、太平洋 IMAX 影城、老成都火锅与茶馆街区、综合农贸市场、动态公交与车流，支持 **清晨 / 午后 / 黄昏 / 夜晚** 实时昼夜光影与 **晴 / 雨后 / 细雨** 天气切换。
 - **🧠 具身街坊代理架构（双模型分档 + 3 工具 ReAct 闭环）**：
   - **双档模型路由**：`routine` 档使用高速低价模型驱动 NPC 自主行为、12m 大声说话批量海选、街坊笔记与记忆摘要；`chat` 档可独立配置高智商对话模型（支持界面热生效），专攻真人当面互动与手机微聊。
   - **倒置 Prompt 前缀缓存**：严格按「全镇字节级一致静态前缀 → 单街坊静态人设 → 个人生活主线摘要 → 会话冻结尾档 → 易变感知帧」排布上下文，让 20 位街坊跨人共享 KV Prefix Cache，显著压降 Token 成本与首字延迟。
@@ -116,7 +117,7 @@ npm install
 npm run dev
 ```
 
-浏览器访问 **`http://localhost:5173`**，注册一个新住户即可走进成都玉林街区！
+浏览器访问 **`http://localhost:5173`**，注册一个新住户即可走进成都烟火社区！
 
 ### 类型检查与单端口生产运行
 
@@ -183,6 +184,12 @@ AITownGame/
 2. 提交前请确保三端编译与构建通过：`npm run typecheck && npm run build`。
 3. 发起 Pull Request 并简述你的改动动机与验证结果。
 
+---
+
+## 📄 开源协议
+
+本项目源代码采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](./LICENSE)** 开源协议。`frontend/public/assets/models/vrm/` 下的第三方 VRM 角色模型资产沿用其各自原始授权条款。
+
 <div align="center">
-  <sub>致敬成都玉林的市井烟火气 —— 每个转角都在发生自己的故事。</sub>
+  <sub>致敬成都的市井烟火气 —— 每个转角都在发生自己的故事。</sub>
 </div>

@@ -43,12 +43,12 @@ const FILLER_NOTES: NoteDraft[] = [
   {
     title: '{place}这边今天人还不少',
     body: '下午路过{place}，人比平时多不少，吵是吵了点但挺有烟火气的。站边上看了会儿才走。',
-    tags: ['玉林日常', '街拍'],
+    tags: ['街坊日常', '街拍'],
   },
   {
     title: '在{place}歇脚发了会儿呆',
     body: '走累了在{place}边上找了个地方坐下，看街上来来往往的人，啥也没干就觉得挺放松。',
-    tags: ['摸鱼', '玉林日常'],
+    tags: ['摸鱼', '街坊日常'],
   },
   {
     title: '{place}今天这个光线可以哦',
@@ -58,17 +58,17 @@ const FILLER_NOTES: NoteDraft[] = [
   {
     title: '又是被{place}治愈的一天',
     body: '本来心里有点烦，绕到{place}转了一圈，闻到熟悉的味道就好多了，日子还是得过嘛。',
-    tags: ['玉林日常', '心情'],
+    tags: ['街坊日常', '心情'],
   },
   {
     title: '{place}的熟面孔还是那几个',
     body: '在{place}又碰到老熟人，大家还是老样子打个招呼摆两句龙门阵，这种感觉挺踏实的。',
-    tags: ['街坊', '玉林日常'],
+    tags: ['街坊', '街坊日常'],
   },
   {
     title: '给你们看下{place}现在啥样',
     body: '刚在{place}拍了张照，今天收拾得还挺干净，比我上回来的时候齐整多了。',
-    tags: ['街拍', '玉林日常'],
+    tags: ['街拍', '街坊日常'],
   },
 ];
 
@@ -78,7 +78,7 @@ const FALLBACK_COMMENTS = [
   '哈哈哈这也太真实了',
   '下次带我一起嘛',
   '注意身体哦，别太拼了',
-  '玉林这边就是这样，习惯了就好',
+  '咱们社区这边就是这样，习惯了就好',
   '看到一半我笑了',
   '同款遭遇，太懂了',
 ];
@@ -128,7 +128,7 @@ export class StreetNotesService {
     const draft = generated ?? {
       title: item.content.slice(0, 16),
       body: item.content,
-      tags: ['玉林日常'],
+      tags: ['街坊日常'],
     };
     const note = this.saveNote(resident, draft, item.landmarkId, item.landmarkName, item.clockText);
     if (!note) return;
@@ -328,7 +328,7 @@ export class StreetNotesService {
       landmarkName: landmark?.name ?? null,
       persona: { role, topic },
     });
-    const place = landmark?.name ?? '玉林';
+    const place = landmark?.name ?? '社区';
     const tpl = pick(FILLER_NOTES);
     const draft = generated ?? {
       title: tpl.title.replaceAll('{place}', place),

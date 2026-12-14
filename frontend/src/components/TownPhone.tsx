@@ -366,7 +366,7 @@ export function TownPhone(props: TownPhoneProps) {
   return (
     <aside
       className="fixed right-3 top-16 bottom-20 w-[348px] max-h-[620px] rounded-[28px] border-[3px] border-slate-700 bg-slate-950/96 shadow-[0_24px_60px_rgba(0,0,0,0.65)] z-40 flex flex-col overflow-hidden text-xs select-none"
-      aria-label="玉林社区手机"
+      aria-label="成都烟火社区手机"
     >
       {/* Android-style Top Status Bar (no notch / Dynamic Island) */}
       <div className="px-4 pt-2 pb-1.5 bg-slate-950 flex items-center justify-between text-[10px] text-slate-300 border-b border-slate-800/80 shrink-0">
@@ -374,7 +374,7 @@ export function TownPhone(props: TownPhoneProps) {
           <span className="font-mono font-semibold text-amber-200">
             {props.clock ? formatTownClock(props.clock).split(' ')[1] : '09:00'}
           </span>
-          <span className="text-slate-500">玉林社区</span>
+          <span className="text-slate-500">成都烟火社区</span>
         </div>
         <div className="flex items-center gap-1.5">
           <Signal className="w-3 h-3 text-emerald-400" />
@@ -396,7 +396,7 @@ export function TownPhone(props: TownPhoneProps) {
         <div className="flex-1 flex flex-col justify-between p-4 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900">
           <div className="space-y-4">
             <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-3 space-y-1">
-              <div className="text-[11px] text-slate-400">成都·玉林社区 · 掌上终端</div>
+              <div className="text-[11px] text-slate-400">成都烟火社区 · 掌上终端</div>
               <div className="text-sm font-bold text-amber-200">
                 {props.clock ? formatTownClock(props.clock) : '第 1 天 09:00'}
               </div>

@@ -172,7 +172,7 @@ export function TopBar(props: TopBarProps) {
               ? 'bg-emerald-600/90 border-emerald-400 text-white'
               : 'bg-slate-800 border-slate-700 text-emerald-300 hover:bg-slate-700'
           }`}
-          title="打开/收起玉林社区手机 (快捷键 P)"
+          title="打开/收起成都烟火社区手机 (快捷键 P)"
         >
           <Smartphone className="w-3.5 h-3.5" />
           <span>手机</span>

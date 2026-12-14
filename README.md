@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🏮 AITownGame · Chengdu Yulin 3D AI Neighborhood
+# 🏮 AITownGame · Chengdu Living 3D AI Neighborhood
 
 **An open-source 3D living neighborhood where 20 autonomous LLM-powered residents walk, perceive, gossip, order delivery, and converse with real players in real time.**
 
@@ -15,9 +15,10 @@
   <img src="https://img.shields.io/badge/Node.js-24_Native_SQLite-339933?logo=node.js&logoColor=white" alt="Node.js 24" />
   <img src="https://img.shields.io/badge/Socket.IO-20Hz_Realtime-010101?logo=socketdotio&logoColor=white" alt="Socket.IO 20Hz" />
   <img src="https://img.shields.io/badge/LLM-OpenAI--Compatible_Dual--Tier_ReAct-10A37F?logo=openai&logoColor=white" alt="OpenAI Compatible Dual-Tier ReAct" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
 </p>
 
-<img src="./docs/screenshots/01-diorama-day.png" alt="AITownGame — Chengdu Yulin 300x300m 3D Procedural Diorama (Daylight)" width="100%" />
+<img src="./docs/screenshots/01-diorama-day.png" alt="AITownGame — Chengdu Living Neighborhood 300x300m 3D Procedural Diorama (Daylight)" width="100%" />
 
 </div>
 
@@ -25,7 +26,7 @@
 
 ## ✨ Why AITownGame?
 
-Most "AI town" demos are either 2D sprite grids with scripted bubbles or slow turn-based sandboxes. **AITownGame** is built as a **playable, real-time 3D multi-agent social simulation** modeled after Chengdu's iconic **Yulin (玉林)** community — designed to run smoothly on integrated GPUs while keeping LLM latency and token costs practical for everyday self-hosting.
+Most "AI town" demos are either 2D sprite grids with scripted bubbles or slow turn-based sandboxes. **AITownGame** is built as a **playable, real-time 3D multi-agent social simulation** inspired by Chengdu's warm neighborhood life (**成都烟火社区**) — designed to run smoothly on integrated GPUs while keeping LLM latency and token costs practical for everyday self-hosting.
 
 - **🏙️ 300×300m Procedural 9-Block 3D Diorama**: Built with Three.js + VRM characters (zero heavy scene GLBs). Includes a pocket park fountain, basketball court, IMAX cinema marquee, hotpot & teahouse streets, farmers' market, buses/traffic, and real-time **Dawn / Afternoon / Dusk / Night** lighting with **Clear / Puddles / Rain** shaders.
 - **🧠 Embodied Resident Agent Architecture (Dual-Tier LLM + 3-Tool ReAct)**:
@@ -116,7 +117,7 @@ npm install
 npm run dev
 ```
 
-Open **`http://localhost:5173`**, register a resident account, and step into Chengdu Yulin!
+Open **`http://localhost:5173`**, register a resident account, and step into the Chengdu neighborhood!
 
 ### Production Build & Single-Port Serving
 
@@ -182,6 +183,12 @@ Issues, PRs, new Chengdu landmarks, agent behavior experiments, and multi-provid
 1. Fork the repo and create a feature branch (`git checkout -b feat/your-idea`).
 2. Run `npm run typecheck && npm run build` to ensure all three workspaces compile cleanly.
 3. Open a Pull Request describing your motivation and changes.
+
+---
+
+## 📄 License
+
+This project's source code is licensed under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](./LICENSE)**. Third-party VRM character model assets under `frontend/public/assets/models/vrm/` remain subject to their respective original licenses.
 
 <div align="center">
   <sub>Built with ❤️ in Chengdu spirit — where every street corner has a story.</sub>

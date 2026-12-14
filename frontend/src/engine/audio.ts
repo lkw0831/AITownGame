@@ -1,6 +1,6 @@
 /**
  * Minimal, restrained ambient sound controller (宜少不宜多):
- * - Only 2 gentle zones: 老王茶馆 (soft distant clinks) & 玉林广场 (soft evening rhythm at night only)
+ * - Only 2 gentle zones: 老王茶馆 (soft distant clinks) & 口袋公园广场 (soft evening rhythm at night only)
  * - Simple linear distance volume scaling + 0.22x cross-floor attenuation
  * - Automatically uses real `/assets/audio/{teahouse,plaza_night}.mp3` if placed on disk (zero 404s)
  */

@@ -323,7 +323,7 @@ export function StreetNotesPage() {
         <header className="flex items-center justify-between">
           <div>
             <h1 className="text-lg font-bold text-amber-200">街坊笔记</h1>
-            <p className="text-xs text-slate-400">玉林街坊的图文日常 · 你可以评论和点赞</p>
+            <p className="text-xs text-slate-400">成都街坊的图文日常 · 你可以评论和点赞</p>
           </div>
           <div className="flex items-center gap-2">
             <button

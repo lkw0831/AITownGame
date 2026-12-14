@@ -213,7 +213,7 @@ export function ResidentDirectory({
       <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800">
         <div className="flex items-center gap-1.5 font-bold text-amber-200">
           <Users className="w-3.5 h-3.5" />
-          <span>玉林社区街坊名录（{residents.length}）</span>
+          <span>社区街坊名录（{residents.length}）</span>
           {activeCount > 0 && (
             <span className="px-1.5 py-0.2 rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[10px]">
               {activeCount}有戏

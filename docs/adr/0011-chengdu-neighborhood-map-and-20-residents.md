@@ -2,9 +2,9 @@
 status: accepted
 ---
 
-# 1:1 Real-Scale Chengdu Yulin Neighborhood, Scenery Buildings, and 20 Housed Residents
+# 1:1 Scale Chengdu Neighborhood, Scenery Buildings, and 20 Housed Residents
 
-We are replacing the compact fictional 120m × 118m miniature street (`川渝幸福巷`) with a 1:1 metric reconstruction (`365m × 360m`) of the real Chengdu Yulin core block bounded by 玉林东路/玉林西路 (north), 玉林中路 (west), 玉林街 (east), and 玉林中横巷/玉林横街 (south), anchored to OpenStreetMap vector road/building geometry and ESRI satellite imagery, using real local names throughout without legacy map compatibility shims.
+We are replacing the compact fictional 120m × 118m miniature street (`川渝幸福巷`) with a larger metric Chengdu neighborhood block (`365m × 360m`), bounded by major urban avenues and side lanes, using authentic Chengdu local names throughout without legacy map compatibility shims.
 
 ## Considered Options
 
@@ -15,5 +15,5 @@ We are replacing the compact fictional 120m × 118m miniature street (`川渝幸
 
 ## Consequences
 
-- Existing `v0.2.0` miniature `town_map.json` saves are superseded cleanly on startup by the `v0.3.0` real Yulin map.
-- Resident roster expands from 12 to 20 (10 male / 10 female, ages 8–72), with every resident assigned an explicit home floor/unit across four enterable compounds (`关爱苑` 6, `桂花园` 5, `温馨苑` 4, `玉林东路电梯公寓` 5) and all schedules, delivery shops, and prompts re-grounded to real Yulin landmarks.
+- Existing `v0.2.0` miniature `town_map.json` saves are superseded cleanly on startup by the `v0.3.0` Chengdu neighborhood map.
+- Resident roster expands from 12 to 20 (10 male / 10 female, ages 8–72), with every resident assigned an explicit home floor/unit across four enterable compounds (`关爱苑` 6, `桂花园` 5, `温馨苑` 4, `梧桐电梯公寓` 5) and all schedules, delivery shops, and prompts grounded to community landmarks.

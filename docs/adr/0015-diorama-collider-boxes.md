@@ -9,7 +9,7 @@
 
 实测穿模严重：路人路线 `PASSERBY_ROUTES` 走 z=±43.8 / ±60.2 四条线，而行道树恰好种在 `ROAD_CENTERS ± 8.2`（= ±43.8 / ±60.2），长椅与垃圾桶摆在 ±44.2 —— 路人直接从树干和长椅中间穿过。
 
-另有一条死路必须先说清：`FloorNavGrid.rebuild()` 一旦发现 `map.meta.glbScene` 就直接解码烘焙 bitset 并 `return`，后面的 `getEffectiveCollisionPolygons()` 反栅格化分支在沙盘里永远不会执行。旧玉林那套碰撞多边形系统（建筑、花坛、院墙、停放车辆、行道树、prop 旋转 footprint）在沙盘里是死代码，往 `collisionPolygons` 里补数据无效。
+另有一条死路必须先说清：`FloorNavGrid.rebuild()` 一旦发现 `map.meta.glbScene` 就直接解码烘焙 bitset 并 `return`，后面的 `getEffectiveCollisionPolygons()` 反栅格化分支在沙盘里永远不会执行。旧街区那套碰撞多边形系统（建筑、花坛、院墙、停放车辆、行道树、prop 旋转 footprint）在沙盘里是死代码，往 `collisionPolygons` 里补数据无效。
 
 ## 核心决策
 
@@ -25,7 +25,7 @@
 
 ## 考虑过的方案
 
-- **复用旧玉林多边形碰撞系统**：在沙盘里是死代码（见背景），除非改掉 `FloorNavGrid.rebuild()` 的早退逻辑，风险与代价都高于直接扩烘焙函数。
+- **复用旧街区多边形碰撞系统**：在沙盘里是死代码（见背景），除非改掉 `FloorNavGrid.rebuild()` 的早退逻辑，风险与代价都高于直接扩烘焙函数。
 - **降到 0.5m 网格**：烘焙与 A* 成本 ×4，与 ADR 0014 的核显流畅目标冲突；小物件都在人行道边缘，1.0m 足够。
 - **让 AI 居民真的走进室内**：与室内隐身态、敲门召唤逻辑冲突；住宅楼并非掏空，进去就是穿模。
 - **车辆避让行人或前车**：双向车道互相等待有死锁风险，留作后续。

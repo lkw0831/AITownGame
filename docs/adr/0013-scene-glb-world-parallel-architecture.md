@@ -4,7 +4,7 @@ status: accepted
 
 # Parallel Scene GLB World with Offline Baking, Triplanar PBR Reskinning, and Outdoor-First 360° Exploration
 
-We are introducing a parallel **整图场景世界 (Scene GLB World)** mode (`WORLD_MODE=glb`) powered by externally generated neighborhood `.glb` scenes (starting with `成都社区.glb`, ~`216m × 204m`), completely isolated from the existing modular Yulin renderer and map editor until validated, running with fresh community databases (`data/glb_town.db` + `data/glb_memories/`), a `PerspectiveCamera` 360° orbit controller, world-space triplanar PBR reskinning, and outdoor-first interaction for all 20 residents.
+We are introducing a parallel **整图场景世界 (Scene GLB World)** mode (`WORLD_MODE=glb`) powered by externally generated neighborhood `.glb` scenes (starting with `成都社区.glb`, ~`216m × 204m`), completely isolated from the existing legacy modular renderer and map editor until validated, running with fresh community databases (`data/glb_town.db` + `data/glb_memories/`), a `PerspectiveCamera` 360° orbit controller, world-space triplanar PBR reskinning, and outdoor-first interaction for all 20 residents.
 
 ## Considered Options
 

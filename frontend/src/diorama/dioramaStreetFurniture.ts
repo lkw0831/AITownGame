@@ -168,7 +168,7 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     staticRaw.add(g);
   };
 
-  const SHELTER_STOP_NAMES = ['万象汇广场站', '幸福院落南站', '玉林美食街站', '农贸市场站'];
+  const SHELTER_STOP_NAMES = ['万象汇广场站', '幸福院落南站', '成都美食街站', '农贸市场站'];
   for (const c of dioramaCollidersOfKind('busShelter')) {
     addBusShelter(c.x, c.z, c.rotY, SHELTER_STOP_NAMES[c.variant]);
   }
@@ -293,10 +293,10 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
   // =========================================================================
   // 顺序同 shared 清单：(-52,-52) (-52,52) (52,-52) (52,52)
   const SIGNPOST_NAMES: Array<[string, string]> = [
-    ['天府大道', '玉林北街'],
+    ['天府大道', '锦官北街'],
     ['幸福南路', '农贸西街'],
     ['天府大道', '音乐厅东路'],
-    ['幸福南路', '玉林美食街'],
+    ['幸福南路', '成都美食街'],
   ];
   for (const c of dioramaCollidersOfKind('signpost')) {
     const [nameA, nameB] = SIGNPOST_NAMES[c.variant];
@@ -325,7 +325,7 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     addBox(0.1, 2.35, 0.1, kx - 1.1, GY + 1.18, kz, metalDark, rot);
     addBox(0.1, 2.35, 0.1, kx + 1.1, GY + 1.18, kz, metalDark, rot);
     addBox(2.4, 0.16, 0.42, kx, GY + 2.4, kz, metalDark, rot);
-    const mapTex = createSignTexture('成都玉林社区导览', '商圈 · 音乐厅 · 美食街 · 公园', '#243547', '#f7e9c8', '#d9a959');
+    const mapTex = createSignTexture('成都烟火社区导览', '商圈 · 音乐厅 · 美食街 · 公园', '#243547', '#f7e9c8', '#d9a959');
     ownedTextures.push(mapTex);
     const mapMat = trackMat(
       new THREE.MeshStandardMaterial({

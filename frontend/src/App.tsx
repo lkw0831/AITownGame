@@ -610,7 +610,7 @@ export function App() {
           ...prev.filter((p) => p.accountId !== joined.accountId),
           joined,
         ]);
-        showToast(`${joined.displayName} 走进了玉林社区`);
+        showToast(`${joined.displayName} 走进了成都烟火社区`);
       }
     });
 
@@ -787,7 +787,7 @@ export function App() {
     setToken(nextToken);
     setAccount(nextAccount);
     setKickedReason(null);
-    showToast(`欢迎回到成都·玉林社区，${nextAccount.displayName}`);
+    showToast(`欢迎回到成都烟火社区，${nextAccount.displayName}`);
   };
 
   const handleLogout = () => {

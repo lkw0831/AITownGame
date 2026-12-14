@@ -2,7 +2,7 @@ import type { OutfitColorId } from './multiplayer.js';
 import type { ResidentProfile } from './residents.js';
 
 export const PUBLIC_GROUP_ID = 'group_public';
-export const PUBLIC_GROUP_NAME = '玉林街坊一家亲';
+export const PUBLIC_GROUP_NAME = '烟火街坊一家亲';
 export const MAX_CUSTOM_GROUPS_PER_ACCOUNT = 3;
 export const MAX_PHONE_MESSAGES_PER_THREAD = 200;
 export const MAX_MENTION_RESPONDERS = 3;

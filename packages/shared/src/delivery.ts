@@ -62,15 +62,15 @@ export const DELIVERY_MENU: DeliveryMenuItem[] = [
     name: '成都蛋烘糕',
     subtitle: '奶油肉松 + 芝麻白糖双拼',
     priceYuan: 8,
-    merchantName: '玉林综合市场口小吃摊',
+    merchantName: '综合市场口小吃摊',
     pickupPropId: 'prop_snack_market',
   },
   {
     id: 'chuanchuan',
-    name: '玉林冷锅串串',
+    name: '成都冷锅串串',
     subtitle: '微辣红油 · 牛肉郡肝土豆片',
     priceYuan: 18,
-    merchantName: '玉林四巷口冷锅串串摊',
+    merchantName: '南巷口冷锅串串摊',
     pickupPropId: 'prop_snack_lane4',
   },
   {
@@ -78,7 +78,7 @@ export const DELIVERY_MENU: DeliveryMenuItem[] = [
     name: '现烤肉松小蛋糕',
     subtitle: '松软戚风 · 咸甜海苔肉松',
     priceYuan: 16,
-    merchantName: '玉林生活广场永辉烘焙坊',
+    merchantName: '万象生活广场烘焙坊',
     pickupLandmarkId: 'lm_mall_1f_supermarket',
   },
   {

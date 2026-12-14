@@ -112,7 +112,7 @@ export const PROACTIVE_TOPIC_SEEDS: ProactiveTopicSeed[] = [
     residentIds: ['res_wang_laoban', 'res_liu_daye'],
     category: '老成都记忆',
     angle: '聊起以前成都老街的变化或者泡茶、下棋的讲究，问问群里年轻人还知道哪些老习俗',
-    fallbackBubbles: ['刚才泡茶突然想起以前老玉林那会儿的光景咯', '你们现在年轻人，周末除了逛商场还喜欢克哪儿耍嘛？'],
+    fallbackBubbles: ['刚才泡茶突然想起以前老成都那会儿的光景咯', '你们现在年轻人，周末除了逛商场还喜欢克哪儿耍嘛？'],
   },
   {
     id: 'parenting_homework',
@@ -126,7 +126,7 @@ export const PROACTIVE_TOPIC_SEEDS: ProactiveTopicSeed[] = [
     residentIds: ['res_lu_fei'],
     category: '跑单趣事',
     angle: '分享跑闪购单的见闻或问街坊平时点外卖/买菜最在意送得快还是包装严实，顺口问大家今天要不要顺路捎点啥',
-    fallbackBubbles: ['刚送完两单歇口气，玉林文创办公楼中午等电梯差点把我急冒烟', '问下大家平时点外卖，最看重送得快还是保温包装扎实呀？'],
+    fallbackBubbles: ['刚送完两单歇口气，文创办公楼中午等电梯差点把我急冒烟', '问下大家平时点外卖，最看重送得快还是保温包装扎实呀？'],
   },
 
   // --- Wide Modern Internet & Daily Life (Broad Appeal) ---
@@ -169,7 +169,7 @@ export const PROACTIVE_TOPIC_SEEDS: ProactiveTopicSeed[] = [
     id: 'daily_stray_cat',
     ageGroups: ['young', 'middle', 'elderly'],
     category: '小区萌宠',
-    angle: '聊起玉林广场花坛边那只圆滚滚的流浪橘猫，问大家最近看见它没或者家里有没有养猫狗',
+    angle: '聊起口袋公园广场花坛边那只圆滚滚的流浪橘猫，问大家最近看见它没或者家里有没有养猫狗',
     fallbackBubbles: ['刚才路过广场花坛，看见那只大橘猫又晒着太阳睡得四仰八叉', '群里有人家里养猫或者养狗吗？'],
   },
   {
@@ -205,32 +205,32 @@ export const PROACTIVE_TOPIC_SEEDS: ProactiveTopicSeed[] = [
     ageGroups: ['young', 'middle', 'elderly'],
     hours: [17, 24],
     category: '火锅聚会',
-    angle: '闻到玉林老火锅飘出来的牛油香味，顺口问群里有没有人晚上看完电影一起去二楼包间或者一楼九宫格涮一顿',
-    fallbackBubbles: ['刚路过玉林老火锅，牛油香味飘满整条玉林街！', '今晚有没有空的朋友，要不约一桌去涮毛肚黄喉？'],
+    angle: '闻到老成都火锅飘出来的牛油香味，顺口问群里有没有人晚上看完电影一起去二楼包间或者一楼九宫格涮一顿',
+    fallbackBubbles: ['刚路过老成都火锅，牛油香味飘满整条美食街！', '今晚有没有空的朋友，要不约一桌去涮毛肚黄喉？'],
   },
   {
     id: 'hotpot_midnight_snack',
     ageGroups: ['young', 'middle'],
     hours: [21, 2],
     category: '深夜烟火',
-    angle: '夜深了还没睡，聊起晚上还在营业的玉林老火锅、玉林西路小酒馆或者冰粉摊，问群里还有哪些夜猫子没睡',
-    fallbackBubbles: ['这个点群里还有夜猫子醒着没？', '玉林老火锅楼上灯还亮着呢，闻着味道肚子又叫了哈哈'],
+    angle: '夜深了还没睡，聊起晚上还在营业的老成都火锅、西街小酒馆或者冰粉摊，问群里还有哪些夜猫子没睡',
+    fallbackBubbles: ['这个点群里还有夜猫子醒着没？', '老成都火锅楼上灯还亮着呢，闻着味道肚子又叫了哈哈'],
   },
   {
     id: 'tavern_folk_night',
     residentIds: ['res_shen_wei', 'res_lao_tan', 'res_tang_tang'],
     hours: [17, 24],
-    category: '玉林文艺夜生活',
-    angle: '聊聊玉林四巷长野书局新淘的黑胶唱片、爱转角新到的鲜花豆子，或者玉林西路小酒馆今晚的民谣弹唱',
-    fallbackBubbles: ['今晚玉林西路风特别凉快，小酒馆刚调好音', '下班路过玉林四巷或者玉林西路的朋友，有空进来坐会儿听两首歌呀'],
+    category: '成都文艺夜生活',
+    angle: '聊聊南巷长野书局新淘的黑胶唱片、爱转角新到的鲜花豆子，或者西街小酒馆今晚的民谣弹唱',
+    fallbackBubbles: ['今晚西街风特别凉快，小酒馆刚调好音', '下班路过南巷或者西街的朋友，有空进来坐会儿听两首歌呀'],
   },
   {
     id: 'market_fresh_deli',
     residentIds: ['res_chen_erjie', 'res_liao_laoban', 'res_wu_popo'],
     hours: [6, 19],
     category: '菜市烟火',
-    angle: '聊起玉林综合市场今天刚出锅的卤菜、鲜毛肚和当季嫩菜，跟街坊互通早晚市行情',
-    fallbackBubbles: ['玉林综合市场刚出锅一批卤猪耳和甜皮鸭，香得一条巷子都闻得到！', '今天菜市里的豌豆尖和鲜笋嫩得很，要买趁早哟'],
+    angle: '聊起综合农贸市场今天刚出锅的卤菜、鲜毛肚和当季嫩菜，跟街坊互通早晚市行情',
+    fallbackBubbles: ['综合农贸市场刚出锅一批卤猪耳和甜皮鸭，香得一条巷子都闻得到！', '今天菜市里的豌豆尖和鲜笋嫩得很，要买趁早哟'],
   },
 ];
 
