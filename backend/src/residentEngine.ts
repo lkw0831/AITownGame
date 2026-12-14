@@ -13,10 +13,9 @@ import {
   DELIVERY_REPATH_INTERVAL_MS,
   DELIVERY_TIMEOUT_MS,
   DIORAMA_INDOORS_LANDMARK_IDS,
+  DIORAMA_PX_PER_METER,
   ELDER_WALK_SPEED_MPS,
-  GLB_INDOORS_LANDMARK_IDS,
   IDLE_DORMANCY_MS,
-  ISO_GRID,
   MAX_ACTIVE_ORDERS_PER_ACCOUNT,
   MAX_GLOBAL_ACTIVE_ORDERS,
   MAX_MENTION_RESPONDERS,
@@ -36,7 +35,6 @@ import {
   isRomanceEligible,
   mapToGlbMeters,
   resolveResidentLandmark,
-  screenToIso,
   type ChatChannel,
   type DeliveryMenuItem,
   type DeliveryOrder,
@@ -50,6 +48,8 @@ import {
   type PhoneTypingEvent,
   type Point,
   type ResidentActionPose,
+  type ResidentGestureKind,
+  type ResidentGestureState,
   type ResidentProfile,
   type ResidentSnapshot,
   type RomanceLabel,
@@ -69,11 +69,34 @@ import {
 import {
   ResidentLlmClient,
   extractSpeechDelayMinutes,
+  isAbortError,
+  type ChatTurnMessage,
   type DialogueDecision,
   type LlmConfig,
+  type ResidentMicroAction,
   type RomancePromptContext,
-  type VisionPromptContext,
 } from './llmClient.js';
+import {
+  PLAYER_FOCUS_LOD_M,
+  SALIENCE_SIGHTING_RANGE_M,
+  SalienceBudgetGate,
+  formatPerceptionFrame,
+  isWithinPlayerFocusLod,
+  type PerceptionFrame,
+} from './agentPerception.js';
+import {
+  GESTURE_DURATION_MS,
+  REACT_EPISODE_TIMEOUT_MS,
+  REACT_MAX_STEPS,
+  REFLEX_MIN_SPEECH_GAP_MS,
+  WALK_AND_OBSERVE_MAX_M,
+  WALK_CHASE_REPATH_INTERVAL_MS,
+  WALK_CHASE_STOP_LOSS_M,
+  canPreemptSlot,
+  type ActionSlotKind,
+  type TrackedWalkState,
+  type WalkArrivalOutcome,
+} from './actionRunner.js';
 import { pickProactiveTopicSeed } from './proactiveTopics.js';
 import {
   VISION_GREET_RANGE_M,
@@ -141,6 +164,23 @@ interface ResidentRuntime {
   hurrying: boolean;
   thinking: boolean;
   actionPose: ResidentActionPose;
+  /** Transient gesture trigger mirrored to 3D frontend; auto-clears after GESTURE_DURATION_MS. */
+  gesture: ResidentGestureState | null;
+  gestureSeq: number;
+  gestureUntilMs: number;
+  /** Single-slot ActionRunner priority owner (ADR 0019). */
+  actionSlot: ActionSlotKind | null;
+  /** Active tracked walk (used by `walk_and_observe` & moving-target stop-loss). */
+  activeWalk: TrackedWalkState | null;
+  /** Last executed / aborted physical actions fed back into the next Perception Frame. */
+  lastActions: string[];
+  /** Recent overheard / auditory lines kept briefly for Perception Frame context. */
+  recentAuditory: Array<{ text: string; at: number }>;
+  /** Active human ReAct turn cancellation & follow-up burst merge state (Q2). */
+  activeTurnAbort: AbortController | null;
+  activeTurnSeq: number;
+  pendingHumanUtterances: Array<{ accountId: string; displayName: string; text: string; at: number }>;
+  lifeSummaryRefreshing: boolean;
   vehicle: 'delivery_scooter' | null;
   talkingToName: string | null;
   talkingUntil: number;
@@ -221,7 +261,7 @@ export interface ResidentEngineOptions {
 }
 
 const PAIR_COOLDOWN_MS = 8 * 60 * 1000;
-const HURRY_DISTANCE_PX = 100 * ISO_GRID.pxPerMeter;
+const HURRY_DISTANCE_PX = 100 * DIORAMA_PX_PER_METER;
 /** 街坊主动打招呼：看得见玩家（8m 内、玩家面朝自己）才触发，同一对人 10 分钟内不重复 */
 const GREET_COOLDOWN_MS = 10 * 60 * 1000;
 /** 真人明确要求跟随 / 明确喊停（关键词兜底，LLM 不可用时也生效） */
@@ -304,7 +344,7 @@ export class ResidentEngine {
   private lastScheduleCheckAt = 0;
   private lastGreetCheckAt = 0;
   private lastFollowCheckAt = 0;
-  private lastMacroLlmAt = 0;
+  private lastSalienceScanAt = 0;
   private lastSocialScanAt = 0;
   private lastCoSeatScanAt = 0;
   private nextProactiveTopicAt = 0;
@@ -318,7 +358,8 @@ export class ResidentEngine {
     string,
     Array<{ residentId: string; residentName: string; itemName: string; at: number }>
   >();
-  private macroCursor = 0;
+  private salienceCursor = 0;
+  private salienceGate = new SalienceBudgetGate();
   private pairCooldowns = new Map<string, number>();
   private activeDelivery: ActiveDeliveryTask | null = null;
 
@@ -387,6 +428,17 @@ export class ResidentEngine {
         hurrying: false,
         thinking: false,
         actionPose: null,
+        gesture: null,
+        gestureSeq: 0,
+        gestureUntilMs: 0,
+        actionSlot: null,
+        activeWalk: null,
+        lastActions: [],
+        recentAuditory: [],
+        activeTurnAbort: null,
+        activeTurnSeq: 0,
+        pendingHumanUtterances: [],
+        lifeSummaryRefreshing: false,
         vehicle: null,
         talkingToName: null,
         talkingUntil: 0,
@@ -696,28 +748,433 @@ export class ResidentEngine {
     );
   }
 
-  /** 对话提示词里的视野段落：看见谁、在做什么，以及看不看得见说话人 */
-  private buildVisionPromptContext(
+  /** 统一感知帧（ADR 0019）：当面对话、手机微聊、12m 旁听筛选、自主唤醒与 F9 透视共用同一份事实源 */
+  private buildPerceptionFrame(
     r: ResidentRuntime,
-    speaker: { accountId: string; displayName: string; x: number; y: number; floor: number },
-    now: number,
-  ): VisionPromptContext {
-    const others = this.scanSightingsFor(r, now).filter(
-      (s) => !(s.kind === 'player' && s.id === speaker.accountId),
-    );
-    const vis = this.speakerVisibility(r, speaker);
+    opts: {
+      now: number;
+      triggerSummary: string;
+      speaker?: { accountId: string; displayName: string; x: number; y: number; floor: number } | null;
+      freshVision?: boolean;
+    },
+  ): PerceptionFrame {
+    const sightingsRaw = opts.freshVision
+      ? this.scanSightingsFor(r, opts.now)
+      : r.sightings;
+    const sightings = opts.speaker
+      ? sightingsRaw.filter((s) => !(s.kind === 'player' && s.id === opts.speaker!.accountId))
+      : sightingsRaw;
+    const speakerVisibility = opts.speaker
+      ? this.speakerVisibility(r, opts.speaker)
+      : undefined;
+    const lifeState = r.memory.getLifeState(opts.now, this.day, this.minuteOfDay);
+    const followPlayerName = r.followAccountId
+      ? this.onlinePlayers.find((p) => p.accountId === r.followAccountId)?.displayName ?? null
+      : null;
+    const pendingCommitmentDesc = r.pendingCommitment
+      ? `${r.pendingCommitment.landmarkName}(${r.pendingCommitment.activityLabel})`
+      : null;
+    const cutoff = opts.now - 90_000;
+    const auditoryEvents = r.recentAuditory
+      .filter((a) => a.at >= cutoff)
+      .slice(-3)
+      .map((a) => a.text);
+
     return {
-      sightings: others.slice(0, VISION_MAX_PEOPLE).map((s) => ({
-        name: s.name,
-        distanceM: s.distanceM,
-        bearing: s.bearing,
-        action: s.action,
-        facingMe: s.facingMe,
-      })),
-      moreCount: Math.max(0, others.length - VISION_MAX_PEOPLE),
-      speakerVisible: vis.visible,
-      speakerHiddenReason: vis.reason,
+      clockText: formatTownClock(this.getClockState(opts.now)),
+      areaName: r.areaName,
+      floor: r.floor,
+      activityLabel: r.activityLabel,
+      moving: r.moving,
+      seatSlotId: r.seatSlotId,
+      actionPose: r.actionPose,
+      lifeState,
+      followingPlayerName: followPlayerName,
+      pendingCommitmentDesc,
+      sightings: sightings.slice(0, VISION_MAX_PEOPLE),
+      speakerVisibility,
+      auditoryEvents,
+      lastActions: r.lastActions.slice(-3),
+      triggerSummary: opts.triggerSummary,
     };
+  }
+
+  private pushLastAction(r: ResidentRuntime, text: string): void {
+    const clean = text.trim().slice(0, 48);
+    if (!clean) return;
+    r.lastActions = [...r.lastActions.slice(-4), clean];
+  }
+
+  private recordAuditory(r: ResidentRuntime, text: string, now = Date.now()): void {
+    const clean = text.trim().slice(0, 64);
+    if (!clean) return;
+    r.recentAuditory = [...r.recentAuditory.filter((a) => now - a.at <= 90_000).slice(-3), { text: clean, at: now }];
+  }
+
+  private acquireActionSlot(r: ResidentRuntime, slot: ActionSlotKind): boolean {
+    if (!canPreemptSlot(r.actionSlot, slot)) return false;
+    r.actionSlot = slot;
+    return true;
+  }
+
+  private releaseActionSlot(r: ResidentRuntime, slot: ActionSlotKind): void {
+    if (r.actionSlot === slot) {
+      r.actionSlot = r.followAccountId ? 'follow' : null;
+    }
+  }
+
+  private triggerGesture(r: ResidentRuntime, kind: ResidentGestureKind, now = Date.now()): void {
+    r.gestureSeq += 1;
+    r.gesture = { kind, seq: r.gestureSeq };
+    r.gestureUntilMs = now + GESTURE_DURATION_MS;
+    const label = kind === 'nod' ? '点了点头' : kind === 'wave' ? '招了招手' : '摇了摇头';
+    this.pushLastAction(r, label);
+    this.hooks.onResidentsDirty();
+  }
+
+  private facePoint(r: ResidentRuntime, x: number, y: number): void {
+    if (r.seatSlotId) return;
+    const from = this.toMeters(r.x, r.y);
+    const to = this.toMeters(x, y);
+    if (Math.hypot(to.u - from.u, to.w - from.w) > 1e-4) {
+      r.yawRad = Math.atan2(to.u - from.u, to.w - from.w);
+    }
+  }
+
+  private cancelActiveWalk(r: ResidentRuntime, reason: string): void {
+    const walk = r.activeWalk;
+    if (!walk) return;
+    r.activeWalk = null;
+    r.route = [];
+    r.waypoints = [];
+    r.moving = false;
+    r.hurrying = false;
+    if (reason) this.pushLastAction(r, reason);
+    walk.resolve?.({ arrived: false, reason });
+    this.hooks.onResidentsDirty();
+  }
+
+  private finishActiveWalk(r: ResidentRuntime): void {
+    const walk = r.activeWalk;
+    if (!walk) return;
+    r.activeWalk = null;
+    const note = `走到${walk.targetName}`;
+    this.pushLastAction(r, note);
+    if (walk.kind === 'player' && walk.targetId) {
+      const pos = this.hooks.getPlayerPosition?.(walk.targetId);
+      if (pos?.online && pos.floor === r.floor) this.facePoint(r, pos.x, pos.y);
+    }
+    walk.resolve?.({ arrived: true, reason: note });
+  }
+
+  private resolveActionTarget(
+    targetRaw: string | undefined,
+    speaker?: { accountId: string; displayName: string; x: number; y: number; floor: number } | null,
+  ):
+    | { kind: 'player'; id: string; name: string; x: number; y: number; floor: number }
+    | { kind: 'resident'; id: string; name: string; x: number; y: number; floor: number }
+    | { kind: 'landmark'; id: string; name: string; x: number; y: number; floor: number }
+    | null {
+    const raw = (targetRaw ?? '').trim();
+    if (!raw || raw === 'player' || raw === '对方' || raw === '真人' || (speaker && raw === speaker.displayName)) {
+      if (!speaker) return null;
+      const live = this.hooks.getPlayerPosition?.(speaker.accountId);
+      return {
+        kind: 'player',
+        id: speaker.accountId,
+        name: speaker.displayName,
+        x: live?.online ? live.x : speaker.x,
+        y: live?.online ? live.y : speaker.y,
+        floor: live?.online ? live.floor : speaker.floor,
+      };
+    }
+    const targetRes = Array.from(this.residents.values()).find(
+      (o) => o.profile.nickname === raw || o.profile.name === raw || o.profile.id === raw,
+    );
+    if (targetRes) {
+      return {
+        kind: 'resident',
+        id: targetRes.profile.id,
+        name: targetRes.profile.nickname,
+        x: targetRes.x,
+        y: targetRes.y,
+        floor: targetRes.floor,
+      };
+    }
+    const lm = resolveResidentLandmark(raw, this.map);
+    if (lm) {
+      return {
+        kind: 'landmark',
+        id: lm.id,
+        name: lm.name,
+        x: lm.x,
+        y: lm.y,
+        floor: lm.floor,
+      };
+    }
+    return null;
+  }
+
+  /**
+   * Plan a tracked walk with moving-target stop-loss (Q9) and optional arrival promise (used by
+   * `walk_and_observe` and pre-speech `walkTo(player)`).
+   */
+  private startTrackedWalk(
+    r: ResidentRuntime,
+    target: { kind: 'player' | 'resident' | 'landmark'; id: string; name: string; x: number; y: number; floor: number },
+    opts: { maxDistM?: number; awaitArrival?: boolean; timeoutMs?: number; signal?: AbortSignal } = {},
+  ): Promise<WalkArrivalOutcome> {
+    const ppm = this.pxPerMeter();
+    if (target.floor !== r.floor) {
+      return Promise.resolve({ arrived: false, reason: `${target.name}不在同一楼层` });
+    }
+    const distM = Math.hypot(target.x - r.x, target.y - r.y) / ppm;
+    if (opts.maxDistM && distM > opts.maxDistM) {
+      return Promise.resolve({
+        arrived: false,
+        reason: `离${target.name}约${Math.round(distM)}m（超过${opts.maxDistM}m）`,
+      });
+    }
+    if (distM <= 2.4) {
+      this.facePoint(r, target.x, target.y);
+      this.pushLastAction(r, `就在${target.name}附近`);
+      this.hooks.onResidentsDirty();
+      return Promise.resolve({ arrived: true, reason: `就在${target.name}身边` });
+    }
+
+    if (r.activeWalk) {
+      this.cancelActiveWalk(r, '');
+    }
+
+    this.releaseResidentSeat(r);
+    r.actionPose = null;
+    r.pendingSlotId = null;
+    r.summonedOutdoorsUntilMs = Math.max(r.summonedOutdoorsUntilMs, Date.now() + 2 * 60_000);
+
+    const spot = this.pickZoneSpot(r, target.x, target.y, target.floor, 1.4 * ppm, 2.6 * ppm);
+    const steps =
+      spot.steps ??
+      this.navigator.planRoute(
+        { x: r.x, y: r.y, floor: r.floor },
+        { x: target.x, y: target.y, floor: target.floor },
+        280,
+      );
+    if (!steps || steps.length === 0) {
+      return Promise.resolve({ arrived: false, reason: `暂时绕不过去${target.name}` });
+    }
+
+    r.destX = spot.steps ? spot.x : target.x;
+    r.destY = spot.steps ? spot.y : target.y;
+    r.hurrying = distM > 14;
+    if (target.kind === 'landmark') {
+      r.areaName = target.name;
+      r.currentLandmarkId = target.id;
+    }
+    this.applyPlannedSteps(r, steps);
+    this.hooks.onResidentsDirty();
+
+    const walkState: TrackedWalkState = {
+      kind: target.kind,
+      targetId: target.id,
+      targetName: target.name,
+      floor: target.floor,
+      destX: r.destX,
+      destY: r.destY,
+      lastRepathAt: Date.now(),
+      awaitingPromise: Boolean(opts.awaitArrival),
+    };
+    r.activeWalk = walkState;
+
+    if (!opts.awaitArrival) {
+      return Promise.resolve({ arrived: true, reason: `正走向${target.name}` });
+    }
+
+    return new Promise<WalkArrivalOutcome>((resolve) => {
+      let settled = false;
+      const done = (outcome: WalkArrivalOutcome) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        opts.signal?.removeEventListener('abort', onAbort);
+        resolve(outcome);
+      };
+      const onAbort = () => {
+        if (r.activeWalk === walkState) {
+          this.cancelActiveWalk(r, '走动被打断停下了');
+        }
+        done({ arrived: false, reason: '走动被打断停下了' });
+      };
+      walkState.resolve = done;
+      opts.signal?.addEventListener('abort', onAbort, { once: true });
+      const timer =
+        opts.timeoutMs && opts.timeoutMs > 0
+          ? setTimeout(() => {
+              if (r.activeWalk === walkState) {
+                this.cancelActiveWalk(r, `走向${target.name}超时停下了`);
+              }
+              done({ arrived: false, reason: `走向${target.name}超时停下了` });
+            }, opts.timeoutMs)
+          : null;
+    });
+  }
+
+  /** Moving-target stop-loss tick (Q9): repaths every 1.2s, aborts if player > 20m / floor changed / offline. */
+  private updateTrackedWalks(now: number): void {
+    const ppm = this.pxPerMeter();
+    for (const r of this.residents.values()) {
+      const walk = r.activeWalk;
+      if (!walk || walk.kind !== 'player' || !walk.targetId) continue;
+      if (now - walk.lastRepathAt < WALK_CHASE_REPATH_INTERVAL_MS) continue;
+      walk.lastRepathAt = now;
+
+      const pos = this.hooks.getPlayerPosition?.(walk.targetId);
+      if (!pos?.online || pos.floor !== r.floor) {
+        this.cancelActiveWalk(r, '刚走过去对方已经走远了');
+        continue;
+      }
+      const distM = Math.hypot(pos.x - r.x, pos.y - r.y) / ppm;
+      if (distM > WALK_CHASE_STOP_LOSS_M) {
+        this.cancelActiveWalk(r, '刚走过去对方已经走远了');
+        continue;
+      }
+      if (distM <= 2.4) {
+        r.route = [];
+        r.waypoints = [];
+        r.moving = false;
+        r.hurrying = false;
+        this.finishActiveWalk(r);
+        this.hooks.onResidentsDirty();
+        continue;
+      }
+      const driftM = Math.hypot(pos.x - walk.destX, pos.y - walk.destY) / ppm;
+      if (driftM > 2.2) {
+        const spot = this.pickZoneSpot(r, pos.x, pos.y, pos.floor, 1.4 * ppm, 2.4 * ppm);
+        const steps =
+          spot.steps ??
+          this.navigator.planRoute(
+            { x: r.x, y: r.y, floor: r.floor },
+            { x: pos.x, y: pos.y, floor: pos.floor },
+            240,
+          );
+        if (steps && steps.length > 0) {
+          walk.destX = spot.steps ? spot.x : pos.x;
+          walk.destY = spot.steps ? spot.y : pos.y;
+          r.destX = walk.destX;
+          r.destY = walk.destY;
+          this.applyPlannedSteps(r, steps);
+          this.hooks.onResidentsDirty();
+        }
+      }
+    }
+  }
+
+  /** Execute ordered lightweight actions emitted by `perform_turn` or autonomous salience decisions. */
+  private executeAgentActions(
+    r: ResidentRuntime,
+    actions: ResidentMicroAction[] | undefined,
+    opts: {
+      channel: 'face' | 'phone' | 'autonomous';
+      speaker?: { accountId: string; displayName: string; x: number; y: number; floor: number } | null;
+      now: number;
+      skipWalkTo?: boolean;
+    },
+  ): void {
+    if (!actions || actions.length === 0) return;
+    for (const act of actions) {
+      if (opts.channel === 'phone' && act.type !== 'walkTo') {
+        // Phone channel disables face-to-face stop/turn/gesture/sit (Q4)
+        continue;
+      }
+      if (act.type === 'stop') {
+        this.cancelActiveWalk(r, '');
+        r.route = [];
+        r.waypoints = [];
+        r.moving = false;
+        r.hurrying = false;
+        this.pushLastAction(r, '停下了脚步');
+        this.hooks.onResidentsDirty();
+      } else if (act.type === 'turn') {
+        const target = this.resolveActionTarget(act.target, opts.speaker);
+        if (target && target.floor === r.floor) {
+          this.facePoint(r, target.x, target.y);
+          this.pushLastAction(r, `转身面向${target.name}`);
+          this.hooks.onResidentsDirty();
+        }
+      } else if (act.type === 'gesture' && act.gesture) {
+        this.triggerGesture(r, act.gesture, opts.now);
+      } else if (act.type === 'sit') {
+        const targetLm = act.target ? resolveResidentLandmark(act.target, this.map) : null;
+        const slot = this.hooks.findFreeSlot(
+          targetLm?.id ?? r.currentLandmarkId,
+          targetLm?.floor ?? r.floor,
+          targetLm?.x ?? r.x,
+          targetLm?.y ?? r.y,
+        );
+        if (slot) {
+          const distM = Math.hypot(slot.x - r.x, slot.y - r.y) / this.pxPerMeter();
+          if (distM <= 3.5 && slot.floor === r.floor) {
+            this.releaseResidentSeat(r);
+            const acquired = this.hooks.acquireSlot(slot.id, r.profile.id);
+            if (acquired) {
+              r.seatSlotId = acquired.id;
+              r.x = acquired.x;
+              r.y = acquired.y;
+              r.yawRad = acquired.yawRad;
+              r.moving = false;
+              this.pushLastAction(r, '找了张凳子坐下');
+              this.hooks.onResidentsDirty();
+            }
+          } else {
+            this.planResidentDestination(r, targetLm?.id ?? r.currentLandmarkId, r.activityLabel, slot.id);
+            this.pushLastAction(r, '过去找座坐下');
+          }
+        }
+      } else if (act.type === 'walkTo' && !opts.skipWalkTo) {
+        const target = this.resolveActionTarget(act.target, opts.speaker);
+        if (target) {
+          if (target.kind === 'landmark') {
+            this.planResidentDestination(r, target.id, `去${target.name}`);
+            this.pushLastAction(r, `动身去${target.name}`);
+          } else {
+            void this.startTrackedWalk(r, target, { awaitArrival: false });
+          }
+        }
+      }
+    }
+  }
+
+  /** Q10: Lazy routine-model refresh of a resident's ~200-char own life-arc summary snapshot. */
+  private maybeRefreshLifeSummaryAsync(r: ResidentRuntime, now = Date.now()): void {
+    if (r.lifeSummaryRefreshing || this.closed || this.isDormant(now) || !this.llm.enabled) return;
+    const total = r.memory.getMemoryCount();
+    const existing = r.memory.getLifeSummary();
+    const shouldRefresh =
+      (total >= 5 && !existing) ||
+      (existing !== null && total - existing.memoryCountAtBuild >= 8);
+    if (!shouldRefresh) return;
+
+    r.lifeSummaryRefreshing = true;
+    const recentMemories = r.memory.retrieve('', null, 12, now);
+    const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+    void this.llm
+      .refreshLifeSummary({
+        resident: r.profile,
+        retentionDays: r.memory.retentionDays,
+        prevSummary: existing?.summary ?? null,
+        recentMemories,
+        lifeState,
+      })
+      .then((summary) => {
+        if (summary && !this.closed) {
+          r.memory.saveLifeSummary(summary, total, Date.now());
+        }
+      })
+      .catch(() => {
+        // Non-critical background snapshot refresh
+      })
+      .finally(() => {
+        r.lifeSummaryRefreshing = false;
+      });
   }
 
   /** 说话人（真人）在这位街坊眼里看不看得见；看不见时给出原因 */
@@ -746,11 +1203,11 @@ export class ResidentEngine {
   }
 
   private toMeters(x: number, y: number): { u: number; w: number } {
-    return mapToGlbMeters(this.map, x, y) ?? screenToIso(x, y);
+    return mapToGlbMeters(this.map, x, y);
   }
 
   private pxPerMeter(): number {
-    return this.map.meta.glbScene?.pxPerMeter ?? ISO_GRID.pxPerMeter;
+    return this.map.meta.glbScene?.pxPerMeter ?? DIORAMA_PX_PER_METER;
   }
 
   knockResidentOutdoors(residentId: string, playerName: string): { ok: boolean; message?: string; error?: string } {
@@ -777,11 +1234,8 @@ export class ResidentEngine {
 
   getSnapshots(): ResidentSnapshot[] {
     const now = Date.now();
-    const mode = this.map.meta.sceneMode;
-    const isClosedShellWorld = mode === 'glb' || mode === 'diorama';
-    const indoorsSet = mode === 'diorama' ? DIORAMA_INDOORS_LANDMARK_IDS : GLB_INDOORS_LANDMARK_IDS;
-    const lmById = isClosedShellWorld ? new Map(this.map.landmarks.map((l) => [l.id, l])) : null;
-    const bldgById = isClosedShellWorld ? new Map(this.map.buildings.map((b) => [b.id, b])) : null;
+    const lmById = new Map(this.map.landmarks.map((l) => [l.id, l]));
+    const bldgById = new Map(this.map.buildings.map((b) => [b.id, b]));
     return this.residentOrder.map((id) => {
       const r = this.residents.get(id)!;
       const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
@@ -789,7 +1243,7 @@ export class ResidentEngine {
       let indoorsBuildingId: string | null = null;
       let indoorsBuildingName: string | null = null;
       // 已经走出门（离地标门口 3m 以上）或正在跟随真人时，绝不能再判定为「在楼里」而隐身
-      const lm = lmById?.get(r.currentLandmarkId);
+      const lm = lmById.get(r.currentLandmarkId);
       const awayFromDoor =
         !lm || Math.hypot(r.x - lm.x, r.y - lm.y) > 3 * this.pxPerMeter();
       // 被真人叫出来 / 正在赴约或跟随：只要真人就在 8m 内，就必须看得见
@@ -809,16 +1263,15 @@ export class ResidentEngine {
         }
       }
       if (
-        isClosedShellWorld &&
         !r.moving &&
         !r.talkingToName &&
         !r.followAccountId &&
         !awayFromDoor &&
         !nearHuman &&
         now >= r.summonedOutdoorsUntilMs &&
-        indoorsSet.has(r.currentLandmarkId)
+        DIORAMA_INDOORS_LANDMARK_IDS.has(r.currentLandmarkId)
       ) {
-        const host = lm?.buildingId ? bldgById?.get(lm.buildingId) : null;
+        const host = lm?.buildingId ? bldgById.get(lm.buildingId) : null;
         if (host) {
           indoors = true;
           indoorsBuildingId = host.id;
@@ -842,6 +1295,7 @@ export class ResidentEngine {
         areaName: r.areaName,
         thinking: r.thinking,
         actionPose: r.actionPose,
+        gesture: r.gesture,
         moodCue: deriveMoodCue(life),
         talkingToName: r.talkingToName,
         vehicle: r.vehicle,
@@ -874,6 +1328,13 @@ export class ResidentEngine {
   getResidentDebug(residentId: string, nowMs = Date.now()) {
     const r = this.residents.get(residentId);
     if (!r) return null;
+    const perception = this.buildPerceptionFrame(r, {
+      now: nowMs,
+      triggerSummary: '开发者检视此刻感知',
+    });
+    const followPlayerName = r.followAccountId
+      ? this.onlinePlayers.find((p) => p.accountId === r.followAccountId)?.displayName ?? r.followAccountId
+      : null;
     return {
       profile: {
         id: r.profile.id,
@@ -885,6 +1346,20 @@ export class ResidentEngine {
       },
       clock: this.getClockState(nowMs),
       pendingCommitment: r.pendingCommitment,
+      activeState: {
+        areaName: r.areaName,
+        activityLabel: r.activityLabel,
+        moving: r.moving,
+        seatSlotId: r.seatSlotId,
+        actionPose: r.actionPose,
+        actionSlot: r.actionSlot,
+        talkingWithName: r.talkingToName,
+        followingPlayerName: followPlayerName,
+        lastActions: r.lastActions.slice(-5),
+      },
+      perceptionPreview: formatPerceptionFrame(perception),
+      budget: this.salienceGate.getBudgetSnapshot(r.profile.id, nowMs),
+      cacheStats: this.llm.getCacheStats(),
       ...r.memory.getDebugDump(nowMs),
     };
   }
@@ -1137,7 +1612,8 @@ export class ResidentEngine {
 
   /** 到达目的地区域后，每隔几秒在区域里换个位置踱步，别像木头一样杵着 */
   private maybeStrollInZone(r: ResidentRuntime, now: number): void {
-    if (!r.zone || r.seatSlotId || r.thinking || r.talkingToName) return;
+    if (!r.zone || r.seatSlotId || r.thinking || r.talkingToName || r.activeWalk) return;
+    if (!canPreemptSlot(r.actionSlot, 'stroll')) return;
     if (r.pendingCommitment) return;
     if (r.profile.id === RIDER_RESIDENT_ID && this.activeDelivery) return;
     if (this.isHiddenIndoors(r, now)) return;
@@ -1214,11 +1690,9 @@ export class ResidentEngine {
     }
   }
 
-  /** 沙盘/GLB 世界里，街坊走进封闭楼体后是隐身态，乱走会让人物在门口闪进闪出 */
-  private isHiddenIndoors(r: ResidentRuntime, now: number): boolean {    const mode = this.map.meta.sceneMode;
-    if (mode !== 'glb' && mode !== 'diorama') return false;
-    const indoorsSet = mode === 'diorama' ? DIORAMA_INDOORS_LANDMARK_IDS : GLB_INDOORS_LANDMARK_IDS;
-    return now >= r.summonedOutdoorsUntilMs && indoorsSet.has(r.currentLandmarkId);
+  /** 微缩沙盘里，街坊走进封闭楼体后是隐身态，乱走会让人物在门口闪进闪出 */
+  private isHiddenIndoors(r: ResidentRuntime, now: number): boolean {
+    return now >= r.summonedOutdoorsUntilMs && DIORAMA_INDOORS_LANDMARK_IDS.has(r.currentLandmarkId);
   }
 
   /** 街坊看得见玩家（8m 内、玩家面朝自己、无遮挡）时主动打招呼（0 token 模板，每人每玩家 10 分钟冷却） */
@@ -1277,11 +1751,20 @@ export class ResidentEngine {
 
     // Step resident walking along A* waypoints (runs even when idle-dormant so street stays alive)
     for (const r of this.residents.values()) {
+      // Auto-clear expired transient gesture pulse
+      if (r.gesture && r.gestureUntilMs > 0 && now >= r.gestureUntilMs) {
+        r.gesture = null;
+        r.gestureUntilMs = 0;
+        movedAny = true;
+      }
+
       // Honor promised delayed departures (e.g. "3分钟后出发去火锅楼") on exact due time
       if (
         r.pendingCommitment &&
         now >= r.pendingCommitment.departAtMs &&
         !r.thinking &&
+        !r.activeWalk &&
+        canPreemptSlot(r.actionSlot, 'commitment_or_phone') &&
         !(r.profile.id === RIDER_RESIDENT_ID && this.activeDelivery)
       ) {
         const commitment = r.pendingCommitment;
@@ -1290,13 +1773,16 @@ export class ResidentEngine {
         movedAny = true;
       }
 
-      if (r.talkingUntil > 0 && now >= r.talkingUntil && !r.thinking) {
+      if (r.talkingUntil > 0 && now >= r.talkingUntil && !r.thinking && !r.activeWalk) {
         r.talkingToName = null;
         r.talkingUntil = 0;
+        this.releaseActionSlot(r, 'human_interaction');
         movedAny = true;
       }
 
-      if (r.thinking || r.talkingToName) {
+      // Allow embodied `walk_and_observe` / `walkTo` even during an active conversation;
+      // pause walking only when thinking/talking with no active tracked walk.
+      if (!r.activeWalk && (r.thinking || r.talkingToName)) {
         if (r.moving) {
           r.moving = false;
           movedAny = true;
@@ -1321,6 +1807,10 @@ export class ResidentEngine {
         if (r.moving) {
           r.moving = false;
           this.trySitAtPendingSlot(r);
+          movedAny = true;
+        }
+        if (r.activeWalk) {
+          this.finishActiveWalk(r);
           movedAny = true;
         }
         this.maybeStrollInZone(r, now);
@@ -1377,6 +1867,9 @@ export class ResidentEngine {
         r.moving = false;
         r.hurrying = false;
         this.trySitAtPendingSlot(r);
+        if (r.activeWalk) {
+          this.finishActiveWalk(r);
+        }
       } else {
         r.moving = true;
       }
@@ -1403,6 +1896,8 @@ export class ResidentEngine {
       this.lastFollowCheckAt = now;
       this.updateFollowers(now);
     }
+
+    this.updateTrackedWalks(now);
 
     if (this.stepDeliveryDispatch(now)) {
       movedAny = true;
@@ -1431,7 +1926,8 @@ export class ResidentEngine {
       }
 
       for (const r of this.residents.values()) {
-        if (r.thinking || r.talkingToName) continue;
+        if (r.thinking || r.talkingToName || r.activeWalk) continue;
+        if (r.actionSlot === 'human_interaction' || r.actionSlot === 'delivery') continue;
         if (r.pendingCommitment || now < r.commitmentUntilMs) continue;
         if (r.profile.id === RIDER_RESIDENT_ID && this.activeDelivery) continue;
         const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
@@ -1460,10 +1956,10 @@ export class ResidentEngine {
     // Dormant guard: NO LLM calls when all humans are idle > 5 min!
     if (this.isDormant(now)) return;
 
-    // Track 1 low-frequency macro LLM decision (1 resident every 90s; saves >75% idle tokens!)
-    if (now - this.lastMacroLlmAt >= 90_000) {
-      this.lastMacroLlmAt = now;
-      void this.runMacroHeartbeat(now);
+    // Track 1 Player-Focus LOD (42m) + Salience + Budget Gate autonomous thinking (replaces blind 90s rotation)
+    if (now - this.lastSalienceScanAt >= 18_000) {
+      this.lastSalienceScanAt = now;
+      void this.runSalienceHeartbeat(now);
     }
 
     // Track 2 autonomous NPC-to-NPC social proximity encounter (checked every 14s)
@@ -1511,60 +2007,195 @@ export class ResidentEngine {
     );
   }
 
-  private async runMacroHeartbeat(now: number): Promise<void> {
-    if (this.isDormant(now) || this.residentOrder.length === 0) return;
-    const id = this.residentOrder[this.macroCursor++ % this.residentOrder.length];
-    const r = this.residents.get(id);
-    if (
-      !r ||
-      r.moving ||
-      r.thinking ||
-      r.talkingToName ||
-      r.pendingCommitment ||
-      now < r.commitmentUntilMs
-    ) {
-      return;
-    }
-    // Skip routine idle LLM calls while resident is already acting out a 0-token Life Event or Mini-Arc
-    const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
-    if (life.overrideLandmarkId) return;
+  /**
+   * Player-Focus LOD (42m) + Salience + Budget Gate autonomous loop (ADR 0019 / Q6):
+   * - Only evaluates residents within 42m of online players (outside 42m: 0 autonomous LLM tokens).
+   * - Restrained realism: sighting an approaching player triggers at most 1 reaction per 4 minutes,
+   *   then stays naturally calm.
+   * - Enforces per-resident (6/hr) & global (4/min) autonomous budgets (never touches human interaction).
+   */
+  private async runSalienceHeartbeat(now: number): Promise<void> {
+    if (this.isDormant(now) || this.residentOrder.length === 0 || !this.llm.enabled) return;
 
-    const recentMemories = r.memory.retrieve(r.areaName, null, 4, now);
-    const availablePlaces = this.map.landmarks.map((l) => l.name);
-    const decision = await this.llm.generateIdleDecision({
-      resident: r.profile,
-      retentionDays: r.memory.retentionDays,
-      clockText: formatTownClock(this.getClockState(now)),
-      currentArea: r.areaName,
-      availablePlaces,
-      recentMemories,
-    });
-    if (!decision || this.isDormant() || r.pendingCommitment || Date.now() < r.commitmentUntilMs) {
-      return;
-    }
-
-    if (decision.activityLabel) {
-      r.activityLabel = decision.activityLabel;
-      this.hooks.onResidentsDirty();
-    }
-    if (decision.goToPlace) {
-      const target = resolveResidentLandmark(decision.goToPlace, this.map);
-      if (target && target.name !== r.areaName) {
-        this.planResidentDestination(
-          r,
-          target.id,
-          decision.activityLabel ?? `去${target.name}`,
-        );
+    const playerPositions: Array<{ accountId: string; displayName: string; x: number; y: number; floor: number; online: boolean }> = [];
+    for (const p of this.onlinePlayers) {
+      const pos = this.hooks.getPlayerPosition?.(p.accountId);
+      if (pos?.online) {
+        playerPositions.push({
+          accountId: p.accountId,
+          displayName: p.displayName,
+          x: pos.x,
+          y: pos.y,
+          floor: pos.floor,
+          online: true,
+        });
       }
     }
-    if (decision.mutter && now - r.lastSpokeAt >= 45_000) {
-      r.lastSpokeAt = now;
-      // Record autonomous resident thoughts/events in private memory only; never push unsolicited to players
-      r.memory.addMemory({
-        kind: 'event',
-        summary: `在${r.areaName}${r.activityLabel}时念叨：“${decision.mutter}”`,
-        importance: 4,
+    if (playerPositions.length === 0) return;
+
+    const ppm = this.pxPerMeter();
+    const eligible: Array<{
+      r: ResidentRuntime;
+      salienceScore: number;
+      triggerKind: 'salience_sighting' | 'salience_idle';
+      triggerSummary: string;
+      sightedPlayerId?: string;
+      sightedPlayerPos?: { accountId: string; displayName: string; x: number; y: number; floor: number };
+    }> = [];
+
+    const total = this.residentOrder.length;
+    const startIdx = this.salienceCursor++ % total;
+    for (let offset = 0; offset < total; offset++) {
+      const id = this.residentOrder[(startIdx + offset) % total];
+      const r = this.residents.get(id);
+      if (
+        !r ||
+        r.moving ||
+        r.thinking ||
+        r.talkingToName ||
+        r.activeWalk ||
+        r.pendingCommitment ||
+        now < r.commitmentUntilMs ||
+        this.isHiddenIndoors(r, now) ||
+        !canPreemptSlot(r.actionSlot, 'autonomous')
+      ) {
+        continue;
+      }
+      if (r.profile.id === RIDER_RESIDENT_ID && this.activeDelivery) continue;
+      if (!isWithinPlayerFocusLod(r, playerPositions, ppm, PLAYER_FOCUS_LOD_M)) continue;
+
+      const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+      if (life.overrideLandmarkId) continue;
+
+      // Priority 1: newly spotted a player within restrained gaze range (14m, 4-min cooldown per player)
+      const freshPlayerSighting = r.sightings.find(
+        (s) =>
+          s.kind === 'player' &&
+          s.distanceM <= SALIENCE_SIGHTING_RANGE_M &&
+          this.salienceGate.canReactToPlayerSighting(r.profile.id, s.id, now),
+      );
+      if (freshPlayerSighting && this.salienceGate.canSpendAutonomous(r.profile.id, now, true)) {
+        const pPos = playerPositions.find((p) => p.accountId === freshPlayerSighting.id);
+        eligible.push({
+          r,
+          salienceScore: 100 - freshPlayerSighting.distanceM,
+          triggerKind: 'salience_sighting',
+          triggerSummary: `在视线里看到真人${freshPlayerSighting.name}（约${Math.round(freshPlayerSighting.distanceM)}m，${freshPlayerSighting.action}），可克制地决定是否打个招呼、招招手或继续忙自己的`,
+          sightedPlayerId: freshPlayerSighting.id,
+          sightedPlayerPos: pPos,
+        });
+        continue;
+      }
+
+      // Priority 2: ordinary ambient autonomous decision inside player focus LOD
+      if (this.salienceGate.canSpendAutonomous(r.profile.id, now, false)) {
+        eligible.push({
+          r,
+          salienceScore: 10,
+          triggerKind: 'salience_idle',
+          triggerSummary: '在当前区域闲着，根据此刻所见决定要不要换个小活动、做个动作或溜达一下',
+        });
+      }
+    }
+
+    if (eligible.length === 0) return;
+    eligible.sort((a, b) => b.salienceScore - a.salienceScore);
+    const chosen = eligible[0];
+    const r = chosen.r;
+
+    if (!this.acquireActionSlot(r, 'autonomous')) return;
+    this.salienceGate.recordAutonomous(r.profile.id, now);
+    if (chosen.sightedPlayerId) {
+      this.salienceGate.markPlayerSightingReacted(r.profile.id, chosen.sightedPlayerId, now);
+    }
+
+    try {
+      const frame = this.buildPerceptionFrame(r, {
+        now,
+        triggerSummary: chosen.triggerSummary,
+        freshVision: true,
       });
+      const perceptionText = formatPerceptionFrame(frame);
+      const recentMemories = r.memory.retrieve(r.areaName, null, 4, now);
+      const availablePlaces = this.map.landmarks.map((l) => l.name);
+      const { decision, metrics } = await this.llm.generateIdleDecision({
+        resident: r.profile,
+        retentionDays: r.memory.retentionDays,
+        lifeSummary: r.memory.getLifeSummary()?.summary ?? null,
+        clockText: frame.clockText,
+        currentArea: r.areaName,
+        availablePlaces,
+        recentMemories,
+        perceptionFrameText: perceptionText,
+        salienceReason: chosen.triggerSummary,
+      });
+
+      if (metrics) {
+        r.memory.recordDecisionLog({
+          triggerKind: chosen.triggerKind,
+          model: metrics.model,
+          tier: metrics.tier,
+          promptTokens: metrics.promptTokens,
+          cacheHitTokens: metrics.cacheHitTokens,
+          thinkingTokens: metrics.thinkingTokens,
+          completionTokens: metrics.completionTokens,
+          latencyMs: metrics.latencyMs,
+          tools: [
+            ...(decision?.actions?.map((a) => `idle:${a.type}`) ?? []),
+            ...(decision?.goToPlace ? [`goTo:${decision.goToPlace}`] : []),
+          ],
+          speech: decision?.mutter ?? null,
+          error: metrics.error ?? null,
+          perceptionPreview: perceptionText,
+        });
+      }
+
+      if (
+        !decision ||
+        this.closed ||
+        this.isDormant() ||
+        r.thinking ||
+        r.talkingToName ||
+        r.pendingCommitment ||
+        Date.now() < r.commitmentUntilMs
+      ) {
+        return;
+      }
+
+      if (decision.activityLabel) {
+        r.activityLabel = decision.activityLabel;
+        this.hooks.onResidentsDirty();
+      }
+      if (decision.actions && decision.actions.length > 0) {
+        this.executeAgentActions(r, decision.actions, {
+          channel: 'autonomous',
+          speaker: chosen.sightedPlayerPos ?? null,
+          now: Date.now(),
+        });
+      }
+      if (decision.goToPlace) {
+        const target = resolveResidentLandmark(decision.goToPlace, this.map);
+        if (target && target.name !== r.areaName) {
+          this.planResidentDestination(
+            r,
+            target.id,
+            decision.activityLabel ?? `去${target.name}`,
+          );
+          this.pushLastAction(r, `溜达去${target.name}`);
+        }
+      }
+      if (decision.mutter && now - r.lastSpokeAt >= 45_000) {
+        r.lastSpokeAt = Date.now();
+        // Record autonomous resident thoughts/events in private memory only; never push unsolicited chat spam
+        r.memory.addMemory({
+          kind: 'event',
+          summary: `在${r.areaName}${r.activityLabel}时念叨：“${decision.mutter}”`,
+          importance: 4,
+        });
+      }
+      this.maybeRefreshLifeSummaryAsync(r, Date.now());
+    } finally {
+      this.releaseActionSlot(r, 'autonomous');
     }
   }
 
@@ -2163,8 +2794,326 @@ export class ResidentEngine {
   }
 
   /**
-   * Direct human-to-resident conversation (highest LLM priority).
-   * Returns ONLY spoken `speech` + qualitative `familiarity` — NEVER exposes privateNote or numbers.
+   * Unified 3-Tool ReAct Episode Runner (ADR 0019):
+   * Shared by face-to-face human talk (`channel: 'face'`) and phone chat (`channel: 'phone'`).
+   * Uses `tier: 'chat'` + `lane: 'human'` with append-only prefix-cached tool turns (max 3 steps / 45s cap).
+   */
+  private async runHumanReActEpisode(params: {
+    r: ResidentRuntime;
+    channel: 'face' | 'phone';
+    triggerKind: string;
+    accountId: string;
+    displayName: string;
+    utterance: string;
+    speaker: { accountId: string; displayName: string; x: number; y: number; floor: number } | null;
+    speakerLocationName: string | null;
+    recentTurns: Array<{ speaker: string; text: string }>;
+    phoneContext?: {
+      threadTitle: string;
+      isGroup: boolean;
+      groupMemberNames: string[];
+      urlReading: UrlReadResult | null;
+    };
+    speakChannel?: ChatChannel;
+    signal?: AbortSignal;
+    now: number;
+  }): Promise<{ decision: DialogueDecision; hadObsession: boolean; aborted: boolean }> {
+    const { r, channel, accountId, displayName, utterance, now } = params;
+    const memories = r.memory.retrieve(utterance, accountId, 6, now);
+    const askedBeyondRetention = mentionsBeyondRetention(utterance, r.memory.retentionDays);
+    const rel = r.memory.getRelationship(accountId, displayName);
+    const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
+    const hadObsession = Boolean(lifeState.obsession);
+    const romanceContext = this.buildRomanceContext(r, accountId, now);
+    const lifeSummary = r.memory.getLifeSummary()?.summary ?? null;
+
+    const initialFrame = this.buildPerceptionFrame(r, {
+      now,
+      triggerSummary:
+        channel === 'phone'
+          ? `手机「${params.phoneContext?.threadTitle ?? '微聊'}」里${displayName}发来消息`
+          : `真人${displayName}当面对你说话`,
+      speaker: channel === 'face' ? params.speaker : null,
+      freshVision: channel === 'face',
+    });
+    const perceptionText = formatPerceptionFrame(initialFrame);
+
+    const allowWebSearch =
+      r.profile.cognitive.lookupStyle !== 'no_phone' && !params.phoneContext?.urlReading;
+    const allowWalkObserve = channel === 'face';
+
+    const userPrompt = this.llm.buildDialogueUserPrompt({
+      resident: r.profile,
+      retentionDays: r.memory.retentionDays,
+      lifeSummary,
+      speakerName: displayName,
+      speakerLocationName: params.speakerLocationName,
+      withinActiveHours: this.isActiveCommitmentHours(),
+      utterance,
+      clockText: initialFrame.clockText,
+      areaName: r.areaName,
+      activityLabel: r.activityLabel,
+      relationship: rel,
+      memories,
+      askedBeyondRetention,
+      recentTurns: params.recentTurns,
+      lifeState,
+      perceptionFrameText: perceptionText,
+      allowWebSearch,
+      allowWalkObserve,
+      romanceContext,
+      phoneContext: params.phoneContext,
+    });
+
+    const fallbackInput = {
+      resident: r.profile,
+      speakerName: displayName,
+      areaName: r.areaName,
+      askedBeyondRetention,
+      lifeState,
+      phoneContext: params.phoneContext,
+    };
+
+    if (!this.llm.enabled) {
+      return {
+        decision: this.llm.buildFallbackDialogueDecision(fallbackInput),
+        hadObsession,
+        aborted: false,
+      };
+    }
+
+    const episodeDeadline = Date.now() + REACT_EPISODE_TIMEOUT_MS;
+    const messages: ChatTurnMessage[] = [{ role: 'user', content: userPrompt }];
+    let holdSpoken = false;
+    let observedOnce = false;
+    let searchedOnce = false;
+
+    for (let step = 0; step < REACT_MAX_STEPS; step++) {
+      if (params.signal?.aborted || this.closed) {
+        return {
+          decision: this.llm.buildFallbackDialogueDecision(fallbackInput),
+          hadObsession,
+          aborted: true,
+        };
+      }
+
+      const remainingMs = episodeDeadline - Date.now();
+      const forceTerminal = step === REACT_MAX_STEPS - 1 || remainingMs <= 6_000;
+      const stepRes = await this.llm.runAgentToolStep({
+        resident: r.profile,
+        retentionDays: r.memory.retentionDays,
+        messages,
+        tier: 'chat',
+        lane: 'human',
+        priority: 10,
+        triggerKind: `${params.triggerKind}#${step + 1}`,
+        speakerName: displayName,
+        speakerIsHuman: true,
+        utterance,
+        areaName: r.areaName,
+        isPhone: channel === 'phone',
+        hasUrlReading: Boolean(params.phoneContext?.urlReading),
+        allowWebSearch: !forceTerminal && allowWebSearch && !searchedOnce,
+        allowWalkObserve: !forceTerminal && allowWalkObserve && !observedOnce,
+        hasRomanceFields: Boolean(romanceContext?.eligible),
+        signal: params.signal,
+      });
+
+      if (params.signal?.aborted || this.closed) {
+        return {
+          decision: this.llm.buildFallbackDialogueDecision(fallbackInput),
+          hadObsession,
+          aborted: true,
+        };
+      }
+
+      if (!stepRes) {
+        return {
+          decision: this.llm.buildFallbackDialogueDecision(fallbackInput),
+          hadObsession,
+          aborted: false,
+        };
+      }
+
+      if (stepRes.metrics) {
+        const speechForLog =
+          stepRes.kind === 'perform_turn'
+            ? stepRes.decision.speech
+            : stepRes.holdSpeech || null;
+        r.memory.recordDecisionLog({
+          triggerKind: `${params.triggerKind}#${step + 1}`,
+          model: stepRes.metrics.model,
+          tier: stepRes.metrics.tier,
+          promptTokens: stepRes.metrics.promptTokens,
+          cacheHitTokens: stepRes.metrics.cacheHitTokens,
+          thinkingTokens: stepRes.metrics.thinkingTokens,
+          completionTokens: stepRes.metrics.completionTokens,
+          latencyMs: stepRes.metrics.latencyMs,
+          tools: [
+            stepRes.kind,
+            ...(stepRes.kind === 'perform_turn' && stepRes.decision.actions
+              ? stepRes.decision.actions.map((a) => `act:${a.type}`)
+              : []),
+          ],
+          speech: speechForLog,
+          error: stepRes.metrics.error ?? null,
+          perceptionPreview: step === 0 ? perceptionText : null,
+        });
+      }
+
+      if (stepRes.kind === 'perform_turn') {
+        return { decision: stepRes.decision, hadObsession, aborted: false };
+      }
+
+      if (stepRes.kind === 'phone_search') {
+        searchedOnce = true;
+        let toolOutput: string;
+        if (r.profile.cognitive.lookupStyle === 'no_phone') {
+          toolOutput = '你平时不用手机上网查资料，请直接凭生活经验通过 perform_turn 回答对方。';
+        } else {
+          const lookupMode: 'phone' | 'think' = stepRes.lookupMode === 'think' ? 'think' : 'phone';
+          r.actionPose = lookupMode;
+          this.hooks.onResidentsDirty();
+          if (channel === 'face' && stepRes.holdSpeech && !holdSpoken) {
+            holdSpoken = true;
+            r.lastSpokeAt = Date.now();
+            this.hooks.onResidentSpeak({
+              residentId: r.profile.id,
+              displayName: r.profile.nickname,
+              channel: params.speakChannel ?? 'whisper',
+              floor: r.floor,
+              x: r.x,
+              y: r.y,
+              content: stepRes.holdSpeech,
+              targetAccountId: accountId,
+              targetName: displayName,
+            });
+          }
+
+          const maybeUrl = extractFirstHttpUrl(stepRes.query);
+          if (maybeUrl) {
+            const urlRes = await this.urlReader(maybeUrl).catch(() => null);
+            this.pushLastAction(r, '看了网页链接');
+            toolOutput = urlRes?.ok
+              ? `网页标题：${urlRes.title ?? '无'}\n正文摘要：${(urlRes.excerpt ?? '').slice(0, 600)}`
+              : `网页暂时打不开（${urlRes?.reason ?? '网络异常'}），请自然说明没刷出来并用 perform_turn 回复。`;
+          } else {
+            const hits = await this.webSearch(stepRes.query, 4).catch(() => []);
+            this.pushLastAction(r, `查了“${stepRes.query.slice(0, 14)}”`);
+            toolOutput =
+              hits.length > 0
+                ? hits
+                    .map((h, idx) => `${idx + 1}. ${h.title}：${h.snippet.slice(0, 140)}`)
+                    .join('\n')
+                : `没查到“${stepRes.query}”的明确结果，请自然说句没查明白并用 perform_turn 回复。`;
+          }
+        }
+
+        if (params.signal?.aborted) {
+          return {
+            decision: this.llm.buildFallbackDialogueDecision(fallbackInput),
+            hadObsession,
+            aborted: true,
+          };
+        }
+
+        messages.push(stepRes.assistantMessage);
+        if (stepRes.toolCallId) {
+          messages.push({
+            role: 'tool',
+            tool_call_id: stepRes.toolCallId,
+            content: `${toolOutput}\n（现在请直接调用 perform_turn 完成回复与结算。）`,
+          });
+        } else {
+          messages.push({
+            role: 'user',
+            content: `【查证结果】\n${toolOutput}\n请直接输出最终 perform_turn JSON 完成回复与结算。`,
+          });
+        }
+        continue;
+      }
+
+      if (stepRes.kind === 'walk_and_observe') {
+        let toolOutput: string;
+        if (channel === 'phone') {
+          toolOutput = '当前是手机微聊，不用当场走去观察；如果要赴约请直接在 perform_turn 里填 commitLandmark。';
+        } else if (observedOnce) {
+          toolOutput = '本回合已经走过去观察过一次了，请直接调用 perform_turn 回复对方。';
+        } else {
+          observedOnce = true;
+          const resolved = this.resolveActionTarget(stepRes.target, params.speaker);
+          if (!resolved) {
+            toolOutput = `没找到目标“${stepRes.target}”，请直接调用 perform_turn 回复对方。`;
+          } else {
+            if (stepRes.holdSpeech && !holdSpoken) {
+              holdSpoken = true;
+              r.lastSpokeAt = Date.now();
+              this.hooks.onResidentSpeak({
+                residentId: r.profile.id,
+                displayName: r.profile.nickname,
+                channel: params.speakChannel ?? 'whisper',
+                floor: r.floor,
+                x: r.x,
+                y: r.y,
+                content: stepRes.holdSpeech,
+                targetAccountId: accountId,
+                targetName: displayName,
+              });
+            }
+            const walkBudgetMs = Math.max(4_000, Math.min(22_000, episodeDeadline - Date.now() - 8_000));
+            const outcome = await this.startTrackedWalk(r, resolved, {
+              maxDistM: WALK_AND_OBSERVE_MAX_M,
+              awaitArrival: true,
+              timeoutMs: walkBudgetMs,
+              signal: params.signal,
+            });
+            if (params.signal?.aborted) {
+              return {
+                decision: this.llm.buildFallbackDialogueDecision(fallbackInput),
+                hadObsession,
+                aborted: true,
+              };
+            }
+            const postFrame = this.buildPerceptionFrame(r, {
+              now: Date.now(),
+              triggerSummary: outcome.arrived
+                ? `刚走到${resolved.name}观察了一圈，现在向${displayName}汇报所见`
+                : `尝试走去${resolved.name}未果（${outcome.reason}），现在回复${displayName}`,
+              speaker: params.speaker,
+              freshVision: true,
+            });
+            toolOutput = `${outcome.reason}\n此刻新的感知帧：\n${formatPerceptionFrame(postFrame)}\n（现在请直接调用 perform_turn 给出最终回复与结算。）`;
+          }
+        }
+
+        messages.push(stepRes.assistantMessage);
+        if (stepRes.toolCallId) {
+          messages.push({
+            role: 'tool',
+            tool_call_id: stepRes.toolCallId,
+            content: toolOutput,
+          });
+        } else {
+          messages.push({
+            role: 'user',
+            content: `【走近观察结果】\n${toolOutput}\n请直接输出最终 perform_turn JSON 完成回复与结算。`,
+          });
+        }
+      }
+    }
+
+    return {
+      decision: this.llm.buildFallbackDialogueDecision(fallbackInput),
+      hadObsession,
+      aborted: false,
+    };
+  }
+
+  /**
+   * Direct human-to-resident conversation (hard-passthrough, never blocked by autonomous budget).
+   * - Layer 0 (0-token reflex): immediately stops walking, turns toward human, shows thinking state.
+   * - Q2 follow-up interruption: cancels any in-flight turn / un-spoken walk and silently merges follow-up.
+   * - Q8/Q9: executes 3-tool ReAct Episode with moving-target stop-loss and ordered actions.
    */
   async handleHumanTalk(params: {
     accountId: string;
@@ -2192,34 +3141,64 @@ export class ResidentEngine {
     if (Math.hypot(r.x - params.speakerX, r.y - params.speakerY) > maxRange) {
       return { ok: false, error: `离${r.profile.nickname}有点远，再走近点吧` };
     }
-    if (r.thinking) {
-      return { ok: false, error: `${r.profile.nickname}正在想怎么回你呢` };
-    }
 
-    // 0-second immediate response state: stop walking, turn toward human, show "…" bubble
-    if (!r.seatSlotId) {
-      const isoR = this.toMeters(r.x, r.y);
-      const isoH = this.toMeters(params.speakerX, params.speakerY);
-      r.yawRad = Math.atan2(isoH.u - isoR.u, isoH.w - isoR.w);
+    const reflexAtMs = Date.now();
+
+    // Q2: Follow-up interruption — abort in-flight turn & un-spoken walk, silently merge utterances within 15s
+    if (r.activeTurnAbort) {
+      r.activeTurnAbort.abort();
+      r.activeTurnAbort = null;
     }
-    r.summonedOutdoorsUntilMs = Math.max(r.summonedOutdoorsUntilMs, Date.now() + 2 * 60_000);
+    if (r.activeWalk) {
+      this.cancelActiveWalk(r, '对方又说话了，先停下听');
+    }
+    r.activeTurnSeq += 1;
+    const mySeq = r.activeTurnSeq;
+    const abortController = new AbortController();
+    r.activeTurnAbort = abortController;
+
+    const recentBurst = r.pendingHumanUtterances.filter(
+      (u) => u.accountId === params.accountId && reflexAtMs - u.at <= 15_000,
+    );
+    recentBurst.push({
+      accountId: params.accountId,
+      displayName: params.displayName,
+      text: params.utterance,
+      at: reflexAtMs,
+    });
+    r.pendingHumanUtterances = recentBurst.slice(-3);
+    const mergedUtterance =
+      r.pendingHumanUtterances.length > 1
+        ? r.pendingHumanUtterances
+            .map((u, idx) => (idx === 0 ? u.text : `（紧接着又补了一句）${u.text}`))
+            .join('；')
+        : params.utterance;
+
+    // Layer 0 (0-token reflex): immediate stop + smooth turn toward human + acquire highest priority slot
+    this.acquireActionSlot(r, 'human_interaction');
+    this.facePoint(r, params.speakerX, params.speakerY);
+    r.summonedOutdoorsUntilMs = Math.max(r.summonedOutdoorsUntilMs, reflexAtMs + 2 * 60_000);
+    r.route = [];
+    r.waypoints = [];
     r.moving = false;
     r.thinking = true;
     r.talkingToName = params.displayName;
-    r.talkingUntil = Date.now() + 45_000;
+    r.talkingUntil = reflexAtMs + 45_000;
+    this.recordAuditory(r, `${params.displayName}说：“${params.utterance.slice(0, 40)}”`, reflexAtMs);
     this.hooks.onResidentsDirty();
+
+    const speakerInfo = {
+      accountId: params.accountId,
+      displayName: params.displayName,
+      x: params.speakerX,
+      y: params.speakerY,
+      floor: params.speakerFloor,
+    };
 
     let finalDecision: DialogueDecision;
     let hadObsession = false;
+    let aborted = false;
     try {
-      const now = Date.now();
-      const memories = r.memory.retrieve(params.utterance, params.accountId, 6, now);
-      const askedBeyondRetention = mentionsBeyondRetention(params.utterance, r.memory.retentionDays);
-      const rel = r.memory.getRelationship(params.accountId, params.displayName);
-      const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
-      hadObsession = Boolean(lifeState.obsession);
-      const clockText = formatTownClock(this.getClockState(now));
-      const romanceContext = this.buildRomanceContext(r, params.accountId, now);
       const speakerLandmark = this.resolvePositionLandmark(
         this.hooks.getPlayerPosition?.(params.accountId) ?? {
           x: params.speakerX,
@@ -2227,91 +3206,113 @@ export class ResidentEngine {
           floor: params.speakerFloor,
         },
       );
-
-      finalDecision = await this.llm.generateDialogue({
-        resident: r.profile,
-        retentionDays: r.memory.retentionDays,
-        speakerName: params.displayName,
-        speakerIsHuman: true,
+      const episode = await this.runHumanReActEpisode({
+        r,
+        channel: 'face',
+        triggerKind: channel === 'nearby' ? 'nearby_talk' : 'human_talk',
+        accountId: params.accountId,
+        displayName: params.displayName,
+        utterance: mergedUtterance,
+        speaker: speakerInfo,
         speakerLocationName: speakerLandmark?.name ?? null,
-        withinActiveHours: this.isActiveCommitmentHours(),
-        utterance: params.utterance,
-        clockText,
-        areaName: r.areaName,
-        activityLabel: r.activityLabel,
-        relationship: rel,
-        memories,
-        askedBeyondRetention,
         recentTurns: r.recentTurns.slice(-4),
-        lifeState,
-        allowWebSearch: r.profile.cognitive.lookupStyle !== 'no_phone',
-        romanceContext,
-        vision: this.buildVisionPromptContext(
-          r,
-          {
-            accountId: params.accountId,
-            displayName: params.displayName,
-            x: params.speakerX,
-            y: params.speakerY,
-            floor: params.speakerFloor,
-          },
-          now,
-        ),
+        speakChannel: channel,
+        signal: abortController.signal,
+        now: reflexAtMs,
       });
-
-      // Two-stage live lookup performance (Stage 1 hold line + 3D phone/think pose -> live WebSearch -> Stage 2)
-      if (
-        finalDecision.needSearch &&
-        finalDecision.searchQuery &&
-        r.profile.cognitive.lookupStyle !== 'no_phone'
-      ) {
-        const lookupMode: 'phone' | 'think' =
-          finalDecision.lookupMode === 'think' ? 'think' : 'phone';
-        const holdLine = finalDecision.speech;
-        r.actionPose = lookupMode;
-        r.thinking = true;
-        r.lastSpokeAt = Date.now();
-        this.hooks.onResidentSpeak({
-          residentId: r.profile.id,
-          displayName: r.profile.nickname,
-          channel,
-          floor: r.floor,
-          x: r.x,
-          y: r.y,
-          content: holdLine,
-          targetAccountId: params.accountId,
-          targetName: params.displayName,
-        });
-        this.hooks.onResidentsDirty();
-
-        const searchResults = await this.webSearch(finalDecision.searchQuery, 4).catch(() => []);
-        finalDecision = await this.llm.generatePostSearchDialogue({
+      finalDecision = episode.decision;
+      hadObsession = episode.hadObsession;
+      aborted = episode.aborted;
+    } catch (err) {
+      if (isAbortError(err) || abortController.signal.aborted || mySeq !== r.activeTurnSeq) {
+        aborted = true;
+        finalDecision = this.llm.buildFallbackDialogueDecision({
           resident: r.profile,
-          retentionDays: r.memory.retentionDays,
           speakerName: params.displayName,
-          utterance: params.utterance,
-          holdLine,
-          searchQuery: finalDecision.searchQuery,
-          lookupMode,
-          results: searchResults,
-          clockText,
           areaName: r.areaName,
-          relationship: rel,
-          lifeState,
+          askedBeyondRetention: false,
+          lifeState: r.memory.getLifeState(reflexAtMs, this.day, this.minuteOfDay),
         });
+      } else {
+        throw err;
       }
     } finally {
-      r.actionPose = null;
-      r.thinking = false;
-      this.hooks.onResidentsDirty();
+      if (r.activeTurnSeq === mySeq) {
+        r.actionPose = null;
+        r.thinking = false;
+        if (r.activeTurnAbort === abortController) {
+          r.activeTurnAbort = null;
+        }
+        this.hooks.onResidentsDirty();
+      }
+    }
+
+    // Superseded by a newer follow-up message: exit silently without emitting stale speech
+    if (aborted || r.activeTurnSeq !== mySeq || this.closed) {
+      return { ok: true };
+    }
+
+    // Clear merged burst once this turn takes ownership of replying
+    r.pendingHumanUtterances = [];
+
+    // Reflex minimum natural turn-to-speak gap (only pads if LLM answered faster than 600ms)
+    const elapsedSinceReflex = Date.now() - reflexAtMs;
+    if (elapsedSinceReflex < REFLEX_MIN_SPEECH_GAP_MS) {
+      await new Promise((resolve) => setTimeout(resolve, REFLEX_MIN_SPEECH_GAP_MS - elapsedSinceReflex));
+      if (r.activeTurnSeq !== mySeq || abortController.signal.aborted || this.closed) {
+        return { ok: true };
+      }
+    }
+
+    // Q9: If perform_turn explicitly puts `walkTo(player)` first while player is >3.5m away, walk closer
+    // with moving-target stop-loss; if player walks >20m away, abort & cancel un-spoken face-to-face speech!
+    let preWalkCancelledSpeech = false;
+    const firstAct = finalDecision.actions?.[0];
+    let skipWalkToInActions = false;
+    if (firstAct?.type === 'walkTo') {
+      const target = this.resolveActionTarget(firstAct.target, speakerInfo);
+      if (target && target.kind === 'player' && target.floor === r.floor) {
+        const distM = Math.hypot(target.x - r.x, target.y - r.y) / this.pxPerMeter();
+        if (distM > 3.5 && distM <= WALK_CHASE_STOP_LOSS_M) {
+          skipWalkToInActions = true;
+          const outcome = await this.startTrackedWalk(r, target, {
+            maxDistM: WALK_CHASE_STOP_LOSS_M,
+            awaitArrival: true,
+            timeoutMs: 12_000,
+            signal: abortController.signal,
+          });
+          if (r.activeTurnSeq !== mySeq || abortController.signal.aborted || this.closed) {
+            return { ok: true };
+          }
+          if (!outcome.arrived) {
+            preWalkCancelledSpeech = true;
+          }
+        }
+      }
     }
 
     const finishedAt = Date.now();
+    this.executeAgentActions(r, finalDecision.actions, {
+      channel: 'face',
+      speaker: speakerInfo,
+      now: finishedAt,
+      skipWalkTo: skipWalkToInActions,
+    });
+
+    if (preWalkCancelledSpeech) {
+      // Q9 stop-loss triggered: do not emit un-spoken face-to-face speech into thin air
+      this.releaseActionSlot(r, 'human_interaction');
+      r.talkingToName = null;
+      r.talkingUntil = 0;
+      this.hooks.onResidentsDirty();
+      return { ok: true };
+    }
+
     r.lastSpokeAt = finishedAt;
     r.talkingUntil = finishedAt + 45_000;
     r.recentTurns = [
       ...r.recentTurns.slice(-4),
-      { speaker: params.displayName, text: params.utterance },
+      { speaker: params.displayName, text: mergedUtterance },
       { speaker: r.profile.nickname, text: finalDecision.speech },
     ];
 
@@ -2330,7 +3331,7 @@ export class ResidentEngine {
       finishedAt,
       {
         accountId: params.accountId,
-        utterance: params.utterance,
+        utterance: mergedUtterance,
         recentTurns: r.recentTurns.slice(-4),
         speakerPos: speakerPosAfter,
         speakerLandmark: speakerLandmarkAfter,
@@ -2360,14 +3361,16 @@ export class ResidentEngine {
       targetName: params.displayName,
     });
     this.hooks.onResidentsDirty();
+    this.maybeRefreshLifeSummaryAsync(r, finishedAt);
 
     return { ok: true, speech: finalDecision.speech, familiarity };
   }
 
-  /** 面对面说话时点了名的街坊：只要在附近就必须回应（最多 3 位，点名优先于「只让最近的人插话」） */
   /**
-   * 真人当街大声说话：12m（普通成人提高嗓门在街面上能被听清的距离）内、同楼层的街坊全都听见。
-   * 把这句话作为提示词交给每个听众自己判断——跟你有关就开口回应，无关就不理睬（最多 3 人开口）。
+   * 真人当街大声说话（Q3）：
+   * - 12m 内同楼层被直接点名（nickname/name）的街坊走硬直通，免筛选直接回应；
+   * - 其余 12m 听众合并一次 routine-model `judgeNearbyRelevance` 批量筛选（带统一感知帧摘要），
+   *   总共最多唤醒 3 位街坊（永不消耗自主预算）。
    */
   async handleHumanNearbyChat(params: {
     accountId: string;
@@ -2380,58 +3383,85 @@ export class ResidentEngine {
     this.markHumanActivity();
     const now = Date.now();
 
+    const namedResponders: ResidentRuntime[] = [];
     const listeners: Array<{ r: ResidentRuntime; affinity: number }> = [];
     for (const r of this.residents.values()) {
-      if (r.floor !== params.floor || r.thinking) continue;
+      if (r.floor !== params.floor) continue;
       if (Math.hypot(r.x - params.x, r.y - params.y) > CHAT_NEARBY_RADIUS_PX) continue;
+      this.recordAuditory(r, `附近${params.displayName}大声说：“${params.content.slice(0, 36)}”`, now);
+      const isNamed =
+        params.content.includes(r.profile.nickname) || params.content.includes(r.profile.name);
+      if (isNamed) {
+        namedResponders.push(r);
+        continue;
+      }
+      if (r.thinking) continue;
       const rel = r.memory.getRelationship(params.accountId, params.displayName);
       listeners.push({ r, affinity: rel.affinity });
     }
-    if (listeners.length === 0) return;
 
-    const verdicts = await this.llm.judgeNearbyRelevance({
-      speakerName: params.displayName,
-      utterance: params.content,
-      clockText: formatTownClock(this.getClockState(now)),
-      listeners: listeners.map(({ r, affinity }) => {
-        const vis = this.speakerVisibility(r, {
-          accountId: params.accountId,
-          displayName: params.displayName,
-          x: params.x,
-          y: params.y,
-          floor: params.floor,
-        });
-        return {
-          residentId: r.profile.id,
-          nickname: r.profile.nickname,
-          occupation: r.profile.occupation,
-          activityLabel: r.activityLabel,
-          areaName: r.areaName,
-          affinity,
-          talkingToSpeaker: r.talkingToName === params.displayName,
-          distanceM: vis.distanceM,
-          seesSpeaker: vis.visible,
-          speakerHiddenReason: vis.reason,
-        };
-      }),
-    });
+    const responderIds = namedResponders.slice(0, 3).map((r) => r.profile.id);
+    const remainingSlots = Math.max(0, 3 - responderIds.length);
 
-    // 无关的人：不插话，但可能有个小动作（掏手机看 / 托腮琢磨）
-    for (const v of verdicts) {
-      if (v.relevant || !v.action) continue;
-      const r = this.residents.get(v.residentId);
-      if (!r) continue;
-      r.actionPose = v.action;
-      this.hooks.onResidentsDirty();
+    if (remainingSlots > 0 && listeners.length > 0) {
+      const speakerInfo = {
+        accountId: params.accountId,
+        displayName: params.displayName,
+        x: params.x,
+        y: params.y,
+        floor: params.floor,
+      };
+      const verdicts = await this.llm.judgeNearbyRelevance({
+        speakerName: params.displayName,
+        utterance: params.content,
+        clockText: formatTownClock(this.getClockState(now)),
+        listeners: listeners.map(({ r, affinity }) => {
+          const vis = this.speakerVisibility(r, speakerInfo);
+          const frame = this.buildPerceptionFrame(r, {
+            now,
+            triggerSummary: `附近${Math.round(vis.distanceM)}m听到${params.displayName}大声说话`,
+            speaker: speakerInfo,
+          });
+          return {
+            residentId: r.profile.id,
+            nickname: r.profile.nickname,
+            occupation: r.profile.occupation,
+            activityLabel: r.activityLabel,
+            areaName: r.areaName,
+            affinity,
+            talkingToSpeaker: r.talkingToName === params.displayName,
+            distanceM: vis.distanceM,
+            seesSpeaker: vis.visible,
+            speakerHiddenReason: vis.reason,
+            perceptionSummary: formatPerceptionFrame(frame).replace(/\n/g, '｜').slice(0, 180),
+          };
+        }),
+      });
+
+      // 无关的人：不插话，但可能有个小动作（掏手机看 / 托腮琢磨）
+      for (const v of verdicts) {
+        if (v.relevant || !v.action) continue;
+        const r = this.residents.get(v.residentId);
+        if (!r) continue;
+        r.actionPose = v.action;
+        this.hooks.onResidentsDirty();
+      }
+
+      for (const v of verdicts.filter((item) => item.relevant).slice(0, remainingSlots)) {
+        if (!responderIds.includes(v.residentId)) {
+          responderIds.push(v.residentId);
+        }
+      }
     }
 
-    const responders = verdicts.filter((v) => v.relevant).slice(0, 3);
+    if (responderIds.length === 0) return;
+
     await Promise.all(
-      responders.map((v) =>
+      responderIds.map((residentId) =>
         this.handleHumanTalk({
           accountId: params.accountId,
           displayName: params.displayName,
-          residentId: v.residentId,
+          residentId,
           utterance: params.content,
           speakerX: params.x,
           speakerY: params.y,
@@ -2682,61 +3712,38 @@ export class ResidentEngine {
           }
 
           const now = Date.now();
-          const memories = r.memory.retrieve(content, accountId, 6, now);
-          const askedBeyondRetention = mentionsBeyondRetention(content, r.memory.retentionDays);
-          const rel = r.memory.getRelationship(accountId, displayName);
-          const lifeState = r.memory.getLifeState(now, this.day, this.minuteOfDay);
-          const hadObsession = Boolean(lifeState.obsession);
-          const clockText = formatTownClock(this.getClockState(now));
-          const romanceContext = this.buildRomanceContext(r, accountId, now);
           const speakerPos = this.hooks.getPlayerPosition?.(accountId) ?? null;
           const speakerLandmark = this.resolvePositionLandmark(speakerPos);
+          this.acquireActionSlot(r, 'commitment_or_phone');
 
-          let decision = await this.llm.generateDialogue({
-            resident: r.profile,
-            retentionDays: r.memory.retentionDays,
-            speakerName: displayName,
-            speakerIsHuman: true,
-            speakerLocationName: speakerLandmark?.name ?? null,
-            withinActiveHours: this.isActiveCommitmentHours(),
+          const episode = await this.runHumanReActEpisode({
+            r,
+            channel: 'phone',
+            triggerKind: thread.kind === 'dm' ? 'phone_dm' : 'phone_group',
+            accountId,
+            displayName,
             utterance: content,
-            clockText,
-            areaName: r.areaName,
-            activityLabel: r.activityLabel,
-            relationship: rel,
-            memories,
-            askedBeyondRetention,
+            speaker: speakerPos
+              ? {
+                  accountId,
+                  displayName,
+                  x: speakerPos.x,
+                  y: speakerPos.y,
+                  floor: speakerPos.floor,
+                }
+              : null,
+            speakerLocationName: speakerLandmark?.name ?? null,
             recentTurns: rollingTurns.slice(-6),
-            lifeState,
-            allowWebSearch: !urlReading,
-            romanceContext,
             phoneContext: {
               threadTitle: thread.title,
               isGroup: thread.kind !== 'dm',
               groupMemberNames: memberNames,
               urlReading,
             },
+            now,
           });
-
-          if (!urlReading && decision.needSearch && decision.searchQuery) {
-            const holdLine = decision.speech;
-            const searchResults = await this.webSearch(decision.searchQuery, 4).catch(() => []);
-            decision = await this.llm.generatePostSearchDialogue({
-              resident: r.profile,
-              retentionDays: r.memory.retentionDays,
-              speakerName: displayName,
-              utterance: content,
-              holdLine,
-              searchQuery: decision.searchQuery,
-              lookupMode: 'phone',
-              results: searchResults,
-              clockText,
-              areaName: r.areaName,
-              relationship: rel,
-              lifeState,
-              phoneMode: true,
-            });
-          }
+          const decision = episode.decision;
+          const hadObsession = episode.hadObsession;
 
           const finishedAt = Date.now();
           r.lastSpokeAt = finishedAt;
@@ -2756,6 +3763,21 @@ export class ResidentEngine {
               speakerLandmark: this.resolvePositionLandmark(speakerPosAfter) ?? speakerLandmark,
             },
           );
+          if (!committedMove && decision.actions && decision.actions.length > 0) {
+            this.executeAgentActions(r, decision.actions, {
+              channel: 'phone',
+              speaker: speakerPosAfter
+                ? {
+                    accountId,
+                    displayName,
+                    x: speakerPosAfter.x,
+                    y: speakerPosAfter.y,
+                    floor: speakerPosAfter.floor,
+                  }
+                : null,
+              now: finishedAt,
+            });
+          }
           this.applyRomanceOutcome({
             r,
             accountId,
@@ -2779,8 +3801,10 @@ export class ResidentEngine {
             emitted,
             rollingTurns,
           });
+          this.maybeRefreshLifeSummaryAsync(r, finishedAt);
         } finally {
           r.actionPose = null;
+          this.releaseActionSlot(r, 'commitment_or_phone');
           this.hooks.onPhoneTyping?.(
             {
               threadId: thread.id,
@@ -4081,6 +5105,9 @@ export class ResidentEngine {
     this.closed = true;
     if (this.simTimer) clearInterval(this.simTimer);
     for (const r of this.residents.values()) {
+      r.activeTurnAbort?.abort();
+      r.activeTurnAbort = null;
+      this.cancelActiveWalk(r, '');
       r.memory.close();
     }
   }

@@ -158,6 +158,13 @@ export interface ResidentProfile {
   schedule: ScheduleBlock[];
 }
 
+export type ResidentGestureKind = 'nod' | 'wave' | 'shake';
+
+export interface ResidentGestureState {
+  kind: ResidentGestureKind;
+  seq: number;
+}
+
 /** Public observable snapshot broadcast over Socket.io (NEVER contains privateThought or raw numbers). */
 export interface ResidentSnapshot {
   residentId: string;
@@ -176,6 +183,8 @@ export interface ResidentSnapshot {
   areaName: string;
   thinking: boolean;
   actionPose: ResidentActionPose;
+  /** Transient gesture trigger; frontend starts procedural bone animation on seq change. */
+  gesture?: ResidentGestureState | null;
   moodCue: ResidentMoodCue;
   talkingToName: string | null;
   vehicle?: 'delivery_scooter' | null;
@@ -319,10 +328,8 @@ export function formatTownLocationDirectory(map: TownMap): string {
 
   const lines: string[] = [
     `【${map.meta.townName}全街实景位置（你在这里生活多年，对每栋楼、每条街和每个店铺都门儿清，绝不说没听说过或不熟）】：`,
+    DIORAMA_NEIGHBORHOOD_GUIDE,
   ];
-  if (map.meta.sceneMode === 'diorama') {
-    lines.push(DIORAMA_NEIGHBORHOOD_GUIDE);
-  }
 
   const zoneNames = map.zones.map((z) => z.name);
   const outdoorParts: string[] = [];

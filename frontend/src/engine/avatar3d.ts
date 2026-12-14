@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import type { ResidentActionPose, ResidentAppearance, ResidentMoodCue } from '@aitown/shared';
+import type {
+  ResidentActionPose,
+  ResidentAppearance,
+  ResidentGestureKind,
+  ResidentGestureState,
+  ResidentMoodCue,
+} from '@aitown/shared';
 import { buildHumanFigure, specForPlayer, specForResident, type HumanFigure } from './humanFigure.js';
 import { VRM_RESIDENT_MODELS, VrmFigure } from './vrmFigure.js';
 
@@ -119,6 +125,10 @@ export class Avatar3D {
   private actionPose: ResidentActionPose = null;
   private moodCue: ResidentMoodCue = null;
   private vehicle: 'delivery_scooter' | null = null;
+  private gestureKind: ResidentGestureKind | null = null;
+  private gestureSeq = 0;
+  private gestureElapsed = 0;
+  private readonly gestureDuration = 1.45;
 
   private nameplateSprite: THREE.Sprite | null = null;
   private bubbleSprite: THREE.Sprite | null = null;
@@ -296,6 +306,14 @@ export class Avatar3D {
     if (this.phoneGroup) {
       this.phoneGroup.visible = pose === 'phone';
     }
+  }
+
+  /** Trigger transient procedural gesture animation (`nod` / `wave` / `shake`) on new monotonic seq. */
+  setGesture(gesture: ResidentGestureState | null | undefined): void {
+    if (!gesture || gesture.seq === this.gestureSeq) return;
+    this.gestureSeq = gesture.seq;
+    this.gestureKind = gesture.kind;
+    this.gestureElapsed = 0;
   }
 
   setMoodCue(cue: ResidentMoodCue): void {
@@ -487,9 +505,35 @@ export class Avatar3D {
     this.yawRad += delta * Math.min(1, dt * yawRate);
     if (this.scooterGroup) this.scooterGroup.rotation.y = this.yawRad;
 
+    let activeGesture: ResidentGestureKind | null = null;
+    let gestureNorm = 0;
+    let gestureEnv = 0;
+    if (this.gestureKind) {
+      this.gestureElapsed += dt;
+      if (this.gestureElapsed >= this.gestureDuration) {
+        this.gestureKind = null;
+      } else {
+        activeGesture = this.gestureKind;
+        gestureNorm = this.gestureElapsed / this.gestureDuration;
+        gestureEnv = Math.sin(Math.PI * gestureNorm);
+      }
+    }
+
     if (this.vrm) {
       const vrm = this.vrm;
-      vrm.root.rotation.y = this.yawRad;
+      const shakeYaw =
+        activeGesture === 'shake'
+          ? Math.sin(gestureNorm * Math.PI * 4) * 0.14 * gestureEnv
+          : 0;
+      vrm.root.rotation.y = this.yawRad + shakeYaw;
+      vrm.root.rotation.x =
+        activeGesture === 'nod'
+          ? Math.max(0, Math.sin(gestureNorm * Math.PI * 3)) * 0.09 * gestureEnv
+          : 0;
+      vrm.root.rotation.z =
+        activeGesture === 'wave'
+          ? Math.sin(gestureNorm * Math.PI * 4) * 0.06 * gestureEnv
+          : 0;
       vrm.update(dt, {
         moving,
         sprinting,
@@ -552,11 +596,18 @@ export class Avatar3D {
       for (const knee of [f.leftKnee, f.rightKnee]) ease(knee, 'x', 1.42);
       const phone = this.actionPose === 'phone';
       const think = this.actionPose === 'think';
+      const waving = activeGesture === 'wave' && !phone;
       ease(f.leftArm, 'x', phone ? -0.5 : -0.42);
-      ease(f.rightArm, 'x', phone ? -0.5 : think ? -0.55 : -0.42);
+      ease(f.rightArm, 'x', phone ? -0.5 : waving ? -2.35 * gestureEnv - 0.42 * (1 - gestureEnv) : think ? -0.55 : -0.42);
+      ease(f.rightArm, 'z', waving ? -(0.35 + Math.sin(gestureNorm * Math.PI * 6) * 0.28) * gestureEnv : 0);
       ease(f.leftElbow, 'x', phone ? -1.3 : -0.75);
-      ease(f.rightElbow, 'x', phone ? -1.5 : think ? -2.1 : -0.75);
-      ease(f.head, 'x', phone ? 0.34 : think ? -0.1 : lean * 0.6);
+      ease(f.rightElbow, 'x', phone ? -1.5 : waving ? -0.65 * gestureEnv - 0.75 * (1 - gestureEnv) : think ? -2.1 : -0.75);
+      const nodDelta =
+        activeGesture === 'nod' ? Math.max(0, Math.sin(gestureNorm * Math.PI * 3)) * 0.34 * gestureEnv : 0;
+      const shakeYaw =
+        activeGesture === 'shake' ? Math.sin(gestureNorm * Math.PI * 4) * 0.42 * gestureEnv : 0;
+      ease(f.head, 'x', (phone ? 0.34 : think ? -0.1 : lean * 0.6) + nodDelta);
+      ease(f.head, 'y', shakeYaw);
       this.updateFace(dt);
       return;
     }
@@ -576,11 +627,13 @@ export class Avatar3D {
       f.rightKnee.rotation.x = Math.max(0, Math.cos(this.walkPhase)) * (limping ? 0.22 : sprinting ? 0.75 : 0.45);
       f.leftArm.rotation.x = -s * armSwing;
       f.rightArm.rotation.x = s * armSwing;
+      ease(f.rightArm, 'z', 0);
       const bend = sprinting ? 0.85 : 0.32;
       ease(f.leftElbow, 'x', -(bend + Math.max(0, -s) * 0.3));
       ease(f.rightElbow, 'x', -(bend + Math.max(0, s) * 0.3));
       const headBias = this.moodCue === 'upset' || this.moodCue === 'exhausted' ? 0.2 : 0;
       ease(f.head, 'x', headBias + lean * 0.6);
+      ease(f.head, 'y', 0);
       f.body.position.y =
         hipY +
         (limping ? Math.max(0, s) * 0.045 : Math.abs(Math.cos(this.walkPhase)) * (sprinting ? 0.055 : 0.032));
@@ -593,22 +646,30 @@ export class Avatar3D {
       f.rightKnee.rotation.x *= 1 - lerp;
       const phone = this.actionPose === 'phone';
       const think = this.actionPose === 'think';
+      const waving = activeGesture === 'wave' && !phone;
       ease(f.leftArm, 'x', phone ? -0.4 : 0);
-      ease(f.rightArm, 'x', phone ? -0.45 : think ? -0.55 : 0);
+      ease(f.rightArm, 'x', phone ? -0.45 : waving ? -2.45 * gestureEnv : think ? -0.55 : 0);
+      ease(f.rightArm, 'z', waving ? -(0.35 + Math.sin(gestureNorm * Math.PI * 6) * 0.28) * gestureEnv : 0);
       ease(f.leftElbow, 'x', phone ? -1.2 : -0.14);
-      ease(f.rightElbow, 'x', phone ? -1.55 : think ? -2.1 : -0.14);
+      ease(f.rightElbow, 'x', phone ? -1.55 : waving ? -0.65 * gestureEnv - 0.14 * (1 - gestureEnv) : think ? -2.1 : -0.14);
       const moodHeadPitch =
         this.moodCue === 'upset' || this.moodCue === 'exhausted'
           ? 0.24
           : this.moodCue === 'angry'
             ? -0.06
             : 0;
+      const nodDelta =
+        activeGesture === 'nod' ? Math.max(0, Math.sin(gestureNorm * Math.PI * 3)) * 0.36 * gestureEnv : 0;
+      const shakeYaw =
+        activeGesture === 'shake' ? Math.sin(gestureNorm * Math.PI * 4) * 0.44 * gestureEnv : 0;
       ease(
         f.head,
         'x',
-        phone ? 0.36 : think ? -0.08 + Math.sin(this.idlePhase * 3.5) * 0.05 : moodHeadPitch + lean * 0.6,
+        (phone ? 0.36 : think ? -0.08 + Math.sin(this.idlePhase * 3.5) * 0.05 : moodHeadPitch + lean * 0.6) + nodDelta,
       );
-      f.body.rotation.x += (lean - f.body.rotation.x) * lerp;
+      ease(f.head, 'y', shakeYaw);
+      const bowExtra = activeGesture === 'nod' ? 0.06 * gestureEnv : 0;
+      f.body.rotation.x += (lean + bowExtra - f.body.rotation.x) * lerp;
       f.body.rotation.z += (Math.sin(this.idlePhase * 0.7) * 0.012 - f.body.rotation.z) * lerp;
       const idleAmp = this.moodCue === 'happy' ? 0.016 : 0.008;
       f.body.position.y += (hipY + Math.sin(this.idlePhase * 2.2) * idleAmp - f.body.position.y) * lerp;

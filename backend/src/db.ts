@@ -124,6 +124,10 @@ export interface StoredLlmConfig {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Optional dedicated dialogue LLM (chat tier); empty fields inherit from behavior LLM above. */
+  chatBaseUrl?: string;
+  chatApiKey?: string;
+  chatModel?: string;
 }
 
 export interface StoredTtsConfig {
@@ -533,6 +537,9 @@ export class TownDatabase {
       baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       model: typeof parsed.model === 'string' ? parsed.model : '',
+      chatBaseUrl: typeof parsed.chatBaseUrl === 'string' ? parsed.chatBaseUrl : '',
+      chatApiKey: typeof parsed.chatApiKey === 'string' ? parsed.chatApiKey : '',
+      chatModel: typeof parsed.chatModel === 'string' ? parsed.chatModel : '',
     };
   }
 

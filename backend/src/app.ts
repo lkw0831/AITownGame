@@ -1,33 +1,28 @@
-import crypto from 'node:crypto';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import multer from 'multer';
-import { ZodError } from 'zod';
 import {
   DEFAULT_RESIDENTS,
   DELIVERY_MENU,
   NOTE_PAGE_SIZE,
   type DeliveryRecipientKind,
-  type TownMap,
 } from '@aitown/shared';
 import { CinemaNowShowingService } from './cinemaBoard.js';
 import { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
-import { loadOrSeedMap, saveMapAtomically, type WorldMode } from './mapStore.js';
+import { loadOrSeedMap } from './mapStore.js';
 import type { StreetNotesService } from './notesService.js';
 import { TownRealtime, type PhoneNotifier } from './realtime.js';
 import type { ResidentEngine } from './residentEngine.js';
-import { createWriteGuard, detectImageFormat } from './security.js';
+import { createWriteGuard } from './security.js';
 import { DEFAULT_TTS_CONFIG, ResidentTtsClient } from './ttsClient.js';
 import type { UrlReaderFn } from './urlReader.js';
 import type { WebSearchFn } from './webSearch.js';
 
 export interface AppOptions {
   dataDir: string;
-  worldMode?: WorldMode;
   editorToken?: string;
   staticDir?: string;
   inviteCode?: string;
@@ -38,13 +33,27 @@ export interface AppOptions {
   phoneTypingDelayMs?: number;
   disableResidentTimers?: boolean;
   db?: TownDatabase;
-  onMapSaved?: (map: TownMap) => void;
   getResidentDebug?: (residentId: string) => unknown;
   getLlmClient?: () => {
     enabled: boolean;
-    getConfig: () => { baseUrl: string; apiKey: string; model: string };
-    updateConfig: (next: { baseUrl: string; apiKey: string; model: string }) => void;
+    getConfig: () => {
+      baseUrl: string;
+      apiKey: string;
+      model: string;
+      chatBaseUrl: string;
+      chatApiKey: string;
+      chatModel: string;
+    };
+    updateConfig: (next: {
+      baseUrl?: string;
+      apiKey?: string;
+      model?: string;
+      chatBaseUrl?: string;
+      chatApiKey?: string;
+      chatModel?: string;
+    }) => void;
     testConnection: (override?: {
+      tier?: 'routine' | 'chat';
       baseUrl?: string;
       apiKey?: string;
       model?: string;
@@ -65,8 +74,6 @@ function maskApiKey(key: string): string {
   return `${k.slice(0, 6)}••••${k.slice(-4)}`;
 }
 
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-
 function extractBearerToken(req: Request): string | null {
   const header = req.header('authorization');
   if (!header || !header.startsWith('Bearer ')) return null;
@@ -76,33 +83,17 @@ function extractBearerToken(req: Request): string | null {
 export function createApp(options: AppOptions) {
   const app = express();
   const mapFilePath = path.join(options.dataDir, 'town_map.json');
-  const uploadsDir = path.join(options.dataDir, 'uploads');
   const writeGuard = createWriteGuard(options.editorToken);
   const db = options.db ?? new TownDatabase(options.dataDir, { authSecret: options.authSecret });
   const tts = options.ttsClient ?? new ResidentTtsClient(db.loadTtsConfig() ?? undefined);
 
-  const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_UPLOAD_BYTES },
-  });
-
   app.use(express.json({ limit: '5mb' }));
 
-  app.use(
-    '/uploads',
-    (_req, res, next) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      next();
-    },
-    express.static(uploadsDir),
-  );
-
-  // Hot-serve user-dropped .glb models & scene GLBs directly (zero rebuild needed!)
+  // Hot-serve VRM avatar models & optional ambient audio directly
   const repoPublicDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../frontend/public');
   const repoPublicAssets = path.join(repoPublicDir, 'assets');
   app.use('/assets/models', express.static(path.join(repoPublicAssets, 'models')));
   app.use('/assets/audio', express.static(path.join(repoPublicAssets, 'audio')));
-  app.use('/models/scenes', express.static(path.join(repoPublicDir, 'models/scenes')));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -128,7 +119,7 @@ export function createApp(options: AppOptions) {
         res.status(403).json({ ok: false, error: '邀请码不正确' });
         return;
       }
-      const map = await loadOrSeedMap(mapFilePath, options.worldMode ?? 'diorama');
+      const map = await loadOrSeedMap(mapFilePath);
       const spawn = map.landmarks.find((l) => l.id === 'lm_plaza_center') ?? {
         x: 1998,
         y: 1649,
@@ -543,7 +534,7 @@ export function createApp(options: AppOptions) {
 
   app.get('/api/map', async (_req, res, next) => {
     try {
-      const map = await loadOrSeedMap(mapFilePath, options.worldMode ?? 'diorama');
+      const map = await loadOrSeedMap(mapFilePath);
       res.json(map);
     } catch (err) {
       next(err);
@@ -581,25 +572,46 @@ export function createApp(options: AppOptions) {
     return Array.from(found).sort();
   };
 
-  app.get('/api/models', async (_req, res) => {
-    res.json({ models: await scanAssetDir('models', ['.glb']) });
-  });
-
   app.get('/api/audio', async (_req, res) => {
     res.json({ audio: await scanAssetDir('audio', ['.mp3', '.ogg', '.wav']) });
   });
 
   // Localhost / EDITOR_TOKEN runtime LLM config (hot-reloaded + persisted in SQLite town_meta)
-  app.get('/api/llm-config', writeGuard, (_req, res) => {
-    const llm = options.getLlmClient?.();
-    const cfg = llm?.getConfig() ?? db.loadLlmConfig() ?? { baseUrl: '', apiKey: '', model: '' };
-    res.json({
+  const formatLlmConfigResponse = (cfg: {
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+    chatBaseUrl?: string;
+    chatApiKey?: string;
+    chatModel?: string;
+  }) => {
+    const chatBaseUrl = cfg.chatBaseUrl ?? '';
+    const chatApiKey = cfg.chatApiKey ?? '';
+    const chatModel = cfg.chatModel ?? '';
+    const effectiveChatBase = chatBaseUrl || cfg.baseUrl;
+    const effectiveChatKey = chatApiKey || cfg.apiKey;
+    const effectiveChatModel = chatModel || cfg.model;
+    return {
       baseUrl: cfg.baseUrl,
       model: cfg.model,
       hasApiKey: Boolean(cfg.apiKey),
       apiKeyMasked: maskApiKey(cfg.apiKey),
       enabled: Boolean(cfg.baseUrl && cfg.apiKey && cfg.model),
-    });
+      chatBaseUrl,
+      chatModel,
+      chatHasApiKey: Boolean(chatApiKey),
+      chatApiKeyMasked: maskApiKey(chatApiKey),
+      chatConfigured: Boolean(chatBaseUrl || chatApiKey || chatModel),
+      chatEnabled: Boolean(effectiveChatBase && effectiveChatKey && effectiveChatModel),
+      effectiveChatModel,
+    };
+  };
+
+  app.get('/api/llm-config', writeGuard, (_req, res) => {
+    const llm = options.getLlmClient?.();
+    const cfg = llm?.getConfig() ??
+      db.loadLlmConfig() ?? { baseUrl: '', apiKey: '', model: '', chatBaseUrl: '', chatApiKey: '', chatModel: '' };
+    res.json(formatLlmConfigResponse(cfg));
   });
 
   app.put('/api/llm-config', writeGuard, (req, res) => {
@@ -608,25 +620,39 @@ export function createApp(options: AppOptions) {
       apiKey?: unknown;
       model?: unknown;
       clearApiKey?: unknown;
+      chatBaseUrl?: unknown;
+      chatApiKey?: unknown;
+      chatModel?: unknown;
+      clearChatApiKey?: unknown;
     };
     const llm = options.getLlmClient?.();
-    const prev = llm?.getConfig() ?? db.loadLlmConfig() ?? { baseUrl: '', apiKey: '', model: '' };
+    const prev = llm?.getConfig() ??
+      db.loadLlmConfig() ?? { baseUrl: '', apiKey: '', model: '', chatBaseUrl: '', chatApiKey: '', chatModel: '' };
     const nextBaseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : prev.baseUrl;
     const nextModel = typeof body.model === 'string' ? body.model.trim() : prev.model;
     const incomingKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
     const nextApiKey = body.clearApiKey === true ? '' : incomingKey || prev.apiKey;
-    const nextCfg = { baseUrl: nextBaseUrl, apiKey: nextApiKey, model: nextModel };
+
+    const nextChatBaseUrl =
+      typeof body.chatBaseUrl === 'string' ? body.chatBaseUrl.trim() : (prev.chatBaseUrl ?? '');
+    const nextChatModel =
+      typeof body.chatModel === 'string' ? body.chatModel.trim() : (prev.chatModel ?? '');
+    const incomingChatKey = typeof body.chatApiKey === 'string' ? body.chatApiKey.trim() : '';
+    const nextChatApiKey =
+      body.clearChatApiKey === true ? '' : incomingChatKey || (prev.chatApiKey ?? '');
+
+    const nextCfg = {
+      baseUrl: nextBaseUrl,
+      apiKey: nextApiKey,
+      model: nextModel,
+      chatBaseUrl: nextChatBaseUrl,
+      chatApiKey: nextChatApiKey,
+      chatModel: nextChatModel,
+    };
 
     llm?.updateConfig(nextCfg);
     db.saveLlmConfig(nextCfg);
-    res.json({
-      ok: true,
-      baseUrl: nextCfg.baseUrl,
-      model: nextCfg.model,
-      hasApiKey: Boolean(nextCfg.apiKey),
-      apiKeyMasked: maskApiKey(nextCfg.apiKey),
-      enabled: Boolean(nextCfg.baseUrl && nextCfg.apiKey && nextCfg.model),
-    });
+    res.json({ ok: true, ...formatLlmConfigResponse(nextCfg) });
   });
 
   app.post('/api/llm-config/test', writeGuard, async (req, res) => {
@@ -635,8 +661,14 @@ export function createApp(options: AppOptions) {
       res.status(503).json({ ok: false, latencyMs: 0, error: 'LLM 引擎未初始化' });
       return;
     }
-    const body = (req.body ?? {}) as { baseUrl?: unknown; apiKey?: unknown; model?: unknown };
+    const body = (req.body ?? {}) as {
+      tier?: unknown;
+      baseUrl?: unknown;
+      apiKey?: unknown;
+      model?: unknown;
+    };
     const result = await llm.testConnection({
+      tier: body.tier === 'chat' ? 'chat' : 'routine',
       baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
       apiKey: typeof body.apiKey === 'string' ? body.apiKey : undefined,
       model: typeof body.model === 'string' ? body.model : undefined,
@@ -832,74 +864,19 @@ export function createApp(options: AppOptions) {
     res.json({ ok: true, resident: dump });
   });
 
-  app.put('/api/map', writeGuard, async (req, res, next) => {
-    try {
-      const saved = await saveMapAtomically(mapFilePath, req.body);
-      options.onMapSaved?.(saved);
-      res.json({ ok: true, map: saved });
-    } catch (err) {
-      if (err instanceof ZodError) {
-        res.status(400).json({
-          ok: false,
-          error: 'Invalid town_map.json payload',
-          issues: err.issues,
-        });
-        return;
-      }
-      next(err);
-    }
-  });
-
-  app.post(
-    '/api/uploads',
-    writeGuard,
-    upload.single('file'),
-    async (req, res, next) => {
-      try {
-        if (!req.file) {
-          res.status(400).json({ ok: false, error: 'Missing file field' });
-          return;
-        }
-        const format = detectImageFormat(req.file.buffer);
-        if (!format) {
-          res.status(400).json({
-            ok: false,
-            error: 'Only valid PNG or WebP images are allowed',
-          });
-          return;
-        }
-        await fs.mkdir(uploadsDir, { recursive: true });
-        const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${format}`;
-        await fs.writeFile(path.join(uploadsDir, filename), req.file.buffer);
-        res.json({
-          ok: true,
-          url: `/uploads/${filename}`,
-          format,
-          size: req.file.size,
-        });
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
   if (options.staticDir && fsSync.existsSync(options.staticDir)) {
     const assetsDir = path.join(options.staticDir, 'assets');
     if (fsSync.existsSync(assetsDir)) {
       app.use('/assets', express.static(assetsDir, { maxAge: '30d', immutable: true }));
     }
     app.use(express.static(options.staticDir, { maxAge: 0 }));
-    app.get(/^(?!\/api\/|\/uploads\/|\/socket\.io\/).*/, (_req, res) => {
+    app.get(/^(?!\/api\/|\/socket\.io\/).*/, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(options.staticDir!, 'index.html'));
     });
   }
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-      res.status(413).json({ ok: false, error: 'Image exceeds 5MB limit' });
-      return;
-    }
     console.error('[backend]', err);
     res.status(500).json({ ok: false, error: 'Internal server error' });
   });
@@ -914,14 +891,20 @@ export async function createTownServer(options: AppOptions): Promise<{
   close: () => Promise<void>;
 }> {
   const db = options.db ?? new TownDatabase(options.dataDir, { authSecret: options.authSecret });
-  const initialMap = await loadOrSeedMap(
-    path.join(options.dataDir, 'town_map.json'),
-    options.worldMode ?? 'diorama',
-  );
+  const initialMap = await loadOrSeedMap(path.join(options.dataDir, 'town_map.json'));
   const savedLlm = db.loadLlmConfig();
-  const initialLlmConfig = options.llmConfig ?? (savedLlm
-    ? { baseUrl: savedLlm.baseUrl, apiKey: savedLlm.apiKey, model: savedLlm.model }
-    : undefined);
+  const initialLlmConfig =
+    options.llmConfig ??
+    (savedLlm
+      ? {
+          baseUrl: savedLlm.baseUrl,
+          apiKey: savedLlm.apiKey,
+          model: savedLlm.model,
+          chatBaseUrl: savedLlm.chatBaseUrl,
+          chatApiKey: savedLlm.chatApiKey,
+          chatModel: savedLlm.chatModel,
+        }
+      : undefined);
 
   let realtimeRef: TownRealtime | null = null;
   const cinemaBoard =
@@ -937,10 +920,6 @@ export async function createTownServer(options: AppOptions): Promise<{
     db,
     cinemaBoard,
     phoneNotifier: realtimeRef ?? undefined,
-    onMapSaved: (saved) => {
-      realtimeRef?.reloadMap(saved);
-      options.onMapSaved?.(saved);
-    },
     getResidentDebug: (residentId) => realtimeRef?.residents.getResidentDebug(residentId) ?? null,
     getResidentEngine: () => realtimeRef?.residents ?? null,
     getNotes: () => realtimeRef?.notes ?? null,

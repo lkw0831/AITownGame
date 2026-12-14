@@ -41,34 +41,6 @@ export async function fetchTownMap(): Promise<TownMap> {
   return TownMapSchema.parse(await res.json());
 }
 
-export async function saveTownMap(map: TownMap): Promise<TownMap> {
-  const res = await fetch('/api/map', {
-    method: 'PUT',
-    headers: editorHeaders({ 'content-type': 'application/json' }),
-    body: JSON.stringify(map),
-  });
-  const body = (await res.json()) as { ok: boolean; map?: TownMap; error?: string };
-  if (!res.ok || !body.ok || !body.map) {
-    throw new Error(body.error ?? `保存失败 (${res.status})`);
-  }
-  return TownMapSchema.parse(body.map);
-}
-
-export async function uploadTextureFile(file: File): Promise<string> {
-  const form = new FormData();
-  form.append('file', file);
-  const res = await fetch('/api/uploads', {
-    method: 'POST',
-    headers: editorHeaders(),
-    body: form,
-  });
-  const body = (await res.json()) as { ok: boolean; url?: string; error?: string };
-  if (!res.ok || !body.ok || !body.url) {
-    throw new Error(body.error ?? `上传失败 (${res.status})`);
-  }
-  return body.url;
-}
-
 export async function fetchAuthConfig(): Promise<{ inviteRequired: boolean }> {
   const res = await fetch('/api/auth/config');
   if (!res.ok) return { inviteRequired: false };
@@ -149,6 +121,13 @@ export interface LlmConfigView {
   hasApiKey: boolean;
   apiKeyMasked: string;
   enabled: boolean;
+  chatBaseUrl: string;
+  chatModel: string;
+  chatHasApiKey: boolean;
+  chatApiKeyMasked: string;
+  chatConfigured: boolean;
+  chatEnabled: boolean;
+  effectiveChatModel: string;
 }
 
 export async function fetchLlmConfig(): Promise<LlmConfigView> {
@@ -161,10 +140,14 @@ export async function fetchLlmConfig(): Promise<LlmConfigView> {
 }
 
 export async function saveLlmConfig(payload: {
-  baseUrl: string;
-  model: string;
+  baseUrl?: string;
+  model?: string;
   apiKey?: string;
   clearApiKey?: boolean;
+  chatBaseUrl?: string;
+  chatModel?: string;
+  chatApiKey?: string;
+  clearChatApiKey?: boolean;
 }): Promise<LlmConfigView> {
   const res = await fetch('/api/llm-config', {
     method: 'PUT',
@@ -179,6 +162,7 @@ export async function saveLlmConfig(payload: {
 }
 
 export async function testLlmConfig(payload: {
+  tier?: 'routine' | 'chat';
   baseUrl?: string;
   model?: string;
   apiKey?: string;
@@ -200,6 +184,105 @@ export async function testLlmConfig(payload: {
     preview: body.preview,
     error: body.error ?? (res.ok ? undefined : `请求失败 (${res.status})`),
   };
+}
+
+export interface ResidentDebugDump {
+  profile: {
+    id: string;
+    name: string;
+    nickname: string;
+    age: number;
+    ageGroup: string;
+    occupation: string;
+  };
+  activeState?: {
+    areaName: string;
+    activityLabel: string;
+    moving: boolean;
+    seatSlotId: string | null;
+    actionPose: string | null;
+    actionSlot?: string | null;
+    talkingWithName: string | null;
+    followingPlayerName: string | null;
+    lastActions?: string[];
+  };
+  perceptionPreview?: string | null;
+  budget?: {
+    autonomousHourCalls: number;
+    autonomousHourLimit: number;
+    globalAutonomousMinuteCalls: number;
+    globalAutonomousMinuteLimit: number;
+  };
+  cacheStats?: {
+    calls: number;
+    promptTokens: number;
+    cacheHitTokens: number;
+    thinkingTokens: number;
+    completionTokens: number;
+    hitRate: number;
+    avgLatencyMs: number;
+    byTier: Record<'routine' | 'chat', { calls: number; promptTokens: number; cacheHitTokens: number; hitRate: number }>;
+  };
+  lifeState?: {
+    mood: string;
+    bodyCondition: string;
+    obsession: string | null;
+    activeArcSummary: string | null;
+  };
+  lifeSummary?: {
+    summary: string;
+    memoryCountAtBuild: number;
+    updatedAt: number;
+  } | null;
+  decisionLogs?: Array<{
+    id: number;
+    createdAt: number;
+    triggerKind: string;
+    model: string;
+    tier: string;
+    promptTokens: number;
+    cacheHitTokens: number;
+    thinkingTokens: number;
+    completionTokens: number;
+    latencyMs: number;
+    tools: string[];
+    speech: string | null;
+    error: string | null;
+    perceptionPreview: string | null;
+  }>;
+  memories?: Array<{
+    id: number;
+    kind: string;
+    partnerName: string | null;
+    summary: string;
+    privateNote: string | null;
+    importance: number;
+    timeAgo: string;
+  }>;
+  relationships?: Array<{
+    targetId: string;
+    targetName: string;
+    affinity: number;
+    face: number;
+    familiarity: string;
+    romance: number;
+    romanceLabel: string | null;
+  }>;
+}
+
+export async function fetchResidentDebug(residentId: string): Promise<ResidentDebugDump> {
+  const res = await fetch(`/api/residents/${encodeURIComponent(residentId)}/debug`, {
+    headers: editorHeaders(),
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    resident?: ResidentDebugDump;
+    error?: string;
+  };
+  if (!res.ok || !body.ok || !body.resident) {
+    throw new Error(body.error ?? `读取调试状态失败 (${res.status})`);
+  }
+  return body.resident;
 }
 
 export interface TtsConfigView {

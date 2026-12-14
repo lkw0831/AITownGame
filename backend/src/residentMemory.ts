@@ -110,7 +110,48 @@ interface LifeStateRow {
   updated_at: number;
 }
 
+export interface DecisionLogEntry {
+  id: number;
+  createdAt: number;
+  triggerKind: string;
+  model: string;
+  tier: string;
+  promptTokens: number;
+  cacheHitTokens: number;
+  thinkingTokens: number;
+  completionTokens: number;
+  latencyMs: number;
+  tools: string[];
+  speech: string | null;
+  error: string | null;
+  perceptionPreview: string | null;
+}
+
+export interface LifeSummaryRecord {
+  summary: string;
+  memoryCountAtBuild: number;
+  updatedAt: number;
+}
+
+interface DecisionLogRow {
+  id: number;
+  created_at: number;
+  trigger_kind: string;
+  model: string;
+  tier: string;
+  prompt_tokens: number;
+  cache_hit_tokens: number;
+  thinking_tokens: number;
+  completion_tokens: number;
+  latency_ms: number;
+  tools_json: string;
+  speech: string | null;
+  error: string | null;
+  perception_preview: string | null;
+}
+
 const DAY_MS = 86_400_000;
+const MAX_DECISION_LOGS = 200;
 
 function formatTimeAgo(createdAt: number, nowMs: number): string {
   const diffMs = Math.max(0, nowMs - createdAt);
@@ -199,6 +240,28 @@ export class ResidentMemoryStore {
         active_arc_id TEXT,
         active_arc_summary TEXT,
         updated_at INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS decision_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at INTEGER NOT NULL,
+        trigger_kind TEXT NOT NULL,
+        model TEXT NOT NULL,
+        tier TEXT NOT NULL,
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_hit_tokens INTEGER NOT NULL DEFAULT 0,
+        thinking_tokens INTEGER NOT NULL DEFAULT 0,
+        completion_tokens INTEGER NOT NULL DEFAULT 0,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        tools_json TEXT NOT NULL DEFAULT '[]',
+        speech TEXT,
+        error TEXT,
+        perception_preview TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_decision_logs_created ON decision_logs(created_at DESC);
+      CREATE TABLE IF NOT EXISTS resident_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
       );
     `);
     this.ensureRomanceColumns();
@@ -630,6 +693,119 @@ export class ResidentMemoryStore {
     };
   }
 
+  recordDecisionLog(input: {
+    triggerKind: string;
+    model: string;
+    tier: string;
+    promptTokens?: number;
+    cacheHitTokens?: number;
+    thinkingTokens?: number;
+    completionTokens?: number;
+    latencyMs?: number;
+    tools?: string[];
+    speech?: string | null;
+    error?: string | null;
+    perceptionPreview?: string | null;
+    nowMs?: number;
+  }): void {
+    const now = input.nowMs ?? Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO decision_logs (
+          created_at, trigger_kind, model, tier,
+          prompt_tokens, cache_hit_tokens, thinking_tokens, completion_tokens,
+          latency_ms, tools_json, speech, error, perception_preview
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        now,
+        input.triggerKind.slice(0, 40),
+        input.model.slice(0, 80),
+        input.tier.slice(0, 16),
+        Math.max(0, Math.round(input.promptTokens ?? 0)),
+        Math.max(0, Math.round(input.cacheHitTokens ?? 0)),
+        Math.max(0, Math.round(input.thinkingTokens ?? 0)),
+        Math.max(0, Math.round(input.completionTokens ?? 0)),
+        Math.max(0, Math.round(input.latencyMs ?? 0)),
+        JSON.stringify((input.tools ?? []).slice(0, 8)),
+        input.speech ? input.speech.slice(0, 240) : null,
+        input.error ? input.error.slice(0, 200) : null,
+        input.perceptionPreview ? input.perceptionPreview.slice(0, 600) : null,
+      );
+    this.db
+      .prepare(
+        `DELETE FROM decision_logs WHERE id NOT IN (
+          SELECT id FROM decision_logs ORDER BY id DESC LIMIT ?
+        )`,
+      )
+      .run(MAX_DECISION_LOGS);
+  }
+
+  getRecentDecisionLogs(limit = 30): DecisionLogEntry[] {
+    const rows = this.db
+      .prepare('SELECT * FROM decision_logs ORDER BY id DESC LIMIT ?')
+      .all(Math.max(1, Math.min(MAX_DECISION_LOGS, limit))) as unknown as DecisionLogRow[];
+    return rows.map((r) => {
+      let tools: string[] = [];
+      try {
+        const parsed = JSON.parse(r.tools_json || '[]');
+        if (Array.isArray(parsed)) tools = parsed.filter((v): v is string => typeof v === 'string');
+      } catch {
+        tools = [];
+      }
+      return {
+        id: r.id,
+        createdAt: r.created_at,
+        triggerKind: r.trigger_kind,
+        model: r.model,
+        tier: r.tier,
+        promptTokens: r.prompt_tokens,
+        cacheHitTokens: r.cache_hit_tokens,
+        thinkingTokens: r.thinking_tokens,
+        completionTokens: r.completion_tokens,
+        latencyMs: r.latency_ms,
+        tools,
+        speech: r.speech,
+        error: r.error,
+        perceptionPreview: r.perception_preview,
+      };
+    });
+  }
+
+  getMemoryCount(): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS cnt FROM memories').get() as { cnt?: number } | undefined;
+    return Number(row?.cnt ?? 0);
+  }
+
+  getLifeSummary(): LifeSummaryRecord | null {
+    const row = this.db
+      .prepare('SELECT value, updated_at FROM resident_meta WHERE key = ?')
+      .get('life_summary') as { value?: string; updated_at?: number } | undefined;
+    if (!row?.value) return null;
+    try {
+      const parsed = JSON.parse(row.value) as { summary?: unknown; memoryCountAtBuild?: unknown };
+      if (typeof parsed.summary !== 'string' || !parsed.summary.trim()) return null;
+      return {
+        summary: parsed.summary.trim(),
+        memoryCountAtBuild: Number(parsed.memoryCountAtBuild ?? 0),
+        updatedAt: Number(row.updated_at ?? 0),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  saveLifeSummary(summary: string, memoryCountAtBuild: number, nowMs = Date.now()): void {
+    const trimmed = summary.trim().slice(0, 260);
+    if (!trimmed) return;
+    this.db
+      .prepare(
+        `INSERT INTO resident_meta (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run('life_summary', JSON.stringify({ summary: trimmed, memoryCountAtBuild }), nowMs);
+  }
+
   /** Localhost developer diagnostic dump only (NEVER sent to normal game clients). */
   getDebugDump(nowMs = Date.now()) {
     this.pruneExpired(nowMs);
@@ -639,11 +815,15 @@ export class ResidentMemoryStore {
     const rels = this.db
       .prepare('SELECT * FROM relationships ORDER BY updated_at DESC')
       .all() as unknown as RelationshipRow[];
+    const decisionLogs = this.getRecentDecisionLogs(40);
+    const lifeSummary = this.getLifeSummary();
     return {
       residentId: this.residentId,
       retentionDays: this.retentionDays,
       lifeState: this.getLifeState(nowMs),
+      lifeSummary,
       memoryCount: memories.length,
+      decisionLogs,
       memories: memories.map((r) => ({
         id: r.id,
         kind: r.kind,

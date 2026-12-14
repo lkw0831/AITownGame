@@ -12,12 +12,7 @@ if (fsSync.existsSync(envPath)) {
   process.loadEnvFile(envPath);
 }
 
-const rawMode = process.env.WORLD_MODE;
-const worldMode = rawMode === 'legacy' ? 'legacy' : rawMode === 'glb' ? 'glb' : 'diorama';
-const dataDir = path.join(
-  repoRoot,
-  worldMode === 'diorama' ? 'data-diorama' : worldMode === 'glb' ? 'data-glb' : 'data',
-);
+const dataDir = path.join(repoRoot, 'data-diorama');
 const staticDir = path.join(repoRoot, 'frontend', 'dist');
 const port = Number(process.env.PORT ?? 3001);
 const editorToken = process.env.EDITOR_TOKEN || undefined;
@@ -26,7 +21,6 @@ const authSecret = process.env.AUTH_SECRET || undefined;
 
 const { httpServer } = await createTownServer({
   dataDir,
-  worldMode,
   editorToken,
   staticDir,
   inviteCode,
@@ -37,5 +31,5 @@ httpServer.listen(port, () => {
   const llmState = process.env.LLM_API_KEY
     ? `LLM: ${process.env.LLM_MODEL ?? 'hy4flash-free'}`
     : 'LLM: local Sichuan fallback';
-  console.log(`[backend] listening on http://localhost:${port} (world: ${worldMode}, ${llmState}, data: ${dataDir})`);
+  console.log(`[backend] listening on http://localhost:${port} (diorama, ${llmState}, data: ${dataDir})`);
 });

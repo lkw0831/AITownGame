@@ -180,6 +180,14 @@ export function buildVehiclesAndPeople(
     parent.add(hub);
   };
 
+  /** 行驶车辆的实时阴影会跟着阴影贴图的刷新节奏一顿一顿，干脆不投影，只留车底的接触阴影 */
+  const dropCastShadow = (g: THREE.Group) => {
+    g.traverse((o) => {
+      o.castShadow = false;
+    });
+    return g;
+  };
+
   /** Sculpted Modern City Sedan (Tapered glasshouse cabin, visible seats, sloped hood, 5-spoke alloys!) */
   const buildDetailedSedan = (paintHex: string, isEV = false): THREE.Group => {
     const g = new THREE.Group();
@@ -282,7 +290,7 @@ export function buildVehiclesAndPeople(
     sh.position.y = 0.04;
     sh.userData.noMerge = true;
     g.add(sh);
-    return mergeGroupByMaterial(g);
+    return mergeGroupByMaterial(dropCastShadow(g));
   };
 
   /** Sculpted Modern Urban SUV (Muscular stance, tapered 3-window cabin, roof rails, skid plates!) */
@@ -380,7 +388,7 @@ export function buildVehiclesAndPeople(
     sh.position.y = 0.04;
     sh.userData.noMerge = true;
     g.add(sh);
-    return mergeGroupByMaterial(g);
+    return mergeGroupByMaterial(dropCastShadow(g));
   };
 
   /** Modern Chengdu Electric Transit Bus (Hollow panoramic cabin with visible rows of passenger seats inside!) */
@@ -462,7 +470,7 @@ export function buildVehiclesAndPeople(
     sh.position.y = 0.04;
     sh.userData.noMerge = true;
     g.add(sh);
-    return mergeGroupByMaterial(g);
+    return mergeGroupByMaterial(dropCastShadow(g));
   };
 
   /** Wet-Market Electric Produce Trike with colorful veggie crates! */

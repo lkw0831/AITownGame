@@ -16,13 +16,10 @@ import {
 } from '@aitown/shared';
 import { Avatar3D } from '../engine/avatar3d.js';
 import type {
-  AppMode,
   AvatarState,
-  EditorTool,
   NearAction,
-  SelectionTarget,
   StageCallbacks,
-} from '../engine/TownStage.js';
+} from '../engine/stageTypes.js';
 import {
   LIGHTING_PRESETS,
   createDioramaTextures,
@@ -430,15 +427,6 @@ export class BoutiqueDioramaStage {
     this.navigator = new MultiFloorNavigator(nextMap);
     this.interactionSlots = deriveInteractionSlots(nextMap);
   }
-  setMode(_mode: AppMode): void {}
-  setEditorTool(_tool: EditorTool): void {}
-  setEditorFloor(_floor: number): void {}
-  setSelection(_sel: SelectionTarget): void {}
-  setCutawayAll(_cutaway: boolean): void {}
-  setGhostOptions(_show: boolean, _side: 'left' | 'right'): void {}
-  finishDraftPolygon(): void {}
-  cancelDraftPolygon(): void {}
-
   setNight(night: boolean): void {
     this.setLightingLock(night ? 'night' : 'auto');
   }
@@ -501,6 +489,7 @@ export class BoutiqueDioramaStage {
       ent.avatar.setSeated(Boolean(snap.seatSlotId));
       ent.avatar.setThinking(snap.thinking);
       ent.avatar.setActionPose(snap.actionPose);
+      ent.avatar.setGesture(snap.gesture ?? null);
       ent.avatar.setMoodCue(snap.moodCue);
       ent.avatar.setVehicle(snap.vehicle ?? null);
     }
@@ -1155,25 +1144,6 @@ export class BoutiqueDioramaStage {
 
     this.renderer.render(this.scene, this.camera);
   };
-
-  /** 给街坊笔记拍一张地标街拍：镜头摆到地标斜上方渲染一帧，返回 JPEG dataURL。 */
-  captureLandmarkShot(landmarkId: string): string | null {
-    const lm = this.map.landmarks.find((l) => l.id === landmarkId);
-    if (!lm) return null;
-    const world = this.mapToWorld(lm.x, lm.y);
-    this.followPlayer = false;
-    this.target.set(world.x, 0.5, world.z);
-    this.desiredTarget.copy(this.target);
-    this.yaw = this.desiredYaw = 0.72;
-    this.pitch = this.desiredPitch = 0.52;
-    this.dist = this.desiredDist = 52;
-    this.selfAvatar.root.visible = false;
-    this.selfRing.visible = false;
-    this.syncCamera(1);
-    this.renderer.shadowMap.needsUpdate = true;
-    this.renderer.render(this.scene, this.camera);
-    return this.renderer.domElement.toDataURL('image/jpeg', 0.84);
-  }
 
   destroy(): void {
     this.destroyed = true;

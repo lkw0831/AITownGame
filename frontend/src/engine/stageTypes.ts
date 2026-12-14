@@ -1,0 +1,42 @@
+import type {
+  InteractionSlot,
+  Portal,
+  ResidentSnapshot,
+} from '@aitown/shared';
+
+export interface AvatarState {
+  x: number;
+  y: number;
+  floor: number;
+  facing: 'down' | 'up' | 'left' | 'right';
+}
+
+export type NearAction =
+  | { kind: 'portal'; portal: Portal; label: string }
+  | { kind: 'slot'; slot: InteractionSlot; label: string }
+  | { kind: 'resident'; resident: ResidentSnapshot; label: string }
+  | { kind: 'bulletin'; label: string }
+  | { kind: 'stand'; label: string }
+  | null;
+
+export interface LocalMoveEvent {
+  x: number;
+  y: number;
+  floor: number;
+  yawRad: number;
+  moving: boolean;
+  sprinting: boolean;
+  teleport?: boolean;
+}
+
+export interface StageCallbacks {
+  onAvatarChange: (state: AvatarState) => void;
+  onNearActionChange: (action: NearAction) => void;
+  onToast: (message: string) => void;
+  onLocalMove?: (move: LocalMoveEvent) => void;
+  onPortalUse?: (portal: Portal) => void;
+  onSitRequest?: (slotId: string) => void;
+  onStandRequest?: () => void;
+  onResidentInteract?: (resident: ResidentSnapshot) => void;
+  onOpenBulletinBoard?: () => void;
+}

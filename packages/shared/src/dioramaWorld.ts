@@ -6,12 +6,12 @@ import type {
   GlbSceneMeta,
   InteractionType,
   Landmark,
+  Point,
   Prop,
   TownMap,
   Zone,
   ZoneKind,
 } from './schema.js';
-import { glbWorldToMap } from './glbWorld.js';
 import { DIORAMA_COLLIDERS, dioramaColliderAabb } from './dioramaColliders.js';
 
 export const DIORAMA_PX_PER_METER = 40;
@@ -19,6 +19,60 @@ export const DIORAMA_CELL_SIZE_M = 1.0;
 export const DIORAMA_SIZE_M = 300;
 export const DIORAMA_HALF_M = 150;
 export const DIORAMA_MAP_VERSION = 'diorama-0.1.0';
+
+export function decodeWalkableBitset(base64: string, totalCells: number): Uint8Array {
+  let bytes: Uint8Array;
+  if (typeof Buffer !== 'undefined') {
+    bytes = Buffer.from(base64, 'base64');
+  } else {
+    const binStr = atob(base64);
+    bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+  }
+  const out = new Uint8Array(totalCells);
+  for (let i = 0; i < totalCells; i++) {
+    out[i] = (bytes[i >> 3] & (1 << (i & 7))) !== 0 ? 1 : 0;
+  }
+  return out;
+}
+
+export function glbWorldToMap(
+  meta: Pick<GlbSceneMeta, 'bounds' | 'pxPerMeter'>,
+  worldX: number,
+  worldZ: number,
+): Point {
+  return {
+    x: Math.round((worldX - meta.bounds.minX) * meta.pxPerMeter),
+    y: Math.round((worldZ - meta.bounds.minZ) * meta.pxPerMeter),
+  };
+}
+
+export function glbMapToWorld(
+  meta: Pick<GlbSceneMeta, 'bounds' | 'pxPerMeter'>,
+  mapX: number,
+  mapY: number,
+): { x: number; z: number } {
+  return {
+    x: meta.bounds.minX + mapX / meta.pxPerMeter,
+    z: meta.bounds.minZ + mapY / meta.pxPerMeter,
+  };
+}
+
+export function mapToGlbMeters(
+  map: TownMap,
+  mapX: number,
+  mapY: number,
+): { u: number; w: number } {
+  const glb = map.meta.glbScene;
+  if (glb) {
+    const p = glbMapToWorld(glb, mapX, mapY);
+    return { u: p.x, w: p.z };
+  }
+  return {
+    u: -DIORAMA_HALF_M + mapX / DIORAMA_PX_PER_METER,
+    w: -DIORAMA_HALF_M + mapY / DIORAMA_PX_PER_METER,
+  };
+}
 
 /** Landmarks where residents step inside closed residential/office towers (室内隐身态) upon arrival. */
 export const DIORAMA_INDOORS_LANDMARK_IDS = new Set<string>([

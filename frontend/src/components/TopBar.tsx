@@ -2,21 +2,15 @@ import { useState } from 'react';
 import {
   Clock,
   Compass,
-  Eye,
-  EyeOff,
   Footprints,
   LogOut,
   Moon,
-  Redo2,
-  Save,
   Smartphone,
   Sparkles,
   Sun,
-  Undo2,
   Users,
   Volume2,
   VolumeX,
-  Wrench,
 } from 'lucide-react';
 import {
   OUTFIT_COLORS,
@@ -26,13 +20,12 @@ import {
   type OutfitColorId,
   type TownClockState,
 } from '@aitown/shared';
-import type { AppMode, AvatarState } from '../engine/TownStage.js';
+import type { AvatarState } from '../engine/stageTypes.js';
 
 export type LightingMode = 'auto' | 'day' | 'night';
 
 interface TopBarProps {
   townName: string;
-  mode: AppMode;
   lightingMode: LightingMode;
   isNight: boolean;
   clock: TownClockState | null;
@@ -42,23 +35,16 @@ interface TopBarProps {
   showPhone: boolean;
   phoneUnreadCount: number;
   llmEnabled: boolean;
-  cutawayAll: boolean;
   runMode: boolean;
   avatar: AvatarState;
   account: AccountProfile | null;
   muted: boolean;
   voiceEnabled: boolean;
   volume: number;
-  dirty: boolean;
-  saving: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
-  onToggleMode: () => void;
   onCycleLighting: () => void;
   onToggleResidents: () => void;
   onTogglePhone: () => void;
   onOpenLlmSettings: () => void;
-  onToggleCutawayAll: () => void;
   onToggleRunMode: () => void;
   onResetCameraYaw: () => void;
   onToggleMute: () => void;
@@ -67,9 +53,6 @@ interface TopBarProps {
   onChangeOutfit: (color: OutfitColorId) => void;
   onChangeGender: (gender: Gender) => void;
   onLogout: () => void;
-  onUndo: () => void;
-  onRedo: () => void;
-  onSave: () => void;
 }
 
 export function TopBar(props: TopBarProps) {
@@ -107,21 +90,19 @@ export function TopBar(props: TopBarProps) {
 
       <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
         {/* Walk (1.4 m/s) / Run (4.0 m/s) Toggle (also Shift key) */}
-        {props.mode === 'explore' && (
-          <button
-            type="button"
-            onClick={props.onToggleRunMode}
-            className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border font-medium transition ${
-              props.runMode
-                ? 'bg-amber-600/90 border-amber-400 text-slate-950'
-                : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-            }`}
-            title="切换步行 (1.4 m/s) / 奔跑 (4.0 m/s)，也可按住 Shift 临时奔跑"
-          >
-            <Footprints className="w-3.5 h-3.5" />
-            <span>{props.runMode ? '奔跑' : '步行'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={props.onToggleRunMode}
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border font-medium transition ${
+            props.runMode
+              ? 'bg-amber-600/90 border-amber-400 text-slate-950'
+              : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+          }`}
+          title="切换步行 (1.4 m/s) / 奔跑 (4.0 m/s)，也可按住 Shift 临时奔跑"
+        >
+          <Footprints className="w-3.5 h-3.5" />
+          <span>{props.runMode ? '奔跑' : '步行'}</span>
+        </button>
 
         {/* Reset 360° Orbit Camera to Default Southeast View */}
         <button
@@ -182,48 +163,44 @@ export function TopBar(props: TopBarProps) {
         </div>
 
         {/* Town Phone Toggle (Mini-OS) */}
-        {props.mode === 'explore' && (
-          <button
-            type="button"
-            onClick={props.onTogglePhone}
-            className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
-              props.showPhone
-                ? 'bg-emerald-600/90 border-emerald-400 text-white'
-                : 'bg-slate-800 border-slate-700 text-emerald-300 hover:bg-slate-700'
-            }`}
-            title="打开/收起玉林社区手机 (快捷键 P)"
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            <span>手机</span>
-            {props.phoneUnreadCount > 0 && (
-              <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
-                {props.phoneUnreadCount > 99 ? '99+' : props.phoneUnreadCount}
-              </span>
-            )}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={props.onTogglePhone}
+          className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
+            props.showPhone
+              ? 'bg-emerald-600/90 border-emerald-400 text-white'
+              : 'bg-slate-800 border-slate-700 text-emerald-300 hover:bg-slate-700'
+          }`}
+          title="打开/收起玉林社区手机 (快捷键 P)"
+        >
+          <Smartphone className="w-3.5 h-3.5" />
+          <span>手机</span>
+          {props.phoneUnreadCount > 0 && (
+            <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+              {props.phoneUnreadCount > 99 ? '99+' : props.phoneUnreadCount}
+            </span>
+          )}
+        </button>
 
         {/* Find AI Residents Directory Toggle */}
-        {props.mode === 'explore' && (
-          <button
-            type="button"
-            onClick={props.onToggleResidents}
-            className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
-              props.showResidents
-                ? 'bg-amber-600/90 border-amber-400 text-slate-950'
-                : 'bg-slate-800 border-slate-700 text-amber-200 hover:bg-slate-700'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>找街坊 ({props.residentCount})</span>
-            {props.activeEventCount > 0 && !props.showResidents && (
-              <span
-                className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"
-                title={`当前有 ${props.activeEventCount} 位街坊有新鲜事`}
-              />
-            )}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={props.onToggleResidents}
+          className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
+            props.showResidents
+              ? 'bg-amber-600/90 border-amber-400 text-slate-950'
+              : 'bg-slate-800 border-slate-700 text-amber-200 hover:bg-slate-700'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>找街坊 ({props.residentCount})</span>
+          {props.activeEventCount > 0 && !props.showResidents && (
+            <span
+              className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"
+              title={`当前有 ${props.activeEventCount} 位街坊有新鲜事`}
+            />
+          )}
+        </button>
 
         {/* Runtime LLM Model Settings */}
         <button
@@ -261,85 +238,6 @@ export function TopBar(props: TopBarProps) {
                 : '锁定夜晚'}
           </span>
         </button>
-
-        {/* Global Cutaway Preview Toggle */}
-        <button
-          type="button"
-          onClick={props.onToggleCutawayAll}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
-            props.cutawayAll
-              ? 'bg-cyan-700/85 border-cyan-400 text-white'
-              : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-          }`}
-        >
-          {props.cutawayAll ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-          <span className="hidden lg:inline">透视全部室内</span>
-        </button>
-
-        {props.mode === 'editor' && (
-          <>
-            <button
-              type="button"
-              disabled={!props.canUndo}
-              onClick={props.onUndo}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 border border-slate-700 text-slate-200"
-              title="撤销 (Ctrl+Z)"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={!props.canRedo}
-              onClick={props.onRedo}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 border border-slate-700 text-slate-200"
-              title="重做 (Ctrl+Y)"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={props.saving}
-              onClick={props.onSave}
-              className="relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold transition"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{props.saving ? '保存中...' : '保存地图 JSON'}</span>
-              {props.dirty && (
-                <span className="w-2 h-2 rounded-full bg-amber-300 animate-pulse" title="有未保存改动" />
-              )}
-            </button>
-          </>
-        )}
-
-        <button
-          type="button"
-          onClick={props.onToggleMode}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold transition ${
-            props.mode === 'editor'
-              ? 'bg-sky-600 border-sky-400 text-white'
-              : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-100'
-          }`}
-        >
-          {props.mode === 'editor' ? (
-            <>
-              <Footprints className="w-3.5 h-3.5" />
-              <span>返回巡游</span>
-            </>
-          ) : (
-            <>
-              <Wrench className="w-3.5 h-3.5" />
-              <span>地图编辑模式</span>
-            </>
-          )}
-        </button>
-
-        <a
-          href="/?diorama=1"
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 font-semibold transition"
-          title="进入 120m 纯手写 Three.js 精品微缩沙盘"
-        >
-          <span>✨ 精品沙盘</span>
-        </a>
 
         {/* Signed-in Player Badge + Quick Outfit Switch & Logout */}
         {props.account && (

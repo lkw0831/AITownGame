@@ -1,11 +1,4 @@
-import {
-  circleIntersectsPolygon,
-  getBuildingFloorRect,
-  getEffectiveCollisionPolygons,
-  isSegmentClearOfCollisions,
-  pointInRect,
-} from './geometry.js';
-import { decodeWalkableBitset } from './glbWorld.js';
+import { decodeWalkableBitset } from './dioramaWorld.js';
 import type { Point, Portal, TownMap } from './schema.js';
 
 export type RouteStep =
@@ -83,14 +76,9 @@ export class FloorNavGrid {
   readonly width: number;
   readonly height: number;
   private walkable: Uint8Array;
-  private mapRef: TownMap;
-  private avatarRadiusPx: number;
-  private isGlbScene = false;
 
   constructor(floor: number, map: TownMap) {
     this.floor = floor;
-    this.mapRef = map;
-    this.avatarRadiusPx = map.meta.avatarRadiusPx;
     this.cellSize = map.meta.navGridSizePx;
     this.width = map.meta.canvasWidth;
     this.height = map.meta.canvasHeight;
@@ -101,77 +89,11 @@ export class FloorNavGrid {
   }
 
   rebuild(map: TownMap): void {
-    this.mapRef = map;
-    this.avatarRadiusPx = map.meta.avatarRadiusPx;
-    // Fast path for Scene GLB Worlds: directly load the offline-baked 0.5m collision bitset.
     const glb = map.meta.glbScene;
-    this.isGlbScene = Boolean(glb);
-    if (glb) {
-      if (this.floor === 1 && glb.cols === this.cols && glb.rows === this.rows) {
-        const bits = decodeWalkableBitset(glb.walkableBitsBase64, this.cols * this.rows);
-        this.walkable.set(bits);
-      } else {
-        this.walkable.fill(0);
-      }
-      return;
-    }
-
-    const radius = map.meta.avatarRadiusPx;
-    const cs = this.cellSize;
-    // Inflate by half a cell so thin 0.48m diagonal walls never leak gaps between 32px cell centers
-    const rasterRadius = radius + cs * 0.48;
-
-    if (this.floor === 1) {
-      this.walkable.fill(1);
+    if (glb && this.floor === 1 && glb.cols === this.cols && glb.rows === this.rows) {
+      this.walkable.set(decodeWalkableBitset(glb.walkableBitsBase64, this.cols * this.rows));
     } else {
       this.walkable.fill(0);
-      for (const b of map.buildings) {
-        const rect = getBuildingFloorRect(b, this.floor);
-        if (!rect) continue;
-        const pad = Math.min(radius * 0.5, rect.w * 0.2, rect.h * 0.2);
-        const minC = Math.max(0, Math.floor((rect.x + pad) / cs));
-        const maxC = Math.min(this.cols - 1, Math.floor((rect.x + rect.w - pad) / cs));
-        const minR = Math.max(0, Math.floor((rect.y + pad) / cs));
-        const maxR = Math.min(this.rows - 1, Math.floor((rect.y + rect.h - pad) / cs));
-        for (let r = minR; r <= maxR; r++) {
-          const cy = (r + 0.5) * cs;
-          for (let c = minC; c <= maxC; c++) {
-            const cx = (c + 0.5) * cs;
-            if (pointInRect(cx, cy, rect)) {
-              this.walkable[r * this.cols + c] = 1;
-            }
-          }
-        }
-      }
-    }
-
-    const effectivePolys = getEffectiveCollisionPolygons(map, this.floor);
-    for (const pts of effectivePolys) {
-      if (pts.length < 3) continue;
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      let maxY = -Infinity;
-      for (const pt of pts) {
-        if (pt.x < minX) minX = pt.x;
-        if (pt.x > maxX) maxX = pt.x;
-        if (pt.y < minY) minY = pt.y;
-        if (pt.y > maxY) maxY = pt.y;
-      }
-      const minC = Math.max(0, Math.floor((minX - rasterRadius) / cs));
-      const maxC = Math.min(this.cols - 1, Math.floor((maxX + rasterRadius) / cs));
-      const minR = Math.max(0, Math.floor((minY - rasterRadius) / cs));
-      const maxR = Math.min(this.rows - 1, Math.floor((maxY + rasterRadius) / cs));
-      for (let r = minR; r <= maxR; r++) {
-        const cy = (r + 0.5) * cs;
-        for (let c = minC; c <= maxC; c++) {
-          if (this.walkable[r * this.cols + c] === 0) continue;
-          const cx = (c + 0.5) * cs;
-          if (circleIntersectsPolygon(cx, cy, rasterRadius, pts)) {
-            this.walkable[r * this.cols + c] = 0;
-          }
-        }
-      }
     }
   }
 
@@ -198,7 +120,6 @@ export class FloorNavGrid {
     x: number,
     y: number,
     maxRadiusPx = 160,
-    preferSameSide = false,
   ): { c: number; r: number; snapped: boolean } | null {
     const start = this.worldToCell(x, y);
     if (this.isCellWalkable(start.c, start.r)) {
@@ -206,9 +127,6 @@ export class FloorNavGrid {
     }
     const maxRing = Math.ceil(maxRadiusPx / this.cellSize);
     const maxDistSq = maxRadiusPx * maxRadiusPx;
-    let fallbackC = -1;
-    let fallbackR = -1;
-    let fallbackDistSq = Infinity;
 
     for (let ring = 1; ring <= maxRing; ring++) {
       let bestC = -1;
@@ -223,19 +141,6 @@ export class FloorNavGrid {
           const w = this.cellToWorld(nc, nr);
           const dSq = (w.x - x) * (w.x - x) + (w.y - y) * (w.y - y);
           if (dSq > maxDistSq) continue;
-          if (dSq < fallbackDistSq) {
-            fallbackC = nc;
-            fallbackR = nr;
-            fallbackDistSq = dSq;
-          }
-          // When snapping a point standing beside a thin wall, never snap across the wall to the opposite side!
-          if (
-            preferSameSide &&
-            !this.isGlbScene &&
-            !isSegmentClearOfCollisions(x, y, w.x, w.y, Math.max(4, this.avatarRadiusPx * 0.5), this.floor, this.mapRef)
-          ) {
-            continue;
-          }
           if (dSq < bestDistSq) {
             bestC = nc;
             bestR = nr;
@@ -245,7 +150,6 @@ export class FloorNavGrid {
       }
       if (bestC !== -1) return { c: bestC, r: bestR, snapped: true };
     }
-    if (fallbackC !== -1) return { c: fallbackC, r: fallbackR, snapped: true };
     return null;
   }
 
@@ -269,17 +173,6 @@ export class FloorNavGrid {
       prevC = cell.c;
       prevR = cell.r;
     }
-    if (!this.isGlbScene) {
-      return isSegmentClearOfCollisions(
-        a.x,
-        a.y,
-        b.x,
-        b.y,
-        this.avatarRadiusPx + 2,
-        this.floor,
-        this.mapRef,
-      );
-    }
     return true;
   }
 
@@ -290,24 +183,11 @@ export class FloorNavGrid {
     endY: number,
     maxSnapPx = 160,
   ): FloorPathResult | null {
-    const s = this.findNearestWalkableCell(startX, startY, Math.max(64, maxSnapPx), true);
-    const g = this.findNearestWalkableCell(endX, endY, maxSnapPx, true);
+    const s = this.findNearestWalkableCell(startX, startY, Math.max(64, maxSnapPx));
+    const g = this.findNearestWalkableCell(endX, endY, maxSnapPx);
     if (!s || !g) return null;
 
-    const finalTarget: Point =
-      g.snapped ||
-      (!this.isGlbScene &&
-        !isSegmentClearOfCollisions(
-          this.cellToWorld(g.c, g.r).x,
-          this.cellToWorld(g.c, g.r).y,
-          endX,
-          endY,
-          this.avatarRadiusPx,
-          this.floor,
-          this.mapRef,
-        ))
-        ? this.cellToWorld(g.c, g.r)
-        : { x: endX, y: endY };
+    const finalTarget: Point = g.snapped ? this.cellToWorld(g.c, g.r) : { x: endX, y: endY };
 
     if (s.c === g.c && s.r === g.r) {
       return { waypoints: [finalTarget], snapped: g.snapped };

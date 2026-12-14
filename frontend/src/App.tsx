@@ -3,9 +3,8 @@ import { io, type Socket } from 'socket.io-client';
 import {
   CHAT_WHISPER_RADIUS_PX,
   PUBLIC_GROUP_ID,
-  createDefaultTownMap,
+  createDioramaTownMap,
   type AccountProfile,
-  type Building,
   type ChatMessage,
   type CinemaMarqueeState,
   type DeliveryOrder,
@@ -43,38 +42,20 @@ import {
   openPhoneDm,
   openPhonePlayerDm,
   placeDeliveryOrderApi,
-  saveTownMap,
   synthesizeResidentSpeech,
   updateAccountProfile,
   updatePhoneGroup,
-  uploadTextureFile,
 } from './api.js';
 import { AuthGate } from './components/AuthGate.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
 import { LlmSettingsModal } from './components/LlmSettingsModal.js';
+import { ResidentDebugDrawer } from './components/ResidentDebugDrawer.js';
 import { Minimap } from './components/Minimap.js';
 import { ResidentDirectory, isResidentEventActive } from './components/ResidentDirectory.js';
 import { TopBar, type LightingMode } from './components/TopBar.js';
 import { TownPhone, type PhoneAppId } from './components/TownPhone.js';
-import { EditorSidebar } from './editor/EditorSidebar.js';
-import { InspectorPanel } from './editor/InspectorPanel.js';
-import {
-  createBuildingFromPreset,
-  createPropFromPreset,
-  type BuildingPresetDef,
-  type PropPresetDef,
-} from './editor/presets.js';
-import { useUndoHistory } from './editor/useUndoHistory.js';
-import {
-  TownStage,
-  type AppMode,
-  type AvatarState,
-  type EditorTool,
-  type NearAction,
-  type SelectionTarget,
-} from './engine/TownStage.js';
-import { GlbTownStage } from './glbScene/GlbTownStage.js';
+import type { AvatarState, NearAction } from './engine/stageTypes.js';
 import { BoutiqueDioramaStage } from './diorama/BoutiqueDioramaStage.js';
 import type { DioramaTimeOfDay, DioramaWeather } from './diorama/dioramaPalette.js';
 
@@ -92,13 +73,13 @@ function isInputFocused(target: EventTarget | null): boolean {
 
 export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const stageRef = useRef<TownStage | GlbTownStage | BoutiqueDioramaStage | null>(null);
+  const stageRef = useRef<BoutiqueDioramaStage | null>(null);
   const [dioramaTimeMode, setDioramaTimeMode] = useState<DioramaTimeOfDay | 'auto'>('auto');
   const [dioramaWeather, setDioramaWeather] = useState<DioramaWeather>('clear');
   const socketRef = useRef<Socket | null>(null);
   const cinemaMoviesRef = useRef<NowShowingMovie[]>([]);
 
-  const history = useUndoHistory<TownMap>(() => createDefaultTownMap());
+  const [townMap, setTownMap] = useState<TownMap>(() => createDioramaTownMap());
   const [loaded, setLoaded] = useState(false);
 
   // Auth state
@@ -108,27 +89,19 @@ export function App() {
   const [kickedReason, setKickedReason] = useState<string | null>(null);
 
   // Stage & UI state
-  const [mode, setMode] = useState<AppMode>('explore');
-  const [tool, setTool] = useState<EditorTool>('select');
-  const [editorFloor, setEditorFloor] = useState(1);
-  const [draftCount, setDraftCount] = useState(0);
   const [lightingMode, setLightingMode] = useState<LightingMode>('auto');
   const [clock, setClock] = useState<TownClockState | null>(null);
-  const [cutawayAll, setCutawayAll] = useState(false);
   const [runMode, setRunMode] = useState(false);
   const [muted, setMuted] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(
     () => localStorage.getItem(VOICE_ENABLED_KEY) !== 'false',
   );
   const [volume, setVolume] = useState(0.25);
-  const [showGhost, setShowGhost] = useState(true);
-  const [ghostSide, setGhostSide] = useState<'left' | 'right'>('right');
-  const [selection, setSelection] = useState<SelectionTarget>(null);
   const [avatar, setAvatar] = useState<AvatarState>(() => {
-    const plaza = history.present.landmarks.find((l) => l.id === 'lm_plaza_center');
+    const plaza = townMap.landmarks.find((l) => l.id === 'lm_plaza_center');
     return {
-      x: plaza?.x ?? 10800,
-      y: plaza?.y ?? 4500,
+      x: plaza?.x ?? 6000,
+      y: plaza?.y ?? 6000,
       floor: 1,
       facing: 'down',
     };
@@ -141,6 +114,7 @@ export function App() {
   const [romance, setRomance] = useState<Record<string, RomanceLabel>>({});
   const [showResidents, setShowResidents] = useState(false);
   const [showLlmSettings, setShowLlmSettings] = useState(false);
+  const [showDebugDrawer, setShowDebugDrawer] = useState(false);
   const [showBulletinBoard, setShowBulletinBoard] = useState(false);
   const [indoorRoster, setIndoorRoster] = useState<{
     buildingId: string;
@@ -176,7 +150,6 @@ export function App() {
   const residentsRef = useRef<ResidentSnapshot[]>([]);
   const activeVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const [sendingTalk, setSendingTalk] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -372,7 +345,7 @@ export function App() {
     fetchTownMap()
       .then((map) => {
         if (!active) return;
-        history.reset(map);
+        setTownMap(map);
         setLoaded(true);
       })
       .catch(() => {
@@ -383,7 +356,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [history.reset, showToast]);
+  }, [showToast]);
 
   // Mount Three.js stage once map is loaded
   useEffect(() => {
@@ -393,10 +366,7 @@ export function App() {
     const stageCallbacks = {
       onAvatarChange: (st: AvatarState) => setAvatar(st),
       onNearActionChange: (act: NearAction) => setNearAction(act),
-      onSelect: (sel: SelectionTarget) => setSelection(sel),
-      onMapCommit: (nextMap: TownMap) => history.commit(nextMap),
       onToast: showToast,
-      onDraftCountChange: (c: number) => setDraftCount(c),
       onLocalMove: (mv: {
         x: number;
         y: number;
@@ -445,14 +415,7 @@ export function App() {
       },
     };
 
-    const createStage: Promise<TownStage | GlbTownStage | BoutiqueDioramaStage> =
-      history.present.meta.sceneMode === 'diorama'
-        ? BoutiqueDioramaStage.create(containerRef.current, history.present, stageCallbacks)
-        : history.present.meta.sceneMode === 'glb'
-          ? GlbTownStage.create(containerRef.current, history.present, stageCallbacks)
-          : TownStage.create(containerRef.current, history.present, stageCallbacks);
-
-    createStage.then((stage) => {
+    BoutiqueDioramaStage.create(containerRef.current, townMap, stageCallbacks).then((stage) => {
       if (disposed) {
         stage.destroy();
         return;
@@ -787,113 +750,37 @@ export function App() {
 
   // Push UI toggle changes into Three.js stage
   useEffect(() => {
-    stageRef.current?.setMap(history.present, true);
-  }, [history.present]);
+    stageRef.current?.setMap(townMap);
+  }, [townMap]);
 
   useEffect(() => {
-    stageRef.current?.setMode(mode);
-    if (mode === 'explore') setSelection(null);
-    if (mode === 'editor') {
-      setShowResidents(false);
-      setShowPhone(false);
-    }
-  }, [mode]);
-
-  useEffect(() => {
-    stageRef.current?.setEditorTool(tool);
-  }, [tool]);
-
-  useEffect(() => {
-    stageRef.current?.setEditorFloor(editorFloor);
-  }, [editorFloor]);
-
-  useEffect(() => {
-    stageRef.current?.setSelection(selection);
-  }, [selection]);
-
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (stage instanceof BoutiqueDioramaStage) {
-      stage.setLightingLock(lightingMode);
-    } else {
-      stage?.setNight(isNight);
-    }
-  }, [isNight, lightingMode]);
-
-  useEffect(() => {
-    stageRef.current?.setCutawayAll(cutawayAll);
-  }, [cutawayAll]);
+    stageRef.current?.setLightingLock(lightingMode);
+  }, [lightingMode]);
 
   useEffect(() => {
     stageRef.current?.setAudioOptions(muted, volume);
   }, [muted, volume]);
 
   useEffect(() => {
-    stageRef.current?.setGhostOptions(showGhost, ghostSide);
-  }, [showGhost, ghostSide]);
-
-  useEffect(() => {
-    if (!history.dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [history.dirty]);
-
-  const handleSave = useCallback(async () => {
-    setSaving(true);
-    try {
-      const saved = await saveTownMap(history.present);
-      history.markSaved(saved);
-      showToast('已保存至 /data/town_map.json（已自动备份 .bak）');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '保存失败');
-    } finally {
-      setSaving(false);
-    }
-  }, [history, showToast]);
-
-  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F9') {
+        e.preventDefault();
+        setShowDebugDrawer((v) => !v);
+        return;
+      }
       if (isInputFocused(e.target)) return;
-      if (mode === 'explore' && e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setShowPhone((v) => {
           const next = !v;
           if (next) setShowResidents(false);
           return next;
         });
-        return;
-      }
-      if (mode !== 'editor') return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) history.redo();
-        else history.undo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        history.redo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        void handleSave();
-      } else if (e.key.toLowerCase() === 'r' && selection?.kind === 'prop') {
-        e.preventDefault();
-        const delta = e.shiftKey ? -45 : 45;
-        history.commit({
-          ...history.present,
-          props: history.present.props.map((p) =>
-            p.id === selection.id
-              ? { ...p, rotationDeg: (((p.rotationDeg ?? 0) + delta) % 360 + 360) % 360 }
-              : p,
-          ),
-        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, history, handleSave, selection]);
+  }, []);
 
   const handleAuthenticated = (nextToken: string, nextAccount: AccountProfile) => {
     localStorage.setItem(AUTH_TOKEN_KEY, nextToken);
@@ -1080,13 +967,13 @@ export function App() {
 
   const handleGoToLandmark = useCallback(
     (landmarkId: string) => {
-      const lm = history.present.landmarks.find((l) => l.id === landmarkId);
+      const lm = townMap.landmarks.find((l) => l.id === landmarkId);
       if (!lm) return;
       stageRef.current?.walkToTarget(lm.x, lm.y, lm.floor);
       stageRef.current?.focusWorldPoint(lm.x, lm.y);
       showToast(`正寻路前往 ${lm.name} 瞅瞅`);
     },
-    [history.present.landmarks, showToast],
+    [townMap.landmarks, showToast],
   );
 
   const handleChangeOutfit = async (outfitColor: OutfitColorId) => {
@@ -1191,73 +1078,6 @@ export function App() {
     setLightingMode((m) => (m === 'auto' ? 'day' : m === 'day' ? 'night' : 'auto'));
   };
 
-  const handleSpawnBuilding = (def: BuildingPresetDef) => {
-    const b = createBuildingFromPreset(def, avatar.x, avatar.y);
-    history.commit({ ...history.present, buildings: [...history.present.buildings, b] });
-    setSelection({ kind: 'building', id: b.id });
-    setTool('select');
-    showToast(`已添加建筑：${b.name}`);
-  };
-
-  const handleSpawnProp = (def: PropPresetDef) => {
-    const p = createPropFromPreset(def, avatar.x + 40, avatar.y + 40, editorFloor);
-    history.commit({ ...history.present, props: [...history.present.props, p] });
-    setSelection({ kind: 'prop', id: p.id });
-    setTool('select');
-    showToast(`已添加物件：${p.name}`);
-  };
-
-  const handleUploadCustomProp = async (file: File) => {
-    try {
-      const url = await uploadTextureFile(file);
-      const p = createPropFromPreset(
-        { preset: 'custom', name: file.name.replace(/\.[^.]+$/, ''), group: '自定义', width: 120, height: 120 },
-        avatar.x,
-        avatar.y,
-        editorFloor,
-        url,
-      );
-      history.commit({ ...history.present, props: [...history.present.props, p] });
-      setSelection({ kind: 'prop', id: p.id });
-      setTool('select');
-      showToast('自定义贴图物件已上传并放置');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '上传失败');
-    }
-  };
-
-  const handleUploadBuildingTexture = async (
-    buildingId: string,
-    slot: keyof Building['textures'],
-    file: File,
-  ) => {
-    try {
-      const url = await uploadTextureFile(file);
-      history.commit({
-        ...history.present,
-        buildings: history.present.buildings.map((b) =>
-          b.id === buildingId ? { ...b, textures: { ...b.textures, [slot]: url } } : b,
-        ),
-      });
-      showToast(`已热替换建筑贴图槽位：${slot}`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '贴图上传失败');
-    }
-  };
-
-  const handleUploadPropTexture = async (propId: string, file: File) => {
-    try {
-      const url = await uploadTextureFile(file);
-      history.commit({
-        ...history.present,
-        props: history.present.props.map((p) => (p.id === propId ? { ...p, texture: url } : p)),
-      });
-      showToast('已热替换物件贴图');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '贴图上传失败');
-    }
-  };
-
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950">
       <div ref={containerRef} className="w-full h-full" />
@@ -1267,8 +1087,7 @@ export function App() {
       )}
 
       <TopBar
-        townName={history.present.meta.townName}
-        mode={mode}
+        townName={townMap.meta.townName}
         lightingMode={lightingMode}
         isNight={isNight}
         clock={clock}
@@ -1278,24 +1097,12 @@ export function App() {
         showPhone={showPhone}
         phoneUnreadCount={phoneUnreadCount + (phoneHasPublicUnread ? 1 : 0) + deliveryUnreadCount}
         llmEnabled={llmEnabled}
-        cutawayAll={cutawayAll}
         runMode={runMode}
         avatar={avatar}
         account={account}
         muted={muted}
         voiceEnabled={voiceEnabled}
         volume={volume}
-        dirty={history.dirty}
-        saving={saving}
-        canUndo={history.canUndo}
-        canRedo={history.canRedo}
-        onToggleMode={() => {
-          if (history.present.meta.sceneMode === 'glb' || history.present.meta.sceneMode === 'diorama') {
-            showToast('300m 微缩沙盘社区已内置完整街区与寻路，无需手动摆建筑');
-            return;
-          }
-          setMode((m) => (m === 'explore' ? 'editor' : 'explore'));
-        }}
         onCycleLighting={handleCycleLighting}
         onToggleResidents={() =>
           setShowResidents((v) => {
@@ -1312,7 +1119,6 @@ export function App() {
           })
         }
         onOpenLlmSettings={() => setShowLlmSettings(true)}
-        onToggleCutawayAll={() => setCutawayAll((c) => !c)}
         onToggleRunMode={() =>
           setRunMode((prev) => {
             const next = !prev;
@@ -1327,43 +1133,9 @@ export function App() {
         onChangeOutfit={(c) => void handleChangeOutfit(c)}
         onChangeGender={(g) => void handleChangeGender(g)}
         onLogout={handleLogout}
-        onUndo={history.undo}
-        onRedo={history.redo}
-        onSave={() => void handleSave()}
       />
 
-      {mode === 'editor' && (
-        <>
-          <EditorSidebar
-            tool={tool}
-            editorFloor={editorFloor}
-            draftVertexCount={draftCount}
-            showGhost={showGhost}
-            ghostSide={ghostSide}
-            onToolChange={setTool}
-            onFloorChange={setEditorFloor}
-            onFinishPolygon={() => stageRef.current?.finishDraftPolygon()}
-            onCancelPolygon={() => stageRef.current?.cancelDraftPolygon()}
-            onToggleGhost={() => setShowGhost((g) => !g)}
-            onFlipGhostSide={() => setGhostSide((s) => (s === 'right' ? 'left' : 'right'))}
-            onSpawnBuilding={handleSpawnBuilding}
-            onSpawnProp={handleSpawnProp}
-            onUploadCustomProp={(f) => void handleUploadCustomProp(f)}
-          />
-          <InspectorPanel
-            map={history.present}
-            selection={selection}
-            onCommitMap={history.commit}
-            onClearSelection={() => setSelection(null)}
-            onUploadBuildingTexture={(id, slot, f) =>
-              void handleUploadBuildingTexture(id, slot, f)
-            }
-            onUploadPropTexture={(id, f) => void handleUploadPropTexture(id, f)}
-          />
-        </>
-      )}
-
-      {mode === 'explore' && showResidents && (
+      {showResidents && (
         <ResidentDirectory
           residents={residents}
           familiarity={familiarity}
@@ -1401,7 +1173,7 @@ export function App() {
         />
       )}
 
-      {mode === 'explore' && account && (
+      {account && (
         <TownPhone
           open={showPhone}
           clock={clock}
@@ -1465,7 +1237,7 @@ export function App() {
         />
       )}
 
-      {mode === 'explore' && account && (
+      {account && (
         <ChatPanel
           messages={messages}
           selfAccountId={account.id}
@@ -1478,19 +1250,17 @@ export function App() {
         />
       )}
 
-      {mode === 'explore' && (
-        <div className="absolute left-3 bottom-3 bg-slate-900/82 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 z-20">
-          <span className="text-amber-300 font-semibold">WASD</span> 走动 ·{' '}
-          <span className="text-sky-300 font-semibold">点地/空椅/街坊</span> 寻路搭话 ·{' '}
-          <span className="text-emerald-300 font-semibold">左键拖屏</span> 平移 ·{' '}
-          <span className="text-sky-300 font-semibold">Shift+左键</span> 360°旋转 ·{' '}
-          <span className="text-amber-200 font-semibold">E</span> 互动/切楼层 ·{' '}
-          <span className="text-emerald-200 font-semibold">P</span> 手机 ·{' '}
-          <span className="text-sky-200 font-semibold">Enter</span> 聊天
-        </div>
-      )}
+      <div className="absolute left-3 bottom-3 bg-slate-900/82 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 z-20">
+        <span className="text-amber-300 font-semibold">WASD</span> 走动 ·{' '}
+        <span className="text-sky-300 font-semibold">点地/空椅/街坊</span> 寻路搭话 ·{' '}
+        <span className="text-emerald-300 font-semibold">左键拖屏</span> 平移 ·{' '}
+        <span className="text-sky-300 font-semibold">Shift+左键</span> 360°旋转 ·{' '}
+        <span className="text-amber-200 font-semibold">E</span> 互动/切楼层 ·{' '}
+        <span className="text-emerald-200 font-semibold">P</span> 手机 ·{' '}
+        <span className="text-sky-200 font-semibold">Enter</span> 聊天
+      </div>
 
-      {mode === 'explore' && nearAction && (
+      {nearAction && (
         <button
           type="button"
           onClick={() => stageRef.current?.triggerNearAction()}
@@ -1508,67 +1278,61 @@ export function App() {
         </button>
       )}
 
-      {history.present.meta.sceneMode === 'diorama' && mode === 'explore' && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 rounded-full bg-slate-900/85 backdrop-blur-md border border-slate-700/80 px-2.5 py-1 text-[11px] text-slate-200 shadow-xl">
-          {(
-            [
-              ['auto', '实时'],
-              ['dawn', '清晨'],
-              ['day', '午后'],
-              ['dusk', '黄昏'],
-              ['night', '夜晚'],
-            ] as Array<[DioramaTimeOfDay | 'auto', string]>
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                setDioramaTimeMode(id);
-                if (id === 'auto') setLightingMode('auto');
-                if (stageRef.current instanceof BoutiqueDioramaStage) {
-                  stageRef.current.setDioramaTime(id);
-                }
-              }}
-              className={`px-2 py-0.5 rounded-full transition ${
-                dioramaTimeMode === id
-                  ? 'bg-amber-400 text-slate-950 font-semibold'
-                  : 'hover:bg-slate-800 text-slate-300'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-          <span className="h-3 w-px bg-slate-700 mx-0.5" />
-          {(
-            [
-              ['clear', '晴'],
-              ['puddles', '雨后'],
-              ['rain', '细雨'],
-            ] as Array<[DioramaWeather, string]>
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                setDioramaWeather(id);
-                if (stageRef.current instanceof BoutiqueDioramaStage) {
-                  stageRef.current.setDioramaWeather(id);
-                }
-              }}
-              className={`px-2 py-0.5 rounded-full transition ${
-                dioramaWeather === id
-                  ? 'bg-emerald-400 text-slate-950 font-semibold'
-                  : 'hover:bg-slate-800 text-slate-300'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 rounded-full bg-slate-900/85 backdrop-blur-md border border-slate-700/80 px-2.5 py-1 text-[11px] text-slate-200 shadow-xl">
+        {(
+          [
+            ['auto', '实时'],
+            ['dawn', '清晨'],
+            ['day', '午后'],
+            ['dusk', '黄昏'],
+            ['night', '夜晚'],
+          ] as Array<[DioramaTimeOfDay | 'auto', string]>
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              setDioramaTimeMode(id);
+              if (id === 'auto') setLightingMode('auto');
+              stageRef.current?.setDioramaTime(id);
+            }}
+            className={`px-2 py-0.5 rounded-full transition ${
+              dioramaTimeMode === id
+                ? 'bg-amber-400 text-slate-950 font-semibold'
+                : 'hover:bg-slate-800 text-slate-300'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+        <span className="h-3 w-px bg-slate-700 mx-0.5" />
+        {(
+          [
+            ['clear', '晴'],
+            ['puddles', '雨后'],
+            ['rain', '细雨'],
+          ] as Array<[DioramaWeather, string]>
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              setDioramaWeather(id);
+              stageRef.current?.setDioramaWeather(id);
+            }}
+            className={`px-2 py-0.5 rounded-full transition ${
+              dioramaWeather === id
+                ? 'bg-emerald-400 text-slate-950 font-semibold'
+                : 'hover:bg-slate-800 text-slate-300'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
       <Minimap
-        map={history.present}
+        map={townMap}
         avatar={avatar}
         onJump={(x, y, fl) => stageRef.current?.jumpTo(x, y, fl ?? 1)}
       />
@@ -1578,9 +1342,12 @@ export function App() {
           onClose={() => setShowLlmSettings(false)}
           onLlmSaved={(cfg) => {
             setLlmEnabled(cfg.enabled);
+            const chatLabel = cfg.chatConfigured
+              ? `对话模型：${cfg.effectiveChatModel}`
+              : `对话复用：${cfg.model}`;
             showToast(
               cfg.enabled
-                ? `已切换大模型为 ${cfg.model}（实时生效）`
+                ? `模型已热生效（行为驱动：${cfg.model} ｜ ${chatLabel}）`
                 : '已保存配置（当前未完整配置，使用本地川渝兜底台词）',
             );
           }}
@@ -1592,6 +1359,14 @@ export function App() {
                 : '四川话语音已关闭或未填写 Key（仅文字气泡）',
             );
           }}
+        />
+      )}
+
+      {showDebugDrawer && (
+        <ResidentDebugDrawer
+          residents={residents}
+          initialResidentId={residents[0]?.residentId ?? null}
+          onClose={() => setShowDebugDrawer(false)}
         />
       )}
 

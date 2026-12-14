@@ -25,7 +25,6 @@ import {
   toggleNoteLike,
 } from '../api.js';
 import { AuthGate } from '../components/AuthGate.js';
-import { ensureNoteShots, readNoteShot } from './noteShots.js';
 
 interface NoteFilter {
   authorId?: string;
@@ -52,7 +51,6 @@ function NoteCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const shot = note.landmarkId ? readNoteShot(note.landmarkId) : null;
   const roots = note.comments.filter((c) => c.parentId === null);
   const visibleRoots = expanded ? roots : roots.slice(0, 2);
 
@@ -114,13 +112,6 @@ function NoteCard({
       </div>
 
       <h2 className="mt-2 text-base font-bold text-slate-100">{note.title}</h2>
-      {shot && (
-        <img
-          src={shot}
-          alt={note.landmarkName ?? note.title}
-          className="mt-2 w-full rounded-xl border border-slate-800 object-cover"
-        />
-      )}
       <p className="mt-2 text-sm leading-relaxed text-slate-200">{note.body}</p>
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -221,7 +212,6 @@ export function StreetNotesPage() {
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [, forceRender] = useState(0);
   const notesRef = useRef<StreetNote[]>([]);
   notesRef.current = notes;
 
@@ -284,12 +274,6 @@ export function StreetNotesPage() {
       document.body.classList.add('overflow-hidden', 'select-none');
     };
   }, []);
-
-  useEffect(() => {
-    const ids = notes.map((n) => n.landmarkId).filter((v): v is string => Boolean(v));
-    if (ids.length === 0) return;
-    void ensureNoteShots(ids).then(() => forceRender((v) => v + 1));
-  }, [notes]);
 
   if (!token || !account) {
     return (

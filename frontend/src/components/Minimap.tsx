@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Compass } from 'lucide-react';
 import type { TownMap } from '@aitown/shared';
-import type { AvatarState } from '../engine/TownStage.js';
+import type { AvatarState } from '../engine/stageTypes.js';
 
 interface MinimapProps {
   map: TownMap;
@@ -16,64 +16,25 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
   const sx = w / map.meta.canvasWidth;
   const sy = h / map.meta.canvasHeight;
 
-  const byId = new Map(map.buildings.map((b) => [b.id, b]));
   const lmById = new Map(map.landmarks.map((l) => [l.id, l]));
-  const spotOf = (label: string, id: string) => {
-    const b = byId.get(id);
-    return b ? { label, x: b.x, y: b.y + 42, floor: 1 } : null;
-  };
   const lmOf = (label: string, id: string) => {
     const lm = lmById.get(id);
     return lm ? { label, x: lm.x, y: lm.y, floor: lm.floor } : null;
   };
-  const isGlb = map.meta.sceneMode === 'glb';
-  const isDiorama = map.meta.sceneMode === 'diorama';
-  const quickSpots = (
-    isDiorama
-      ? [
-          lmOf('口袋公园', 'lm_plaza_center'),
-          lmOf('篮球场', 'lm_basketball_court'),
-          lmOf('云朵咖啡', 'lm_lane4_corner'),
-          lmOf('万象汇', 'lm_mixc_mall'),
-          lmOf('IMAX影城', 'lm_mall_2f_cinema'),
-          lmOf('音乐厅', 'lm_yulin_tavern_bar'),
-          lmOf('竹韵茶社', 'lm_teahouse_mj1'),
-          lmOf('农贸市场', 'lm_yulin_market_hall'),
-          lmOf('玉林火锅', 'lm_hotpot_1f_hall'),
-          lmOf('滨水公园', 'lm_waterfront_park'),
-          lmOf('南巷洋房', 'lm_apt3_1f_home'),
-          lmOf('梧桐公寓', 'lm_highrise_1f_lobby'),
-        ]
-      : isGlb
-      ? [
-          lmOf('中心广场', 'lm_plaza_center'),
-          lmOf('鹤鸣茶社', 'lm_teahouse_mj1'),
-          lmOf('悦来茶馆', 'lm_teahouse_mj2'),
-          lmOf('玉林老火锅', 'lm_hotpot_1f_hall'),
-          lmOf('锦城影院', 'lm_mall_2f_cinema'),
-          lmOf('锦里汇', 'lm_yulin_market_hall'),
-          lmOf('惠民超市', 'lm_mall_1f_supermarket'),
-          lmOf('生活广场', 'lm_police_mediation'),
-          lmOf('芙蓉药房', 'lm_hospital_clinic'),
-          lmOf('蓉城银行', 'lm_bank_counter'),
-          lmOf('写字楼', 'lm_office_2f_desk'),
-          lmOf('美食串串', 'lm_lane4_corner'),
-        ]
-      : [
-          lmOf('七巷广场', 'lm_plaza_center'),
-          spotOf('关爱苑', 'bldg_apt_old_3'),
-          spotOf('桂花园', 'bldg_apt_guihua'),
-          spotOf('温馨苑', 'bldg_apt_wenxin'),
-          spotOf('电梯公寓', 'bldg_apt_highrise'),
-          spotOf('综合市场', 'bldg_yulin_market'),
-          spotOf('生活广场', 'bldg_mall_complex'),
-          spotOf('玉林火锅', 'bldg_hotpot'),
-          spotOf('小酒馆', 'bldg_yulin_tavern'),
-          spotOf('文创办公', 'bldg_office_tower'),
-          lmOf('玉林四巷', 'lm_lane4_corner'),
-          spotOf('玉林小学', 'scenery_yulin_school_1') ?? lmOf('玉林小学', 'lm_school_gate'),
-        ]
-  ).filter((s): s is { label: string; x: number; y: number; floor: number } => s !== null);
+  const quickSpots = [
+    lmOf('口袋公园', 'lm_plaza_center'),
+    lmOf('篮球场', 'lm_basketball_court'),
+    lmOf('云朵咖啡', 'lm_lane4_corner'),
+    lmOf('万象汇', 'lm_mixc_mall'),
+    lmOf('IMAX影城', 'lm_mall_2f_cinema'),
+    lmOf('音乐厅', 'lm_yulin_tavern_bar'),
+    lmOf('竹韵茶社', 'lm_teahouse_mj1'),
+    lmOf('农贸市场', 'lm_yulin_market_hall'),
+    lmOf('玉林火锅', 'lm_hotpot_1f_hall'),
+    lmOf('滨水公园', 'lm_waterfront_park'),
+    lmOf('南巷洋房', 'lm_apt3_1f_home'),
+    lmOf('梧桐公寓', 'lm_highrise_1f_lobby'),
+  ].filter((s): s is { label: string; x: number; y: number; floor: number } => s !== null);
 
   return (
     <div className="absolute right-3 bottom-3 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl overflow-hidden z-20 text-xs w-60">
@@ -84,11 +45,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
       >
         <span className="flex items-center gap-1.5 font-semibold">
           <Compass className="w-3.5 h-3.5 text-amber-300" />
-          {isDiorama
-            ? '成都九宫格社区（300×300m）'
-            : isGlb
-              ? '成都社区小地图（3D 实景）'
-              : '玉林街区小地图（365×360m）'}
+          成都九宫格社区（300×300m）
         </span>
         {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
       </button>
