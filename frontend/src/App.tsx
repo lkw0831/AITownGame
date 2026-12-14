@@ -1074,6 +1074,22 @@ export function App() {
     );
   };
 
+  const handleLocateResident = useCallback(
+    (r: ResidentSnapshot) => {
+      stageRef.current?.focusWorldPoint(r.x, r.y);
+      showToast(`视角已定位至 ${r.nickname}（${r.floor}F · ${r.areaName}）`);
+    },
+    [showToast],
+  );
+
+  const handleWalkToResident = useCallback(
+    (r: ResidentSnapshot) => {
+      stageRef.current?.walkToTarget(r.x, r.y, r.floor);
+      showToast(`正自动寻路去找 ${r.nickname}`);
+    },
+    [showToast],
+  );
+
   const handleCycleLighting = () => {
     setLightingMode((m) => (m === 'auto' ? 'day' : m === 'day' ? 'night' : 'auto'));
   };
@@ -1141,14 +1157,8 @@ export function App() {
           familiarity={familiarity}
           romance={romance}
           onClose={() => setShowResidents(false)}
-          onLocate={(r) => {
-            stageRef.current?.focusWorldPoint(r.x, r.y);
-            showToast(`视角已定位至 ${r.nickname}（${r.floor}F · ${r.areaName}）`);
-          }}
-          onWalkTo={(r) => {
-            stageRef.current?.walkToTarget(r.x, r.y, r.floor);
-            showToast(`正自动寻路去找 ${r.nickname}`);
-          }}
+          onLocate={handleLocateResident}
+          onWalkTo={handleWalkToResident}
           onTalk={(r) => {
             if (
               r.floor === avatar.floor &&
@@ -1199,14 +1209,8 @@ export function App() {
           onLeaveGroup={handleLeavePhoneGroup}
           contacts={phoneContacts}
           onGoToLandmark={handleGoToLandmark}
-          onLocateResident={(r) => {
-            stageRef.current?.focusWorldPoint(r.x, r.y);
-            showToast(`视角已定位至 ${r.nickname}（${r.floor}F · ${r.areaName}）`);
-          }}
-          onWalkToResident={(r) => {
-            stageRef.current?.walkToTarget(r.x, r.y, r.floor);
-            showToast(`正自动寻路去找 ${r.nickname}`);
-          }}
+          onLocateResident={handleLocateResident}
+          onWalkToResident={handleWalkToResident}
           onTalkResident={(r) => {
             stageRef.current?.approachPerson(r.x, r.y, r.floor, {
               kind: 'resident',

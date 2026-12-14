@@ -13,6 +13,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
+  GENDER_OPTIONS,
   OUTFIT_COLORS,
   formatTownClock,
   type AccountProfile,
@@ -260,12 +261,7 @@ export function TopBar(props: TopBarProps) {
               <div className="absolute right-0 top-10 w-44 rounded-xl bg-slate-900/95 border border-slate-700 shadow-2xl p-2.5 space-y-2 z-50">
                 <div className="text-[10px] text-slate-400">性别</div>
                 <div className="grid grid-cols-2 gap-1">
-                  {(
-                    [
-                      { id: 'male', label: '男' },
-                      { id: 'female', label: '女' },
-                    ] as const
-                  ).map((g) => (
+                  {GENDER_OPTIONS.map((g) => (
                     <button
                       key={g.id}
                       type="button"

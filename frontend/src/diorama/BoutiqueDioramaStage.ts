@@ -453,38 +453,83 @@ export class BoutiqueDioramaStage {
 
   setCinemaMovies(_movies: NowShowingMovie[]): void {}
 
+  private upsertTrackedAvatar<TSnap extends { x: number; y: number; yawRad: number }>(
+    store: Map<
+      string,
+      {
+        snapshot: TSnap;
+        avatar: Avatar3D;
+        targetX: number;
+        targetZ: number;
+        curX: number;
+        curZ: number;
+        yawRad: number;
+      }
+    >,
+    id: string,
+    snap: TSnap,
+    parent: THREE.Group,
+    createAvatar: () => Avatar3D,
+  ) {
+    const wp = this.mapToWorld(snap.x, snap.y);
+    let ent = store.get(id);
+    if (!ent) {
+      const avatar = createAvatar();
+      avatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
+      parent.add(avatar.root);
+      ent = {
+        snapshot: snap,
+        avatar,
+        targetX: wp.x,
+        targetZ: wp.z,
+        curX: wp.x,
+        curZ: wp.z,
+        yawRad: snap.yawRad,
+      };
+      store.set(id, ent);
+    } else {
+      ent.snapshot = snap;
+      ent.targetX = wp.x;
+      ent.targetZ = wp.z;
+      ent.yawRad = snap.yawRad;
+    }
+    return ent;
+  }
+
+  private pruneStaleAvatars<T extends { avatar: Avatar3D }>(
+    store: Map<string, T>,
+    activeIds: Set<string>,
+    parent: THREE.Group,
+  ): void {
+    for (const [id, ent] of store) {
+      if (!activeIds.has(id)) {
+        parent.remove(ent.avatar.root);
+        ent.avatar.dispose();
+        store.delete(id);
+      }
+    }
+  }
+
   syncResidents(list: ResidentSnapshot[]): void {
     const activeIds = new Set<string>();
     for (const snap of list) {
       activeIds.add(snap.residentId);
-      const wp = this.mapToWorld(snap.x, snap.y);
-      let ent = this.residents.get(snap.residentId);
-      if (!ent) {
-        const avatar = new Avatar3D({
-          displayName: snap.nickname,
-          isResident: true,
-          appearance: snap.appearance,
-          residentId: snap.residentId,
-        });
-        avatar.root.userData.residentId = snap.residentId;
-        avatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
-        this.residentRoot.add(avatar.root);
-        ent = {
-          snapshot: snap,
-          avatar,
-          targetX: wp.x,
-          targetZ: wp.z,
-          curX: wp.x,
-          curZ: wp.z,
-          yawRad: snap.yawRad,
-        };
-        this.residents.set(snap.residentId, ent);
-      } else {
-        ent.snapshot = snap;
-        ent.targetX = wp.x;
-        ent.targetZ = wp.z;
-        ent.yawRad = snap.yawRad;
-      }
+      const ent = this.upsertTrackedAvatar(
+        this.residents,
+        snap.residentId,
+        snap,
+        this.residentRoot,
+        () => {
+          const avatar = new Avatar3D({
+            displayName: snap.nickname,
+            isResident: true,
+            appearance: snap.appearance,
+            residentId: snap.residentId,
+          });
+          avatar.root.userData.residentId = snap.residentId;
+          return avatar;
+        },
+      );
       ent.avatar.root.visible = !snap.indoors;
       ent.avatar.setSeated(Boolean(snap.seatSlotId));
       ent.avatar.setThinking(snap.thinking);
@@ -493,14 +538,7 @@ export class BoutiqueDioramaStage {
       ent.avatar.setMoodCue(snap.moodCue);
       ent.avatar.setVehicle(snap.vehicle ?? null);
     }
-
-    for (const [id, ent] of this.residents) {
-      if (!activeIds.has(id)) {
-        this.residentRoot.remove(ent.avatar.root);
-        ent.avatar.dispose();
-        this.residents.delete(id);
-      }
-    }
+    this.pruneStaleAvatars(this.residents, activeIds, this.residentRoot);
   }
 
   syncRemotePlayers(players: PlayerSnapshot[], occupiedSlots: Record<string, string>): void {
@@ -509,43 +547,22 @@ export class BoutiqueDioramaStage {
     for (const p of players) {
       if (p.accountId === this.selfAccountId) continue;
       seen.add(p.accountId);
-      const wp = this.mapToWorld(p.x, p.y);
-      let ent = this.remotePlayers.get(p.accountId);
-      if (!ent) {
-        const avatar = new Avatar3D({
-          displayName: p.displayName,
-          outfitHex: hexStringToNumber(p.outfitColor),
-          isResident: false,
-          seed: [...p.accountId].reduce((h, c) => h + c.charCodeAt(0), 0),
-        });
-        avatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
-        this.remoteRoot.add(avatar.root);
-        ent = {
-          snapshot: p,
-          avatar,
-          targetX: wp.x,
-          targetZ: wp.z,
-          curX: wp.x,
-          curZ: wp.z,
-          yawRad: p.yawRad,
-        };
-        this.remotePlayers.set(p.accountId, ent);
-      } else {
-        ent.snapshot = p;
-        ent.targetX = wp.x;
-        ent.targetZ = wp.z;
-        ent.yawRad = p.yawRad;
-      }
+      const ent = this.upsertTrackedAvatar(
+        this.remotePlayers,
+        p.accountId,
+        p,
+        this.remoteRoot,
+        () =>
+          new Avatar3D({
+            displayName: p.displayName,
+            outfitHex: hexStringToNumber(p.outfitColor),
+            isResident: false,
+            seed: [...p.accountId].reduce((h, c) => h + c.charCodeAt(0), 0),
+          }),
+      );
       ent.avatar.setSeated(Boolean(p.seatSlotId));
     }
-
-    for (const [id, ent] of this.remotePlayers) {
-      if (!seen.has(id)) {
-        this.remoteRoot.remove(ent.avatar.root);
-        ent.avatar.dispose();
-        this.remotePlayers.delete(id);
-      }
-    }
+    this.pruneStaleAvatars(this.remotePlayers, seen, this.remoteRoot);
   }
 
   removeRemotePlayer(accountId: string): void {

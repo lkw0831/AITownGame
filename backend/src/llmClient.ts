@@ -172,6 +172,45 @@ export type AgentToolStepResult =
       usedNativeTools: boolean;
     };
 
+export interface DialoguePromptParams {
+  resident: ResidentProfile;
+  retentionDays: number;
+  lifeSummary?: string | null;
+  speakerName: string;
+  speakerLocationName?: string | null;
+  withinActiveHours?: boolean;
+  utterance: string;
+  clockText: string;
+  areaName: string;
+  activityLabel: string;
+  relationship: SocialRelationship;
+  memories: Array<MemoryEntry & { timeAgo: string }>;
+  askedBeyondRetention: boolean;
+  recentTurns: Array<{ speaker: string; text: string }>;
+  lifeState?: ResidentLifeState | null;
+  allowWebSearch?: boolean;
+  allowWalkObserve?: boolean;
+  phoneContext?: PhoneDialogueContext | null;
+  romanceContext?: RomancePromptContext | null;
+  vision?: VisionPromptContext | null;
+  perceptionFrameText?: string | null;
+}
+
+function parseProactiveBubblesResult(
+  json: Record<string, unknown> | null,
+  fallbackSummary: string,
+): { bubbles: string[]; memorySummary: string } | null {
+  const parsed = parseBubbles(json?.bubbles, 90);
+  if (parsed.length === 0) return null;
+  return {
+    bubbles: parsed.slice(0, 2),
+    memorySummary:
+      typeof json?.memorySummary === 'string' && json.memorySummary.trim()
+        ? json.memorySummary.trim().slice(0, 32)
+        : fallbackSummary,
+  };
+}
+
 export interface IdleDecision {
   goToPlace: string | null;
   activityLabel: string | null;
@@ -622,7 +661,6 @@ export class ResidentLlmClient {
 
   private getCinemaMovies?: () => NowShowingMovie[];
   private getTownMap?: () => TownMap;
-  private metricsListener?: (metrics: LlmCallMetrics) => void;
 
   private stats = {
     calls: 0,
@@ -701,10 +739,6 @@ export class ResidentLlmClient {
     this.cachedTownPrefixKey = '';
   }
 
-  setMetricsListener(listener: (metrics: LlmCallMetrics) => void): void {
-    this.metricsListener = listener;
-  }
-
   getCacheStats(): LlmCacheStatsSnapshot {
     const rate = (hit: number, prompt: number) =>
       prompt > 0 ? Math.round((hit / prompt) * 1000) / 10 : 0;
@@ -741,7 +775,29 @@ export class ResidentLlmClient {
     bucket.calls += 1;
     bucket.promptTokens += m.promptTokens;
     bucket.cacheHitTokens += m.cacheHitTokens;
-    this.metricsListener?.(m);
+  }
+
+  private recordFailureMetrics(
+    base: { residentId?: string; triggerKind: string; tier: LlmTier; model: string },
+    startMs: number,
+    error: string,
+    usedNativeTools?: boolean,
+  ): LlmCallMetrics {
+    const metrics: LlmCallMetrics = {
+      timestamp: Date.now(),
+      ...base,
+      promptTokens: 0,
+      cacheHitTokens: 0,
+      cacheMissTokens: 0,
+      thinkingTokens: 0,
+      completionTokens: 0,
+      latencyMs: Date.now() - startMs,
+      ok: false,
+      usedNativeTools,
+      error,
+    };
+    this.recordMetrics(metrics);
+    return metrics;
   }
 
   private formatCinemaBlock(): string {
@@ -1069,22 +1125,11 @@ export class ResidentLlmClient {
           const latencyMs = Date.now() - start;
           if (!res.ok) {
             const errBody = await res.text().catch(() => '');
-            const metrics: LlmCallMetrics = {
-              timestamp: Date.now(),
-              residentId: params.residentId,
-              triggerKind: params.triggerKind,
-              tier: params.tier,
-              model: endpoint.model,
-              promptTokens: 0,
-              cacheHitTokens: 0,
-              cacheMissTokens: 0,
-              thinkingTokens: 0,
-              completionTokens: 0,
-              latencyMs,
-              ok: false,
-              error: `HTTP ${res.status}: ${errBody.slice(0, 120)}`,
-            };
-            this.recordMetrics(metrics);
+            const metrics = this.recordFailureMetrics(
+              { residentId: params.residentId, triggerKind: params.triggerKind, tier: params.tier, model: endpoint.model },
+              start,
+              `HTTP ${res.status}: ${errBody.slice(0, 120)}`,
+            );
             return { json: null, metrics };
           }
           const data = (await res.json()) as Record<string, unknown>;
@@ -1109,22 +1154,11 @@ export class ResidentLlmClient {
           return { json: parsed, metrics };
         } catch (err) {
           if (params.signal?.aborted) throw makeAbortError();
-          const metrics: LlmCallMetrics = {
-            timestamp: Date.now(),
-            residentId: params.residentId,
-            triggerKind: params.triggerKind,
-            tier: params.tier,
-            model: endpoint.model,
-            promptTokens: 0,
-            cacheHitTokens: 0,
-            cacheMissTokens: 0,
-            thinkingTokens: 0,
-            completionTokens: 0,
-            latencyMs: Date.now() - start,
-            ok: false,
-            error: err instanceof Error ? err.message : 'request_failed',
-          };
-          this.recordMetrics(metrics);
+          const metrics = this.recordFailureMetrics(
+            { residentId: params.residentId, triggerKind: params.triggerKind, tier: params.tier, model: endpoint.model },
+            start,
+            err instanceof Error ? err.message : 'request_failed',
+          );
           return { json: null, metrics };
         } finally {
           cleanup();
@@ -1226,22 +1260,12 @@ export class ResidentLlmClient {
           const latencyMs = Date.now() - start;
           if (!res.ok) {
             const errBody = await res.text().catch(() => '');
-            this.recordMetrics({
-              timestamp: Date.now(),
-              residentId: params.resident.id,
-              triggerKind: params.triggerKind,
-              tier: params.tier,
-              model: endpoint.model,
-              promptTokens: 0,
-              cacheHitTokens: 0,
-              cacheMissTokens: 0,
-              thinkingTokens: 0,
-              completionTokens: 0,
-              latencyMs,
-              ok: false,
+            this.recordFailureMetrics(
+              { residentId: params.resident.id, triggerKind: params.triggerKind, tier: params.tier, model: endpoint.model },
+              start,
+              `HTTP ${res.status}: ${errBody.slice(0, 120)}`,
               usedNativeTools,
-              error: `HTTP ${res.status}: ${errBody.slice(0, 120)}`,
-            });
+            );
             return null;
           }
 
@@ -1408,22 +1432,12 @@ export class ResidentLlmClient {
           };
         } catch (err) {
           if (params.signal?.aborted) throw makeAbortError();
-          this.recordMetrics({
-            timestamp: Date.now(),
-            residentId: params.resident.id,
-            triggerKind: params.triggerKind,
-            tier: params.tier,
-            model: endpoint.model,
-            promptTokens: 0,
-            cacheHitTokens: 0,
-            cacheMissTokens: 0,
-            thinkingTokens: 0,
-            completionTokens: 0,
-            latencyMs: Date.now() - start,
-            ok: false,
-            usedNativeTools: tryNative,
-            error: err instanceof Error ? err.message : 'agent_step_failed',
-          });
+          this.recordFailureMetrics(
+            { residentId: params.resident.id, triggerKind: params.triggerKind, tier: params.tier, model: endpoint.model },
+            start,
+            err instanceof Error ? err.message : 'agent_step_failed',
+            tryNative,
+          );
           return null;
         } finally {
           cleanup();
@@ -1560,29 +1574,7 @@ export class ResidentLlmClient {
   /**
    * Build Section ③ (own life summary) + Section ④ (frozen partner & memory block) + Section ⑤ (volatile perception frame).
    */
-  buildDialogueUserPrompt(params: {
-    resident: ResidentProfile;
-    retentionDays: number;
-    lifeSummary?: string | null;
-    speakerName: string;
-    speakerLocationName?: string | null;
-    withinActiveHours?: boolean;
-    utterance: string;
-    clockText: string;
-    areaName: string;
-    activityLabel: string;
-    relationship: SocialRelationship;
-    memories: Array<MemoryEntry & { timeAgo: string }>;
-    askedBeyondRetention: boolean;
-    recentTurns: Array<{ speaker: string; text: string }>;
-    lifeState?: ResidentLifeState | null;
-    allowWebSearch?: boolean;
-    allowWalkObserve?: boolean;
-    phoneContext?: PhoneDialogueContext | null;
-    romanceContext?: RomancePromptContext | null;
-    vision?: VisionPromptContext | null;
-    perceptionFrameText?: string | null;
-  }): string {
+  buildDialogueUserPrompt(params: DialoguePromptParams): string {
     const memLines =
       params.memories.length > 0
         ? params.memories
@@ -1777,30 +1769,12 @@ export class ResidentLlmClient {
   /**
    * Single-turn dialogue helper (used for NPC-to-NPC chatter & simple turns without ReAct loop).
    */
-  async generateDialogue(params: {
-    resident: ResidentProfile;
-    retentionDays: number;
-    lifeSummary?: string | null;
-    speakerName: string;
-    speakerIsHuman: boolean;
-    speakerLocationName?: string | null;
-    withinActiveHours?: boolean;
-    utterance: string;
-    clockText: string;
-    areaName: string;
-    activityLabel: string;
-    relationship: SocialRelationship;
-    memories: Array<MemoryEntry & { timeAgo: string }>;
-    askedBeyondRetention: boolean;
-    recentTurns: Array<{ speaker: string; text: string }>;
-    lifeState?: ResidentLifeState | null;
-    allowWebSearch?: boolean;
-    phoneContext?: PhoneDialogueContext | null;
-    romanceContext?: RomancePromptContext | null;
-    vision?: VisionPromptContext | null;
-    perceptionFrameText?: string | null;
-    signal?: AbortSignal;
-  }): Promise<DialogueDecision> {
+  async generateDialogue(
+    params: Omit<DialoguePromptParams, 'allowWalkObserve'> & {
+      speakerIsHuman: boolean;
+      signal?: AbortSignal;
+    },
+  ): Promise<DialogueDecision> {
     const userPrompt = this.buildDialogueUserPrompt({
       ...params,
       allowWalkObserve: false,
@@ -1892,6 +1866,29 @@ export class ResidentLlmClient {
     };
   }
 
+  private residentChatJson(params: {
+    resident: ResidentProfile;
+    retentionDays: number;
+    userPrompt: string;
+    tier: LlmTier;
+    priority: number;
+    triggerKind: string;
+    maxTokens?: number;
+    temperature?: number;
+  }): Promise<{ json: Record<string, unknown> | null; metrics: LlmCallMetrics | null }> {
+    return this.chatJson({
+      systemPrompt: this.buildSystemPrompt(params.resident, params.retentionDays),
+      userPrompt: params.userPrompt,
+      tier: params.tier,
+      lane: 'background',
+      priority: params.priority,
+      triggerKind: params.triggerKind,
+      residentId: params.resident.id,
+      maxTokens: params.maxTokens ?? 320,
+      temperature: params.temperature,
+    });
+  }
+
   /**
    * Async lazy refresh of a resident's ~200-char own life-arc summary (`routine` flash model, `background` lane).
    */
@@ -1916,15 +1913,13 @@ export class ResidentLlmClient {
       .filter(Boolean)
       .join('\n\n');
 
-    const { json } = await this.chatJson({
-      systemPrompt: this.buildSystemPrompt(params.resident, params.retentionDays),
+    const { json } = await this.residentChatJson({
+      resident: params.resident,
+      retentionDays: params.retentionDays,
       userPrompt,
       tier: 'routine',
-      lane: 'background',
       priority: 1,
       triggerKind: 'life_summary_refresh',
-      residentId: params.resident.id,
-      maxTokens: 320,
       temperature: 0.4,
     });
     const summary = typeof json?.summary === 'string' ? json.summary.trim().slice(0, 240) : '';
@@ -1981,26 +1976,19 @@ export class ResidentLlmClient {
       .filter(Boolean)
       .join('\n\n');
 
-    const { json } = await this.chatJson({
-      systemPrompt: this.buildSystemPrompt(params.resident, params.retentionDays),
+    const { json } = await this.residentChatJson({
+      resident: params.resident,
+      retentionDays: params.retentionDays,
       userPrompt,
       tier: 'routine',
-      lane: 'background',
       priority: 2,
       triggerKind: 'proactive_group_opener',
-      residentId: params.resident.id,
-      maxTokens: 320,
     });
-    const parsed = parseBubbles(json?.bubbles, 90);
-    if (parsed.length > 0) {
-      return {
-        bubbles: parsed.slice(0, 2),
-        memorySummary:
-          typeof json?.memorySummary === 'string' && json.memorySummary.trim()
-            ? json.memorySummary.trim().slice(0, 32)
-            : `在群「${params.threadTitle}」聊了${params.topicCategory}`,
-      };
-    }
+    const parsed = parseProactiveBubblesResult(
+      json,
+      `在群「${params.threadTitle}」聊了${params.topicCategory}`,
+    );
+    if (parsed) return parsed;
 
     const fb = params.fallbackBubbles.slice(0, 2);
     if (params.mentionPlayerName && fb.length > 0) {
@@ -2051,28 +2039,21 @@ export class ResidentLlmClient {
       .filter(Boolean)
       .join('\n\n');
 
-    const { json } = await this.chatJson({
-      systemPrompt: this.buildSystemPrompt(params.resident, params.retentionDays),
+    const { json } = await this.residentChatJson({
+      resident: params.resident,
+      retentionDays: params.retentionDays,
       userPrompt,
       tier: 'chat',
-      lane: 'background',
       priority: 4,
       triggerKind: `proactive_romance_${params.kind}`,
-      residentId: params.resident.id,
-      maxTokens: 320,
     });
-    const parsed = parseBubbles(json?.bubbles, 90);
-    if (parsed.length > 0) {
-      return {
-        bubbles: parsed.slice(0, 2),
-        memorySummary:
-          typeof json?.memorySummary === 'string' && json.memorySummary.trim()
-            ? json.memorySummary.trim().slice(0, 32)
-            : params.kind === 'jealous'
-              ? `吃醋给${params.targetName}发消息质问`
-              : `主动给${params.targetName}发微信聊天`,
-      };
-    }
+    const parsed = parseProactiveBubblesResult(
+      json,
+      params.kind === 'jealous'
+        ? `吃醋给${params.targetName}发消息质问`
+        : `主动给${params.targetName}发微信聊天`,
+    );
+    if (parsed) return parsed;
 
     const fallbackBubbles =
       params.kind === 'jealous'

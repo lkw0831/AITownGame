@@ -529,34 +529,6 @@ export class ResidentEngine {
     return this.llm;
   }
 
-  getDirector(): TownLifeDirector {
-    return this.director;
-  }
-
-  triggerLifeEvent(eventId: string, nowMs = Date.now()): DirectorAction[] {
-    const actions = this.director.triggerPersonalEventById(
-      eventId,
-      this.day,
-      this.minuteOfDay,
-      nowMs,
-      (id) => this.residents.get(id)?.memory ?? null,
-    );
-    this.applyDirectorActions(actions);
-    return actions;
-  }
-
-  startMiniArc(arcId: string, nowMs = Date.now()): DirectorAction[] {
-    const actions = this.director.startArcById(
-      arcId,
-      this.day,
-      this.minuteOfDay,
-      nowMs,
-      (id) => this.residents.get(id)?.memory ?? null,
-    );
-    this.applyDirectorActions(actions);
-    return actions;
-  }
-
   private publishFeedPost(post: DirectorFeedPost): void {
     const now = Date.now();
     const lm = post.landmarkId
@@ -2888,6 +2860,23 @@ export class ResidentEngine {
     let observedOnce = false;
     let searchedOnce = false;
 
+    const emitHoldSpeech = (content: string) => {
+      if (holdSpoken || !content) return;
+      holdSpoken = true;
+      r.lastSpokeAt = Date.now();
+      this.hooks.onResidentSpeak({
+        residentId: r.profile.id,
+        displayName: r.profile.nickname,
+        channel: params.speakChannel ?? 'whisper',
+        floor: r.floor,
+        x: r.x,
+        y: r.y,
+        content,
+        targetAccountId: accountId,
+        targetName: displayName,
+      });
+    };
+
     for (let step = 0; step < REACT_MAX_STEPS; step++) {
       if (params.signal?.aborted || this.closed) {
         return {
@@ -2974,21 +2963,7 @@ export class ResidentEngine {
           const lookupMode: 'phone' | 'think' = stepRes.lookupMode === 'think' ? 'think' : 'phone';
           r.actionPose = lookupMode;
           this.hooks.onResidentsDirty();
-          if (channel === 'face' && stepRes.holdSpeech && !holdSpoken) {
-            holdSpoken = true;
-            r.lastSpokeAt = Date.now();
-            this.hooks.onResidentSpeak({
-              residentId: r.profile.id,
-              displayName: r.profile.nickname,
-              channel: params.speakChannel ?? 'whisper',
-              floor: r.floor,
-              x: r.x,
-              y: r.y,
-              content: stepRes.holdSpeech,
-              targetAccountId: accountId,
-              targetName: displayName,
-            });
-          }
+          if (channel === 'face') emitHoldSpeech(stepRes.holdSpeech);
 
           const maybeUrl = extractFirstHttpUrl(stepRes.query);
           if (maybeUrl) {
@@ -3045,21 +3020,7 @@ export class ResidentEngine {
           if (!resolved) {
             toolOutput = `没找到目标“${stepRes.target}”，请直接调用 perform_turn 回复对方。`;
           } else {
-            if (stepRes.holdSpeech && !holdSpoken) {
-              holdSpoken = true;
-              r.lastSpokeAt = Date.now();
-              this.hooks.onResidentSpeak({
-                residentId: r.profile.id,
-                displayName: r.profile.nickname,
-                channel: params.speakChannel ?? 'whisper',
-                floor: r.floor,
-                x: r.x,
-                y: r.y,
-                content: stepRes.holdSpeech,
-                targetAccountId: accountId,
-                targetName: displayName,
-              });
-            }
+            emitHoldSpeech(stepRes.holdSpeech);
             const walkBudgetMs = Math.max(4_000, Math.min(22_000, episodeDeadline - Date.now() - 8_000));
             const outcome = await this.startTrackedWalk(r, resolved, {
               maxDistM: WALK_AND_OBSERVE_MAX_M,
@@ -3693,23 +3654,10 @@ export class ResidentEngine {
         const r = this.residents.get(resId);
         if (!r || !hasResidentPhone(r.profile)) continue;
 
-        this.hooks.onPhoneTyping?.(
-          {
-            threadId: thread.id,
-            residentId: r.profile.id,
-            residentName: r.profile.nickname,
-            typing: true,
-          },
-          targetAccountIds,
-        );
-        r.actionPose = 'phone';
-        this.hooks.onResidentsDirty();
+        this.beginPhoneTyping(thread.id, r, targetAccountIds);
 
         try {
-          if (this.phoneTypingDelayMs > 0) {
-            const jitter = Math.round(this.phoneTypingDelayMs * (0.7 + Math.random() * 0.7));
-            await new Promise((resolve) => setTimeout(resolve, jitter));
-          }
+          await this.sleepPhoneTypingJitter(0.7, 0.7);
 
           const now = Date.now();
           const speakerPos = this.hooks.getPlayerPosition?.(accountId) ?? null;
@@ -3803,34 +3751,71 @@ export class ResidentEngine {
           });
           this.maybeRefreshLifeSummaryAsync(r, finishedAt);
         } finally {
-          r.actionPose = null;
-          this.releaseActionSlot(r, 'commitment_or_phone');
-          this.hooks.onPhoneTyping?.(
-            {
-              threadId: thread.id,
-              residentId: r.profile.id,
-              residentName: r.profile.nickname,
-              typing: false,
-            },
-            targetAccountIds,
-          );
-          this.hooks.onResidentsDirty();
+          this.clearPhoneTyping(thread.id, r, targetAccountIds, true);
         }
       }
 
       return emitted;
     } finally {
-      this.activePhoneThreads.delete(thread.id);
-      const pending = this.pendingPhoneTriggers.get(thread.id);
-      if (pending) {
-        this.pendingPhoneTriggers.delete(thread.id);
-        void this.dispatchPhoneReplies(
-          thread,
-          pending.accountId,
-          pending.displayName,
-          pending.content,
-        );
-      }
+      this.finishPhoneThreadDispatch(thread);
+    }
+  }
+
+  private beginPhoneTyping(
+    threadId: string,
+    r: ResidentRuntime,
+    targetAccountIds: string[] | null,
+  ): void {
+    this.hooks.onPhoneTyping?.(
+      {
+        threadId,
+        residentId: r.profile.id,
+        residentName: r.profile.nickname,
+        typing: true,
+      },
+      targetAccountIds,
+    );
+    r.actionPose = 'phone';
+    this.hooks.onResidentsDirty();
+  }
+
+  private async sleepPhoneTypingJitter(baseFactor: number, spanFactor: number): Promise<void> {
+    if (this.phoneTypingDelayMs <= 0) return;
+    const jitter = Math.round(this.phoneTypingDelayMs * (baseFactor + Math.random() * spanFactor));
+    await new Promise((resolve) => setTimeout(resolve, jitter));
+  }
+
+  private clearPhoneTyping(
+    threadId: string,
+    r: ResidentRuntime,
+    targetAccountIds: string[] | null,
+    releaseSlot = false,
+  ): void {
+    r.actionPose = null;
+    if (releaseSlot) this.releaseActionSlot(r, 'commitment_or_phone');
+    this.hooks.onPhoneTyping?.(
+      {
+        threadId,
+        residentId: r.profile.id,
+        residentName: r.profile.nickname,
+        typing: false,
+      },
+      targetAccountIds,
+    );
+    this.hooks.onResidentsDirty();
+  }
+
+  private finishPhoneThreadDispatch(thread: PhoneThread): void {
+    this.activePhoneThreads.delete(thread.id);
+    const pending = this.pendingPhoneTriggers.get(thread.id);
+    if (pending) {
+      this.pendingPhoneTriggers.delete(thread.id);
+      void this.dispatchPhoneReplies(
+        thread,
+        pending.accountId,
+        pending.displayName,
+        pending.content,
+      );
     }
   }
 
@@ -4046,22 +4031,9 @@ export class ResidentEngine {
         if (this.pendingPhoneTriggers.has(thread.id)) break;
         if (!options?.force && this.isDormant(Date.now())) break;
 
-        this.hooks.onPhoneTyping?.(
-          {
-            threadId: thread.id,
-            residentId: responder.profile.id,
-            residentName: responder.profile.nickname,
-            typing: true,
-          },
-          targetAccountIds,
-        );
-        responder.actionPose = 'phone';
-        this.hooks.onResidentsDirty();
+        this.beginPhoneTyping(thread.id, responder, targetAccountIds);
         try {
-          if (this.phoneTypingDelayMs > 0) {
-            const jitter = Math.round(this.phoneTypingDelayMs * (0.8 + Math.random() * 0.8));
-            await new Promise((resolve) => setTimeout(resolve, jitter));
-          }
+          await this.sleepPhoneTypingJitter(0.8, 0.8);
           const turnNow = Date.now();
           const lastSpeaker = rollingTurns[rollingTurns.length - 1]?.speaker ?? starter.profile.nickname;
           const lastText = rollingTurns[rollingTurns.length - 1]?.text ?? openerSpeech;
@@ -4107,33 +4079,13 @@ export class ResidentEngine {
             rollingTurns,
           });
         } finally {
-          responder.actionPose = null;
-          this.hooks.onPhoneTyping?.(
-            {
-              threadId: thread.id,
-              residentId: responder.profile.id,
-              residentName: responder.profile.nickname,
-              typing: false,
-            },
-            targetAccountIds,
-          );
-          this.hooks.onResidentsDirty();
+          this.clearPhoneTyping(thread.id, responder, targetAccountIds);
         }
       }
 
       return emitted;
     } finally {
-      this.activePhoneThreads.delete(thread.id);
-      const pending = this.pendingPhoneTriggers.get(thread.id);
-      if (pending) {
-        this.pendingPhoneTriggers.delete(thread.id);
-        void this.dispatchPhoneReplies(
-          thread,
-          pending.accountId,
-          pending.displayName,
-          pending.content,
-        );
-      }
+      this.finishPhoneThreadDispatch(thread);
     }
   }
 

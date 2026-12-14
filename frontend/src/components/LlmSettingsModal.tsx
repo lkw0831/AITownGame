@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   CheckCircle2,
   Cpu,
@@ -160,151 +160,100 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
   };
 
   // --- Routine LLM handlers ---
-  const handleTestRoutine = async () => {
-    setRoutineTesting(true);
-    setRoutineTestResult(null);
+  const handleTestLlm = async (tier: 'routine' | 'chat') => {
+    const isChat = tier === 'chat';
+    const setTesting = isChat ? setChatTesting : setRoutineTesting;
+    const setResult = isChat ? setChatTestResult : setRoutineTestResult;
+    setTesting(true);
+    setResult(null);
     setLlmError(null);
     try {
       const res = await testLlmConfig({
-        tier: 'routine',
-        baseUrl: baseUrl.trim(),
-        model: model.trim(),
-        apiKey: apiKey.trim() || undefined,
+        tier,
+        baseUrl: isChat ? chatBaseUrl.trim() || baseUrl.trim() : baseUrl.trim(),
+        model: isChat ? chatModel.trim() || model.trim() : model.trim(),
+        apiKey: (isChat ? chatApiKey : apiKey).trim() || undefined,
       });
-      setRoutineTestResult(res);
+      setResult(res);
     } catch (err) {
-      setRoutineTestResult({
+      setResult({
         ok: false,
         latencyMs: 0,
         error: err instanceof Error ? err.message : '测试请求失败',
       });
     } finally {
-      setRoutineTesting(false);
+      setTesting(false);
     }
   };
+
+  const runLlmSave = async (
+    tier: 'routine' | 'chat',
+    payload: Parameters<typeof saveLlmConfig>[0],
+    fallbackError: string,
+    closeAfter = false,
+  ) => {
+    const isChat = tier === 'chat';
+    const setSaving = isChat ? setChatSaving : setRoutineSaving;
+    setSaving(true);
+    setLlmError(null);
+    try {
+      const saved = await saveLlmConfig(payload);
+      applyLlmView(saved);
+      if (isChat) setChatApiKey('');
+      else setApiKey('');
+      onLlmSaved(saved);
+      if (closeAfter) onClose();
+    } catch (err) {
+      setLlmError(err instanceof Error ? err.message : fallbackError);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTestRoutine = () => handleTestLlm('routine');
+  const handleTestChat = () => handleTestLlm('chat');
 
   const handleSaveRoutine = async (e: FormEvent) => {
     e.preventDefault();
-    setRoutineSaving(true);
-    setLlmError(null);
-    try {
-      const saved = await saveLlmConfig({
-        baseUrl: baseUrl.trim(),
-        model: model.trim(),
-        apiKey: apiKey.trim() || undefined,
-      });
-      applyLlmView(saved);
-      setApiKey('');
-      onLlmSaved(saved);
-      onClose();
-    } catch (err) {
-      setLlmError(err instanceof Error ? err.message : '保存失败');
-    } finally {
-      setRoutineSaving(false);
-    }
+    await runLlmSave(
+      'routine',
+      { baseUrl: baseUrl.trim(), model: model.trim(), apiKey: apiKey.trim() || undefined },
+      '保存失败',
+      true,
+    );
   };
 
-  const handleClearRoutineKey = async () => {
-    setRoutineSaving(true);
-    setLlmError(null);
-    try {
-      const saved = await saveLlmConfig({
-        baseUrl: baseUrl.trim(),
-        model: model.trim(),
-        clearApiKey: true,
-      });
-      applyLlmView(saved);
-      setApiKey('');
-      onLlmSaved(saved);
-    } catch (err) {
-      setLlmError(err instanceof Error ? err.message : '清空失败');
-    } finally {
-      setRoutineSaving(false);
-    }
-  };
-
-  // --- Dedicated Chat LLM handlers ---
-  const handleTestChat = async () => {
-    setChatTesting(true);
-    setChatTestResult(null);
-    setLlmError(null);
-    try {
-      const res = await testLlmConfig({
-        tier: 'chat',
-        baseUrl: chatBaseUrl.trim() || baseUrl.trim(),
-        model: chatModel.trim() || model.trim(),
-        apiKey: chatApiKey.trim() || undefined,
-      });
-      setChatTestResult(res);
-    } catch (err) {
-      setChatTestResult({
-        ok: false,
-        latencyMs: 0,
-        error: err instanceof Error ? err.message : '测试请求失败',
-      });
-    } finally {
-      setChatTesting(false);
-    }
-  };
+  const handleClearRoutineKey = () =>
+    runLlmSave('routine', { baseUrl: baseUrl.trim(), model: model.trim(), clearApiKey: true }, '清空失败');
 
   const handleSaveChat = async (e: FormEvent) => {
     e.preventDefault();
-    setChatSaving(true);
-    setLlmError(null);
-    try {
-      const saved = await saveLlmConfig({
+    await runLlmSave(
+      'chat',
+      {
         chatBaseUrl: chatBaseUrl.trim(),
         chatModel: chatModel.trim(),
         chatApiKey: chatApiKey.trim() || undefined,
-      });
-      applyLlmView(saved);
-      setChatApiKey('');
-      onLlmSaved(saved);
-      onClose();
-    } catch (err) {
-      setLlmError(err instanceof Error ? err.message : '保存对话模型失败');
-    } finally {
-      setChatSaving(false);
-    }
+      },
+      '保存对话模型失败',
+      true,
+    );
   };
 
-  const handleClearChatKey = async () => {
-    setChatSaving(true);
-    setLlmError(null);
-    try {
-      const saved = await saveLlmConfig({
-        chatBaseUrl: chatBaseUrl.trim(),
-        chatModel: chatModel.trim(),
-        clearChatApiKey: true,
-      });
-      applyLlmView(saved);
-      setChatApiKey('');
-      onLlmSaved(saved);
-    } catch (err) {
-      setLlmError(err instanceof Error ? err.message : '清空对话 Key 失败');
-    } finally {
-      setChatSaving(false);
-    }
-  };
+  const handleClearChatKey = () =>
+    runLlmSave(
+      'chat',
+      { chatBaseUrl: chatBaseUrl.trim(), chatModel: chatModel.trim(), clearChatApiKey: true },
+      '清空对话 Key 失败',
+    );
 
   const handleResetChatToRoutine = async () => {
-    setChatSaving(true);
-    setLlmError(null);
-    try {
-      const saved = await saveLlmConfig({
-        chatBaseUrl: '',
-        chatModel: '',
-        clearChatApiKey: true,
-      });
-      applyLlmView(saved);
-      setChatApiKey('');
-      setChatTestResult(null);
-      onLlmSaved(saved);
-    } catch (err) {
-      setLlmError(err instanceof Error ? err.message : '恢复复用失败');
-    } finally {
-      setChatSaving(false);
-    }
+    await runLlmSave(
+      'chat',
+      { chatBaseUrl: '', chatModel: '', clearChatApiKey: true },
+      '恢复复用失败',
+    );
+    setChatTestResult(null);
   };
 
   // --- TTS handlers ---
@@ -410,6 +359,143 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
         </div>
       </div>
     ) : null;
+
+  const renderLlmEndpointFields = (opts: {
+    accent: 'sky' | 'amber';
+    loading: boolean;
+    baseUrlLabel: string;
+    baseUrlValue: string;
+    baseUrlPlaceholder: string;
+    onBaseUrlChange: (v: string) => void;
+    apiKeyLabel: string;
+    apiKeyValue: string;
+    apiKeyPlaceholder: string;
+    hasSavedKey: boolean;
+    savedKeyLabel: string;
+    showKey: boolean;
+    onToggleShowKey: () => void;
+    onApiKeyChange: (v: string) => void;
+    onClearSavedKey: () => void;
+    modelLabel: string;
+    modelValue: string;
+    modelPlaceholder: string;
+    onModelChange: (v: string) => void;
+    error: string | null;
+    testResult: TestResultState | null;
+    testing: boolean;
+    saving: boolean;
+    testLabel: string;
+    onTest: () => void;
+    leftAction?: ReactNode;
+  }) => {
+    const focusCls = opts.accent === 'sky' ? 'focus:border-sky-400' : 'focus:border-amber-400';
+    const iconCls = opts.accent === 'sky' ? 'text-sky-300' : 'text-amber-300';
+    const saveBtnCls =
+      opts.accent === 'sky' ? 'bg-sky-500 hover:bg-sky-400' : 'bg-amber-500 hover:bg-amber-400';
+    return (
+      <>
+        {opts.loading ? (
+          <div className="py-6 flex items-center justify-center gap-2 text-slate-400">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>正在读取配置…</span>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <label className="block space-y-1">
+              <span className="text-slate-300 font-medium">{opts.baseUrlLabel}</span>
+              <input
+                type="url"
+                value={opts.baseUrlValue}
+                onChange={(e) => opts.onBaseUrlChange(e.target.value)}
+                placeholder={opts.baseUrlPlaceholder}
+                className={`w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 ${focusCls} outline-none font-mono text-[11px]`}
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-300 font-medium">{opts.apiKeyLabel}</span>
+                {opts.hasSavedKey && (
+                  <span className="text-[10px] text-emerald-400 flex items-center gap-2">
+                    <span>{opts.savedKeyLabel}</span>
+                    <button
+                      type="button"
+                      onClick={opts.onClearSavedKey}
+                      className="text-rose-400 hover:underline"
+                    >
+                      清空
+                    </button>
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  type={opts.showKey ? 'text' : 'password'}
+                  value={opts.apiKeyValue}
+                  onChange={(e) => opts.onApiKeyChange(e.target.value)}
+                  placeholder={opts.apiKeyPlaceholder}
+                  className={`w-full pl-3 pr-9 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 ${focusCls} outline-none font-mono text-[11px]`}
+                />
+                <button
+                  type="button"
+                  onClick={opts.onToggleShowKey}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200"
+                >
+                  {opts.showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-slate-300 font-medium">{opts.modelLabel}</span>
+              <input
+                type="text"
+                value={opts.modelValue}
+                onChange={(e) => opts.onModelChange(e.target.value)}
+                placeholder={opts.modelPlaceholder}
+                className={`w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 ${focusCls} outline-none font-mono text-[11px]`}
+              />
+            </label>
+          </div>
+        )}
+
+        {opts.error && (
+          <div className="px-3 py-2 rounded-lg bg-rose-950/60 border border-rose-700/70 text-rose-200 text-[11px]">
+            {opts.error}
+          </div>
+        )}
+
+        {renderTestResult(opts.testResult)}
+
+        <div className={`flex items-center ${opts.leftAction ? 'justify-between' : 'justify-end'} gap-2 pt-1`}>
+          {opts.leftAction}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={opts.loading || opts.testing}
+              onClick={opts.onTest}
+              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {opts.testing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <PlugZap className={`w-3.5 h-3.5 ${iconCls}`} />
+              )}
+              <span>{opts.testLabel}</span>
+            </button>
+            <button
+              type="submit"
+              disabled={opts.loading || opts.saving}
+              className={`px-3.5 py-2 rounded-lg ${saveBtnCls} text-slate-950 font-bold flex items-center gap-1.5 disabled:opacity-50`}
+            >
+              {opts.saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span>保存并热生效</span>
+            </button>
+          </div>
+        </div>
+      </>
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
@@ -524,91 +610,41 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
               </p>
             </div>
 
-            {llmLoading ? (
-              <div className="py-6 flex items-center justify-center gap-2 text-slate-400">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>正在读取配置…</span>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <label className="block space-y-1">
-                  <span className="text-slate-300 font-medium">对话模型 Base URL（留空复用行为模型）</span>
-                  <input
-                    type="url"
-                    value={chatBaseUrl}
-                    onChange={(e) => setChatBaseUrl(e.target.value)}
-                    placeholder={baseUrl ? `留空则复用：${baseUrl}` : '例如：https://api.deepseek.com/v1'}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-sky-400 outline-none font-mono text-[11px]"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-300 font-medium">对话模型 API Key（留空复用行为模型）</span>
-                    {chatHasApiKey && (
-                      <span className="text-[10px] text-emerald-400 flex items-center gap-2">
-                        <span>已保存独立 Key：{chatApiKeyMasked}</span>
-                        <button
-                          type="button"
-                          onClick={() => void handleClearChatKey()}
-                          className="text-rose-400 hover:underline"
-                        >
-                          清空
-                        </button>
-                      </span>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <input
-                      type={showChatKey ? 'text' : 'password'}
-                      value={chatApiKey}
-                      onChange={(e) => setChatApiKey(e.target.value)}
-                      placeholder={
-                        chatHasApiKey
-                          ? '留空继续使用已保存的独立 Key'
-                          : hasApiKey
-                            ? `留空自动复用行为模型 Key（${apiKeyMasked}）`
-                            : '请输入独立 sk-...'
-                      }
-                      className="w-full pl-3 pr-9 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-sky-400 outline-none font-mono text-[11px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowChatKey((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200"
-                    >
-                      {showChatKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-slate-300 font-medium">对话模型 Model ID</span>
-                  <input
-                    type="text"
-                    value={chatModel}
-                    onChange={(e) => setChatModel(e.target.value)}
-                    placeholder={
-                      model
-                        ? `例如：deepseek-chat / gemini-2.5-pro（留空复用 ${model}）`
-                        : '例如：deepseek-chat / gemini-2.5-pro / gpt-4o'
-                    }
-                    className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-sky-400 outline-none font-mono text-[11px]"
-                  />
-                </label>
-              </div>
-            )}
-
-            {llmError && (
-              <div className="px-3 py-2 rounded-lg bg-rose-950/60 border border-rose-700/70 text-rose-200 text-[11px]">
-                {llmError}
-              </div>
-            )}
-
-            {renderTestResult(chatTestResult)}
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              {chatConfigured ? (
+            {renderLlmEndpointFields({
+              accent: 'sky',
+              loading: llmLoading,
+              baseUrlLabel: '对话模型 Base URL（留空复用行为模型）',
+              baseUrlValue: chatBaseUrl,
+              baseUrlPlaceholder: baseUrl
+                ? `留空则复用：${baseUrl}`
+                : '例如：https://api.deepseek.com/v1',
+              onBaseUrlChange: setChatBaseUrl,
+              apiKeyLabel: '对话模型 API Key（留空复用行为模型）',
+              apiKeyValue: chatApiKey,
+              apiKeyPlaceholder: chatHasApiKey
+                ? '留空继续使用已保存的独立 Key'
+                : hasApiKey
+                  ? `留空自动复用行为模型 Key（${apiKeyMasked}）`
+                  : '请输入独立 sk-...',
+              hasSavedKey: chatHasApiKey,
+              savedKeyLabel: `已保存独立 Key：${chatApiKeyMasked}`,
+              showKey: showChatKey,
+              onToggleShowKey: () => setShowChatKey((v) => !v),
+              onApiKeyChange: setChatApiKey,
+              onClearSavedKey: () => void handleClearChatKey(),
+              modelLabel: '对话模型 Model ID',
+              modelValue: chatModel,
+              modelPlaceholder: model
+                ? `例如：deepseek-chat / gemini-2.5-pro（留空复用 ${model}）`
+                : '例如：deepseek-chat / gemini-2.5-pro / gpt-4o',
+              onModelChange: setChatModel,
+              error: llmError,
+              testResult: chatTestResult,
+              testing: chatTesting,
+              saving: chatSaving,
+              testLabel: '测试对话模型',
+              onTest: () => void handleTestChat(),
+              leftAction: chatConfigured ? (
                 <button
                   type="button"
                   disabled={llmLoading || chatSaving}
@@ -618,33 +654,8 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>恢复复用</span>
                 </button>
-              ) : (
-                <span />
-              )}
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={llmLoading || chatTesting}
-                  onClick={() => void handleTestChat()}
-                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {chatTesting ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <PlugZap className="w-3.5 h-3.5 text-sky-300" />
-                  )}
-                  <span>测试对话模型</span>
-                </button>
-                <button
-                  type="submit"
-                  disabled={llmLoading || chatSaving}
-                  className="px-3.5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {chatSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  <span>保存并热生效</span>
-                </button>
-              </div>
-            </div>
+              ) : undefined,
+            })}
           </form>
         ) : tab === 'routine' ? (
           <form onSubmit={(e) => void handleSaveRoutine(e)} className="space-y-3.5">
@@ -652,102 +663,33 @@ export function LlmSettingsModal({ onClose, onLlmSaved, onTtsSaved }: LlmSetting
               用于 <strong className="text-amber-300">NPC 自主行为驱动、周围听众筛选、街坊笔记、NPC 互聊与生活主线摘要</strong>（推荐使用你已配好的高速便宜 flash 模型），保存后即时热生效。
             </p>
 
-            {llmLoading ? (
-              <div className="py-6 flex items-center justify-center gap-2 text-slate-400">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>正在读取配置…</span>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <label className="block space-y-1">
-                  <span className="text-slate-300 font-medium">Base URL</span>
-                  <input
-                    type="url"
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                    placeholder="例如：https://api.openai.com/v1"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-amber-400 outline-none font-mono text-[11px]"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-300 font-medium">API Key</span>
-                    {hasApiKey && (
-                      <span className="text-[10px] text-emerald-400 flex items-center gap-2">
-                        <span>已保存：{apiKeyMasked}</span>
-                        <button
-                          type="button"
-                          onClick={() => void handleClearRoutineKey()}
-                          className="text-rose-400 hover:underline"
-                        >
-                          清空
-                        </button>
-                      </span>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <input
-                      type={showKey ? 'text' : 'password'}
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      placeholder={hasApiKey ? '留空则继续使用已保存的 Key' : '请输入 sk-...'}
-                      className="w-full pl-3 pr-9 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-amber-400 outline-none font-mono text-[11px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowKey((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200"
-                    >
-                      {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-slate-300 font-medium">行为驱动 Model ID</span>
-                  <input
-                    type="text"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder="例如：deepseek-v4.1-flash / hy4flash-free"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:border-amber-400 outline-none font-mono text-[11px]"
-                  />
-                </label>
-              </div>
-            )}
-
-            {llmError && (
-              <div className="px-3 py-2 rounded-lg bg-rose-950/60 border border-rose-700/70 text-rose-200 text-[11px]">
-                {llmError}
-              </div>
-            )}
-
-            {renderTestResult(routineTestResult)}
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={llmLoading || routineTesting}
-                onClick={() => void handleTestRoutine()}
-                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {routineTesting ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <PlugZap className="w-3.5 h-3.5 text-amber-300" />
-                )}
-                <span>测试连通性</span>
-              </button>
-              <button
-                type="submit"
-                disabled={llmLoading || routineSaving}
-                className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {routineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>保存并热生效</span>
-              </button>
-            </div>
+            {renderLlmEndpointFields({
+              accent: 'amber',
+              loading: llmLoading,
+              baseUrlLabel: 'Base URL',
+              baseUrlValue: baseUrl,
+              baseUrlPlaceholder: '例如：https://api.openai.com/v1',
+              onBaseUrlChange: setBaseUrl,
+              apiKeyLabel: 'API Key',
+              apiKeyValue: apiKey,
+              apiKeyPlaceholder: hasApiKey ? '留空则继续使用已保存的 Key' : '请输入 sk-...',
+              hasSavedKey: hasApiKey,
+              savedKeyLabel: `已保存：${apiKeyMasked}`,
+              showKey,
+              onToggleShowKey: () => setShowKey((v) => !v),
+              onApiKeyChange: setApiKey,
+              onClearSavedKey: () => void handleClearRoutineKey(),
+              modelLabel: '行为驱动 Model ID',
+              modelValue: model,
+              modelPlaceholder: '例如：deepseek-v4.1-flash / hy4flash-free',
+              onModelChange: setModel,
+              error: llmError,
+              testResult: routineTestResult,
+              testing: routineTesting,
+              saving: routineSaving,
+              testLabel: '测试连通性',
+              onTest: () => void handleTestRoutine(),
+            })}
           </form>
         ) : (
           <form onSubmit={(e) => void handleSaveTts(e)} className="space-y-3">

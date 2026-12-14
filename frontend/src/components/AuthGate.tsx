@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  GENDER_OPTIONS,
   OUTFIT_COLORS,
   type AccountProfile,
   type Gender,
@@ -144,12 +145,7 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
               <div className="space-y-1.5">
                 <span className="text-slate-300">性别（必填）</span>
                 <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { id: 'male', label: '男' },
-                      { id: 'female', label: '女' },
-                    ] as const
-                  ).map((g) => (
+                  {GENDER_OPTIONS.map((g) => (
                     <button
                       key={g.id}
                       type="button"

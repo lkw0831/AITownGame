@@ -816,3 +816,19 @@ export function mergeGroupByMaterial(
 
   return out;
 }
+
+export function disposeThreeGroup(
+  root: THREE.Object3D,
+  materials: Iterable<THREE.Material>,
+  textures?: Iterable<THREE.Texture>,
+  geometries?: Iterable<THREE.BufferGeometry>,
+): void {
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+      obj.geometry.dispose();
+    }
+  });
+  if (geometries) for (const g of geometries) g.dispose();
+  for (const m of materials) m.dispose();
+  if (textures) for (const t of textures) t.dispose();
+}

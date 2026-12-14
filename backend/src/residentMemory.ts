@@ -7,11 +7,14 @@ import {
   getRomanceLabel,
   type AgeGroup,
   type BodyCondition,
+  type DecisionLogEntry,
   type FamiliarityLabel,
+  type LifeSummaryRecord,
   type MoodKind,
   type ResidentMoodCue,
   type RomanceLabel,
 } from '@aitown/shared';
+export type { DecisionLogEntry, LifeSummaryRecord };
 
 export interface MemoryEntry {
   id: number;
@@ -108,29 +111,6 @@ interface LifeStateRow {
   active_arc_id: string | null;
   active_arc_summary: string | null;
   updated_at: number;
-}
-
-export interface DecisionLogEntry {
-  id: number;
-  createdAt: number;
-  triggerKind: string;
-  model: string;
-  tier: string;
-  promptTokens: number;
-  cacheHitTokens: number;
-  thinkingTokens: number;
-  completionTokens: number;
-  latencyMs: number;
-  tools: string[];
-  speech: string | null;
-  error: string | null;
-  perceptionPreview: string | null;
-}
-
-export interface LifeSummaryRecord {
-  summary: string;
-  memoryCountAtBuild: number;
-  updatedAt: number;
 }
 
 interface DecisionLogRow {

@@ -6,6 +6,7 @@ import {
   type DioramaTextureSet,
   type DioramaWeather,
   createSignTexture,
+  disposeThreeGroup,
   mergeGroupByMaterial,
 } from './dioramaPalette';
 
@@ -673,12 +674,6 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
       glassHallMat.envMapIntensity = preset.glassEnvIntensity;
       spSignMat.emissiveIntensity = 0.2 + preset.lampGlow * 1.1;
     },
-    dispose: () => {
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) obj.geometry.dispose();
-      });
-      for (const m of ownedMaterials) m.dispose();
-      for (const t of ownedTextures) t.dispose();
-    },
+    dispose: () => disposeThreeGroup(root, ownedMaterials, ownedTextures),
   };
 }

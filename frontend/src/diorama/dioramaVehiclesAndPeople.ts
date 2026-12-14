@@ -12,6 +12,7 @@ import {
   type DioramaLightingPreset,
   type DioramaTextureSet,
   type DioramaWeather,
+  disposeThreeGroup,
   mergeGroupByMaterial,
 } from './dioramaPalette';
 import { ROAD_CENTERS, SIDEWALK_Y } from './dioramaInfrastructure';
@@ -188,20 +189,9 @@ export function buildVehiclesAndPeople(
     return g;
   };
 
-  /** Sculpted Modern City Sedan (Tapered glasshouse cabin, visible seats, sloped hood, 5-spoke alloys!) */
-  const buildDetailedSedan = (paintHex: string, isEV = false): THREE.Group => {
-    const g = new THREE.Group();
-    const paintMat = trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: paintHex,
-        roughness: 0.26,
-        metalness: 0.32,
-        clearcoat: 0.9,
-        clearcoatRoughness: 0.08,
-      }),
-    );
-
-    const put = (
+  const makeBoxPlacer =
+    (g: THREE.Group) =>
+    (
       w: number,
       h: number,
       d: number,
@@ -223,6 +213,20 @@ export function buildVehiclesAndPeople(
       mesh.receiveShadow = true;
       g.add(mesh);
     };
+
+  /** Sculpted Modern City Sedan (Tapered glasshouse cabin, visible seats, sloped hood, 5-spoke alloys!) */
+  const buildDetailedSedan = (paintHex: string, isEV = false): THREE.Group => {
+    const g = new THREE.Group();
+    const paintMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: paintHex,
+        roughness: 0.26,
+        metalness: 0.32,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.08,
+      }),
+    );
+    const put = makeBoxPlacer(g);
 
     put(1.78, 0.14, 4.28, 0, 0.34, 0, metalDark);
     put(1.80, 0.44, 4.24, 0, 0.62, 0, paintMat);
@@ -305,29 +309,7 @@ export function buildVehiclesAndPeople(
         clearcoatRoughness: 0.08,
       }),
     );
-
-    const put = (
-      w: number,
-      h: number,
-      d: number,
-      x: number,
-      y: number,
-      z: number,
-      m: THREE.Material,
-      rx = 0,
-      ry = 0,
-      rz = 0,
-      cast = true,
-    ) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      mesh.position.set(x, y, z);
-      if (rx) mesh.rotation.x = rx;
-      if (ry) mesh.rotation.y = ry;
-      if (rz) mesh.rotation.z = rz;
-      mesh.castShadow = cast;
-      mesh.receiveShadow = true;
-      g.add(mesh);
-    };
+    const put = makeBoxPlacer(g);
 
     put(1.94, 0.22, 4.48, 0, 0.44, 0, metalDark);
     put(1.90, 0.56, 4.42, 0, 0.82, 0, paintMat);
@@ -1737,14 +1719,6 @@ export function buildVehiclesAndPeople(
       beamLensMat.opacity = beamOn ? Math.min(0.95, preset.lampGlow * 0.7) : 0;
       for (const b of beams) b.pivot.visible = beamOn;
     },
-    dispose: () => {
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
-          obj.geometry.dispose();
-        }
-      });
-      for (const g of ownedGeoms) g.dispose();
-      for (const m of ownedMaterials) m.dispose();
-    },
+    dispose: () => disposeThreeGroup(root, ownedMaterials, undefined, ownedGeoms),
   };
 }

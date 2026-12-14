@@ -5,6 +5,7 @@ import {
   type DioramaTextureSet,
   createMoviePosterTexture,
   createSignTexture,
+  disposeThreeGroup,
   mergeGroupByMaterial,
 } from './dioramaPalette';
 import { SIDEWALK_Y } from './dioramaInfrastructure';
@@ -1495,12 +1496,6 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
         sm.emissiveIntensity = 0.24 + preset.lampGlow * 1.1;
       }
     },
-    dispose: () => {
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) obj.geometry.dispose();
-      });
-      for (const m of ownedMaterials) m.dispose();
-      for (const t of ownedTextures) t.dispose();
-    },
+    dispose: () => disposeThreeGroup(root, ownedMaterials, ownedTextures),
   };
 }

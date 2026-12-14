@@ -5,6 +5,7 @@ import {
   type DioramaLightingPreset,
   type DioramaTextureSet,
   createSignTexture,
+  disposeThreeGroup,
   mergeGroupByMaterial,
 } from './dioramaPalette';
 import { SIDEWALK_Y } from './dioramaInfrastructure';
@@ -172,6 +173,23 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     addBusShelter(c.x, c.z, c.rotY, SHELTER_STOP_NAMES[c.variant]);
   }
 
+  const addShadowBox = (
+    parent: THREE.Group,
+    w: number,
+    h: number,
+    d: number,
+    lx: number,
+    ly: number,
+    lz: number,
+    m: THREE.Material,
+  ) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    mesh.position.set(lx, ly, lz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+  };
+
   // =========================================================================
   // 2. DETERMINISTIC COLLISION-SAFE WOOD & IRON BENCHES (靠背长椅)
   // =========================================================================
@@ -179,19 +197,12 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     const g = new THREE.Group();
     g.position.set(x, GY, z);
     g.rotation.y = rotY;
-    const mk = (w: number, h: number, d: number, lx: number, ly: number, lz: number, m: THREE.Material) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      mesh.position.set(lx, ly, lz);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      g.add(mesh);
-    };
-    mk(2.1, 0.08, 0.48, 0, 0.48, 0, woodMat);
-    mk(2.1, 0.08, 0.36, 0, 0.82, -0.22, woodMat);
-    mk(0.08, 0.46, 0.44, -0.88, 0.24, 0, metalDark);
-    mk(0.08, 0.46, 0.44, 0.88, 0.24, 0, metalDark);
-    mk(0.07, 0.42, 0.07, -0.88, 0.68, -0.22, metalDark);
-    mk(0.07, 0.42, 0.07, 0.88, 0.68, -0.22, metalDark);
+    addShadowBox(g, 2.1, 0.08, 0.48, 0, 0.48, 0, woodMat);
+    addShadowBox(g, 2.1, 0.08, 0.36, 0, 0.82, -0.22, woodMat);
+    addShadowBox(g, 0.08, 0.46, 0.44, -0.88, 0.24, 0, metalDark);
+    addShadowBox(g, 0.08, 0.46, 0.44, 0.88, 0.24, 0, metalDark);
+    addShadowBox(g, 0.07, 0.42, 0.07, -0.88, 0.68, -0.22, metalDark);
+    addShadowBox(g, 0.07, 0.42, 0.07, 0.88, 0.68, -0.22, metalDark);
     staticRaw.add(g);
   };
 
@@ -205,16 +216,9 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     const g = new THREE.Group();
     g.position.set(x, GY, z);
     g.rotation.y = rotY;
-    const mk = (w: number, h: number, d: number, lx: number, ly: number, lz: number, m: THREE.Material) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      mesh.position.set(lx, ly, lz);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      g.add(mesh);
-    };
-    mk(0.42, 0.86, 0.38, -0.23, 0.43, 0, binBlueMat);
-    mk(0.42, 0.86, 0.38, 0.23, 0.43, 0, binGreyMat);
-    mk(0.92, 0.08, 0.44, 0, 0.9, 0, metalDark);
+    addShadowBox(g, 0.42, 0.86, 0.38, -0.23, 0.43, 0, binBlueMat);
+    addShadowBox(g, 0.42, 0.86, 0.38, 0.23, 0.43, 0, binGreyMat);
+    addShadowBox(g, 0.92, 0.08, 0.44, 0, 0.9, 0, metalDark);
     staticRaw.add(g);
   };
 
@@ -350,12 +354,6 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
         sm.emissiveIntensity = 0.28 + preset.lampGlow * 1.15;
       }
     },
-    dispose: () => {
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) obj.geometry.dispose();
-      });
-      for (const m of ownedMaterials) m.dispose();
-      for (const t of ownedTextures) t.dispose();
-    },
+    dispose: () => disposeThreeGroup(root, ownedMaterials, ownedTextures),
   };
 }

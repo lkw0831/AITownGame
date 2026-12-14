@@ -166,6 +166,29 @@ export interface ResidentGestureState {
 }
 
 /** Public observable snapshot broadcast over Socket.io (NEVER contains privateThought or raw numbers). */
+export interface DecisionLogEntry {
+  id: number;
+  createdAt: number;
+  triggerKind: string;
+  model: string;
+  tier: string;
+  promptTokens: number;
+  cacheHitTokens: number;
+  thinkingTokens: number;
+  completionTokens: number;
+  latencyMs: number;
+  tools: string[];
+  speech: string | null;
+  error: string | null;
+  perceptionPreview: string | null;
+}
+
+export interface LifeSummaryRecord {
+  summary: string;
+  memoryCountAtBuild: number;
+  updatedAt: number;
+}
+
 export interface ResidentSnapshot {
   residentId: string;
   name: string;

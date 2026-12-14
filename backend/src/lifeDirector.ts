@@ -850,36 +850,6 @@ export class TownLifeDirector {
     return actions;
   }
 
-  /** Manually trigger a specific personal event (useful for deterministic unit tests). */
-  triggerPersonalEventById(
-    eventId: string,
-    day: number,
-    minuteOfDay: number,
-    nowMs: number,
-    getMemory: (residentId: string) => ResidentMemoryStore | null,
-  ): DirectorAction[] {
-    const evt = PERSONAL_LIFE_EVENTS.find((e) => e.id === eventId);
-    if (!evt) return [];
-    const res = this.applyPersonalEvent(evt, day, minuteOfDay, nowMs, getMemory);
-    this.save();
-    return res;
-  }
-
-  /** Manually start a specific multi-character mini-arc (useful for deterministic unit tests). */
-  startArcById(
-    arcId: string,
-    day: number,
-    minuteOfDay: number,
-    nowMs: number,
-    getMemory: (residentId: string) => ResidentMemoryStore | null,
-  ): DirectorAction[] {
-    const arc = COMMUNITY_MINI_ARCS.find((a) => a.id === arcId);
-    if (!arc) return [];
-    const res = this.startArcInternal(arc, day, minuteOfDay, nowMs, getMemory);
-    this.save();
-    return res;
-  }
-
   private startArcInternal(
     arc: MiniArcDef,
     day: number,

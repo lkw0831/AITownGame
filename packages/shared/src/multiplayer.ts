@@ -21,7 +21,12 @@ export function isValidOutfitColor(id: string): id is OutfitColorId {
   return OUTFIT_COLORS.some((c) => c.id === id);
 }
 
-export type Gender = 'male' | 'female';
+export const GENDER_OPTIONS = [
+  { id: 'male', label: '男' },
+  { id: 'female', label: '女' },
+] as const;
+
+export type Gender = (typeof GENDER_OPTIONS)[number]['id'];
 
 export function isValidGender(v: unknown): v is Gender {
   return v === 'male' || v === 'female';

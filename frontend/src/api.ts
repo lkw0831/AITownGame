@@ -2,9 +2,11 @@ import {
   TownMapSchema,
   type AccountProfile,
   type CinemaMarqueeState,
+  type DecisionLogEntry,
   type DeliveryOrder,
   type DeliveryRecipientKind,
   type Gender,
+  type LifeSummaryRecord,
   type OutfitColorId,
   type PhoneMessage,
   type PhoneThread,
@@ -33,6 +35,32 @@ function editorHeaders(extra?: Record<string, string>): Record<string, string> {
   const token = getEditorToken();
   if (token) headers['x-editor-token'] = token;
   return headers;
+}
+
+async function apiJson<T>(
+  url: string,
+  opts: {
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    token?: string;
+    editorAuth?: boolean;
+    body?: unknown;
+    requireOk?: boolean;
+    fallbackError: string;
+  },
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (opts.body !== undefined) headers['content-type'] = 'application/json';
+  if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+  const res = await fetch(url, {
+    method: opts.method ?? 'GET',
+    headers: opts.editorAuth ? editorHeaders(headers) : headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  const parsed = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string };
+  if (!res.ok || (opts.requireOk !== false && parsed.ok === false)) {
+    throw new Error(parsed.error ?? `${opts.fallbackError} (${res.status})`);
+  }
+  return parsed;
 }
 
 export async function fetchTownMap(): Promise<TownMap> {
@@ -70,20 +98,12 @@ async function authenticate(
   payload: Record<string, unknown>,
   fallbackError: string,
 ): Promise<{ token: string; account: AccountProfile }> {
-  const res = await fetch(endpoint, {
+  const body = await apiJson<{ ok: boolean; token?: string; account?: AccountProfile }>(endpoint, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: payload,
+    fallbackError,
   });
-  const body = (await res.json()) as {
-    ok: boolean;
-    token?: string;
-    account?: AccountProfile;
-    error?: string;
-  };
-  if (!res.ok || !body.ok || !body.token || !body.account) {
-    throw new Error(body.error ?? fallbackError);
-  }
+  if (!body.token || !body.account) throw new Error(fallbackError);
   return { token: body.token, account: body.account };
 }
 
@@ -100,18 +120,13 @@ export async function updateAccountProfile(
   token: string,
   patch: { displayName?: string; outfitColor?: OutfitColorId; gender?: Gender },
 ): Promise<AccountProfile> {
-  const res = await fetch('/api/auth/profile', {
+  const body = await apiJson<{ ok: boolean; account?: AccountProfile }>('/api/auth/profile', {
     method: 'PATCH',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(patch),
+    token,
+    body: patch,
+    fallbackError: '更新资料失败',
   });
-  const body = (await res.json()) as { ok: boolean; account?: AccountProfile; error?: string };
-  if (!res.ok || !body.ok || !body.account) {
-    throw new Error(body.error ?? '更新资料失败');
-  }
+  if (!body.account) throw new Error('更新资料失败');
   return body.account;
 }
 
@@ -130,16 +145,15 @@ export interface LlmConfigView {
   effectiveChatModel: string;
 }
 
-export async function fetchLlmConfig(): Promise<LlmConfigView> {
-  const res = await fetch('/api/llm-config', { headers: editorHeaders() });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? `读取模型配置失败 (${res.status})`);
-  }
-  return (await res.json()) as LlmConfigView;
+export function fetchLlmConfig(): Promise<LlmConfigView> {
+  return apiJson<LlmConfigView>('/api/llm-config', {
+    editorAuth: true,
+    requireOk: false,
+    fallbackError: '读取模型配置失败',
+  });
 }
 
-export async function saveLlmConfig(payload: {
+export function saveLlmConfig(payload: {
   baseUrl?: string;
   model?: string;
   apiKey?: string;
@@ -149,16 +163,12 @@ export async function saveLlmConfig(payload: {
   chatApiKey?: string;
   clearChatApiKey?: boolean;
 }): Promise<LlmConfigView> {
-  const res = await fetch('/api/llm-config', {
+  return apiJson<LlmConfigView>('/api/llm-config', {
     method: 'PUT',
-    headers: editorHeaders({ 'content-type': 'application/json' }),
-    body: JSON.stringify(payload),
+    editorAuth: true,
+    body: payload,
+    fallbackError: '保存模型配置失败',
   });
-  const body = (await res.json()) as LlmConfigView & { ok?: boolean; error?: string };
-  if (!res.ok || !body.ok) {
-    throw new Error(body.error ?? `保存模型配置失败 (${res.status})`);
-  }
-  return body;
 }
 
 export async function testLlmConfig(payload: {
@@ -229,27 +239,8 @@ export interface ResidentDebugDump {
     obsession: string | null;
     activeArcSummary: string | null;
   };
-  lifeSummary?: {
-    summary: string;
-    memoryCountAtBuild: number;
-    updatedAt: number;
-  } | null;
-  decisionLogs?: Array<{
-    id: number;
-    createdAt: number;
-    triggerKind: string;
-    model: string;
-    tier: string;
-    promptTokens: number;
-    cacheHitTokens: number;
-    thinkingTokens: number;
-    completionTokens: number;
-    latencyMs: number;
-    tools: string[];
-    speech: string | null;
-    error: string | null;
-    perceptionPreview: string | null;
-  }>;
+  lifeSummary?: LifeSummaryRecord | null;
+  decisionLogs?: DecisionLogEntry[];
   memories?: Array<{
     id: number;
     kind: string;
@@ -271,17 +262,11 @@ export interface ResidentDebugDump {
 }
 
 export async function fetchResidentDebug(residentId: string): Promise<ResidentDebugDump> {
-  const res = await fetch(`/api/residents/${encodeURIComponent(residentId)}/debug`, {
-    headers: editorHeaders(),
-  });
-  const body = (await res.json().catch(() => ({}))) as {
-    ok?: boolean;
-    resident?: ResidentDebugDump;
-    error?: string;
-  };
-  if (!res.ok || !body.ok || !body.resident) {
-    throw new Error(body.error ?? `读取调试状态失败 (${res.status})`);
-  }
+  const body = await apiJson<{ ok: boolean; resident?: ResidentDebugDump }>(
+    `/api/residents/${encodeURIComponent(residentId)}/debug`,
+    { editorAuth: true, fallbackError: '读取调试状态失败' },
+  );
+  if (!body.resident) throw new Error('读取调试状态失败');
   return body.resident;
 }
 
@@ -296,16 +281,15 @@ export interface TtsConfigView {
   ready: boolean;
 }
 
-export async function fetchTtsConfig(): Promise<TtsConfigView> {
-  const res = await fetch('/api/tts-config', { headers: editorHeaders() });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? `读取语音配置失败 (${res.status})`);
-  }
-  return (await res.json()) as TtsConfigView;
+export function fetchTtsConfig(): Promise<TtsConfigView> {
+  return apiJson<TtsConfigView>('/api/tts-config', {
+    editorAuth: true,
+    requireOk: false,
+    fallbackError: '读取语音配置失败',
+  });
 }
 
-export async function saveTtsConfig(payload: {
+export function saveTtsConfig(payload: {
   enabled: boolean;
   baseUrl: string;
   model: string;
@@ -314,16 +298,12 @@ export async function saveTtsConfig(payload: {
   apiKey?: string;
   clearApiKey?: boolean;
 }): Promise<TtsConfigView> {
-  const res = await fetch('/api/tts-config', {
+  return apiJson<TtsConfigView>('/api/tts-config', {
     method: 'PUT',
-    headers: editorHeaders({ 'content-type': 'application/json' }),
-    body: JSON.stringify(payload),
+    editorAuth: true,
+    body: payload,
+    fallbackError: '保存语音配置失败',
   });
-  const body = (await res.json()) as TtsConfigView & { ok?: boolean; error?: string };
-  if (!res.ok || !body.ok) {
-    throw new Error(body.error ?? `保存语音配置失败 (${res.status})`);
-  }
-  return body;
 }
 
 export async function previewTtsAudio(payload: {
@@ -396,17 +376,10 @@ export async function fetchPhoneMessages(
   token: string,
   threadId: string,
 ): Promise<PhoneMessage[]> {
-  const res = await fetch(`/api/phone/threads/${encodeURIComponent(threadId)}/messages`, {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  const body = (await res.json()) as {
-    ok: boolean;
-    messages?: PhoneMessage[];
-    error?: string;
-  };
-  if (!res.ok || !body.ok) {
-    throw new Error(body.error ?? '读取聊天记录失败');
-  }
+  const body = await apiJson<{ ok: boolean; messages?: PhoneMessage[] }>(
+    `/api/phone/threads/${encodeURIComponent(threadId)}/messages`,
+    { token, fallbackError: '读取聊天记录失败' },
+  );
   return body.messages ?? [];
 }
 
@@ -415,82 +388,53 @@ export async function markPhoneThreadRead(
   threadId: string,
   lastReadMessageId?: number,
 ): Promise<void> {
-  const res = await fetch(`/api/phone/threads/${encodeURIComponent(threadId)}/read`, {
+  await apiJson(`/api/phone/threads/${encodeURIComponent(threadId)}/read`, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(lastReadMessageId ? { lastReadMessageId } : {}),
+    token,
+    body: lastReadMessageId ? { lastReadMessageId } : {},
+    fallbackError: '上报已读失败',
   });
-  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  if (!res.ok || !body.ok) {
-    throw new Error(body.error ?? '上报已读失败');
-  }
 }
 
-export async function openPhoneDm(
+export function openPhoneDm(
   token: string,
   residentId: string,
 ): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
-  return openPhoneDmRequest(token, { residentId }, '发起微聊失败');
+  return postPhoneThread('/api/phone/dm', token, { residentId }, '发起微聊失败');
 }
 
-export async function openPhonePlayerDm(
+export function openPhonePlayerDm(
   token: string,
   playerAccountId: string,
 ): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
-  return openPhoneDmRequest(token, { playerAccountId }, '发起私聊失败');
+  return postPhoneThread('/api/phone/dm', token, { playerAccountId }, '发起私聊失败');
 }
 
-async function openPhoneDmRequest(
-  token: string,
-  payload: { residentId: string } | { playerAccountId: string },
-  fallbackError: string,
-): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
-  const res = await fetch('/api/phone/dm', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(payload),
-  });
-  const body = (await res.json()) as {
-    ok: boolean;
-    thread?: PhoneThread;
-    messages?: PhoneMessage[];
-    error?: string;
-  };
-  if (!res.ok || !body.ok || !body.thread) {
-    throw new Error(body.error ?? fallbackError);
-  }
-  return { thread: body.thread, messages: body.messages ?? [] };
-}
-
-export async function createPhoneGroup(
+export function createPhoneGroup(
   token: string,
   title: string,
   memberIds: string[],
   playerMemberIds: string[],
 ): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
-  const res = await fetch('/api/phone/groups', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ title, memberIds, playerMemberIds }),
-  });
-  const body = (await res.json()) as {
-    ok: boolean;
-    thread?: PhoneThread;
-    messages?: PhoneMessage[];
-    error?: string;
-  };
-  if (!res.ok || !body.ok || !body.thread) {
-    throw new Error(body.error ?? '创建群聊失败');
-  }
+  return postPhoneThread(
+    '/api/phone/groups',
+    token,
+    { title, memberIds, playerMemberIds },
+    '创建群聊失败',
+  );
+}
+
+async function postPhoneThread(
+  url: string,
+  token: string,
+  payload: Record<string, unknown>,
+  fallbackError: string,
+): Promise<{ thread: PhoneThread; messages: PhoneMessage[] }> {
+  const body = await apiJson<{ ok: boolean; thread?: PhoneThread; messages?: PhoneMessage[] }>(
+    url,
+    { method: 'POST', token, body: payload, fallbackError },
+  );
+  if (!body.thread) throw new Error(fallbackError);
   return { thread: body.thread, messages: body.messages ?? [] };
 }
 
@@ -499,41 +443,28 @@ export async function updatePhoneGroup(
   threadId: string,
   patch: { title?: string; memberIds?: string[]; playerMemberIds?: string[] },
 ): Promise<PhoneThread> {
-  const res = await fetch(`/api/phone/groups/${encodeURIComponent(threadId)}`, {
-    method: 'PATCH',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(patch),
-  });
-  const body = (await res.json()) as { ok: boolean; thread?: PhoneThread; error?: string };
-  if (!res.ok || !body.ok || !body.thread) {
-    throw new Error(body.error ?? '修改群聊失败');
-  }
+  const body = await apiJson<{ ok: boolean; thread?: PhoneThread }>(
+    `/api/phone/groups/${encodeURIComponent(threadId)}`,
+    { method: 'PATCH', token, body: patch, fallbackError: '修改群聊失败' },
+  );
+  if (!body.thread) throw new Error('修改群聊失败');
   return body.thread;
 }
 
 export async function deletePhoneGroup(token: string, threadId: string): Promise<void> {
-  const res = await fetch(`/api/phone/groups/${encodeURIComponent(threadId)}`, {
+  await apiJson(`/api/phone/groups/${encodeURIComponent(threadId)}`, {
     method: 'DELETE',
-    headers: { authorization: `Bearer ${token}` },
+    token,
+    fallbackError: '解散群聊失败',
   });
-  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  if (!res.ok || !body.ok) {
-    throw new Error(body.error ?? '解散群聊失败');
-  }
 }
 
 export async function leavePhoneGroup(token: string, threadId: string): Promise<void> {
-  const res = await fetch(`/api/phone/groups/${encodeURIComponent(threadId)}/leave`, {
+  await apiJson(`/api/phone/groups/${encodeURIComponent(threadId)}/leave`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}` },
+    token,
+    fallbackError: '退群失败',
   });
-  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-  if (!res.ok || !body.ok) {
-    throw new Error(body.error ?? '退群失败');
-  }
 }
 
 // === Street Notes (街坊笔记) API ===
@@ -548,11 +479,10 @@ export async function fetchStreetNotes(
   if (params.authorId) q.set('authorId', params.authorId);
   if (params.landmarkId) q.set('landmarkId', params.landmarkId);
   if (params.tag) q.set('tag', params.tag);
-  const res = await fetch(`/api/notes?${q.toString()}`, {
-    headers: { authorization: `Bearer ${token}` },
+  const body = await apiJson<{ ok: boolean; notes?: StreetNote[] }>(`/api/notes?${q.toString()}`, {
+    token,
+    fallbackError: '读取街坊笔记失败',
   });
-  const body = (await res.json()) as { ok: boolean; notes?: StreetNote[]; error?: string };
-  if (!res.ok || !body.ok) throw new Error(body.error ?? '读取街坊笔记失败');
   return body.notes ?? [];
 }
 
@@ -571,43 +501,31 @@ export async function postNoteComment(
   content: string,
   parentId: number | null,
 ): Promise<StreetNoteComment> {
-  const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}/comments`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-    body: JSON.stringify({ content, parentId }),
-  });
-  const body = (await res.json()) as {
-    ok: boolean;
-    comment?: StreetNoteComment;
-    error?: string;
-  };
-  if (!res.ok || !body.ok || !body.comment) throw new Error(body.error ?? '评论失败');
+  const body = await apiJson<{ ok: boolean; comment?: StreetNoteComment }>(
+    `/api/notes/${encodeURIComponent(noteId)}/comments`,
+    { method: 'POST', token, body: { content, parentId }, fallbackError: '评论失败' },
+  );
+  if (!body.comment) throw new Error('评论失败');
   return body.comment;
 }
 
 export async function deleteNoteComment(token: string, noteId: string, commentId: number): Promise<void> {
-  const res = await fetch(
-    `/api/notes/${encodeURIComponent(noteId)}/comments/${commentId}`,
-    { method: 'DELETE', headers: { authorization: `Bearer ${token}` } },
-  );
-  if (!res.ok) throw new Error('删除评论失败');
+  await apiJson(`/api/notes/${encodeURIComponent(noteId)}/comments/${commentId}`, {
+    method: 'DELETE',
+    token,
+    requireOk: false,
+    fallbackError: '删除评论失败',
+  });
 }
 
 export async function toggleNoteLike(
   token: string,
   noteId: string,
 ): Promise<{ liked: boolean; likeCount: number }> {
-  const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}/like`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token}` },
-  });
-  const body = (await res.json()) as {
-    ok: boolean;
-    liked?: boolean;
-    likeCount?: number;
-    error?: string;
-  };
-  if (!res.ok || !body.ok) throw new Error(body.error ?? '点赞失败');
+  const body = await apiJson<{ ok: boolean; liked?: boolean; likeCount?: number }>(
+    `/api/notes/${encodeURIComponent(noteId)}/like`,
+    { method: 'POST', token, fallbackError: '点赞失败' },
+  );
   return { liked: Boolean(body.liked), likeCount: body.likeCount ?? 0 };
 }
 
@@ -622,18 +540,13 @@ export async function placeDeliveryOrderApi(
     note?: string;
   },
 ): Promise<DeliveryOrder> {
-  const res = await fetch('/api/delivery/orders', {
+  const body = await apiJson<{ ok?: boolean; order?: DeliveryOrder }>('/api/delivery/orders', {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(payload),
+    token,
+    body: payload,
+    fallbackError: '下单失败',
   });
-  const body = (await res.json()) as { ok?: boolean; order?: DeliveryOrder; error?: string };
-  if (!res.ok || !body.ok || !body.order) {
-    throw new Error(body.error ?? '下单失败');
-  }
+  if (!body.order) throw new Error('下单失败');
   return body.order;
 }
 
