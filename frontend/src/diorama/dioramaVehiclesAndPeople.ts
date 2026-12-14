@@ -16,12 +16,13 @@ import {
   mergeGroupByMaterial,
 } from './dioramaPalette';
 import { ROAD_CENTERS, SIDEWALK_Y } from './dioramaInfrastructure';
-import { buildHumanFigure, specForPasserby } from '../engine/humanFigure';
+import { buildHumanFigure, specForPasserby, type HumanFigure } from '../engine/humanFigure';
+import { VrmFigure, VRM_PASSERBY_MODELS } from '../engine/vrmFigure';
 import { BUS_STOP_ANCHORS } from './dioramaStreetFurniture';
 
 export interface StreetLife300mHandle {
   group: THREE.Group;
-  update: (t: { elapsed: number; dt: number }) => void;
+  update: (t: { elapsed: number; dt: number; focusX: number; focusZ: number }) => void;
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
   dispose: () => void;
 }
@@ -61,6 +62,10 @@ interface MovingVehicle {
 
 interface WalkingCitizen {
   group: THREE.Group;
+  /** 程序化小人，VRM 就绪后被替换掉 */
+  figure: HumanFigure;
+  vrm: VrmFigure | null;
+  vrmUrl: string;
   leftLeg: THREE.Object3D;
   rightLeg: THREE.Object3D;
   leftArm: THREE.Object3D;
@@ -516,9 +521,12 @@ export function buildVehiclesAndPeople(
     basket.position.set(0.62, 0.82, 0);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.52), metalDark);
     bar.position.set(0.36, 0.96, 0);
+    const seatPost = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.32, 0.05), frameMat);
+    seatPost.position.set(-0.24, 0.70, 0);
+    seatPost.rotation.z = -0.15;
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.14), metalDark);
     seat.position.set(-0.24, 0.86, 0);
-    g.add(topTube, fork, basket, bar, seat);
+    g.add(topTube, fork, basket, bar, seatPost, seat);
     staticBatch.add(g);
   };
 
@@ -694,7 +702,7 @@ export function buildVehiclesAndPeople(
   ];
   for (const c of dioramaCollidersOfKind('parkedCar')) {
     const car = PARKED_LOOKS[c.variant]();
-    car.position.set(c.x, 0.04, c.z);
+    car.position.set(c.x, GY + 0.02, c.z);
     car.rotation.y = c.rotY;
     root.add(car);
   }
@@ -742,7 +750,12 @@ export function buildVehiclesAndPeople(
     baseY = GY,
   ) => {
     const fig = buildHumanFigure(specForPasserby(idx, shirtHex, pantsHex, hairStyle, propType, role));
-    const g = fig.root;
+    // 外层 Group 承载位置与朝向，程序化人物和 VRM 都挂在它下面，方便整体替换
+    const g = new THREE.Group();
+    g.add(fig.root);
+    const female = idx % 2 === 1;
+    const pool = female ? VRM_PASSERBY_MODELS.female : VRM_PASSERBY_MODELS.male;
+    const vrmUrl = pool[(idx >> 1) % pool.length];
 
     if (propType === 'coffee') {
       const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.14, 8), alloyMat);
@@ -757,7 +770,7 @@ export function buildVehiclesAndPeople(
     const uMat = trackMat(new THREE.MeshStandardMaterial({ color: umbrellaColors[idx % umbrellaColors.length], roughness: 0.55, side: THREE.DoubleSide }));
     const uCanopy = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.22, 10, 1, true), uMat);
     uCanopy.position.set(0.22, 2.02, 0.08);
-    uCanopy.castShadow = true;
+    uCanopy.castShadow = false;
     umbrella.add(uPole, uCanopy);
     umbrella.visible = false;
     g.add(umbrella);
@@ -772,6 +785,9 @@ export function buildVehiclesAndPeople(
     root.add(g);
     citizens.push({
       group: g,
+      figure: fig,
+      vrm: null,
+      vrmUrl,
       leftLeg: fig.leftLeg,
       rightLeg: fig.rightLeg,
       leftArm: fig.leftArm,
@@ -833,7 +849,7 @@ export function buildVehiclesAndPeople(
   // Real 3D Bouncing / Passing / Shooting Basketball on B5 Court!
   const bballMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e86a24', roughness: 0.62, metalness: 0.04 }));
   const bballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), bballMat);
-  bballMesh.castShadow = true;
+  bballMesh.castShadow = false;
   bballMesh.position.set(-21, GY + 1.0, -22);
   root.add(bballMesh);
   let ballHolderIdx = 0;
@@ -844,8 +860,8 @@ export function buildVehiclesAndPeople(
   const ballFrom = new THREE.Vector3(-21, GY + 1.1, -22);
   const ballTo = new THREE.Vector3(-14, GY + 1.1, -20);
   let ballNextHolder = 1;
-  const HOOP_WEST = new THREE.Vector3(-35.4, GY + 3.25, -22);
-  const HOOP_EAST = new THREE.Vector3(-6.6, GY + 3.25, -22);
+  const HOOP_WEST = new THREE.Vector3(-36.81, 3.26, -22.5);
+  const HOOP_EAST = new THREE.Vector3(-6.19, 3.26, -22.5);
 
   // B. 5 Random Athletic Joggers on B9 Waterfront Red Track (2 always active, 3 rotate organically!)
   const jogRingCW: Array<[number, number]> = [[68.5, 68.5], [139.5, 68.5], [139.5, 139.5], [68.5, 139.5]];
@@ -1136,6 +1152,11 @@ export function buildVehiclesAndPeople(
     root.add(pl);
     nightPointLights.push(pl);
   }
+  // 点光源每像素都要算一遍，10 盏全开会拖垮填充率：白天全部关闭，夜晚只留离镜头焦点最近的 3 盏
+  let nightLightBase = 0;
+  const NIGHT_LIGHTS_ON = 3;
+  const lightOrder = nightPointLights.map((_, i) => i);
+  const lightDist = new Float32Array(nightPointLights.length);
 
   // 夜晚气氛探照灯：屋顶 6 束加色锥形光柱，缓慢扫动（白天完全不可见）
   const BEAM_LEN = 92;
@@ -1306,8 +1327,7 @@ export function buildVehiclesAndPeople(
   };
 
   // 行驶车辆随行盒调试线框（?colliders）
-  if (new URLSearchParams(window.location.search).has('colliders')) {
-    const edges = trackGeo(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)));
+  if (new URLSearchParams(window.location.search).has('colliders')) {    const edges = trackGeo(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)));
     const lineMat = trackMat(new THREE.LineBasicMaterial({ color: '#00e5ff', depthTest: false, transparent: true }));
     for (const mv of movingVehicles) {
       mv.debugLine = new THREE.LineSegments(edges, lineMat);
@@ -1316,9 +1336,79 @@ export function buildVehiclesAndPeople(
     }
   }
 
+  // 路人换成 VRM：模型资产就绪后逐个替换（同一帧只换 1 个，避免卡顿），失败就保留程序化小人
+  const vrmPending = citizens.slice();
+  let vrmBusy = false;
+  let disposed = false;
+  const upgradeNextCitizen = () => {
+    const c = vrmPending.shift();
+    if (!c) return;
+    vrmBusy = true;
+    VrmFigure.load(c.vrmUrl, c.figure.heightM)
+      .then((fig) => {
+        if (disposed) {
+          fig.dispose();
+          return;
+        }
+        c.group.remove(c.figure.root);
+        c.figure.dispose();
+        c.vrm = fig;
+        c.group.add(fig.root);
+      })
+      .catch(() => {
+        /* 模型加载失败：沿用程序化小人 */
+      })
+      .finally(() => {
+        vrmBusy = false;
+      });
+  };
+
+  /** 离镜头焦点超过这个距离就关掉弹簧骨与表情 */
+  const VRM_FULL_DIST = 46;
+  /** 已换成 VRM 的路人：驱动骨骼并按距离降级；还是程序化小人时返回 false */
+  const poseVrm = (
+    c: WalkingCitizen,
+    dt: number,
+    focusX: number,
+    focusZ: number,
+    moving: boolean,
+    sprinting: boolean,
+    armsUp = false,
+  ): boolean => {
+    const vrm = c.vrm;
+    if (!vrm) return false;
+    const far = (c.group.position.x - focusX) ** 2 + (c.group.position.z - focusZ) ** 2 > VRM_FULL_DIST ** 2;
+    vrm.setDetail(far ? 'lite' : 'full');
+    vrm.update(dt, { moving, sprinting, seated: false, actionPose: null, moodCue: null, vehicle: null, armsUp });
+    return true;
+  };
+
   return {
     group: root,
-    update: ({ elapsed, dt }) => {
+    update: ({ elapsed, dt, focusX, focusZ }) => {
+      if (!vrmBusy && vrmPending.length > 0) upgradeNextCitizen();
+      // 0. 夜晚点光源只保留离镜头焦点最近的 3 盏（数量恒定，避免着色器重编译；远处由灯下光斑承担）
+      if (nightLightBase > 0.01) {
+        for (let i = 0; i < nightPointLights.length; i++) {
+          const p = nightPointLights[i].position;
+          lightDist[i] = (p.x - focusX) ** 2 + (p.z - focusZ) ** 2;
+          lightOrder[i] = i;
+        }
+        lightOrder.sort((a, b) => lightDist[a] - lightDist[b]);
+        const cutoff =
+          lightOrder.length > NIGHT_LIGHTS_ON ? Math.sqrt(lightDist[lightOrder[NIGHT_LIGHTS_ON]]) : Infinity;
+        for (let k = 0; k < lightOrder.length; k++) {
+          const pl = nightPointLights[lightOrder[k]];
+          if (k < NIGHT_LIGHTS_ON) {
+            const d = Math.sqrt(lightDist[lightOrder[k]]);
+            pl.visible = true;
+            // 接近第 4 盏的距离时淡出，换灯时不会跳变
+            pl.intensity = nightLightBase * Math.min(1, Math.max(0, (cutoff - d) / 14));
+          } else {
+            pl.visible = false;
+          }
+        }
+      }
       // 1. Update 15s Fixed-Cycle Traffic Lights (12s Green + 3s Yellow per axis)
       const sig = getSignalStates(elapsed);
       const lensGlow = 2.6;
@@ -1490,26 +1580,18 @@ export function buildVehiclesAndPeople(
           const dx = c.courtTargetX - c.group.position.x;
           const dz = c.courtTargetZ - c.group.position.z;
           const dist = Math.hypot(dx, dz);
-          if (dist > 0.35) {
+          const running = dist > 0.35;
+          if (running) {
             const step = Math.min(dist, c.speed * dt);
             c.group.position.x += (dx / dist) * step;
             c.group.position.z += (dz / dist) * step;
             c.group.rotation.y = Math.atan2(dx, dz);
-            const swing = Math.sin(elapsed * 9.0 + c.phase) * 0.65;
-            c.leftLeg.rotation.x = swing;
-            c.rightLeg.rotation.x = -swing;
-            c.leftArm.rotation.x = -swing * 0.8;
-            c.rightArm.rotation.x = swing * 0.8;
           } else {
             // Face the basketball!
             c.group.rotation.y = Math.atan2(
               bballMesh.position.x - c.group.position.x,
               bballMesh.position.z - c.group.position.z,
             );
-            c.leftLeg.rotation.x *= 0.82;
-            c.rightLeg.rotation.x *= 0.82;
-            c.leftArm.rotation.x = -0.35;
-            c.rightArm.rotation.x = -0.35;
           }
           // 球员只在场内跑动，直接对当前位置做推挤（场边长椅、篮球架、围网）
           const pushedBall = pushOut(c.group.position.x, c.group.position.z, false);
@@ -1517,13 +1599,31 @@ export function buildVehiclesAndPeople(
             c.group.position.x = pushedBall.x;
             c.group.position.z = pushedBall.z;
           }
-          if (c.jumpT > 0) {
+          const jumping = c.jumpT > 0;
+          if (jumping) {
             c.jumpT = Math.max(0, c.jumpT - dt);
             c.group.position.y = c.baseY + Math.sin((c.jumpT / 0.45) * Math.PI) * 0.58;
-            c.rightArm.rotation.x = -2.4;
-            c.leftArm.rotation.x = -1.9;
           } else {
             c.group.position.y = c.baseY;
+          }
+
+          if (poseVrm(c, dt, focusX, focusZ, running, true, jumping)) continue;
+
+          if (running) {
+            const swing = Math.sin(elapsed * 9.0 + c.phase) * 0.65;
+            c.leftLeg.rotation.x = swing;
+            c.rightLeg.rotation.x = -swing;
+            c.leftArm.rotation.x = -swing * 0.8;
+            c.rightArm.rotation.x = swing * 0.8;
+          } else {
+            c.leftLeg.rotation.x *= 0.82;
+            c.rightLeg.rotation.x *= 0.82;
+            c.leftArm.rotation.x = -0.35;
+            c.rightArm.rotation.x = -0.35;
+          }
+          if (jumping) {
+            c.rightArm.rotation.x = -2.4;
+            c.leftArm.rotation.x = -1.9;
           }
           continue;
         }
@@ -1651,6 +1751,9 @@ export function buildVehiclesAndPeople(
         c.group.position.set(nx + c.offX, c.baseY, nz + c.offZ);
         c.group.rotation.y = Math.atan2(nB[0] - nA[0], nB[1] - nA[1]);
 
+        const sprinting = c.speed > 2.2;
+        if (poseVrm(c, dt, focusX, focusZ, !waitingAtSignal, sprinting)) continue;
+
         if (waitingAtSignal) {
           c.leftLeg.rotation.x *= 0.85;
           c.rightLeg.rotation.x *= 0.85;
@@ -1712,13 +1815,26 @@ export function buildVehiclesAndPeople(
       headLightMat.emissiveIntensity = 0.2 + preset.lampGlow * 2.5;
       tailLightMat.emissiveIntensity = 0.25 + preset.lampGlow * 2.3;
       carGlassMat.envMapIntensity = preset.glassEnvIntensity;
-      for (const pl of nightPointLights) pl.intensity = preset.lampGlow * 28;
+      nightLightBase = preset.lampGlow * 28;
+      for (const pl of nightPointLights) {
+        pl.intensity = nightLightBase;
+        pl.visible = nightLightBase > 0.01;
+      }
 
       const beamOn = preset.lampGlow > 0.25 && !isRaining;
       beamMat.opacity = beamOn ? Math.min(0.3, preset.lampGlow * 0.22) : 0;
       beamLensMat.opacity = beamOn ? Math.min(0.95, preset.lampGlow * 0.7) : 0;
       for (const b of beams) b.pivot.visible = beamOn;
     },
-    dispose: () => disposeThreeGroup(root, ownedMaterials, undefined, ownedGeoms),
+    dispose: () => {
+      disposed = true;
+      // VRM 的几何、材质、贴图是全局共享资产，先摘出来再整体释放，避免被 disposeThreeGroup 扫到
+      for (const c of citizens) {
+        if (!c.vrm) continue;
+        c.group.remove(c.vrm.root);
+        c.vrm.dispose();
+      }
+      disposeThreeGroup(root, ownedMaterials, undefined, ownedGeoms);
+    },
   };
 }

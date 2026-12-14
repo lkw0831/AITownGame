@@ -47,6 +47,8 @@ const MIN_PITCH = 0.28;
 const MAX_PITCH = 1.24;
 const MOVE_SYNC_INTERVAL_MS = 110;
 const SEAT_NEAR_RADIUS_M = 2.6;
+/** 动态分辨率档位：帧时间持续超标就降一档，富余时再升回来 */
+const QUALITY_STEPS = [1.5, 1.25, 1.0, 0.85];
 
 
 interface ResidentEntity {
@@ -172,7 +174,18 @@ export class BoutiqueDioramaStage {
   private lightingLock: 'auto' | 'day' | 'night' = 'auto';
   private activeTime: DioramaTimeOfDay = getAutoTimeOfDay();
   private activeWeather: DioramaWeather = 'clear';
-  private shadowFrameCounter = 0;
+  private lastShadowTarget = new THREE.Vector3();
+  private shadowDirty = true;
+  private frameAvgMs = 16.7;
+  private qualityStep = 0;
+  private qualityTimer = 0;
+  private slowChecks = 0;
+  private stableChecks = 0;
+  private upWait = 15;
+  private upTrial = false;
+  private fpsEl: HTMLDivElement | null = null;
+  private fpsFrames = 0;
+  private fpsLastAt = 0;
   private isInteracting = false;
   private interactSettleTimer = 0;
   private lastTimeCheck = 0;
@@ -190,7 +203,7 @@ export class BoutiqueDioramaStage {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.applyPixelRatio();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
@@ -199,6 +212,13 @@ export class BoutiqueDioramaStage {
     this.renderer.shadowMap.autoUpdate = false;
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
+
+    const fps = document.createElement('div');
+    fps.style.cssText =
+      'position:absolute;left:12px;top:62px;z-index:20;pointer-events:none;padding:2px 8px;border-radius:6px;background:rgba(15,23,42,.72);color:#e2e8f0;font:11px/1.5 ui-monospace,monospace;white-space:nowrap;';
+    fps.textContent = '-- FPS';
+    container.appendChild(fps);
+    this.fpsEl = fps;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(LIGHTING_PRESETS.day.bgTop);
@@ -929,10 +949,15 @@ export class BoutiqueDioramaStage {
 
   private unbindEvents: () => void = () => {};
 
+  private applyPixelRatio(): void {
+    const base = Math.min(window.devicePixelRatio || 1, QUALITY_STEPS[this.qualityStep]);
+    this.renderer.setPixelRatio(this.isInteracting ? Math.min(base, 1.15) : base);
+  }
+
   private markInteracting(): void {
     if (!this.isInteracting) {
       this.isInteracting = true;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.15));
+      this.applyPixelRatio();
     }
     this.interactSettleTimer = 0.22;
   }
@@ -1060,9 +1085,44 @@ export class BoutiqueDioramaStage {
     if (this.destroyed) return;
     this.rafId = requestAnimationFrame(this.tick);
 
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const rawMs = this.clock.getDelta() * 1000;
+    const dt = Math.min(0.05, rawMs / 1000);
     const elapsed = this.clock.elapsedTime;
     const nowMs = performance.now();
+
+    // 动态分辨率：帧时间连续 2 秒超标降一档；稳定一段时间后试着升回去，升失败就拉长下次等待
+    if (rawMs < 1000) this.frameAvgMs = this.frameAvgMs * 0.92 + rawMs * 0.08;
+    this.qualityTimer += dt;
+    if (this.qualityTimer >= 1) {
+      this.qualityTimer = 0;
+      if (this.frameAvgMs > 24) {
+        this.slowChecks++;
+        this.stableChecks = 0;
+      } else {
+        this.slowChecks = 0;
+        this.stableChecks = this.frameAvgMs < 19 ? this.stableChecks + 1 : 0;
+      }
+      if (this.upTrial) {
+        this.upTrial = false;
+        if (this.frameAvgMs > 24) {
+          this.qualityStep++;
+          this.upWait = Math.min(300, this.upWait * 2);
+          this.slowChecks = 0;
+          this.applyPixelRatio();
+        }
+      }
+      if (this.slowChecks >= 2 && this.qualityStep < QUALITY_STEPS.length - 1) {
+        this.qualityStep++;
+        this.slowChecks = 0;
+        this.upWait = Math.min(300, this.upWait * 2);
+        this.applyPixelRatio();
+      } else if (this.stableChecks >= this.upWait && this.qualityStep > 0) {
+        this.qualityStep--;
+        this.stableChecks = 0;
+        this.upTrial = true;
+        this.applyPixelRatio();
+      }
+    }
 
     // Auto-sync live 1:1 Chengdu real-time lighting every 30s when in 'auto'
     if (this.timeOverride === 'auto' && nowMs - this.lastTimeCheck > 30_000) {
@@ -1075,7 +1135,7 @@ export class BoutiqueDioramaStage {
       this.interactSettleTimer -= dt;
       if (this.interactSettleTimer <= 0 && this.draggingMode === 'none') {
         this.isInteracting = false;
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        this.applyPixelRatio();
       }
     }
 
@@ -1132,11 +1192,11 @@ export class BoutiqueDioramaStage {
 
     // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game & joggers!)
     this.blocks.update(elapsed);
-    this.life.update({ elapsed, dt });
+    this.life.update({ elapsed, dt, focusX: this.target.x, focusZ: this.target.z });
 
     this.syncCamera(Math.min(1, dt * 10));
 
-    // Adaptive camera-centered shadow frustum & 8Hz throttled refresh for smooth iGPU FPS
+    // 阴影贴图按需刷新：只有阴影视锥真的移动/变化时才重渲染（动态角色改用脚下接触阴影）
     const preset = LIGHTING_PRESETS[this.activeTime];
     const span = THREE.MathUtils.clamp(this.dist * 1.12, 55, 190);
     if (Math.abs(this.sunLight.shadow.camera.right - span) > 6) {
@@ -1145,6 +1205,7 @@ export class BoutiqueDioramaStage {
       this.sunLight.shadow.camera.top = span;
       this.sunLight.shadow.camera.bottom = -span;
       this.sunLight.shadow.camera.updateProjectionMatrix();
+      this.shadowDirty = true;
     }
     this.sunLight.position.set(
       this.target.x + preset.sunPos[0] * 1.4,
@@ -1154,12 +1215,24 @@ export class BoutiqueDioramaStage {
     this.sunLight.target.position.set(this.target.x, 0, this.target.z);
     this.sunLight.target.updateMatrixWorld();
 
-    this.shadowFrameCounter++;
-    if (this.shadowFrameCounter % 8 === 0 && this.draggingMode === 'none') {
+    if (this.shadowDirty || this.target.distanceTo(this.lastShadowTarget) > span * 0.2) {
+      this.shadowDirty = false;
+      this.lastShadowTarget.copy(this.target);
       this.renderer.shadowMap.needsUpdate = true;
     }
 
     this.renderer.render(this.scene, this.camera);
+
+    // FPS 角标：每 0.5 秒刷新一次，不做逐帧 DOM 写入
+    this.fpsFrames++;
+    if (nowMs - this.fpsLastAt >= 500) {
+      const fps = Math.round((this.fpsFrames * 1000) / Math.max(1, nowMs - this.fpsLastAt));
+      if (this.fpsEl) {
+        this.fpsEl.textContent = `${fps} FPS · ${this.renderer.getPixelRatio().toFixed(2)}x · ${this.renderer.info.render.calls} DC`;
+      }
+      this.fpsFrames = 0;
+      this.fpsLastAt = nowMs;
+    }
   };
 
   destroy(): void {
@@ -1178,5 +1251,7 @@ export class BoutiqueDioramaStage {
     this.pmrem.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+    this.fpsEl?.remove();
+    this.fpsEl = null;
   }
 }

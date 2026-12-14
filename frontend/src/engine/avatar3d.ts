@@ -6,7 +6,13 @@ import type {
   ResidentGestureState,
   ResidentMoodCue,
 } from '@aitown/shared';
-import { buildHumanFigure, specForPlayer, specForResident, type HumanFigure } from './humanFigure.js';
+import {
+  addBlobShadow,
+  buildHumanFigure,
+  specForPlayer,
+  specForResident,
+  type HumanFigure,
+} from './humanFigure.js';
 import { VRM_RESIDENT_MODELS, VrmFigure } from './vrmFigure.js';
 
 interface LabelMeta {
@@ -177,6 +183,7 @@ export class Avatar3D {
           this.figure.dispose();
           this.vrm = vrm;
           this.heightM = vrm.heightM;
+          addBlobShadow(vrm.root);
           this.root.add(vrm.root);
           this.retargetLabels();
         })
@@ -246,14 +253,16 @@ export class Avatar3D {
     }
   }
 
-  /** 相机越远头顶文字越大，保证拉远后名字和气泡依然读得清 */
+  /** 相机越远头顶文字越大，保证拉远后名字和气泡依然读得清；VRM 在远处同时关掉弹簧骨、表情与描边 */
   setViewDistance(distM: number): void {
     const k = Math.min(5, Math.max(1, distM / 24));
-    if (Math.abs(k - this.labelScale) < 0.02) return;
-    this.labelScale = k;
-    for (const sprite of [this.nameplateSprite, this.thinkingSprite, this.bubbleSprite]) {
-      if (sprite) this.applyLabelScale(sprite);
+    if (Math.abs(k - this.labelScale) >= 0.02) {
+      this.labelScale = k;
+      for (const sprite of [this.nameplateSprite, this.thinkingSprite, this.bubbleSprite]) {
+        if (sprite) this.applyLabelScale(sprite);
+      }
     }
+    this.vrm?.setDetail(distM > 60 ? 'lite' : 'full');
   }
 
   setThinking(thinking: boolean): void {

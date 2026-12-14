@@ -262,18 +262,28 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
   // 6. UTILITY POWER BOXES (配电箱), SMART PARCEL LOCKERS (快递柜) & CORNER FLOWER PLANTERS
   // =========================================================================
   for (const c of dioramaCollidersOfKind('powerBox')) {
-    const { x: px, z: pz, rotY: rot } = c;
-    addBox(1.35, 1.55, 0.72, px, GY + 0.78, pz, powerBoxMat, rot);
-    addBox(1.45, 0.14, 0.82, px, GY + 1.58, pz, metalDark, rot);
-    addBox(0.32, 0.28, 0.04, px, GY + 1.05, pz + (rot === 0 ? 0.37 : -0.37), yellowAccent, rot, false);
+    const g = new THREE.Group();
+    g.position.set(c.x, GY, c.z);
+    g.rotation.y = c.rotY;
+    addShadowBox(g, 1.35, 1.55, 0.72, 0, 0.78, 0, powerBoxMat);
+    addShadowBox(g, 1.45, 0.14, 0.82, 0, 1.58, 0, metalDark);
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.04), yellowAccent);
+    badge.position.set(0, 1.05, 0.37);
+    g.add(badge);
+    staticRaw.add(g);
   }
 
   // Smart Express Parcel Lockers (丰巢快递柜) near B5 Convenience Store & B8 Community Shops
   for (const c of dioramaCollidersOfKind('parcelLocker')) {
-    const { x: lx, z: lz, rotY: rot } = c;
-    addBox(3.4, 2.05, 0.75, lx, GY + 1.03, lz, lockerBody, rot);
-    addBox(3.52, 0.16, 0.92, lx, GY + 2.1, lz, lockerOrange, rot);
-    addBox(0.56, 0.75, 0.06, lx, GY + 1.25, lz + (rot === 0 ? 0.38 : 0), yellowAccent, rot, false);
+    const g = new THREE.Group();
+    g.position.set(c.x, GY, c.z);
+    g.rotation.y = c.rotY;
+    addShadowBox(g, 3.4, 2.05, 0.75, 0, 1.03, 0, lockerBody);
+    addShadowBox(g, 3.52, 0.16, 0.92, 0, 2.1, 0, lockerOrange);
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.75, 0.06), yellowAccent);
+    screen.position.set(0, 1.25, 0.39);
+    g.add(screen);
+    staticRaw.add(g);
   }
 
   // Street Corner Flower Planters (组合花箱) adding rich pops of color across plazas!
@@ -322,9 +332,13 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
   // Community Directory / Map Kiosks (社区导览栏)
   for (const c of dioramaCollidersOfKind('kiosk')) {
     const { x: kx, z: kz, rotY: rot } = c;
-    addBox(0.1, 2.35, 0.1, kx - 1.1, GY + 1.18, kz, metalDark, rot);
-    addBox(0.1, 2.35, 0.1, kx + 1.1, GY + 1.18, kz, metalDark, rot);
-    addBox(2.4, 0.16, 0.42, kx, GY + 2.4, kz, metalDark, rot);
+    const g = new THREE.Group();
+    g.position.set(kx, GY, kz);
+    g.rotation.y = rot;
+    addShadowBox(g, 0.1, 2.35, 0.1, -1.1, 1.18, 0, metalDark);
+    addShadowBox(g, 0.1, 2.35, 0.1, 1.1, 1.18, 0, metalDark);
+    addShadowBox(g, 2.4, 0.16, 0.42, 0, 2.4, 0, metalDark);
+    staticRaw.add(g);
     const mapTex = createSignTexture('成都烟火社区导览', '商圈 · 音乐厅 · 美食街 · 公园', '#243547', '#f7e9c8', '#d9a959');
     ownedTextures.push(mapTex);
     const mapMat = trackMat(

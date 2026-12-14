@@ -64,13 +64,15 @@ function createBasketballCourtTexture(): THREE.CanvasTexture {
 
   const cx = w / 2;
   const cy = h / 2;
-  const centerR = ch * 0.135;
+  const centerR = ch * 0.13;
   ctx.beginPath();
   ctx.arc(cx, cy, centerR, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.strokeStyle = DIORAMA_COLORS.courtLine;
   ctx.lineWidth = 6.5;
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
   ctx.strokeRect(padX, padY, cw, ch);
   ctx.beginPath();
   ctx.moveTo(cx, padY);
@@ -79,34 +81,53 @@ function createBasketballCourtTexture(): THREE.CanvasTexture {
   ctx.beginPath();
   ctx.arc(cx, cy, centerR, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy, centerR * 0.34, 0, Math.PI * 2);
-  ctx.stroke();
 
-  const ftR = keyH * 0.42;
-  const threeR = ch * 0.42;
-  const cornerLineLen = keyW * 0.42;
-  ctx.strokeRect(padX, keyY, keyW, keyH);
-  ctx.beginPath();
-  ctx.arc(padX + keyW, cy, ftR, -Math.PI / 2, Math.PI / 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(padX, padY + ch * 0.08);
-  ctx.lineTo(padX + cornerLineLen, padY + ch * 0.08);
-  ctx.arc(padX + keyW * 0.32, cy, threeR, -Math.PI * 0.415, Math.PI * 0.415);
-  ctx.lineTo(padX, padY + ch * 0.92);
-  ctx.stroke();
+  // Standard symmetric FIBA-style keys, free-throw circles, restricted arcs & seamless 3-point lines
+  const ftR = keyH / 2;
+  const threeDy = ch * 0.415;
+  const threeR = ch * 0.435;
+  const threeDx = Math.sqrt(threeR * threeR - threeDy * threeDy);
+  const threeAlpha = Math.asin(threeDy / threeR);
+  const hoopInset = cw * 0.048; // matches 3D rim position inside baseline
+  const raR = keyH * 0.24;
 
-  ctx.strokeRect(padX + cw - keyW, keyY, keyW, keyH);
-  ctx.beginPath();
-  ctx.arc(padX + cw - keyW, cy, ftR, Math.PI / 2, (Math.PI * 3) / 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(padX + cw, padY + ch * 0.08);
-  ctx.lineTo(padX + cw - cornerLineLen, padY + ch * 0.08);
-  ctx.arc(padX + cw - keyW * 0.32, cy, threeR, Math.PI * 0.585, Math.PI * 1.415);
-  ctx.lineTo(padX + cw, padY + ch * 0.92);
-  ctx.stroke();
+  for (const side of [-1, 1] as const) {
+    const isLeft = side === -1;
+    const baseX = isLeft ? padX : padX + cw;
+    const keyEdgeX = isLeft ? padX + keyW : padX + cw - keyW;
+    const hoopX = baseX - side * hoopInset;
+
+    // Painted key rectangle
+    ctx.strokeRect(isLeft ? padX : padX + cw - keyW, keyY, keyW, keyH);
+
+    // Free-throw circle: solid outer half + dashed inner half inside key
+    ctx.beginPath();
+    ctx.arc(keyEdgeX, cy, ftR, isLeft ? -Math.PI / 2 : Math.PI / 2, isLeft ? Math.PI / 2 : Math.PI * 1.5);
+    ctx.stroke();
+    ctx.save();
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.arc(keyEdgeX, cy, ftR, isLeft ? Math.PI / 2 : -Math.PI / 2, isLeft ? Math.PI * 1.5 : Math.PI / 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Restricted-area semicircle under the basket
+    ctx.beginPath();
+    ctx.arc(hoopX, cy, raR, isLeft ? -Math.PI / 2 : Math.PI / 2, isLeft ? Math.PI / 2 : Math.PI * 1.5);
+    ctx.stroke();
+
+    // Seamless 3-point line: top corner -> tangent arc -> bottom corner (exact trig match)
+    ctx.beginPath();
+    ctx.moveTo(baseX, cy - threeDy);
+    ctx.lineTo(hoopX - side * threeDx, cy - threeDy);
+    if (isLeft) {
+      ctx.arc(hoopX, cy, threeR, -threeAlpha, threeAlpha, false);
+    } else {
+      ctx.arc(hoopX, cy, threeR, Math.PI + threeAlpha, Math.PI - threeAlpha, true);
+    }
+    ctx.lineTo(baseX, cy + threeDy);
+    ctx.stroke();
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -445,19 +466,7 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     addBox(0.1, 0.44, 0.48, bx - 1.25, 0.42, bz, metalDarkMat);
     addBox(0.1, 0.44, 0.48, bx + 1.25, 0.42, bz, metalDarkMat);
   }
-  // Live animated bouncing orange basketball
-  const ballMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.basketballOrange, roughness: 0.58 }));
-  const basketball = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), ballMat);
-  basketball.castShadow = true;
-  basketball.position.set(courtCx - 2.4, 0.48, courtCz + 1.2);
-  basketball.userData.noMerge = true;
-  root.add(basketball);
-  const ballShadowMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.contactShadow, transparent: true, opacity: 0.6, depthWrite: false }));
-  const ballShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), ballShadowMat);
-  ballShadow.rotation.x = -Math.PI / 2;
-  ballShadow.position.set(courtCx - 2.4, 0.225, courtCz + 1.2);
-  ballShadow.userData.noMerge = true;
-  root.add(ballShadow);
+  // (Basketball is dynamically dribbled/passed/shot by the pickup players in dioramaVehiclesAndPeople.ts)
 
   // Four corner court floodlamps
   const courtLampPositions: Array<[number, number, number]> = [];
@@ -517,16 +526,6 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   fBowl.position.set(pkCx, 2.02, pkCz);
   fBowl.castShadow = true;
   staticRaw.add(fBowl);
-  // Arched wooden footbridge
-  const brX = pkCx + 4.2;
-  for (let i = -4; i <= 4; i++) {
-    const t = i / 4;
-    const archY = 0.78 + (1 - t * t) * 0.48;
-    addBox(1.85, 0.09, 0.52, brX, archY, pkCz + i * 0.56, woodMat);
-  }
-  for (const rx of [-0.82, 0.82]) {
-    addBox(0.09, 0.08, 4.4, brX + rx, 1.52, pkCz, woodMat);
-  }
   // Boxwood hedges & park benches
   for (const h of dioramaCollidersOfKind('hedge')) {
     addBox(h.w, 0.78, h.d, h.x, 0.88, h.z, hedgeMat);
@@ -549,7 +548,7 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   addBox(3.2, 0.06, 74.0, wpCx - 35.5, 0.5, wpCz, trackMatRed, false, true);
   addBox(3.2, 0.06, 74.0, wpCx + 35.5, 0.5, wpCz, trackMatRed, false, true);
 
-  // Sculpted Ecological Waterfront Lake + Wooden Boardwalk Deck!
+  // Sculpted Ecological Waterfront Lake (scaled clear of B9 Sports Pavilion & red jogging track) + Bank-to-Bank Boardwalk!
   const lakeShape = new THREE.Shape();
   lakeShape.moveTo(-24, -10);
   lakeShape.bezierCurveTo(-18, -26, 8, -28, 16, -12);
@@ -557,20 +556,32 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   lakeShape.bezierCurveTo(-24, 24, -30, 6, -24, -10);
   const lakeGeo = new THREE.ExtrudeGeometry(lakeShape, { depth: 0.14, bevelEnabled: false });
   lakeGeo.rotateX(Math.PI / 2);
+  lakeGeo.scale(0.8, 1, 0.8);
   const lakeMesh = new THREE.Mesh(lakeGeo, pondWaterMat);
-  lakeMesh.position.set(wpCx - 8, 0.56, wpCz + 6);
+  lakeMesh.position.set(93, 0.56, 113);
   lakeMesh.receiveShadow = true;
   lakeMesh.userData.noMerge = true;
   root.add(lakeMesh);
-  // Wooden waterfront boardwalk & viewing pier jutting over the lake!
-  addBox(26.0, 0.14, 3.4, wpCx - 8, 0.66, wpCz + 6, woodMat);
-  addBox(6.8, 0.16, 8.2, wpCx + 4, 0.68, wpCz + 6, woodMat);
-  for (let i = -12; i <= 12; i += 3) {
-    addBox(0.12, 0.85, 0.12, wpCx - 8 + i, 1.05, wpCz + 4.4, woodMat);
-    addBox(0.12, 0.85, 0.12, wpCx - 8 + i, 1.05, wpCz + 7.6, woodMat);
+  // Bank-to-bank wooden boardwalk (x = 70..112, z = 110) with centered viewing deck (x = 90..98)
+  const bwZ = 110;
+  addBox(42.0, 0.14, 3.2, 91, 0.66, bwZ, woodMat);
+  addBox(8.0, 0.16, 7.6, 94, 0.68, bwZ, woodMat);
+  // Railings along west & east bridge approaches only (never slicing across the viewing deck!)
+  for (const [segStart, segEnd] of [[71, 89.8], [98.2, 111]] as const) {
+    const segLen = segEnd - segStart;
+    const segMid = (segStart + segEnd) / 2;
+    for (let px = segStart; px <= segEnd + 0.1; px += 3.0) {
+      addBox(0.12, 0.85, 0.12, Math.min(px, segEnd), 1.05, bwZ - 1.5, woodMat);
+      addBox(0.12, 0.85, 0.12, Math.min(px, segEnd), 1.05, bwZ + 1.5, woodMat);
+    }
+    addBox(segLen, 0.08, 0.08, segMid, 1.48, bwZ - 1.5, woodMat);
+    addBox(segLen, 0.08, 0.08, segMid, 1.48, bwZ + 1.5, woodMat);
   }
-  addBox(26.0, 0.08, 0.08, wpCx - 8, 1.48, wpCz + 4.4, woodMat);
-  addBox(26.0, 0.08, 0.08, wpCx - 8, 1.48, wpCz + 7.6, woodMat);
+  // North & south perimeter railings of the viewing deck
+  for (const dz of [-3.7, 3.7]) {
+    for (const px of [90.2, 94.0, 97.8]) addBox(0.12, 0.85, 0.12, px, 1.05, bwZ + dz, woodMat);
+    addBox(7.8, 0.08, 0.08, 94, 1.48, bwZ + dz, woodMat);
+  }
 
   // Arched-Roof Community Sports Pavilion (羽毛球/乒乓球文体馆) in NE corner of B9!
   const spX = wpCx + 18;
@@ -649,17 +660,7 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     group: root,
     puddleSpots,
     courtLampPositions,
-    update: (elapsed: number, _dt: number) => {
-      const cycle = (elapsed * 1.65) % 1;
-      const bounce = Math.abs(Math.sin(cycle * Math.PI));
-      const h = Math.pow(bounce, 0.72) * 1.5;
-      basketball.position.y = 0.48 + h;
-      basketball.rotation.z = elapsed * 2.2;
-      basketball.rotation.x = elapsed * 1.4;
-      const sc = 1 - h * 0.24;
-      ballShadow.scale.set(sc, sc, 1);
-      ballShadowMat.opacity = 0.52 * sc;
-    },
+    update: (_elapsed: number, _dt: number) => {},
     applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => {
       const wet = weather === 'puddles' || weather === 'rain';
       puddleGroup.visible = wet;

@@ -1,15 +1,76 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import {
+  VRM,
+  VRMExpression,
+  VRMExpressionManager,
+  VRMExpressionMorphTargetBind,
+  VRMHumanoid,
+  VRMLoaderPlugin,
+  VRMSpringBoneCollider,
+  VRMSpringBoneColliderShapeSphere,
+  VRMSpringBoneJoint,
+  VRMSpringBoneManager,
+  VRMUtils,
+  type VRMHumanBoneName,
+  type VRMHumanBones,
+  type VRMSpringBoneColliderGroup,
+} from '@pixiv/three-vrm';
 import type { ResidentActionPose, ResidentMoodCue } from '@aitown/shared';
 
-/** 试点：先用现成 CC0 的 VRM 二次元模型替换这几位街坊，其余街坊仍是程序化人物 */
+const VRM_DIR = '/assets/models/vrm/';
+
+/** 9 个 CC0（VRM 0.0）二次元模型，20 位街坊与沙盘路人全部复用这 9 个 */
+const VRM_MODELS = {
+  darknessShibu: `${VRM_DIR}Darkness_Shibu.vrm`,
+  hairSampleFemale: `${VRM_DIR}HairSample_Female.vrm`,
+  hairSampleMale: `${VRM_DIR}HairSample_Male.vrm`,
+  sakuradaFumiriya: `${VRM_DIR}Sakurada_Fumiriya.vrm`,
+  sendagayaShibu: `${VRM_DIR}Sendagaya_Shibu.vrm`,
+  sendagayaShino: `${VRM_DIR}Sendagaya_Shino.vrm`,
+  victoriaRubin: `${VRM_DIR}Victoria_Rubin.vrm`,
+  vita: `${VRM_DIR}Vita.vrm`,
+  vivi: `${VRM_DIR}Vivi.vrm`,
+} as const;
+
+/** 街坊 → 模型：按性别与年龄气质分配，同一模型被多位街坊共用（几何与贴图共享） */
 export const VRM_RESIDENT_MODELS: Record<string, string> = {
-  res_lin_xiaoyu: '/assets/models/vrm/Sendagaya_Shino.vrm',
-  res_tang_tang: '/assets/models/vrm/HairSample_Female.vrm',
-  res_chen_hao: '/assets/models/vrm/HairSample_Male.vrm',
-  res_wu_xiaobao: '/assets/models/vrm/Sakurada_Fumiriya.vrm',
+  res_zhang_niangniang: VRM_MODELS.sendagayaShibu,
+  res_wang_laoban: VRM_MODELS.hairSampleMale,
+  res_li_daifu: VRM_MODELS.hairSampleMale,
+  res_zhou_pianjing: VRM_MODELS.hairSampleMale,
+  res_lin_xiaoyu: VRM_MODELS.sendagayaShino,
+  res_chen_hao: VRM_MODELS.hairSampleMale,
+  res_zhao_jie: VRM_MODELS.hairSampleFemale,
+  res_liu_daye: VRM_MODELS.hairSampleMale,
+  res_sun_ting: VRM_MODELS.darknessShibu,
+  res_wu_xiaobao: VRM_MODELS.sakuradaFumiriya,
+  res_lele: VRM_MODELS.hairSampleMale,
+  res_lu_fei: VRM_MODELS.sakuradaFumiriya,
+  res_liao_laoban: VRM_MODELS.hairSampleMale,
+  res_lao_tan: VRM_MODELS.hairSampleMale,
+  res_zhao_xiaoman: VRM_MODELS.vivi,
+  res_tang_tang: VRM_MODELS.hairSampleFemale,
+  res_shen_wei: VRM_MODELS.vita,
+  res_he_laoshi: VRM_MODELS.victoriaRubin,
+  res_chen_erjie: VRM_MODELS.hairSampleFemale,
+  res_wu_popo: VRM_MODELS.sendagayaShibu,
 };
+
+/** 沙盘路人的模型池：按性别轮流取，避免一条街上全是同一张脸 */
+export const VRM_PASSERBY_MODELS = {
+  male: [VRM_MODELS.hairSampleMale, VRM_MODELS.sakuradaFumiriya],
+  female: [
+    VRM_MODELS.sendagayaShino,
+    VRM_MODELS.sendagayaShibu,
+    VRM_MODELS.hairSampleFemale,
+    VRM_MODELS.darknessShibu,
+    VRM_MODELS.victoriaRubin,
+    VRM_MODELS.vivi,
+    VRM_MODELS.vita,
+  ],
+} as const;
 
 export interface VrmPoseState {
   moving: boolean;
@@ -18,6 +79,44 @@ export interface VrmPoseState {
   actionPose: ResidentActionPose;
   moodCue: ResidentMoodCue;
   vehicle: 'delivery_scooter' | null;
+  /** 篮球起跳投篮时双臂上举 */
+  armsUp?: boolean;
+}
+
+/** full：弹簧骨（头发裙摆）+ 表情；lite：只驱动骨骼，远处用 */
+export type VrmDetail = 'full' | 'lite';
+
+interface VrmAsset {
+  /** 模板实例：只用来克隆，不进场景 */
+  template: VRM;
+  /** 模板原始身高与脚底偏移（缩放前） */
+  nativeHeight: number;
+  minY: number;
+}
+
+const assetCache = new Map<string, Promise<VrmAsset>>();
+
+/** 同一模型只下载解析一次，之后的实例都从模板克隆（几何、材质、贴图全部共享） */
+function loadVrmAsset(url: string): Promise<VrmAsset> {
+  const cached = assetCache.get(url);
+  if (cached) return cached;
+  const task = (async (): Promise<VrmAsset> => {
+    const loader = new GLTFLoader();
+    loader.register((parser) => new VRMLoaderPlugin(parser));
+    const gltf = await loader.loadAsync(url);
+    const vrm = gltf.userData.vrm as VRM | undefined;
+    if (!vrm) throw new Error(`不是 VRM：${url}`);
+    VRMUtils.rotateVRM0(vrm);
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    VRMUtils.combineMorphs(vrm);
+    VRMUtils.combineSkeletons(gltf.scene);
+    vrm.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(vrm.scene);
+    return { template: vrm, nativeHeight: box.max.y - box.min.y, minY: box.min.y };
+  })();
+  assetCache.set(url, task);
+  task.catch(() => assetCache.delete(url));
+  return task;
 }
 
 const DRIVEN_BONES: VRMHumanBoneName[] = [
@@ -41,6 +140,9 @@ const ARM_DOWN_SEATED = 1.45;
 const SEATED_HIP_Y = 0.54;
 const RIDING_HIP_Y = 0.66;
 
+/** 远处降级时顶替描边材质的空材质（visible=false，three 会跳过该材质组） */
+const HIDDEN_MATERIAL = new THREE.MeshBasicMaterial({ visible: false });
+
 /**
  * VRM 二次元人物：模型自带 MToon 材质、表情与骨骼，步态 / 坐姿 / 看手机全部驱动归一化骨骼。
  * 归一化骨骼在 T-pose 下与世界轴对齐，但 VRM0 场景整体绕 Y 转了 180°，
@@ -53,21 +155,184 @@ export class VrmFigure {
   readonly heightM: number;
 
   private readonly vrm: VRM;
+  private readonly humanoid: VRMHumanoid;
+  private readonly expressionManager: VRMExpressionManager | undefined;
   private readonly bones = new Map<VRMHumanBoneName, THREE.Object3D>();
   private readonly rawBones = new Map<VRMHumanBoneName, THREE.Object3D>();
   private readonly axisSign: number;
   private readonly baseY: number;
   private readonly hipY: number;
+  private detail: VrmDetail = 'full';
   private walkPhase = 0;
   private idlePhase = 0;
   private blinkT = 2;
   private blinkHold = 0;
   private dropY = 0;
 
-  private constructor(vrm: VRM, targetHeightM: number) {
-    this.vrm = vrm;
-    const humanoid = vrm.humanoid;
-    if (!humanoid) throw new Error('VRM 缺少 humanoid');
+  static async load(url: string, targetHeightM: number): Promise<VrmFigure> {
+    return new VrmFigure(await loadVrmAsset(url), targetHeightM);
+  }
+
+  private constructor(asset: VrmAsset, targetHeightM: number) {
+    const tpl = asset.template;
+    const scene = cloneSkinned(tpl.scene) as THREE.Group;
+
+    // 模板节点 → 实例节点（SkeletonUtils.clone 保持树结构，逐层配对即可）
+    const cloned = new Map<THREE.Object3D, THREE.Object3D>();
+    const source = new Map<THREE.Object3D, THREE.Object3D>();
+    const pair = (a: THREE.Object3D, b: THREE.Object3D): void => {
+      cloned.set(a, b);
+      source.set(b, a);
+      // 弹簧骨中心节点挂着 Matrix4InverseCache 实例，JSON 克隆后变成空壳，必须清掉让它重建
+      delete b.userData.inverseCacheProxy;
+      for (let i = 0; i < a.children.length; i++) pair(a.children[i], b.children[i]);
+    };
+    pair(tpl.scene, scene);
+
+    // 克隆出来的归一化骨骼根节点和表情节点都是空壳，丢掉后按实例重建
+    for (const expr of tpl.expressionManager?.expressions ?? []) {
+      cloned.get(expr)?.parent?.remove(cloned.get(expr)!);
+    }
+    const staleRig = cloned.get(tpl.humanoid.normalizedHumanBonesRoot);
+    staleRig?.parent?.remove(staleRig);
+
+    // 同一份骨架只保留一个实例，否则每个网格各更新一次骨骼贴图
+    const skeletonOf = new Map<THREE.Skeleton, THREE.Skeleton>();
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh) return;
+      const srcSkeleton = (source.get(mesh) as THREE.SkinnedMesh | undefined)?.skeleton;
+      if (!srcSkeleton) return;
+      const shared = skeletonOf.get(srcSkeleton);
+      if (shared) mesh.bind(shared, mesh.bindMatrix);
+      else skeletonOf.set(srcSkeleton, mesh.skeleton);
+    });
+
+    scene.updateMatrixWorld(true);
+    const humanBones = {} as VRMHumanBones;
+    for (const [name, bone] of Object.entries(tpl.humanoid.humanBones)) {
+      const node = cloned.get(bone.node);
+      if (node) humanBones[name as VRMHumanBoneName] = { node };
+    }
+    const humanoid = new VRMHumanoid(humanBones);
+    scene.add(humanoid.normalizedHumanBonesRoot);
+
+    let expressionManager: VRMExpressionManager | undefined;
+    if (tpl.expressionManager) {
+      expressionManager = new VRMExpressionManager();
+      for (const srcExpr of tpl.expressionManager.expressions) {
+        const expr = new VRMExpression(srcExpr.expressionName);
+        expr.isBinary = srcExpr.isBinary;
+        expr.overrideBlink = srcExpr.overrideBlink;
+        expr.overrideLookAt = srcExpr.overrideLookAt;
+        expr.overrideMouth = srcExpr.overrideMouth;
+        for (const bind of srcExpr.binds) {
+          if (bind instanceof VRMExpressionMorphTargetBind) {
+            const primitives = bind.primitives
+              .map((prim) => cloned.get(prim))
+              .filter((prim): prim is THREE.Mesh => !!prim);
+            if (primitives.length === bind.primitives.length) {
+              expr.addBind(
+                new VRMExpressionMorphTargetBind({ primitives, index: bind.index, weight: bind.weight }),
+              );
+            }
+          } else {
+            // 材质类绑定直接复用：材质在所有实例间共享
+            expr.addBind(bind);
+          }
+        }
+        expressionManager.registerExpression(expr);
+      }
+      expressionManager.blinkExpressionNames = [...tpl.expressionManager.blinkExpressionNames];
+      expressionManager.lookAtExpressionNames = [...tpl.expressionManager.lookAtExpressionNames];
+      expressionManager.mouthExpressionNames = [...tpl.expressionManager.mouthExpressionNames];
+    }
+
+    const k = targetHeightM / asset.nativeHeight;
+    scene.scale.setScalar(k);
+    scene.position.y = -asset.minY * k;
+    scene.updateMatrixWorld(true);
+    this.heightM = asset.nativeHeight * k;
+
+    let springBoneManager: VRMSpringBoneManager | undefined;
+    if (tpl.springBoneManager) {
+      const manager = new VRMSpringBoneManager();
+      // 碰撞体是 Object3D 子节点，克隆后丢了 shape，按模板重建并挂回克隆出来的骨骼
+      const colliders = new Map<VRMSpringBoneCollider, VRMSpringBoneCollider>();
+      const cloneCollider = (src: VRMSpringBoneCollider): VRMSpringBoneCollider | undefined => {
+        const hit = colliders.get(src);
+        if (hit) return hit;
+        cloned.get(src)?.parent?.remove(cloned.get(src)!);
+        const parent = src.parent ? cloned.get(src.parent) : undefined;
+        const shape = src.shape as VRMSpringBoneColliderShapeSphere;
+        if (!parent || !shape) return undefined;
+        const next = new VRMSpringBoneCollider(
+          new VRMSpringBoneColliderShapeSphere({
+            radius: shape.radius,
+            offset: shape.offset?.clone(),
+            inside: shape.inside,
+          }),
+        );
+        next.position.copy(src.position);
+        next.quaternion.copy(src.quaternion);
+        next.scale.copy(src.scale);
+        parent.add(next);
+        colliders.set(src, next);
+        return next;
+      };
+      const groups = new Map<VRMSpringBoneColliderGroup, VRMSpringBoneColliderGroup>();
+      for (const joint of tpl.springBoneManager.joints) {
+        const bone = cloned.get(joint.bone);
+        if (!bone) continue;
+        const child = joint.child ? (cloned.get(joint.child) ?? null) : null;
+        const colliderGroups = joint.colliderGroups.map((group) => {
+          let next = groups.get(group);
+          if (!next) {
+            next = {
+              name: group.name,
+              colliders: group.colliders
+                .map(cloneCollider)
+                .filter((col): col is VRMSpringBoneCollider => !!col),
+            };
+            groups.set(group, next);
+          }
+          return next;
+        });
+        const nextJoint = new VRMSpringBoneJoint(bone, child, { ...joint.settings }, colliderGroups);
+        if (joint.center) nextJoint.center = cloned.get(joint.center) ?? null;
+        manager.addJoint(nextJoint);
+      }
+      manager.setInitState();
+      springBoneManager = manager;
+    }
+
+    this.vrm = new VRM({
+      scene,
+      meta: tpl.meta,
+      humanoid,
+      expressionManager,
+      springBoneManager,
+      materials: tpl.materials,
+    });
+    this.humanoid = humanoid;
+    this.expressionManager = expressionManager;
+    this.axisSign = Math.abs(scene.rotation.y) > 1 ? -1 : 1;
+
+    scene.traverse((obj) => {
+      const mesh = obj as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh) return;
+      // 动态角色不写入阴影贴图（否则贴图必须高频重渲染），与程序化人物一致
+      mesh.castShadow = false;
+      // MToon 的薄壳（头发、裙摆）接收阴影会出条纹
+      mesh.receiveShadow = false;
+      // 视锥外整只跳过（骨骼贴图也不用更新）；包围球按静止姿态算，抬臂/坐下/弹簧骨会超出，所以放大一圈
+      mesh.computeBoundingSphere();
+      if (mesh.boundingSphere) mesh.boundingSphere.radius *= 1.7;
+      mesh.frustumCulled = true;
+      // MToon 给带描边的网格挂了 [表面, 描边] 两个材质组，降级时要用
+      if (Array.isArray(mesh.material)) mesh.userData.fullMaterial = mesh.material;
+    });
+
     for (const name of DRIVEN_BONES) {
       const node = humanoid.getNormalizedBoneNode(name);
       if (node) this.bones.set(name, node);
@@ -76,40 +341,11 @@ export class VrmFigure {
       const node = humanoid.getRawBoneNode(name);
       if (node) this.rawBones.set(name, node);
     }
-    this.axisSign = Math.abs(vrm.scene.rotation.y) > 1 ? -1 : 1;
+    this.baseY = scene.position.y;
+    this.hipY =
+      this.rawBones.get('hips')?.getWorldPosition(new THREE.Vector3()).y ?? this.heightM * 0.53;
 
-    vrm.scene.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.castShadow = true;
-      // MToon 的薄壳（头发、裙摆）接收阴影会出条纹
-      mesh.receiveShadow = false;
-      mesh.frustumCulled = false;
-    });
-
-    vrm.scene.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(vrm.scene);
-    const nativeHeight = box.max.y - box.min.y;
-    const k = targetHeightM / nativeHeight;
-    vrm.scene.scale.setScalar(k);
-    this.baseY = -box.min.y * k;
-    vrm.scene.position.y = this.baseY;
-    vrm.scene.updateMatrixWorld(true);
-    this.heightM = nativeHeight * k;
-    this.hipY = this.rawBones.get('hips')?.getWorldPosition(new THREE.Vector3()).y ?? this.heightM * 0.53;
-
-    this.root.add(vrm.scene);
-  }
-
-  static async load(url: string, targetHeightM: number): Promise<VrmFigure> {
-    const loader = new GLTFLoader();
-    loader.register((parser) => new VRMLoaderPlugin(parser));
-    const gltf = await loader.loadAsync(url);
-    const vrm = gltf.userData.vrm as VRM | undefined;
-    if (!vrm) throw new Error(`不是 VRM：${url}`);
-    VRMUtils.rotateVRM0(vrm);
-    VRMUtils.removeUnnecessaryVertices(gltf.scene);
-    return new VrmFigure(vrm, targetHeightM);
+    this.root.add(scene);
   }
 
   /** 取原始骨骼在 figure 根节点坐标系下的位置（头盔、手机跟随用） */
@@ -118,6 +354,21 @@ export class VrmFigure {
     if (!node) return out.set(0, this.heightM, 0);
     node.getWorldPosition(out);
     return this.root.worldToLocal(out);
+  }
+
+  /** 远处降级：关掉弹簧骨、表情与描边，只保留骨骼姿态 */
+  setDetail(detail: VrmDetail): void {
+    if (detail === this.detail) return;
+    if (detail === 'full') this.vrm.springBoneManager?.reset();
+    this.detail = detail;
+    this.vrm.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const full = mesh.userData.fullMaterial as THREE.Material[] | undefined;
+      if (!full) return;
+      // 描边是同一网格上的第二个材质组，远处换成不可见材质就少一半 draw call
+      mesh.material = detail === 'full' ? full : [full[0], HIDDEN_MATERIAL];
+    });
   }
 
   update(dt: number, state: VrmPoseState): void {
@@ -211,10 +462,21 @@ export class VrmFigure {
       drop = -Math.sin(this.idlePhase * 2.2) * (mood === 'happy' ? 0.016 : 0.008);
     }
 
+    if (state.armsUp) {
+      ease('leftUpperArm', 'x', -2.2);
+      ease('rightUpperArm', 'x', -2.5);
+    }
+
     this.dropY += (drop - this.dropY) * lerp;
     this.vrm.scene.position.y = this.baseY - this.dropY;
-    this.updateFace(dt, mood);
-    this.vrm.update(dt);
+
+    if (this.detail === 'full') {
+      this.updateFace(dt, mood);
+      this.vrm.update(dt);
+    } else {
+      this.humanoid.update();
+      this.expressionManager?.update();
+    }
   }
 
   private updateFace(dt: number, mood: ResidentMoodCue): void {
@@ -231,13 +493,17 @@ export class VrmFigure {
   }
 
   private setExpression(name: string, target: number, lerp: number): void {
-    const manager = this.vrm.expressionManager;
+    const manager = this.expressionManager;
     if (!manager?.getExpression(name)) return;
     const next = manager.getValue(name) ?? 0;
     manager.setValue(name, next + (target - next) * lerp);
   }
 
+  /** 只释放实例独占的骨架贴图；几何、材质、贴图属于共享资产，不能在这里销毁 */
   dispose(): void {
-    VRMUtils.deepDispose(this.vrm.scene);
+    this.vrm.scene.traverse((obj) => {
+      const mesh = obj as THREE.SkinnedMesh;
+      if (mesh.isSkinnedMesh) mesh.skeleton.dispose();
+    });
   }
 }

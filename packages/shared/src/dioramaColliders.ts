@@ -153,9 +153,9 @@ const BENCHES: Array<[number, number, number]> = [
   [-16, 60.2, Math.PI], [86, 44.2, 0], [118, 60.2, Math.PI],
   [-44.2, -120, -Math.PI / 2], [-60.2, -82, Math.PI / 2], [-44.2, -22, -Math.PI / 2],
   [-44.2, 22, -Math.PI / 2], [-60.2, -20, Math.PI / 2], [-44.2, 86, -Math.PI / 2],
-  [44.2, -118, Math.PI / 2], [60.2, -80, -Math.PI / 2], [44.2, -18, Math.PI / 2],
+  [44.2, -112, Math.PI / 2], [60.2, -80, -Math.PI / 2], [44.2, -18, Math.PI / 2],
   [44.2, 22, Math.PI / 2], [60.2, 24, -Math.PI / 2], [44.2, 88, Math.PI / 2],
-  [-92, -76, -Math.PI / 2], [-116, -76, Math.PI / 2], [2, -72, 0], [6, -12, Math.PI / 2],
+  [-89.8, -76, -Math.PI / 2], [-118.2, -76, Math.PI / 2], [2, -72, 0], [6, -12, Math.PI / 2],
 ];
 
 /** 分类垃圾桶 [x, z, rotY] */
@@ -163,7 +163,7 @@ const TRASH_BINS: Array<[number, number, number]> = [
   [-14.2, -59.8, 0], [21.8, 59.8, Math.PI], [59.8, -18.2, -Math.PI / 2], [-59.8, 21.8, Math.PI / 2],
   [-89.5, -44.2, Math.PI], [-3.5, -44.2, Math.PI], [26.5, -44.2, Math.PI], [86.5, -60.2, 0],
   [118.5, -44.2, Math.PI], [-119.5, 44.2, 0], [-19.5, 44.2, 0], [8.5, 44.2, 0],
-  [88.5, 44.2, 0], [-44.2, -117.5, -Math.PI / 2], [-44.2, -19.5, -Math.PI / 2], [-44.2, 24.5, -Math.PI / 2],
+  [88.5, 44.2, 0], [-44.2, -114.5, -Math.PI / 2], [-44.2, -19.5, -Math.PI / 2], [-44.2, 24.5, -Math.PI / 2],
   [44.2, -15.5, Math.PI / 2], [44.2, 24.5, Math.PI / 2], [60.2, 26.5, -Math.PI / 2], [44.2, 90.5, Math.PI / 2],
   [-2, -22, Math.PI / 2], [9, -12, 0], [16, -65, 0], [-86, 10, 0],
   [98, -6, 0], [102, 4, 0], [-102, 74, Math.PI / 2], [-22, 118, 0],
@@ -180,7 +180,7 @@ const HYDRANTS: Array<[number, number]> = [
 /** 配电箱 [x, z, rotY] */
 const POWER_BOXES: Array<[number, number, number]> = [
   [-62.5, -138, 0], [-142, -62.5, Math.PI / 2], [41.5, -138, 0], [62.5, -62.5, Math.PI / 2],
-  [-142, 41.5, Math.PI / 2], [142, -41.5, -Math.PI / 2], [-62.5, 138, Math.PI], [41.5, 138, Math.PI],
+  [-142, 41.5, Math.PI / 2], [142, -41.5, -Math.PI / 2], [-62.5, 138, Math.PI], [43.2, 138, Math.PI],
 ];
 
 /** 丰巢快递柜 [x, z, rotY] */
@@ -191,7 +191,7 @@ const PARCEL_LOCKERS: Array<[number, number, number]> = [
 
 const PLANTERS: Array<[number, number]> = [
   [-10, -64], [14, -64], [66, -92], [110, -92],
-  [-66, -40], [-66, 12], [66, -40], [66, 12],
+  [-66, -40], [-66, 12], [66, -40], [64.5, 12],
   [10, -34], [10, -10], [-36, -6], [10, 6],
   [-108, 66], [-40, 66], [40, 66], [66, 66],
 ];
@@ -219,11 +219,11 @@ const TRIKES: Array<[number, number, number]> = [
   [100, 1.5, Math.PI * 0.5],
 ];
 
-/** 共享单车 [x, z, rotY] */
+/** 共享单车（垂直路缘并排停放，避免前后轮重叠） [x, z, rotY] */
 const BIKES: Array<[number, number, number]> = [
-  [-33, -35.6, 0.1], [-31.3, -35.6, -0.08], [-29.6, -35.6, 0.12],
-  [-128, -66.5, 0.05], [-126.4, -66.5, -0.05], [-124.8, -66.5, 0.08],
-  [10, -64.5, 0.04], [11.6, -64.5, -0.06],
+  [-33.0, -35.8, Math.PI / 2 + 0.06], [-31.8, -35.8, Math.PI / 2 - 0.05], [-30.6, -35.8, Math.PI / 2 + 0.08],
+  [-128.0, -66.5, Math.PI / 2 + 0.04], [-126.8, -66.5, Math.PI / 2 - 0.05], [-125.6, -66.5, Math.PI / 2 + 0.07],
+  [10.0, -64.5, Math.PI / 2 + 0.04], [11.2, -64.5, Math.PI / 2 - 0.06],
 ];
 
 /** 路灯沿四条大道的位置（避开路口 ±13m） */
@@ -287,7 +287,7 @@ function build(): DioramaCollider[] {
     add('doorway', x, z, isZ ? DIORAMA_DOOR_WIDTH_M : span, isZ ? span : DIORAMA_DOOR_WIDTH_M, 3.45, 0, false, { variant: i });
   });
 
-  // 行道树（树池 1.65×1.65）
+  // 行道树（树池 1.65×1.65，避开公交候车亭与站牌）
   let tIdx = 0;
   for (const d of AVENUE_TREE_POSITIONS) {
     for (const rc of ROAD_CENTERS) {
@@ -297,18 +297,20 @@ function build(): DioramaCollider[] {
         [d, rc - 8.2],
         [d, rc + 8.2],
       ]) {
+        const nearShelter = BUS_SHELTERS.some(([sx, sz]) => Math.hypot(tx - sx, tz - sz) < 5.2);
+        if (nearShelter) continue;
         add('tree', tx, tz, 1.65, 1.65, 5.4, 0, true, { group: 'avenue', variant: tIdx++ });
       }
     }
   }
-  // B5 口袋公园树
-  [[-34, 12], [-28, 35], [-4, 12], [4, 34], [-35, 34], [5, 13]].forEach(([tx, tz], i) => {
+  // B5 口袋公园树（落在开阔草坪，避开绿篱与路径）
+  [[-34, 17], [-28, 30.5], [-4, 17], [4, 30.5], [-35, 30.5], [5, 17]].forEach(([tx, tz], i) => {
     add('tree', tx, tz, 1.2, 1.2, 6, 0, true, { group: 'park5', variant: i });
   });
-  // B9 滨水公园树
+  // B9 滨水公园树（全部位于岸边草地，避开湖面与跑道）
   [
-    [74, 76], [86, 74], [98, 76], [74, 92], [74, 124], [86, 132],
-    [108, 132], [126, 126], [132, 108], [116, 118], [76, 108], [94, 86],
+    [74, 76], [86, 74], [98, 76], [73, 92], [73, 134], [114, 134],
+    [104, 134.5], [126, 126], [132, 108], [116, 118], [73, 84], [94, 86],
   ].forEach(([tx, tz], i) => {
     add('tree', tx, tz, 1.2, 1.2, 6, 0, true, { group: 'park9', variant: i });
   });
@@ -365,16 +367,21 @@ function build(): DioramaCollider[] {
   addList('trike', TRIKES, 1.4, 2.7, 1.7, (b) => b);
   addList('bike', BIKES, 1.75, 0.5, 1.0, (b) => b, false);
 
-  // 路灯：四条大道两侧各一排，悬臂朝向车道
-  LAMP_POSITIONS.forEach((d, i) => {
-    add('streetLamp', -59.0, d, 0.24, 0.24, 6.0, Math.PI / 2, false, { variant: i * 8 });
-    add('streetLamp', -45.0, d, 0.24, 0.24, 6.0, -Math.PI / 2, false, { variant: i * 8 + 1 });
-    add('streetLamp', 45.0, d, 0.24, 0.24, 6.0, Math.PI / 2, false, { variant: i * 8 + 2 });
-    add('streetLamp', 59.0, d, 0.24, 0.24, 6.0, -Math.PI / 2, false, { variant: i * 8 + 3 });
-    add('streetLamp', d, -59.0, 0.24, 0.24, 6.0, 0, false, { variant: i * 8 + 4 });
-    add('streetLamp', d, -45.0, 0.24, 0.24, 6.0, Math.PI, false, { variant: i * 8 + 5 });
-    add('streetLamp', d, 45.0, 0.24, 0.24, 6.0, 0, false, { variant: i * 8 + 6 });
-    add('streetLamp', d, 59.0, 0.24, 0.24, 6.0, Math.PI, false, { variant: i * 8 + 7 });
+  // 路灯：四条大道两侧各一排，悬臂朝向车道（自动避让公交候车亭，避免灯杆刺穿顶棚）
+  let lampIdx = 0;
+  const addLamp = (lx: number, lz: number, rotY: number) => {
+    if (BUS_SHELTERS.some(([sx, sz]) => Math.hypot(lx - sx, lz - sz) < 4.5)) return;
+    add('streetLamp', lx, lz, 0.24, 0.24, 6.0, rotY, false, { variant: lampIdx++ });
+  };
+  LAMP_POSITIONS.forEach((d) => {
+    addLamp(-59.0, d, Math.PI / 2);
+    addLamp(-45.0, d, -Math.PI / 2);
+    addLamp(45.0, d, Math.PI / 2);
+    addLamp(59.0, d, -Math.PI / 2);
+    addLamp(d, -59.0, 0);
+    addLamp(d, -45.0, Math.PI);
+    addLamp(d, 45.0, 0);
+    addLamp(d, 59.0, Math.PI);
   });
 
   // 电线杆
@@ -411,7 +418,8 @@ function build(): DioramaCollider[] {
     add('courtBench', bx, cZ1 - 1.1, 3.0, 0.6, 1.0, 0, false, { variant: i });
   });
   [-1, 1].forEach((side, i) => {
-    add('hoop', DIORAMA_COURT.cx + side * (DIORAMA_COURT.w / 2 - 1.2), DIORAMA_COURT.cz, 0.58, 0.58, 3.7, 0, false, { variant: i });
+    // 底座退到底线外的缓冲灰区，不再压在底线与三秒区上
+    add('hoop', DIORAMA_COURT.cx + side * (DIORAMA_COURT.w / 2 - 0.85), DIORAMA_COURT.cz, 0.58, 0.58, 3.7, 0, false, { variant: i });
   });
 
   // 口袋公园：挡土矮墙（留出入口）、绿篱、长椅、中央水池

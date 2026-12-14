@@ -626,7 +626,7 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     // Outdoor street-life A-frame wooden menu/promo board beside entrance!
     const [afX, afZ] = isZ ? [cx + 2.0, fz + s * 1.15] : [fx + s * 1.15, cz + 2.0];
     addBox(0.68, 1.05, 0.08, afX, GY + 0.54, afZ, matWood, true, true, rotY, 0.18, 0);
-    addBox(0.68, 1.05, 0.08, afX, GY + 0.54, afZ + (isZ ? -s * 0.25 : 0), matWood, true, true, rotY, -0.18, 0);
+    addBox(0.68, 1.05, 0.08, afX + (isZ ? 0 : -s * 0.25), GY + 0.54, afZ + (isZ ? -s * 0.25 : 0), matWood, true, true, rotY, -0.18, 0);
 
     // 3. 2F UPPER VOLUME + ARCHITECTURAL CORNICE + 4 DISTINCT ROOF SILHOUETTES (NO MORE FLAT CUBES!)
     const y2Center = GY + h1 + h2 / 2;

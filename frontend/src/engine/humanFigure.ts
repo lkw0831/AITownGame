@@ -154,7 +154,8 @@ class Part {
   build(target: THREE.Group, receiveShadow: boolean): void {
     for (const [mat, geos] of this.buckets) {
       const mesh = new THREE.Mesh(geos.length === 1 ? geos[0] : (mergeGeometries(geos, false) ?? geos[0]), mat);
-      mesh.castShadow = true;
+      // 动态角色不写入阴影贴图（否则贴图必须高频重渲染），改用脚下的接触阴影贴片
+      mesh.castShadow = false;
       // 薄壳（裙摆、大衣下摆、头发）双面渲染时前后表面深度几乎相同，接收阴影必然出现条纹
       mesh.receiveShadow = receiveShadow && mat.side !== THREE.DoubleSide;
       target.add(mesh);
@@ -201,6 +202,38 @@ function hash(text: string): number {
   return h;
 }
 
+/** 脚下的软接触阴影：所有角色共用一张径向渐变贴片，代替写入阴影贴图 */
+let blobGeo: THREE.PlaneGeometry | null = null;
+let blobMat: THREE.MeshBasicMaterial | null = null;
+export function addBlobShadow(root: THREE.Group): void {
+  if (!blobGeo || !blobMat) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const g = canvas.getContext('2d');
+    if (g) {
+      const grad = g.createRadialGradient(32, 32, 3, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(0,0,0,0.6)');
+      grad.addColorStop(0.6, 'rgba(0,0,0,0.26)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+    }
+    blobGeo = new THREE.PlaneGeometry(1.15, 1.15);
+    blobGeo.rotateX(-Math.PI / 2);
+    blobMat = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(canvas),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.85,
+      toneMapped: false,
+    });
+  }
+  const blob = new THREE.Mesh(blobGeo, blobMat);
+  blob.position.y = 0.025;
+  blob.renderOrder = 2;
+  root.add(blob);
+}
+
 export function buildHumanFigure(spec: HumanSpec): HumanFigure {
   const seg = (n: number) => Math.max(6, Math.round(n * spec.detail));
   const receive = spec.detail >= 1;
@@ -240,6 +273,7 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
   const body = new THREE.Group();
   body.position.y = hipY;
   root.add(body);
+  addBlobShadow(root);
 
   // ── 躯干：车削椭圆截面，腰线/胸腔/肩线一次成型 ──
   const profile: Array<[number, number]> = [
@@ -587,6 +621,11 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
     dispose: () => {
       topMat.dispose();
       topOpen?.dispose();
+      // 几何体每个 figure 独立创建，被 VRM 替换时必须释放；脚下的接触阴影贴片是全局共用的
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry !== blobGeo) mesh.geometry.dispose();
+      });
     },
     hipY,
     stoopRad: spec.stoop * 0.16,

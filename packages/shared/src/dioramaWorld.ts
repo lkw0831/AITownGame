@@ -155,10 +155,10 @@ function bakeDioramaWalkableGrid(): Uint8Array {
         if (!onCrosswalk) continue;
       }
 
-      // Block B9 Waterfront Lake ellipse, EXCEPT the timber footbridge across z ∈ [107, 113]
-      const lx = (wx - 96) / 16.5;
-      const lz = (wz - 105) / 21.5;
-      if (lx * lx + lz * lz < 1.0 && !(wz >= 107.2 && wz <= 112.8)) {
+      // Block B9 Waterfront Lake ellipse, EXCEPT the bank-to-bank timber boardwalk across z ∈ [108.3, 111.7]
+      const lx = (wx - 93) / 18.5;
+      const lz = (wz - 113) / 18.5;
+      if (lx * lx + lz * lz < 1.0 && !(wz >= 108.3 && wz <= 111.7)) {
         continue;
       }
 
