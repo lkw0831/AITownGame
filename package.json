@@ -2,7 +2,31 @@
   "name": "ai-town-game",
   "private": true,
   "version": "0.1.0",
+  "description": "Open-source 3D living AI neighborhood where 20 autonomous LLM-powered Chengdu residents walk, perceive line-of-sight, gossip, order delivery, and interact with real players in real time.",
   "license": "AGPL-3.0-only",
+  "homepage": "https://github.com/lkw0831/AITownGame#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lkw0831/AITownGame.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lkw0831/AITownGame/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "multi-agent",
+    "llm",
+    "threejs",
+    "vrm",
+    "react",
+    "typescript",
+    "sqlite",
+    "react-agent",
+    "social-simulation"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "workspaces": [
     "packages/shared",
     "backend",

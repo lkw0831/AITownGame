@@ -19,13 +19,15 @@
 </p>
 
 <p>
+  <a href="https://github.com/lkw0831/AITownGame/actions/workflows/ci.yml"><img src="https://github.com/lkw0831/AITownGame/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/lkw0831/AITownGame/releases"><img src="https://img.shields.io/github/v/release/lkw0831/AITownGame?include_prereleases&color=f59e0b" alt="Release" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
   <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Three.js-0.187_+_VRM-000000?logo=threedotjs&logoColor=white" alt="Three.js + VRM" />
   <img src="https://img.shields.io/badge/React-19_+_Vite_6-61DAFB?logo=react&logoColor=111" alt="React 19" />
   <img src="https://img.shields.io/badge/Node.js-24_原生_SQLite-339933?logo=node.js&logoColor=white" alt="Node.js 24 原生 SQLite" />
   <img src="https://img.shields.io/badge/Socket.IO-20Hz_实时同步-010101?logo=socketdotio&logoColor=white" alt="Socket.IO 20Hz" />
   <img src="https://img.shields.io/badge/LLM-双档_ReAct_+_前缀缓存-10A37F?logo=openai&logoColor=white" alt="双档 ReAct + 前缀缓存" />
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
 </p>
 
 <img src="./docs/screenshots/01-diorama-day.png" alt="AITownGame — 成都烟火社区 300x300m 3D 程序化微缩沙盘（晴日全景）" width="100%" />
@@ -248,7 +250,7 @@ npm run start       # 单端口同时提供 API/Socket.IO 与前端页面（默�
 
 ## ⚙️ 环境变量说明
 
-可在项目根目录创建 `.env`（所有配置均可选，LLM 与语音合成也可在游戏内 **「模型」** 弹窗直接热配置与测试）：
+可复制 [`.env.example`](./.env.example) 为项目根目录 `.env`（所有配置均可选，LLM 与语音合成也可在游戏内 **「模型」** 弹窗直接热配置与测试）：
 
 | 变量名 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -256,9 +258,9 @@ npm run start       # 单端口同时提供 API/Socket.IO 与前端页面（默�
 | `LLM_BASE_URL` | — | `routine` 行为驱动模型的 OpenAI 兼容 Base URL |
 | `LLM_API_KEY` | — | `routine` 模型 API Key |
 | `LLM_MODEL` | `hy4flash-free` | 自主行为、周围听众筛选、街坊笔记与记忆摘要用模型 |
-| `CHAT_LLM_BASE_URL` | *（默认复用 `LLM_BASE_URL`）* | 可选：真人对话专用 `chat` 档 Base URL |
-| `CHAT_LLM_API_KEY` | *（默认复用 `LLM_API_KEY`）* | 可选：真人对话专用 API Key |
-| `CHAT_LLM_MODEL` | *（默认复用 `LLM_MODEL`）* | 可选：更强推理/文风模型，专用于当面聊天与手机微聊 |
+| `LLM_CHAT_BASE_URL` | *（默认复用 `LLM_BASE_URL`）* | 可选：真人对话专用 `chat` 档 Base URL |
+| `LLM_CHAT_API_KEY` | *（默认复用 `LLM_API_KEY`）* | 可选：真人对话专用 API Key |
+| `LLM_CHAT_MODEL` | *（默认复用 `LLM_MODEL`）* | 可选：更强推理/文风模型，专用于当面聊天与手机微聊 |
 | `EDITOR_TOKEN` | — | 可选：公网部署时保护模型/语音配置与 `F9` 调试接口的管理员口令 |
 | `INVITE_CODE` | — | 可选：私有化部署时的注册邀请码 |
 | `AUTH_SECRET` | *（自动生成）* | 多人账号登录 Token 签名密钥 |
@@ -305,13 +307,12 @@ AITownGame/
 
 ---
 
-## 🤝 欢迎参与贡献
+## 🤝 参与贡献与社区规范
 
 欢迎提交 Issue、Pull Request、新成都地标、多模型兼容适配或智能体交互实验！
 
-1. Fork 本仓库并创建特性分支（`git checkout -b feat/your-idea`）。
-2. 提交前请确保三端编译与构建通过：`npm run typecheck && npm run build`。
-3. 发起 Pull Request 并简述你的改动动机与验证结果。
+- 贡献流程与开发规范请参阅 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+- 版本变更记录见 [CHANGELOG.md](./CHANGELOG.md)，安全漏洞私密披露见 [SECURITY.md](./SECURITY.md)，社区行为准则见 [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)。
 
 ---
 

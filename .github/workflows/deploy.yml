@@ -41,7 +41,7 @@ jobs:
           SSH_USER="$(printf '%s' "$RAW_USER" | tr -d '[:space:]')"
 
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$RAW_KEY" ]; then
-            echo "::error::Missing GitHub Secrets: please set ORACLE_HOST (e.g. 161.33.179.70), ORACLE_USER (ubuntu), and ORACLE_SSH_KEY in Repository Secrets."
+            echo "::error::Missing GitHub Secrets: please set ORACLE_HOST (e.g. your-server-ip), ORACLE_USER (ubuntu), and ORACLE_SSH_KEY in Repository Secrets."
             exit 1
           fi
           if ! printf '%s' "$SSH_HOST" | grep -Eq '^[A-Za-z0-9.-]+$'; then
@@ -74,10 +74,8 @@ jobs:
             --exclude 'backend/node_modules' \
             --exclude 'packages/shared/node_modules' \
             --exclude 'data' \
-            --exclude 'data-glb' \
             --exclude 'data-diorama' \
             --exclude '.env' \
-            --exclude 'assets_for_3d' \
             ./ "${SSH_USER}@${SSH_HOST}:/opt/aitown/"
 
       - name: Install production deps, restart systemd, and verify health

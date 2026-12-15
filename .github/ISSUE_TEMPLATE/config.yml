@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report
+    url: https://github.com/lkw0831/AITownGame/security/advisories/new
+    about: Report security issues privately instead of opening a public issue.
+  - name: Architecture & Design Docs
+    url: https://github.com/lkw0831/AITownGame/blob/main/docs/resident-agent-plan.md
+    about: Read the Resident Agent architecture plan and ADRs before proposing major changes.

@@ -1,0 +1,48 @@
+name: Bug Report
+description: Report a bug in the 3D scene, resident agent behavior, LLM integration, or UI
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A concise description of the bug and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the server with `npm run dev`
+        2. Walk to ...
+        3. Talk to resident / press F9 ...
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Node.js version (`node -v`), browser, and GPU (e.g., Linux / Node 24 / Chrome 131 / Intel UHD).
+    validations:
+      required: false
+
+  - type: input
+    id: llm
+    attributes:
+      label: LLM Provider & Models (if relevant)
+      description: e.g., DeepSeek / Gemini OpenAI endpoint / Ollama / local fallback mode (`routine` & `chat` models).
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console logs, F9 Inspector snapshot, or screenshots
+      description: Paste any relevant backend/browser console errors (please redact API keys!).
+      render: text
+    validations:
+      required: false

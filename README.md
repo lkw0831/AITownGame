@@ -19,13 +19,15 @@
 </p>
 
 <p>
+  <a href="https://github.com/lkw0831/AITownGame/actions/workflows/ci.yml"><img src="https://github.com/lkw0831/AITownGame/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/lkw0831/AITownGame/releases"><img src="https://img.shields.io/github/v/release/lkw0831/AITownGame?include_prereleases&color=f59e0b" alt="Release" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
   <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Three.js-0.187_+_VRM-000000?logo=threedotjs&logoColor=white" alt="Three.js + VRM" />
   <img src="https://img.shields.io/badge/React-19_+_Vite_6-61DAFB?logo=react&logoColor=111" alt="React 19" />
   <img src="https://img.shields.io/badge/Node.js-24_Native_SQLite-339933?logo=node.js&logoColor=white" alt="Node.js 24 Native SQLite" />
   <img src="https://img.shields.io/badge/Socket.IO-20Hz_Realtime-010101?logo=socketdotio&logoColor=white" alt="Socket.IO 20Hz" />
   <img src="https://img.shields.io/badge/LLM-Dual--Tier_ReAct_+_Prefix_Cache-10A37F?logo=openai&logoColor=white" alt="Dual-Tier ReAct + Prefix Cache" />
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
 </p>
 
 <img src="./docs/screenshots/01-diorama-day.png" alt="AITownGame — Chengdu Living Neighborhood 300x300m 3D Procedural Diorama (Panoramic Daylight)" width="100%" />
@@ -248,7 +250,7 @@ npm run start       # Serve both API/Socket.IO and static frontend on PORT (defa
 
 ## ⚙️ Configuration
 
-Create a `.env` file at the repository root (all keys are optional — LLM and TTS endpoints can also be configured & hot-reloaded from the in-game **Models** dialog):
+Copy [`.env.example`](./.env.example) to `.env` at the repository root (all keys are optional — LLM and TTS endpoints can also be configured & hot-reloaded from the in-game **Models** dialog):
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -256,9 +258,9 @@ Create a `.env` file at the repository root (all keys are optional — LLM and T
 | `LLM_BASE_URL` | — | OpenAI-compatible base URL for the `routine` behavior model |
 | `LLM_API_KEY` | — | API key for the `routine` model |
 | `LLM_MODEL` | `hy4flash-free` | Fast/economical model for autonomous loops, crowd screening & summaries |
-| `CHAT_LLM_BASE_URL` | *(inherits `LLM_BASE_URL`)* | Optional dedicated base URL for human-facing `chat` conversations |
-| `CHAT_LLM_API_KEY` | *(inherits `LLM_API_KEY`)* | Optional dedicated API key for `chat` tier |
-| `CHAT_LLM_MODEL` | *(inherits `LLM_MODEL`)* | Optional higher-capability model for face-to-face & phone ReAct turns |
+| `LLM_CHAT_BASE_URL` | *(inherits `LLM_BASE_URL`)* | Optional dedicated base URL for human-facing `chat` conversations |
+| `LLM_CHAT_API_KEY` | *(inherits `LLM_API_KEY`)* | Optional dedicated API key for `chat` tier |
+| `LLM_CHAT_MODEL` | *(inherits `LLM_MODEL`)* | Optional higher-capability model for face-to-face & phone ReAct turns |
 | `EDITOR_TOKEN` | — | Optional admin passphrase protecting remote LLM/TTS config & `F9` debug endpoints |
 | `INVITE_CODE` | — | Optional registration invite code for private servers |
 | `AUTH_SECRET` | *(auto-generated)* | Token signing secret for multiplayer accounts |
@@ -305,13 +307,12 @@ AITownGame/
 
 ---
 
-## 🤝 Contributing
+## 🤝 Contributing & Governance
 
 Issues, PRs, new Chengdu landmarks, agent behavior experiments, and multi-provider LLM compatibility reports are warmly welcome!
 
-1. Fork the repo and create a feature branch (`git checkout -b feat/your-idea`).
-2. Run `npm run typecheck && npm run build` to ensure all three workspaces compile cleanly.
-3. Open a Pull Request describing your motivation and changes.
+- Read [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, architecture guides, and PR checklist.
+- See [CHANGELOG.md](./CHANGELOG.md) for release history, [SECURITY.md](./SECURITY.md) for vulnerability reporting, and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) for community standards.
 
 ---
 
