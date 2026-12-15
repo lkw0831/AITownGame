@@ -14,6 +14,8 @@ import {
   isValidOutfitColor,
   playerDmThreadIdFor,
   type AccountProfile,
+  type ArcadeGameId,
+  type ArcadeLeaderboardEntry,
   type ChatChannel,
   type ChatMessage,
   type DeliveryItemId,
@@ -44,6 +46,7 @@ interface AccountRow {
   last_x: number;
   last_y: number;
   last_floor: number;
+  pocket_cash?: number;
 }
 
 interface PhoneThreadRow {
@@ -90,6 +93,7 @@ function rowToProfile(row: AccountRow): AccountProfile {
     lastX: row.last_x,
     lastY: row.last_y,
     lastFloor: row.last_floor,
+    pocketCash: Math.max(0, Math.floor(row.pocket_cash ?? 0)),
   };
 }
 
@@ -281,8 +285,22 @@ export class TownDatabase {
       );
       CREATE INDEX IF NOT EXISTS idx_delivery_orders_status ON delivery_orders(status, created_at ASC);
       CREATE INDEX IF NOT EXISTS idx_delivery_orders_recipient ON delivery_orders(recipient_kind, recipient_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS arcade_scores (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        game_id TEXT NOT NULL,
+        mode_key TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        score INTEGER NOT NULL,
+        metric_label TEXT NOT NULL,
+        earned_cash INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_arcade_scores_board ON arcade_scores(game_id, mode_key, score DESC, created_at ASC);
+      CREATE INDEX IF NOT EXISTS idx_arcade_scores_player ON arcade_scores(account_id, game_id, mode_key, score DESC);
     `);
     this.ensureAccountGenderColumn();
+    this.ensureAccountPocketCashColumn();
     this.ensureChatTargetColumns();
     this.backfillOwnedPhoneThreadPlayers();
     this.ensurePublicGroup();
@@ -294,6 +312,13 @@ export class TownDatabase {
       this.db.exec(`ALTER TABLE accounts ADD COLUMN gender TEXT NOT NULL DEFAULT 'male'`);
     }
     this.db.exec(`UPDATE accounts SET gender = 'male' WHERE gender IS NULL OR gender NOT IN ('male', 'female')`);
+  }
+
+  private ensureAccountPocketCashColumn(): void {
+    const cols = this.db.prepare('PRAGMA table_info(accounts)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'pocket_cash')) {
+      this.db.exec(`ALTER TABLE accounts ADD COLUMN pocket_cash INTEGER NOT NULL DEFAULT 0`);
+    }
   }
 
   private backfillOwnedPhoneThreadPlayers(): void {
@@ -417,6 +442,7 @@ export class TownDatabase {
       lastX: input.spawnX,
       lastY: input.spawnY,
       lastFloor: input.spawnFloor,
+      pocketCash: 0,
     };
   }
 
@@ -1644,6 +1670,93 @@ export class TownDatabase {
            AND status = 'delivered' AND acknowledged = 0`,
       )
       .run(accountId);
+  }
+
+  addPocketCash(accountId: string, delta: number): number {
+    const safeDelta = Math.max(0, Math.floor(delta));
+    if (safeDelta > 0) {
+      this.db
+        .prepare('UPDATE accounts SET pocket_cash = COALESCE(pocket_cash, 0) + ?, updated_at = ? WHERE id = ?')
+        .run(safeDelta, Date.now(), accountId);
+    }
+    const row = this.db
+      .prepare('SELECT pocket_cash FROM accounts WHERE id = ?')
+      .get(accountId) as { pocket_cash?: number } | undefined;
+    return Math.max(0, Math.floor(row?.pocket_cash ?? 0));
+  }
+
+  recordArcadeScore(input: {
+    gameId: ArcadeGameId;
+    modeKey: string;
+    accountId: string;
+    displayName: string;
+    score: number;
+    metricLabel: string;
+    earnedCash: number;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO arcade_scores
+          (game_id, mode_key, account_id, display_name, score, metric_label, earned_cash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.gameId,
+        input.modeKey,
+        input.accountId,
+        input.displayName,
+        Math.max(0, Math.floor(input.score)),
+        input.metricLabel.slice(0, 48),
+        Math.max(0, Math.floor(input.earnedCash)),
+        Date.now(),
+      );
+  }
+
+  getArcadePersonalBest(accountId: string, gameId: ArcadeGameId, modeKey: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT MAX(score) AS best FROM arcade_scores
+         WHERE account_id = ? AND game_id = ? AND mode_key = ?`,
+      )
+      .get(accountId, gameId, modeKey) as { best?: number | null } | undefined;
+    return Math.max(0, Math.floor(row?.best ?? 0));
+  }
+
+  getArcadeLeaderboard(gameId: ArcadeGameId, modeKey: string, limit = 10): ArcadeLeaderboardEntry[] {
+    // Best score per player (SQLite keeps the highest score row per account_id)
+    const rows = this.db
+      .prepare(
+        `SELECT s.account_id, s.display_name, s.score, s.metric_label, s.earned_cash, s.created_at
+         FROM arcade_scores s
+         INNER JOIN (
+           SELECT account_id, MAX(score) AS max_score
+           FROM arcade_scores
+           WHERE game_id = ? AND mode_key = ?
+           GROUP BY account_id
+         ) best
+           ON s.account_id = best.account_id AND s.score = best.max_score
+         WHERE s.game_id = ? AND s.mode_key = ?
+         GROUP BY s.account_id
+         ORDER BY s.score DESC, s.created_at ASC
+         LIMIT ?`,
+      )
+      .all(gameId, modeKey, gameId, modeKey, Math.max(1, Math.min(20, limit))) as Array<{
+      account_id: string;
+      display_name: string;
+      score: number;
+      metric_label: string;
+      earned_cash: number;
+      created_at: number;
+    }>;
+    return rows.map((r, idx) => ({
+      rank: idx + 1,
+      accountId: r.account_id,
+      displayName: r.display_name,
+      score: r.score,
+      metricLabel: r.metric_label,
+      earnedCash: r.earned_cash,
+      createdAt: r.created_at,
+    }));
   }
 
   close(): void {

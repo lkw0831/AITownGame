@@ -29,12 +29,15 @@ import {
   findBuildingFloorAtPoint,
   formatTownClock,
   getActiveScheduleBlock,
+  getArcadeVenue,
+  getArcadeVenueMapPos,
   getDeliveryMenuItem,
   getSystemTownClock,
   hasResidentPhone,
   isRomanceEligible,
   mapToGlbMeters,
   resolveResidentLandmark,
+  type ArcadeVenueId,
   type ChatChannel,
   type DeliveryMenuItem,
   type DeliveryOrder,
@@ -102,6 +105,7 @@ import {
   VISION_GREET_RANGE_M,
   VISION_MAX_PEOPLE,
   VISION_SCAN_INTERVAL_MS,
+  isSightBlocked,
   scanSightings,
   whyCannotSee,
   type HiddenReason,
@@ -331,6 +335,7 @@ export class ResidentEngine {
   private director: TownLifeDirector;
   private activePhoneThreads = new Set<string>();
   private pendingPhoneTriggers = new Map<string, PendingPhoneTrigger>();
+  private lastArcadeHighlightBroadcastAt = 0;
   private residents = new Map<string, ResidentRuntime>();
   private residentOrder: string[] = [];
 
@@ -887,6 +892,21 @@ export class ResidentEngine {
     return null;
   }
 
+  private isBuildingBetween(ax: number, ay: number, bx: number, by: number): boolean {
+    return isSightBlocked(this.toMeters(ax, ay), this.toMeters(bx, by), this.visionBlockers);
+  }
+
+  private lastWalkWaypoint(steps: RouteStep[] | null, fallback: Point): Point {
+    if (!steps) return fallback;
+    for (let i = steps.length - 1; i >= 0; i--) {
+      const s = steps[i];
+      if (s.type === 'walk' && s.waypoints.length > 0) {
+        return s.waypoints[s.waypoints.length - 1];
+      }
+    }
+    return fallback;
+  }
+
   /**
    * Plan a tracked walk with moving-target stop-loss (Q9) and optional arrival promise (used by
    * `walk_and_observe` and pre-speech `walkTo(player)`).
@@ -894,7 +914,7 @@ export class ResidentEngine {
   private startTrackedWalk(
     r: ResidentRuntime,
     target: { kind: 'player' | 'resident' | 'landmark'; id: string; name: string; x: number; y: number; floor: number },
-    opts: { maxDistM?: number; awaitArrival?: boolean; timeoutMs?: number; signal?: AbortSignal } = {},
+    opts: { maxDistM?: number; stopLossM?: number; awaitArrival?: boolean; timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<WalkArrivalOutcome> {
     const ppm = this.pxPerMeter();
     if (target.floor !== r.floor) {
@@ -907,7 +927,7 @@ export class ResidentEngine {
         reason: `离${target.name}约${Math.round(distM)}m（超过${opts.maxDistM}m）`,
       });
     }
-    if (distM <= 2.4) {
+    if (distM <= 2.4 && !this.isBuildingBetween(r.x, r.y, target.x, target.y)) {
       this.facePoint(r, target.x, target.y);
       this.pushLastAction(r, `就在${target.name}附近`);
       this.hooks.onResidentsDirty();
@@ -929,14 +949,20 @@ export class ResidentEngine {
       this.navigator.planRoute(
         { x: r.x, y: r.y, floor: r.floor },
         { x: target.x, y: target.y, floor: target.floor },
-        280,
+        80,
+      ) ??
+      this.navigator.planRoute(
+        { x: r.x, y: r.y, floor: r.floor },
+        { x: target.x, y: target.y, floor: target.floor },
+        240,
       );
     if (!steps || steps.length === 0) {
       return Promise.resolve({ arrived: false, reason: `暂时绕不过去${target.name}` });
     }
 
-    r.destX = spot.steps ? spot.x : target.x;
-    r.destY = spot.steps ? spot.y : target.y;
+    const endPt = this.lastWalkWaypoint(steps, spot.steps ? { x: spot.x, y: spot.y } : target);
+    r.destX = endPt.x;
+    r.destY = endPt.y;
     r.hurrying = distM > 14;
     if (target.kind === 'landmark') {
       r.areaName = target.name;
@@ -954,6 +980,7 @@ export class ResidentEngine {
       destY: r.destY,
       lastRepathAt: Date.now(),
       awaitingPromise: Boolean(opts.awaitArrival),
+      stopLossM: opts.stopLossM,
     };
     r.activeWalk = walkState;
 
@@ -1005,11 +1032,12 @@ export class ResidentEngine {
         continue;
       }
       const distM = Math.hypot(pos.x - r.x, pos.y - r.y) / ppm;
-      if (distM > WALK_CHASE_STOP_LOSS_M) {
+      const stopLossM = walk.stopLossM ?? WALK_CHASE_STOP_LOSS_M;
+      if (stopLossM > 0 && distM > stopLossM) {
         this.cancelActiveWalk(r, '刚走过去对方已经走远了');
         continue;
       }
-      if (distM <= 2.4) {
+      if (distM <= 2.4 && !this.isBuildingBetween(r.x, r.y, pos.x, pos.y)) {
         r.route = [];
         r.waypoints = [];
         r.moving = false;
@@ -1019,23 +1047,37 @@ export class ResidentEngine {
         continue;
       }
       const driftM = Math.hypot(pos.x - walk.destX, pos.y - walk.destY) / ppm;
-      if (driftM > 2.2) {
+      const destBlocked = this.isBuildingBetween(walk.destX, walk.destY, pos.x, pos.y);
+      if (driftM > 2.2 || destBlocked) {
         const spot = this.pickZoneSpot(r, pos.x, pos.y, pos.floor, 1.4 * ppm, 2.4 * ppm);
         const steps =
           spot.steps ??
           this.navigator.planRoute(
             { x: r.x, y: r.y, floor: r.floor },
             { x: pos.x, y: pos.y, floor: pos.floor },
+            80,
+          ) ??
+          this.navigator.planRoute(
+            { x: r.x, y: r.y, floor: r.floor },
+            { x: pos.x, y: pos.y, floor: pos.floor },
             240,
           );
         if (steps && steps.length > 0) {
-          walk.destX = spot.steps ? spot.x : pos.x;
-          walk.destY = spot.steps ? spot.y : pos.y;
-          r.destX = walk.destX;
-          r.destY = walk.destY;
-          this.applyPlannedSteps(r, steps);
-          this.hooks.onResidentsDirty();
+          const endPt = this.lastWalkWaypoint(steps, spot.steps ? { x: spot.x, y: spot.y } : pos);
+          if (Math.hypot(endPt.x - r.x, endPt.y - r.y) >= 0.5 * ppm) {
+            walk.destX = endPt.x;
+            walk.destY = endPt.y;
+            r.destX = walk.destX;
+            r.destY = walk.destY;
+            this.applyPlannedSteps(r, steps);
+            this.hooks.onResidentsDirty();
+            continue;
+          }
         }
+      }
+      if (!r.moving && r.waypoints.length === 0 && r.route.length === 0) {
+        this.finishActiveWalk(r);
+        this.hooks.onResidentsDirty();
       }
     }
   }
@@ -1108,7 +1150,10 @@ export class ResidentEngine {
             this.planResidentDestination(r, target.id, `去${target.name}`);
             this.pushLastAction(r, `动身去${target.name}`);
           } else {
-            void this.startTrackedWalk(r, target, { awaitArrival: false });
+            void this.startTrackedWalk(r, target, {
+              awaitArrival: false,
+              stopLossM: opts.channel === 'phone' ? 0 : undefined,
+            });
           }
         }
       }
@@ -1433,7 +1478,7 @@ export class ResidentEngine {
     this.hooks.onResidentsDirty();
   }
 
-  /** 在目标点周围随机挑一个能走到、且不与其它街坊挤在一起的落点 */
+  /** 在目标点周围随机挑一个能走到、不被楼挡住、且不与其它街坊挤在一起的落点 */
   private pickZoneSpot(
     r: ResidentRuntime,
     cx: number,
@@ -1443,19 +1488,28 @@ export class ResidentEngine {
     maxRadiusPx: number,
   ): { x: number; y: number; steps: RouteStep[] | null } {
     const spacingPx = 1.5 * this.pxPerMeter();
+    const grid = this.navigator.getGrid(floor);
     const baseAngle = Math.random() * Math.PI * 2;
     for (let i = 0; i < 8; i++) {
       const angle = baseAngle + (i * Math.PI) / 4;
       const radius = minRadiusPx + Math.random() * Math.max(0, maxRadiusPx - minRadiusPx);
       const x = cx + Math.cos(angle) * radius;
       const y = cy + Math.sin(angle) * radius;
+      if (grid) {
+        const cell = grid.worldToCell(x, y);
+        if (!grid.isCellWalkable(cell.c, cell.r)) continue;
+      }
+      if (this.isBuildingBetween(x, y, cx, cy)) continue;
       if (!this.isSpotFree(x, y, floor, r.profile.id, spacingPx)) continue;
       const steps = this.navigator.planRoute(
         { x: r.x, y: r.y, floor: r.floor },
         { x, y, floor },
-        240,
+        0,
       );
-      if (steps && steps.length > 0) return { x, y, steps };
+      if (steps && steps.length > 0) {
+        const endPt = this.lastWalkWaypoint(steps, { x, y });
+        return { x: endPt.x, y: endPt.y, steps };
+      }
     }
     return { x: cx, y: cy, steps: null };
   }
@@ -1494,13 +1548,20 @@ export class ResidentEngine {
     let ty = spot.y;
     let steps = spot.steps;
     if (!steps) {
-      steps = this.navigator.planRoute(
-        { x: r.x, y: r.y, floor: r.floor },
-        { x: dest.x, y: dest.y, floor: dest.floor },
-        360,
-      );
-      tx = dest.x;
-      ty = dest.y;
+      steps =
+        this.navigator.planRoute(
+          { x: r.x, y: r.y, floor: r.floor },
+          { x: dest.x, y: dest.y, floor: dest.floor },
+          80,
+        ) ??
+        this.navigator.planRoute(
+          { x: r.x, y: r.y, floor: r.floor },
+          { x: dest.x, y: dest.y, floor: dest.floor },
+          240,
+        );
+      const endPt = this.lastWalkWaypoint(steps, dest);
+      tx = endPt.x;
+      ty = endPt.y;
     }
 
     if ((!steps || steps.length === 0) && fallbackLandmarkId) {
@@ -1635,7 +1696,7 @@ export class ResidentEngine {
 
       const ppm = this.pxPerMeter();
       const dist = r.floor === pos.floor ? Math.hypot(r.x - pos.x, r.y - pos.y) : Infinity;
-      if (dist <= 3.2 * ppm) {
+      if (dist <= 3.2 * ppm && !this.isBuildingBetween(r.x, r.y, pos.x, pos.y)) {
         if (r.moving) {
           r.route = [];
           r.waypoints = [];
@@ -1840,7 +1901,21 @@ export class ResidentEngine {
         r.hurrying = false;
         this.trySitAtPendingSlot(r);
         if (r.activeWalk) {
-          this.finishActiveWalk(r);
+          const walk = r.activeWalk;
+          const livePos =
+            walk.kind === 'player' && walk.targetId
+              ? this.hooks.getPlayerPosition?.(walk.targetId)
+              : null;
+          const ppm = this.pxPerMeter();
+          const shouldContinueChase =
+            Boolean(livePos?.online && livePos.floor === r.floor) &&
+            (Math.hypot(livePos!.x - walk.destX, livePos!.y - walk.destY) / ppm > 2.2 ||
+              this.isBuildingBetween(r.x, r.y, livePos!.x, livePos!.y));
+          if (shouldContinueChase) {
+            walk.lastRepathAt = 0;
+          } else {
+            this.finishActiveWalk(r);
+          }
         }
       } else {
         r.moving = true;
@@ -2432,7 +2507,28 @@ export class ResidentEngine {
         }
       }
       const direct = resolveResidentLandmark(params.commitPlace, this.map);
-      if (direct) return { kind: 'landmark', landmark: direct, source: 'llm' };
+      if (direct) {
+        // LLM 在微信里常顺手抄写 speakerLocationName；只要玩家话里没点具体地标且该地标就在玩家附近，就走向玩家真实坐标
+        const utteranceLandmark = resolveResidentLandmark(params.utterance, this.map);
+        const nearPlayer =
+          params.speakerPos !== null &&
+          direct.floor === params.speakerPos.floor &&
+          Math.hypot(direct.x - params.speakerPos.x, direct.y - params.speakerPos.y) <=
+            35 * this.pxPerMeter();
+        if (
+          params.speakerPos &&
+          !utteranceLandmark &&
+          (nearPlayer || params.speakerLandmark?.id === direct.id)
+        ) {
+          return {
+            kind: 'player',
+            point: params.speakerPos,
+            fallbackLandmark: direct,
+            source: 'llm',
+          };
+        }
+        return { kind: 'landmark', landmark: direct, source: 'llm' };
+      }
     }
 
     // 2. Strong human insistence (during 07:00-23:00) or deterministic verbal-promise safety net
@@ -2444,8 +2540,13 @@ export class ResidentEngine {
       if (REFUSAL_RE.test(speech)) return null;
 
       const SELF_DEPART_RE =
-        /(?:马上|立刻|现在|这哈|这就|待会|一会儿|等下|等哈|等我|忙完|弄完|理完|理到一半|收拾|甩了|喝完|做完).{0,16}(?:就?绕?过去|就?绕?过来|就?出来|就?出去|就?下来|就?上去|就?来|就?去|出发|动身|下楼|上楼|跑[几两]步|走[几两]步)|(?:行吧|好吧|好的|行|成|可以|没问题)[，,、\s]*(?:我)?(?:这就|马上|现在|待会|一会儿|等下|(?:\d{1,2}|[一二两三四五六七八九十])\s*分钟)?[，,、\s]*(?:我)?(?:从.{1,10})?(?:绕?过去|绕?过来|出来|出去|下楼|上楼|下来|上去|跑[几两]步|走[几两]步|来找你|去)|来了来了|这就来|这就去|这就出来|马上来|马上到|马上过去|马上出来|马上下来|甩了就过去|哪能不去|我(?:这就|这哈|现在|待会|一会儿|马上|等下|先)(?:从.{1,10})?(?:绕?过去|绕?过来|出来|出去|下楼|上楼|下来|上去|去那|来找你|找你)|我(?:从.{1,10})?(?:绕过去|绕过来|过去找你|过来找你|来找你)|(?:\d{1,2}|[一二两三四五六七八九十])\s*分钟.{0,14}(?:出发|绕?过去|绕?过来|出来|出去|下来|下楼|上去|上楼|到|去|来)/;
-      if (!SELF_DEPART_RE.test(speech)) return null;
+        /(?:马上|立刻|现在|这哈|这就|待会|一会儿|等下|等哈|等我|忙完|弄完|理完|理到一半|收拾|甩了|喝完|做完).{0,16}(?:就?绕?过去|就?绕?过来|就?出来|就?出去|就?下来|就?上去|就?来|就?去|出发|动身|下楼|上楼|跑[几两]步|走[几两]步)|(?:行吧|好吧|好的|行|成|可以|没问题)[，,、\s]*(?:我)?(?:这就|马上|现在|待会|一会儿|等下|(?:\d{1,2}|[一二两三四五六七八九十])\s*分钟)?[，,、\s]*(?:我)?(?:从.{1,10})?(?:绕?过去|绕?过来|出来|出去|下楼|上楼|下来|上去|跑[几两]步|走[几两]步|来找你|去)|来了来了|这就来|这就去|这就出来|马上来|马上到|马上过去|马上出来|马上下来|甩了就过去|哪能不去|已经出门|出门了|走了走了|我(?:这就|这哈|现在|待会|一会儿|马上|等下|先)(?:从.{1,10})?(?:绕?过去|绕?过来|出来|出去|下楼|上楼|下来|上去|去那|来找你|找你)|我(?:从.{1,10})?(?:绕过去|绕过来|过去找你|过来找你|来找你)|(?:\d{1,2}|[一二两三四五六七八九十])\s*分钟.{0,14}(?:出发|绕?过去|绕?过来|出来|出去|下来|下楼|上去|上楼|到|去|来)/;
+      // 玩家明确喊「过来/找我」且街坊自称「到了/在找你」时，若实际隔墙或未到跟前，仍补发走向玩家坐标
+      const claimedArrivedForPlayer =
+        params.speakerPos !== null &&
+        COME_TO_PLAYER_RE.test(params.utterance) &&
+        /到了|刚拐进|在门口|在路上|找过去|找你/.test(speech);
+      if (!SELF_DEPART_RE.test(speech) && !claimedArrivedForPlayer) return null;
     }
 
     const source: 'speech_fallback' | 'strong_request' = forcedByStrong
@@ -2539,13 +2640,33 @@ export class ResidentEngine {
         console.info(
           `[resident:commit] ${r.profile.nickname} departing -> ${commitment.partnerName} (${Math.round(pt.x)},${Math.round(pt.y)} ${pt.floor}F${r.hurrying ? ', hurrying' : ''})`,
         );
-        this.planResidentToPoint(
+        if (r.activeWalk) {
+          this.cancelActiveWalk(r, '');
+        }
+        r.summonedOutdoorsUntilMs = Math.max(
+          r.summonedOutdoorsUntilMs,
+          nowMs + commitment.stayMinutes * 60_000,
+        );
+        const moved = this.planResidentToPoint(
           r,
           pt,
           nearLm?.name ?? commitment.landmarkName,
           commitment.activityLabel,
           commitment.landmarkId,
         );
+        if (moved && commitment.targetAccountId) {
+          r.activeWalk = {
+            kind: 'player',
+            targetId: commitment.targetAccountId,
+            targetName: commitment.partnerName,
+            floor: pt.floor,
+            destX: r.destX,
+            destY: r.destY,
+            lastRepathAt: nowMs,
+            awaitingPromise: false,
+            stopLossM: 0,
+          };
+        }
         return;
       }
       if (!commitment.landmarkId) return;
@@ -2627,7 +2748,11 @@ export class ResidentEngine {
       }
     } else if (resolved.kind === 'player') {
       const pt = resolved.point;
-      if (r.floor === pt.floor && Math.hypot(r.x - pt.x, r.y - pt.y) <= 120) {
+      if (
+        r.floor === pt.floor &&
+        Math.hypot(r.x - pt.x, r.y - pt.y) <= 120 &&
+        !this.isBuildingBetween(r.x, r.y, pt.x, pt.y)
+      ) {
         if (/跑|走|动|转/.test(context?.utterance ?? '')) {
           resolved = {
             kind: 'nearby_move',
@@ -5051,6 +5176,135 @@ export class ResidentEngine {
       if (!profile) return false;
       return content.includes(`@${profile.nickname}`) || content.includes(`@${profile.name}`);
     });
+  }
+
+  /**
+   * 0-Token spectator attraction when a real player starts playing at a Community Arcade Venue.
+   * Walks 1–2 nearest idle outdoor residents within 45m toward the venue sideline and cheers once.
+   */
+  attractArcadeSpectators(venueId: ArcadeVenueId, playerName: string): void {
+    const venue = getArcadeVenue(venueId);
+    if (!venue) return;
+    const now = Date.now();
+    const pos = getArcadeVenueMapPos(venue);
+    const ppm = this.pxPerMeter();
+
+    const candidates = [...this.residents.values()]
+      .filter((r) => {
+        if (r.floor !== 1 || r.thinking || r.activeWalk || r.followAccountId) return false;
+        if (r.actionSlot && !canPreemptSlot(r.actionSlot, 'autonomous')) return false;
+        const distM = Math.hypot(r.x - pos.x, r.y - pos.y) / ppm;
+        return distM <= 45;
+      })
+      .sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y))
+      .slice(0, 2);
+
+    const cheers =
+      venueId === 'basketball'
+        ? [
+            `哟，${playerName}来球场展身手了，我站边上瞅两球！`,
+            `${playerName}这手型巴适，投个空心让大家开开眼！`,
+          ]
+        : [
+            `哇，${playerName}在${venue.shortName}开整了，过去看个热闹！`,
+            `${playerName}加油哦，整巴适点！`,
+          ];
+
+    candidates.forEach((r, idx) => {
+      if (!this.acquireActionSlot(r, 'autonomous')) return;
+      r.activityLabel = `围观${playerName}${venue.shortName}`;
+      this.triggerGesture(r, 'wave', now);
+      void this.startTrackedWalk(
+        r,
+        { kind: 'landmark', id: venue.landmarkId, name: venue.shortName, x: pos.x, y: pos.y, floor: 1 },
+        { maxDistM: 48, timeoutMs: 18_000 },
+      ).finally(() => {
+        this.releaseActionSlot(r, 'autonomous');
+      });
+      if (idx === 0 && now - r.lastSpokeAt > 15_000) {
+        r.lastSpokeAt = now;
+        const line = cheers[Math.floor(Math.random() * cheers.length)];
+        this.hooks.onResidentSpeak({
+          residentId: r.profile.id,
+          displayName: r.profile.nickname,
+          channel: 'nearby',
+          floor: r.floor,
+          x: r.x,
+          y: r.y,
+          content: line,
+        });
+      }
+    });
+  }
+
+  /**
+   * Injects an Arcade Highlight into nearby residents' memory and broadcasts at most once per 5 minutes
+   * to the official neighborhood group chat & Street Feed (zero-token instant fallback, low-cost when live).
+   */
+  recordArcadeHighlight(params: {
+    venueId: ArcadeVenueId;
+    playerName: string;
+    summary: string;
+    isNewRecord: boolean;
+    wonRival?: string;
+  }): boolean {
+    const venue = getArcadeVenue(params.venueId);
+    if (!venue) return false;
+    const now = Date.now();
+    const pos = getArcadeVenueMapPos(venue);
+    const nearby = [...this.residents.values()]
+      .sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y))
+      .slice(0, 2);
+
+    for (const r of nearby) {
+      r.memory.addMemory({
+        kind: 'event',
+        summary: `在${venue.shortName}看到${params.playerName}${params.summary}`,
+        importance: params.isNewRecord ? 6 : 5,
+        createdAt: now,
+      });
+      this.pushLastAction(r, `目睹${params.playerName}${params.summary}`);
+    }
+
+    const HIGHLIGHT_COOLDOWN_MS = 5 * 60_000;
+    if (now - this.lastArcadeHighlightBroadcastAt < HIGHLIGHT_COOLDOWN_MS) {
+      return false;
+    }
+    const announcer = nearby.find((r) => hasResidentPhone(r.profile)) ?? nearby[0];
+    if (!announcer) return false;
+    this.lastArcadeHighlightBroadcastAt = now;
+
+    const tag = params.isNewRecord
+      ? '直接刷新了咱们社区榜首纪录！'
+      : params.wonRival
+        ? `把${params.wonRival}都赢下来了，硬是厉害！`
+        : '围观的街坊都在拍手叫好！';
+    const content = `刚在${venue.shortName}撞见${params.playerName}${params.summary}，${tag}`;
+    const item: StreetFeedItem = {
+      id: `arcade_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      category: 'life_event',
+      authorId: announcer.profile.id,
+      authorName: announcer.profile.nickname,
+      content,
+      landmarkId: venue.landmarkId,
+      landmarkName: venue.name,
+      residentIds: nearby.map((r) => r.profile.id),
+      createdAt: now,
+      clockText: formatTownClock(this.getClockState(now)),
+    };
+    this.db.addStreetFeedItem(item);
+    this.hooks.onStreetFeed?.(item);
+    const pubMsg = this.db.savePhoneMessage({
+      threadId: PUBLIC_GROUP_ID,
+      senderKind: 'resident',
+      senderId: announcer.profile.id,
+      senderName: announcer.profile.nickname,
+      content,
+      landmarkId: venue.landmarkId,
+      createdAt: now,
+    });
+    this.hooks.onPhoneMessage?.(pubMsg, null);
+    return true;
   }
 
   close(): void {

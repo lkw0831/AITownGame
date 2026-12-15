@@ -1,6 +1,10 @@
 import {
   TownMapSchema,
   type AccountProfile,
+  type ArcadeGameId,
+  type ArcadeLeaderboardEntry,
+  type ArcadeSubmitRequest,
+  type ArcadeSubmitResponse,
   type CinemaMarqueeState,
   type DecisionLogEntry,
   type DeliveryOrder,
@@ -555,4 +559,38 @@ export async function acknowledgeDeliveriesApi(token: string): Promise<void> {
     method: 'POST',
     headers: { authorization: `Bearer ${token}` },
   }).catch(() => undefined);
+}
+
+// === Community Arcade Venues API ===
+
+export async function fetchArcadeLeaderboard(
+  token: string,
+  gameId: ArcadeGameId,
+  modeKey: string,
+): Promise<{ leaderboard: ArcadeLeaderboardEntry[]; personalBest: number }> {
+  const qs = new URLSearchParams({ gameId, modeKey }).toString();
+  const body = await apiJson<{
+    ok?: boolean;
+    leaderboard?: ArcadeLeaderboardEntry[];
+    personalBest?: number;
+  }>(`/api/arcade/leaderboard?${qs}`, {
+    token,
+    fallbackError: '读取社区排行榜失败',
+  });
+  return {
+    leaderboard: body.leaderboard ?? [],
+    personalBest: body.personalBest ?? 0,
+  };
+}
+
+export function submitArcadeResult(
+  token: string,
+  payload: ArcadeSubmitRequest,
+): Promise<ArcadeSubmitResponse> {
+  return apiJson<ArcadeSubmitResponse>('/api/arcade/submit', {
+    method: 'POST',
+    token,
+    body: payload,
+    fallbackError: '结算成绩失败',
+  });
 }

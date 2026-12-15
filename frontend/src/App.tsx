@@ -5,6 +5,7 @@ import {
   PUBLIC_GROUP_ID,
   createDioramaTownMap,
   type AccountProfile,
+  type ArcadeVenueId,
   type ChatMessage,
   type CinemaMarqueeState,
   type DeliveryOrder,
@@ -47,6 +48,7 @@ import {
   updatePhoneGroup,
 } from './api.js';
 import { AuthGate } from './components/AuthGate.js';
+import { BasketballArcadeModal } from './components/arcade/BasketballArcadeModal.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
 import { LlmSettingsModal } from './components/LlmSettingsModal.js';
@@ -116,6 +118,9 @@ export function App() {
   const [showLlmSettings, setShowLlmSettings] = useState(false);
   const [showDebugDrawer, setShowDebugDrawer] = useState(false);
   const [showBulletinBoard, setShowBulletinBoard] = useState(false);
+  const [activeArcadeVenue, setActiveArcadeVenue] = useState<ArcadeVenueId | null>(null);
+  const activeArcadeRef = useRef<ArcadeVenueId | null>(null);
+  activeArcadeRef.current = activeArcadeVenue;
   const [indoorRoster, setIndoorRoster] = useState<{
     buildingId: string;
     buildingName: string;
@@ -402,6 +407,11 @@ export function App() {
       onResidentInteract: (resident: ResidentSnapshot) => {
         setChatTarget({ kind: 'resident', id: resident.residentId });
         setChatFocusSignal((n) => n + 1);
+      },
+      onOpenArcade: (venueId: ArcadeVenueId) => {
+        setActiveArcadeVenue(venueId);
+        stageRef.current?.setSelfArcadeVenue(venueId);
+        socketRef.current?.emit('arcade:enter', { venueId });
       },
       onOpenBulletinBoard: () => {
         setShowBulletinBoard(true);
@@ -769,6 +779,7 @@ export function App() {
         return;
       }
       if (isInputFocused(e.target)) return;
+      if (activeArcadeRef.current) return;
       if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setShowPhone((v) => {
@@ -1264,18 +1275,20 @@ export function App() {
         <span className="text-sky-200 font-semibold">Enter</span> 聊天
       </div>
 
-      {nearAction && (
+      {nearAction && !activeArcadeVenue && (
         <button
           type="button"
           onClick={() => stageRef.current?.triggerNearAction()}
           className={`absolute bottom-14 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full border text-white text-xs font-semibold shadow-2xl z-30 transition ${
             nearAction.kind === 'stand'
               ? 'bg-amber-600/95 hover:bg-amber-500 border-amber-300'
-              : nearAction.kind === 'resident'
-                ? 'bg-amber-600/95 hover:bg-amber-500 border-amber-300'
-                : nearAction.kind === 'slot'
-                  ? 'bg-emerald-600/95 hover:bg-emerald-500 border-emerald-300'
-                  : 'bg-sky-600/95 hover:bg-sky-500 border-sky-300'
+              : nearAction.kind === 'arcade'
+                ? 'bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 border-amber-200'
+                : nearAction.kind === 'resident'
+                  ? 'bg-amber-600/95 hover:bg-amber-500 border-amber-300'
+                  : nearAction.kind === 'slot'
+                    ? 'bg-emerald-600/95 hover:bg-emerald-500 border-emerald-300'
+                    : 'bg-sky-600/95 hover:bg-sky-500 border-sky-300'
           }`}
         >
           按 <kbd className="px-1.5 py-0.5 mx-1 rounded bg-slate-900/70">E</kbd> {nearAction.label}
@@ -1371,6 +1384,28 @@ export function App() {
           residents={residents}
           initialResidentId={residents[0]?.residentId ?? null}
           onClose={() => setShowDebugDrawer(false)}
+        />
+      )}
+
+      {activeArcadeVenue === 'basketball' && token && account && (
+        <BasketballArcadeModal
+          token={token}
+          displayName={account.displayName}
+          pocketCash={account.pocketCash ?? 0}
+          timeOfDay={stageRef.current?.getActiveAtmosphere().time ?? (dioramaTimeMode === 'auto' ? 'day' : dioramaTimeMode)}
+          weather={stageRef.current?.getActiveAtmosphere().weather ?? dioramaWeather}
+          onPocketCashChange={(nextCash) => {
+            setAccount((prev) => (prev ? { ...prev, pocketCash: nextCash } : prev));
+          }}
+          onActivityUpdate={(label, streak) => {
+            socketRef.current?.emit('arcade:update', { label, streak });
+          }}
+          onToast={showToast}
+          onClose={() => {
+            setActiveArcadeVenue(null);
+            stageRef.current?.setSelfArcadeVenue(null);
+            socketRef.current?.emit('arcade:leave');
+          }}
         />
       )}
 

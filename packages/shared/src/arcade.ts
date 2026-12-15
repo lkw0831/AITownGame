@@ -1,0 +1,135 @@
+import { DIORAMA_HALF_M, DIORAMA_PX_PER_METER } from './dioramaWorld.js';
+
+export type ArcadeVenueId = 'basketball' | 'fishing' | 'rhythm_plaza' | 'rhythm_concert';
+export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm';
+
+export interface ArcadeVenueSpec {
+  id: ArcadeVenueId;
+  gameId: ArcadeGameId;
+  name: string;
+  shortName: string;
+  icon: string;
+  accentHex: string;
+  actionLabel: string;
+  statusText: string;
+  /** 3D diorama world coordinates (meters). */
+  wx: number;
+  wz: number;
+  /** Trigger distance in meters for pressing E to open the stage. */
+  triggerRadiusM: number;
+  landmarkId: string;
+  /** True once this venue's standalone Dual-Layer Arcade Stage is implemented. */
+  available: boolean;
+}
+
+export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
+  {
+    id: 'basketball',
+    gameId: 'basketball',
+    name: 'B5 街角篮球场',
+    shortName: '街角球场',
+    icon: '🏀',
+    accentHex: '#f97316',
+    actionLabel: '街角球场投篮 / 斗牛',
+    statusText: '正在街角球场打球',
+    wx: -21,
+    wz: -11.5,
+    triggerRadiusM: 11,
+    landmarkId: 'lm_basketball_court',
+    available: true,
+  },
+  {
+    id: 'fishing',
+    gameId: 'fishing',
+    name: 'B9 滨水栈道钓位',
+    shortName: '滨水钓鱼',
+    icon: '🎣',
+    accentHex: '#0ea5e9',
+    actionLabel: '滨水栈道甩竿垂钓',
+    statusText: '正在湖畔木栈道钓鱼',
+    wx: 94,
+    wz: 110,
+    triggerRadiusM: 7,
+    landmarkId: 'lm_waterfront_park',
+    available: false,
+  },
+  {
+    id: 'rhythm_plaza',
+    gameId: 'rhythm',
+    name: 'B5 口袋公园·夜市坝坝舞',
+    shortName: '夜市坝坝舞',
+    icon: '💃',
+    accentHex: '#ec4899',
+    actionLabel: '蓉城节拍 · 夜市坝坝舞',
+    statusText: '正在口袋公园跳坝坝舞',
+    wx: -12,
+    wz: 14.5,
+    triggerRadiusM: 7.5,
+    landmarkId: 'lm_plaza_center',
+    available: false,
+  },
+  {
+    id: 'rhythm_concert',
+    gameId: 'rhythm',
+    name: 'B3 音乐厅·蓉城民谣夜',
+    shortName: '蓉城民谣夜',
+    icon: '🎵',
+    accentHex: '#a855f7',
+    actionLabel: '蓉城节拍 · 蓉城民谣夜',
+    statusText: '正在音乐厅广场弹奏民谣',
+    wx: 88,
+    wz: -84,
+    triggerRadiusM: 7.5,
+    landmarkId: 'lm_concert_tavern_bar',
+    available: false,
+  },
+] as const;
+
+export function getArcadeVenue(id: string): ArcadeVenueSpec | undefined {
+  return ARCADE_VENUES.find((v) => v.id === id);
+}
+
+export function getArcadeVenueMapPos(venue: ArcadeVenueSpec): { x: number; y: number } {
+  return {
+    x: Math.round((venue.wx + DIORAMA_HALF_M) * DIORAMA_PX_PER_METER),
+    y: Math.round((venue.wz + DIORAMA_HALF_M) * DIORAMA_PX_PER_METER),
+  };
+}
+
+export interface PlayerArcadeActivity {
+  venueId: ArcadeVenueId;
+  label: string;
+  streak?: number;
+}
+
+export interface ArcadeLeaderboardEntry {
+  rank: number;
+  accountId: string;
+  displayName: string;
+  score: number;
+  metricLabel: string;
+  earnedCash: number;
+  createdAt: number;
+}
+
+export interface ArcadeSubmitRequest {
+  venueId: ArcadeVenueId;
+  modeKey: string;
+  score: number;
+  metricLabel: string;
+  durationSec: number;
+  wonRival?: string;
+  streak?: number;
+  highlightSummary?: string;
+}
+
+export interface ArcadeSubmitResponse {
+  ok: boolean;
+  earnedCash: number;
+  pocketCash: number;
+  isNewRecord: boolean;
+  personalBest: number;
+  leaderboard: ArcadeLeaderboardEntry[];
+  highlightBroadcasted?: boolean;
+  error?: string;
+}

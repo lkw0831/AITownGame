@@ -7,6 +7,9 @@ import {
   DEFAULT_RESIDENTS,
   DELIVERY_MENU,
   NOTE_PAGE_SIZE,
+  getArcadeVenue,
+  type ArcadeGameId,
+  type ArcadeSubmitRequest,
   type DeliveryRecipientKind,
 } from '@aitown/shared';
 import { CinemaNowShowingService } from './cinemaBoard.js';
@@ -528,6 +531,119 @@ export function createApp(options: AppOptions) {
     if (!accId) return;
     db.acknowledgeDeliveriesForPlayer(accId);
     res.json({ ok: true });
+  });
+
+  // === Community Arcade Venues (Authoritative Pocket Cash & Leaderboards) ===
+
+  app.get('/api/arcade/leaderboard', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    const gameId = String(req.query.gameId ?? '') as ArcadeGameId;
+    const modeKey = String(req.query.modeKey ?? '').trim().slice(0, 32);
+    if (!['basketball', 'fishing', 'rhythm'].includes(gameId) || !modeKey) {
+      res.status(400).json({ ok: false, error: '无效的场馆排行榜参数' });
+      return;
+    }
+    res.json({
+      ok: true,
+      leaderboard: db.getArcadeLeaderboard(gameId, modeKey, 10),
+      personalBest: db.getArcadePersonalBest(accId, gameId, modeKey),
+    });
+  });
+
+  app.post('/api/arcade/submit', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    const account = db.getAccountById(accId);
+    if (!account) {
+      res.status(404).json({ ok: false, error: '账号不存在' });
+      return;
+    }
+    const body = (req.body ?? {}) as Partial<ArcadeSubmitRequest>;
+    const venue = typeof body.venueId === 'string' ? getArcadeVenue(body.venueId) : undefined;
+    if (!venue || !venue.available) {
+      res.status(400).json({ ok: false, error: '该娱乐场馆暂未开放' });
+      return;
+    }
+    const modeKey = typeof body.modeKey === 'string' ? body.modeKey.trim().slice(0, 32) : '';
+    const rawScore = Number(body.score);
+    const durationSec = Number(body.durationSec);
+    const streak = Number.isFinite(Number(body.streak)) ? Math.max(0, Math.min(30, Math.floor(Number(body.streak)))) : 0;
+    if (!modeKey || !Number.isFinite(rawScore) || rawScore < 0 || !Number.isFinite(durationSec) || durationSec < 1) {
+      res.status(400).json({ ok: false, error: '局内结算数据无效' });
+      return;
+    }
+
+    // Server-authoritative score cap & Pocket Cash calculation (never trust raw client cash)
+    let score = Math.floor(rawScore);
+    let earnedCash = 0;
+    const wonRival = typeof body.wonRival === 'string' && body.wonRival.trim() ? body.wonRival.trim().slice(0, 24) : undefined;
+
+    if (venue.gameId === 'basketball') {
+      if (modeKey === 'shootout_60s') {
+        score = Math.min(120, score);
+        earnedCash = score === 0 ? (durationSec >= 15 ? 4 : 0) : Math.min(55, Math.max(6, Math.round(score * 0.8 + streak * 1.5)));
+      } else if (modeKey === 'duel_easy' || modeKey === 'duel_medium' || modeKey === 'duel_hard') {
+        score = Math.min(30, score);
+        const tierWin = modeKey === 'duel_hard' ? 48 : modeKey === 'duel_medium' ? 32 : 18;
+        const tierLose = modeKey === 'duel_hard' ? 12 : modeKey === 'duel_medium' ? 9 : 6;
+        earnedCash = wonRival ? tierWin : tierLose;
+      } else {
+        res.status(400).json({ ok: false, error: '不支持的篮球赛制' });
+        return;
+      }
+    } else {
+      res.status(400).json({ ok: false, error: '该场馆结算规则尚未启用' });
+      return;
+    }
+
+    const prevBoard = db.getArcadeLeaderboard(venue.gameId, modeKey, 1);
+    const prevTop = prevBoard[0]?.score ?? 0;
+    const prevBest = db.getArcadePersonalBest(accId, venue.gameId, modeKey);
+    const metricLabel =
+      typeof body.metricLabel === 'string' && body.metricLabel.trim()
+        ? body.metricLabel.trim().slice(0, 48)
+        : `${score} 分`;
+
+    db.recordArcadeScore({
+      gameId: venue.gameId,
+      modeKey,
+      accountId: accId,
+      displayName: account.displayName,
+      score,
+      metricLabel,
+      earnedCash,
+    });
+    const pocketCash = db.addPocketCash(accId, earnedCash);
+    const isNewRecord = score > prevTop && score >= 12;
+    const personalBest = Math.max(prevBest, score);
+    const leaderboard = db.getArcadeLeaderboard(venue.gameId, modeKey, 10);
+
+    let highlightBroadcasted = false;
+    const engine = options.getResidentEngine?.();
+    if (engine && (isNewRecord || wonRival || streak >= 4)) {
+      const summary =
+        typeof body.highlightSummary === 'string' && body.highlightSummary.trim()
+          ? body.highlightSummary.trim().slice(0, 80)
+          : `打出了 ${metricLabel}`;
+      highlightBroadcasted = engine.recordArcadeHighlight({
+        venueId: venue.id,
+        playerName: account.displayName,
+        summary,
+        isNewRecord,
+        wonRival,
+      });
+    }
+
+    res.json({
+      ok: true,
+      earnedCash,
+      pocketCash,
+      isNewRecord,
+      personalBest,
+      leaderboard,
+      highlightBroadcasted,
+    });
   });
 
   // === Map & Asset Manifests ===

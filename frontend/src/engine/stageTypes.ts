@@ -1,4 +1,5 @@
 import type {
+  ArcadeVenueId,
   InteractionSlot,
   Portal,
   ResidentSnapshot,
@@ -15,6 +16,7 @@ export type NearAction =
   | { kind: 'portal'; portal: Portal; label: string }
   | { kind: 'slot'; slot: InteractionSlot; label: string }
   | { kind: 'resident'; resident: ResidentSnapshot; label: string }
+  | { kind: 'arcade'; venueId: ArcadeVenueId; label: string }
   | { kind: 'bulletin'; label: string }
   | { kind: 'stand'; label: string }
   | null;
@@ -38,5 +40,6 @@ export interface StageCallbacks {
   onSitRequest?: (slotId: string) => void;
   onStandRequest?: () => void;
   onResidentInteract?: (resident: ResidentSnapshot) => void;
+  onOpenArcade?: (venueId: ArcadeVenueId) => void;
   onOpenBulletinBoard?: () => void;
 }

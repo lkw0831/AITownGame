@@ -22,7 +22,7 @@ import { BUS_STOP_ANCHORS } from './dioramaStreetFurniture';
 
 export interface StreetLife300mHandle {
   group: THREE.Group;
-  update: (t: { elapsed: number; dt: number; focusX: number; focusZ: number }) => void;
+  update: (t: { elapsed: number; dt: number; focusX: number; focusZ: number; courtOccupied?: boolean }) => void;
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
   dispose: () => void;
 }
@@ -1385,7 +1385,7 @@ export function buildVehiclesAndPeople(
 
   return {
     group: root,
-    update: ({ elapsed, dt, focusX, focusZ }) => {
+    update: ({ elapsed, dt, focusX, focusZ, courtOccupied }) => {
       if (!vrmBusy && vrmPending.length > 0) upgradeNextCitizen();
       // 0. 夜晚点光源只保留离镜头焦点最近的 3 盏（数量恒定，避免着色器重编译；远处由灯下光斑承担）
       if (nightLightBase > 0.01) {
@@ -1516,8 +1516,9 @@ export function buildVehiclesAndPeople(
         if (c.role === 'basketball' && c.active) activeBallers.push(c);
       }
 
-      // Live Basketball Flight & Dribble Physics (Guaranteed >= 3 Players!)
-      if (activeBallers.length >= 3) {
+      // Live Basketball Flight & Dribble Physics (yields cleanly to sideline when a real player uses the court!)
+      bballMesh.visible = !courtOccupied && activeBallers.length >= 3;
+      if (!courtOccupied && activeBallers.length >= 3) {
         const holder = activeBallers[ballHolderIdx % activeBallers.length];
         if (ballMode === 'dribble') {
           ballTimer -= dt;
@@ -1559,6 +1560,7 @@ export function buildVehiclesAndPeople(
         }
       }
 
+      let ballerSlotIdx = 0;
       for (const c of citizens) {
         if (c.role === 'basketball') {
           // Rotate optional 4th/5th players occasionally while keeping >= 3 ALWAYS playing!
@@ -1571,11 +1573,18 @@ export function buildVehiclesAndPeople(
             }
           }
           if (!c.active) continue;
-          c.courtRetargetIn -= dt;
-          if (c.courtRetargetIn <= 0) {
-            c.courtTargetX = -33.5 + Math.random() * 25.0;
-            c.courtTargetZ = -32.0 + Math.random() * 20.0;
-            c.courtRetargetIn = 1.6 + Math.random() * 2.4;
+          const myBallerSlot = ballerSlotIdx++;
+          if (courtOccupied) {
+            // Step cleanly to the south sideline and watch the player's game
+            c.courtTargetX = -29 + myBallerSlot * 4.2;
+            c.courtTargetZ = -6.8;
+          } else {
+            c.courtRetargetIn -= dt;
+            if (c.courtRetargetIn <= 0) {
+              c.courtTargetX = -33.5 + Math.random() * 25.0;
+              c.courtTargetZ = -32.0 + Math.random() * 20.0;
+              c.courtRetargetIn = 1.6 + Math.random() * 2.4;
+            }
           }
           const dx = c.courtTargetX - c.group.position.x;
           const dz = c.courtTargetZ - c.group.position.z;
@@ -1586,6 +1595,8 @@ export function buildVehiclesAndPeople(
             c.group.position.x += (dx / dist) * step;
             c.group.position.z += (dz / dist) * step;
             c.group.rotation.y = Math.atan2(dx, dz);
+          } else if (courtOccupied) {
+            c.group.rotation.y = Math.PI;
           } else {
             // Face the basketball!
             c.group.rotation.y = Math.atan2(

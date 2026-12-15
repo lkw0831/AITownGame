@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import {
   ADULT_WALK_SPEED_MPS,
+  ARCADE_VENUES,
   MultiFloorNavigator,
   PLAYER_RUN_SPEED_MPS,
   deriveInteractionSlots,
+  getArcadeVenueMapPos,
   glbMapToWorld,
   glbWorldToMap,
+  type ArcadeVenueId,
+  type ArcadeVenueSpec,
   type InteractionSlot,
   type NowShowingMovie,
   type PlayerSnapshot,
@@ -169,6 +173,8 @@ export class BoutiqueDioramaStage {
   private pointerMoved = false;
 
   // Atmosphere & Perf
+  private selfArcadeVenue: ArcadeVenueId | null = null;
+  private arcadeBeacons: Array<{ ring: THREE.Mesh; sprite: THREE.Sprite; baseY: number }> = [];
   private timeOverride: DioramaTimeOfDay | 'auto' = 'auto';
   /** 顶部工具栏的「跟随时间 / 锁定白天 / 锁定夜晚」，实时同步时必须尊重它 */
   private lightingLock: 'auto' | 'day' | 'night' = 'auto';
@@ -289,6 +295,8 @@ export class BoutiqueDioramaStage {
     this.scene.add(this.selfAvatar.root);
 
     // Glowing self beacon ring & resident hover ring
+    this.buildArcadeBeacons();
+
     this.selfRing = new THREE.Mesh(
       new THREE.RingGeometry(0.46, 0.64, 24),
       new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
@@ -714,7 +722,88 @@ export class BoutiqueDioramaStage {
     this.walkToTarget(x, y, 1);
   }
 
+  setSelfArcadeVenue(venueId: ArcadeVenueId | null): void {
+    this.selfArcadeVenue = venueId;
+    if (venueId) {
+      this.keys.clear();
+      this.route = [];
+      this.waypoints = [];
+      this.onRouteArrive = null;
+      this.seatedSlotId = null;
+      this.seatedSlotLabel = null;
+      this.selfAvatar.setSeated(false);
+    }
+  }
+
+  getActiveAtmosphere(): { time: DioramaTimeOfDay; weather: DioramaWeather } {
+    return { time: this.activeTime, weather: this.activeWeather };
+  }
+
+  private buildArcadeBeacons(): void {
+    for (const venue of ARCADE_VENUES) {
+      if (!venue.available) continue;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.85, 1.25, 32),
+        new THREE.MeshBasicMaterial({
+          color: venue.accentHex,
+          transparent: true,
+          opacity: 0.78,
+          side: THREE.DoubleSide,
+        }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(venue.wx, SIDEWALK_Y + 0.08, venue.wz);
+      this.scene.add(ring);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 360;
+      canvas.height = 84;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        ctx.strokeStyle = venue.accentHex;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(6, 8, 348, 68, 34);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = 'bold 28px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillStyle = '#fef3c7';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${venue.icon} ${venue.shortName} · 按 E`, 180, 43);
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }),
+      );
+      sprite.scale.set(4.5, 1.05, 1);
+      const baseY = SIDEWALK_Y + 2.35;
+      sprite.position.set(venue.wx, baseY, venue.wz);
+      this.scene.add(sprite);
+      this.arcadeBeacons.push({ ring, sprite, baseY });
+    }
+  }
+
+  private findNearbyArcadeVenue(): ArcadeVenueSpec | null {
+    const ppm = this.getPxPerMeter();
+    let best: ArcadeVenueSpec | null = null;
+    let bestDistM = Infinity;
+    for (const v of ARCADE_VENUES) {
+      if (!v.available) continue;
+      const mp = getArcadeVenueMapPos(v);
+      const distM = Math.hypot(mp.x - this.playerX, mp.y - this.playerY) / ppm;
+      if (distM <= v.triggerRadiusM && distM < bestDistM) {
+        bestDistM = distM;
+        best = v;
+      }
+    }
+    return best;
+  }
+
   triggerNearAction(): void {
+    if (this.selfArcadeVenue) return;
     if (this.seatedSlotId) {
       this.seatedSlotId = null;
       this.seatedSlotLabel = null;
@@ -726,6 +815,11 @@ export class BoutiqueDioramaStage {
     const nearRes = this.findNearbyResident();
     if (nearRes) {
       this.callbacks.onResidentInteract?.(nearRes);
+      return;
+    }
+    const nearVenue = this.findNearbyArcadeVenue();
+    if (nearVenue) {
+      this.callbacks.onOpenArcade?.(nearVenue.id);
       return;
     }
     const nearSlot = this.findNearbyFreeSlot();
@@ -781,9 +875,18 @@ export class BoutiqueDioramaStage {
       if (nearRes) {
         nextAction = { kind: 'resident', resident: nearRes, label: `和 ${nearRes.nickname} 聊两句` };
       } else {
-        const nearSlot = this.findNearbyFreeSlot();
-        if (nearSlot) {
-          nextAction = { kind: 'slot', slot: nearSlot, label: `坐下歇脚（${nearSlot.label}）` };
+        const nearVenue = this.findNearbyArcadeVenue();
+        if (nearVenue) {
+          nextAction = {
+            kind: 'arcade',
+            venueId: nearVenue.id,
+            label: `${nearVenue.icon} ${nearVenue.actionLabel}`,
+          };
+        } else {
+          const nearSlot = this.findNearbyFreeSlot();
+          if (nearSlot) {
+            nextAction = { kind: 'slot', slot: nearSlot, label: `坐下歇脚（${nearSlot.label}）` };
+          }
         }
       }
     }
@@ -900,6 +1003,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (this.selfArcadeVenue) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
@@ -1190,9 +1294,19 @@ export class BoutiqueDioramaStage {
       if (this.destMarkerTimer <= 0) this.destMarker.visible = false;
     }
 
+    for (const b of this.arcadeBeacons) {
+      const pulse = 0.9 + Math.sin(elapsed * 3.2) * 0.14;
+      b.ring.scale.set(pulse, pulse, 1);
+      b.sprite.position.y = b.baseY + Math.sin(elapsed * 2.4) * 0.16;
+    }
+
+    const courtOccupied =
+      this.selfArcadeVenue === 'basketball' ||
+      [...this.remotePlayers.values()].some((p) => p.snapshot.arcade?.venueId === 'basketball');
+
     // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game & joggers!)
     this.blocks.update(elapsed);
-    this.life.update({ elapsed, dt, focusX: this.target.x, focusZ: this.target.z });
+    this.life.update({ elapsed, dt, focusX: this.target.x, focusZ: this.target.z, courtOccupied });
 
     this.syncCamera(Math.min(1, dt * 10));
 

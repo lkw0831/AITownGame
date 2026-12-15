@@ -1,4 +1,5 @@
 import { DIORAMA_PX_PER_METER } from './dioramaWorld.js';
+import type { PlayerArcadeActivity } from './arcade.js';
 import type { InteractionType, TownMap } from './schema.js';
 
 export const OUTFIT_COLORS = [
@@ -43,6 +44,7 @@ export interface AccountProfile {
   lastX: number;
   lastY: number;
   lastFloor: number;
+  pocketCash: number;
 }
 
 export interface PlayerSnapshot {
@@ -57,6 +59,7 @@ export interface PlayerSnapshot {
   sprinting: boolean;
   seatSlotId: string | null;
   seatStatus: string | null;
+  arcade?: PlayerArcadeActivity | null;
 }
 
 export interface ChatMessage {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Compass } from 'lucide-react';
-import type { TownMap } from '@aitown/shared';
+import { ARCADE_VENUES, getArcadeVenueMapPos, type TownMap } from '@aitown/shared';
 import type { AvatarState } from '../engine/stageTypes.js';
 
 interface MinimapProps {
@@ -123,6 +123,28 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
                 />
               );
             })}
+            {ARCADE_VENUES.filter((v) => v.available).map((v) => {
+              const mp = getArcadeVenueMapPos(v);
+              return (
+                <g key={v.id}>
+                  <circle
+                    cx={mp.x * sx}
+                    cy={mp.y * sy}
+                    r={5.2}
+                    fill={v.accentHex}
+                    fillOpacity={0.32}
+                  />
+                  <circle
+                    cx={mp.x * sx}
+                    cy={mp.y * sy}
+                    r={2.8}
+                    fill={v.accentHex}
+                    stroke="#fff7ed"
+                    strokeWidth={0.9}
+                  />
+                </g>
+              );
+            })}
             <circle
               cx={avatar.x * sx}
               cy={avatar.y * sy}
@@ -134,16 +156,25 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
           </svg>
 
           <div className="grid grid-cols-3 gap-1">
-            {quickSpots.map((spot) => (
-              <button
-                key={spot.label}
-                type="button"
-                onClick={() => onJump(spot.x, spot.y, spot.floor)}
-                className="px-1.5 py-1 rounded bg-slate-800 hover:bg-sky-700/80 border border-slate-700 text-[10px] text-slate-200 truncate transition"
-              >
-                {spot.label}
-              </button>
-            ))}
+            {quickSpots.map((spot) => {
+              const arcadeVenue = ARCADE_VENUES.find(
+                (v) => v.available && v.shortName === spot.label,
+              ) ?? (spot.label === '篮球场' ? ARCADE_VENUES.find((v) => v.id === 'basketball' && v.available) : undefined);
+              return (
+                <button
+                  key={spot.label}
+                  type="button"
+                  onClick={() => onJump(spot.x, spot.y, spot.floor)}
+                  className={`px-1.5 py-1 rounded border text-[10px] truncate transition ${
+                    arcadeVenue
+                      ? 'bg-orange-950/75 hover:bg-orange-800/80 border-orange-500/60 text-amber-100 font-semibold'
+                      : 'bg-slate-800 hover:bg-sky-700/80 border-slate-700 text-slate-200'
+                  }`}
+                >
+                  {arcadeVenue ? `${arcadeVenue.icon} ${spot.label}` : spot.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

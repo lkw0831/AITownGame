@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Clock,
+  Coins,
   Compass,
   Footprints,
   LogOut,
@@ -78,6 +79,15 @@ export function TopBar(props: TopBarProps) {
                 休眠
               </span>
             )}
+          </span>
+        )}
+        {props.account && (
+          <span
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/50 text-amber-200 font-semibold text-[11px] shrink-0 whitespace-nowrap"
+            title="烟火零花钱：在社区娱乐场馆游玩挣取"
+          >
+            <Coins className="w-3 h-3 text-amber-300 shrink-0" />
+            <span>¥{props.account.pocketCash ?? 0}</span>
           </span>
         )}
         <span className="hidden 2xl:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-mono text-[11px] shrink-0">

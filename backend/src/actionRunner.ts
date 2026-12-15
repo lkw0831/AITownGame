@@ -59,5 +59,7 @@ export interface TrackedWalkState {
   lastRepathAt: number;
   /** True when the walk was issued by `walk_and_observe` or pre-speech approach. */
   awaitingPromise: boolean;
+  /** Distance (m) beyond which a player chase aborts; 0 disables stop-loss for promised meetups. */
+  stopLossM?: number;
   resolve?: (outcome: WalkArrivalOutcome) => void;
 }

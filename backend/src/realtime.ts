@@ -6,11 +6,14 @@ import {
   INTERACT_RADIUS_PX,
   MAX_MOVE_SPEED_PX_S,
   deriveInteractionSlots,
+  getArcadeVenue,
   resolveCircleMovement,
+  type ArcadeVenueId,
   type CinemaMarqueeState,
   type InteractionSlot,
   type OutfitColorId,
   type PhoneMessage,
+  type PlayerArcadeActivity,
   type PlayerSnapshot,
   type TownMap,
 } from '@aitown/shared';
@@ -317,6 +320,7 @@ export class TownRealtime {
       sprinting: p.sprinting,
       seatSlotId: p.seatSlotId,
       seatStatus: p.seatStatus,
+      arcade: p.arcade ?? null,
     }));
   }
 
@@ -360,6 +364,7 @@ export class TownRealtime {
       sprinting: false,
       seatSlotId: null,
       seatStatus: null,
+      arcade: null,
       socketId: socket.id,
       lastMoveAt: Date.now(),
     };
@@ -740,6 +745,46 @@ export class TownRealtime {
       if (!cur || cur.socketId !== socket.id) return;
       if (payload.displayName) cur.displayName = payload.displayName;
       if (payload.outfitColor) cur.outfitColor = payload.outfitColor;
+      this.dirty = true;
+    });
+
+    socket.on('arcade:enter', (payload: { venueId?: unknown }) => {
+      const cur = this.players.get(accountId);
+      if (!cur || cur.socketId !== socket.id) return;
+      const venue = typeof payload?.venueId === 'string' ? getArcadeVenue(payload.venueId) : undefined;
+      if (!venue || !venue.available) return;
+      this.residents.markHumanActivity();
+      this.releaseSeat(cur);
+      cur.moving = false;
+      cur.sprinting = false;
+      cur.arcade = { venueId: venue.id as ArcadeVenueId, label: venue.statusText };
+      this.dirty = true;
+      this.residents.attractArcadeSpectators(venue.id, cur.displayName);
+      this.io.emit('world:snapshot', {
+        players: this.getSnapshots(),
+        residents: this.residents.getSnapshots(),
+        occupiedSlots: Object.fromEntries(this.slotOccupants),
+      });
+    });
+
+    socket.on('arcade:update', (payload: { label?: unknown; streak?: unknown }) => {
+      const cur = this.players.get(accountId);
+      if (!cur || cur.socketId !== socket.id || !cur.arcade) return;
+      const next: PlayerArcadeActivity = { ...cur.arcade };
+      if (typeof payload?.label === 'string' && payload.label.trim()) {
+        next.label = payload.label.trim().slice(0, 32);
+      }
+      if (typeof payload?.streak === 'number' && Number.isFinite(payload.streak)) {
+        next.streak = Math.max(0, Math.floor(payload.streak));
+      }
+      cur.arcade = next;
+      this.dirty = true;
+    });
+
+    socket.on('arcade:leave', () => {
+      const cur = this.players.get(accountId);
+      if (!cur || cur.socketId !== socket.id || !cur.arcade) return;
+      cur.arcade = null;
       this.dirty = true;
     });
 
