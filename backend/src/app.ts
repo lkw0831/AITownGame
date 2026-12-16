@@ -1,7 +1,10 @@
+import { spawn } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
   DEFAULT_RESIDENTS,
@@ -17,6 +20,7 @@ import { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
 import { loadOrSeedMap } from './mapStore.js';
 import type { StreetNotesService } from './notesService.js';
+import { OpenListCinemaService } from './openlistCinema.js';
 import { TownRealtime, type PhoneNotifier } from './realtime.js';
 import type { ResidentEngine } from './residentEngine.js';
 import { createWriteGuard } from './security.js';
@@ -64,6 +68,7 @@ export interface AppOptions {
   } | null;
   ttsClient?: ResidentTtsClient;
   cinemaBoard?: CinemaNowShowingService;
+  openlistCinema?: OpenListCinemaService;
   /** Optional realtime fan-out for phone threads; absent in plain REST-only tests. */
   phoneNotifier?: PhoneNotifier;
   getResidentEngine?: () => ResidentEngine | null;
@@ -926,8 +931,16 @@ export function createApp(options: AppOptions) {
     res.json({ ready: tts.ready });
   });
 
+  const openlistCinema =
+    options.openlistCinema ?? new OpenListCinemaService({ db, dataDir: options.dataDir });
+
   // Public real-time Chengdu now-showing movies & SSRF-safe poster proxy for cinema entrance marquee
   app.get('/api/cinema/now-showing', async (_req, res) => {
+    const ownMovies = openlistCinema.getMarqueeMovies(3);
+    if (ownMovies.length > 0) {
+      res.json({ movies: ownMovies, updatedAt: Date.now() });
+      return;
+    }
     if (!options.cinemaBoard) {
       res.json({ movies: [], updatedAt: 0 });
       return;
@@ -936,12 +949,23 @@ export function createApp(options: AppOptions) {
   });
 
   app.get('/api/cinema/poster/:movieId', async (req, res) => {
+    const movieId = String(req.params.movieId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!movieId) {
+      res.status(404).end();
+      return;
+    }
+    const localImg = openlistCinema.getLocalPosterBuffer(movieId);
+    if (localImg) {
+      res.setHeader('content-type', localImg.contentType);
+      res.setHeader('cache-control', 'public, max-age=86400');
+      res.send(localImg.buf);
+      return;
+    }
     if (!options.cinemaBoard) {
       res.status(404).end();
       return;
     }
-    const movieId = String(req.params.movieId ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
-    const img = movieId ? await options.cinemaBoard.getPosterImage(movieId) : null;
+    const img = await options.cinemaBoard.getPosterImage(movieId);
     if (!img) {
       res.status(404).end();
       return;
@@ -949,6 +973,209 @@ export function createApp(options: AppOptions) {
     res.setHeader('content-type', img.contentType);
     res.setHeader('cache-control', 'public, max-age=1800');
     res.send(img.buf);
+  });
+
+  // OpenList Cinema catalog, config, directory browser, subtitle, and Quark-safe Range 206 streaming
+  app.get('/api/cinema/catalog', (req, res) => {
+    const token = extractBearerToken(req);
+    if (!token || !db.verifyToken(token)) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    res.json(openlistCinema.getCatalog());
+  });
+
+  app.get('/api/cinema/config', (req, res) => {
+    const token = extractBearerToken(req);
+    if (!token || !db.verifyToken(token)) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    res.json(openlistCinema.getPublicConfig());
+  });
+
+  app.put('/api/cinema/config', (req, res) => {
+    const token = extractBearerToken(req);
+    if (!token || !db.verifyToken(token)) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const updated = openlistCinema.updateConfig({
+      baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
+      username: typeof body.username === 'string' ? body.username : undefined,
+      password: typeof body.password === 'string' ? body.password : undefined,
+      token: typeof body.token === 'string' ? body.token : undefined,
+      moviePaths: typeof body.moviePaths === 'string' ? body.moviePaths : undefined,
+      tvPaths: typeof body.tvPaths === 'string' ? body.tvPaths : undefined,
+      clearToken: Boolean(body.clearToken),
+      clearPassword: Boolean(body.clearPassword),
+    });
+    res.json({ ok: true, config: updated });
+  });
+
+  app.post('/api/cinema/browse', async (req, res) => {
+    const token = extractBearerToken(req);
+    if (!token || !db.verifyToken(token)) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const dirPath = typeof body.path === 'string' ? body.path : '/';
+    try {
+      const entries = await openlistCinema.browseDirectory(dirPath, {
+        baseUrl: typeof body.baseUrl === 'string' && body.baseUrl.trim() ? body.baseUrl : undefined,
+        username: typeof body.username === 'string' && body.username.trim() ? body.username : undefined,
+        password: typeof body.password === 'string' && body.password ? body.password : undefined,
+        token: typeof body.token === 'string' && body.token.trim() ? body.token : undefined,
+      });
+      res.json({ ok: true, path: dirPath || '/', entries });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/cinema/sync', async (req, res) => {
+    const token = extractBearerToken(req);
+    if (!token || !db.verifyToken(token)) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    try {
+      const catalog = await openlistCinema.syncCatalog();
+      res.json({ ok: true, catalog });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/cinema/subtitle/:episodeId', async (req, res) => {
+    const token = extractBearerToken(req) || (typeof req.query.token === 'string' ? req.query.token : '');
+    if (!token || !db.verifyToken(token)) {
+      res.status(401).end();
+      return;
+    }
+    const ep = db.getCinemaEpisode(String(req.params.episodeId ?? ''));
+    if (!ep?.subtitlePath) {
+      res.status(404).end();
+      return;
+    }
+    const vtt = await openlistCinema.fetchSubtitleVtt(ep.subtitlePath);
+    if (!vtt) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('content-type', 'text/vtt; charset=utf-8');
+    res.setHeader('cache-control', 'private, max-age=3600');
+    res.send(vtt);
+  });
+
+  app.get('/api/cinema/stream/:episodeId', async (req, res) => {
+    const token = extractBearerToken(req) || (typeof req.query.token === 'string' ? req.query.token : '');
+    if (!token || !db.verifyToken(token)) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    const ep = db.getCinemaEpisode(String(req.params.episodeId ?? ''));
+    if (!ep) {
+      res.status(404).json({ ok: false, error: '影片文件不存在' });
+      return;
+    }
+
+    let source: { rawUrl: string; headers: Record<string, string>; size: number; name: string };
+    try {
+      source = await openlistCinema.resolvePlayableFile(ep.openlistPath);
+    } catch (err) {
+      res.status(502).json({ ok: false, error: err instanceof Error ? err.message : '获取播放链接失败' });
+      return;
+    }
+
+    // Optional audio-compat mode (copies video stream verbatim, transcodes AC3/DTS -> AAC) if ffmpeg is installed
+    if (req.query.compat === '1' && openlistCinema.isFfmpegAvailable()) {
+      const headerStr = Object.entries(source.headers)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join('\r\n');
+      const args = [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        ...(headerStr ? ['-headers', `${headerStr}\r\n`] : []),
+        '-i',
+        source.rawUrl,
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0?',
+        '-c:v',
+        'copy',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-movflags',
+        'frag_keyframe+empty_moov+default_base_moof',
+        '-f',
+        'mp4',
+        'pipe:1',
+      ];
+      res.setHeader('content-type', 'video/mp4');
+      const ff = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+      ff.stdout.pipe(res);
+      req.on('close', () => {
+        if (!ff.killed) ff.kill('SIGKILL');
+      });
+      return;
+    }
+
+    // Direct streaming Range 206 proxy (injects Quark Referer/UA/Cookie cleanly, zero buffering)
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+    const upstreamHeaders: Record<string, string> = { ...source.headers };
+    if (typeof req.headers.range === 'string') {
+      upstreamHeaders.Range = req.headers.range;
+    }
+    try {
+      const upstream = await fetch(source.rawUrl, {
+        headers: upstreamHeaders,
+        redirect: 'follow',
+        signal: ac.signal,
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        res.status(upstream.status).end();
+        return;
+      }
+      const ext = path.posix.extname(ep.fileName).toLowerCase();
+      const guessedMime =
+        ext === '.mkv'
+          ? 'video/x-matroska'
+          : ext === '.webm'
+            ? 'video/webm'
+            : ext === '.mov'
+              ? 'video/quicktime'
+              : 'video/mp4';
+      const upstreamCt = (upstream.headers.get('content-type') || '').toLowerCase();
+      const ct = upstreamCt.startsWith('video/') ? upstreamCt : guessedMime;
+
+      res.status(upstream.status);
+      res.setHeader('content-type', ct);
+      res.setHeader('accept-ranges', upstream.headers.get('accept-ranges') || 'bytes');
+      const cl = upstream.headers.get('content-length');
+      if (cl) res.setHeader('content-length', cl);
+      const cr = upstream.headers.get('content-range');
+      if (cr) res.setHeader('content-range', cr);
+
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+      const nodeStream = Readable.fromWeb(upstream.body as unknown as NodeReadableStream);
+      nodeStream.on('error', () => {
+        if (!res.writableEnded) res.end();
+      });
+      nodeStream.pipe(res);
+    } catch {
+      if (!res.headersSent) res.status(502).end();
+    }
   });
 
   // Authenticated player endpoint to synthesize a resident's spoken line (cached & voice-mapped)
@@ -1060,18 +1287,37 @@ export async function createTownServer(options: AppOptions): Promise<{
       : undefined);
 
   let realtimeRef: TownRealtime | null = null;
+  const openlistCinema = new OpenListCinemaService({
+    db,
+    dataDir: options.dataDir,
+    onCatalogUpdated: () => {
+      const own = openlistCinema.getMarqueeMovies(3);
+      if (own.length > 0) {
+        realtimeRef?.broadcastCinemaMarquee({ movies: own, updatedAt: Date.now() });
+      }
+    },
+  });
   const cinemaBoard =
     options.cinemaBoard ??
     new CinemaNowShowingService({
       webSearch: options.webSearch,
       disableTimers: options.disableResidentTimers,
-      onUpdate: (state) => realtimeRef?.broadcastCinemaMarquee(state),
+      onUpdate: (state) => {
+        if (openlistCinema.getMarqueeMovies(1).length === 0) {
+          realtimeRef?.broadcastCinemaMarquee(state);
+        }
+      },
     });
+  const getActiveMarquee = () => {
+    const own = openlistCinema.getMarqueeMovies(3);
+    return own.length > 0 ? { movies: own, updatedAt: Date.now() } : cinemaBoard.getState();
+  };
 
   const app = createApp({
     ...options,
     db,
     cinemaBoard,
+    openlistCinema,
     phoneNotifier: realtimeRef ?? undefined,
     getResidentDebug: (residentId) => realtimeRef?.residents.getResidentDebug(residentId) ?? null,
     getResidentEngine: () => realtimeRef?.residents ?? null,
@@ -1089,9 +1335,9 @@ export async function createTownServer(options: AppOptions): Promise<{
     urlReader: options.urlReader,
     phoneTypingDelayMs: options.phoneTypingDelayMs,
     disableResidentTimers: options.disableResidentTimers,
-    getCinemaMarquee: () => cinemaBoard.getState(),
+    getCinemaMarquee: getActiveMarquee,
   });
-  realtime.residents.getLlmClient().setCinemaMoviesProvider(() => cinemaBoard.getState().movies);
+  realtime.residents.getLlmClient().setCinemaMoviesProvider(() => getActiveMarquee().movies);
   realtimeRef = realtime;
 
   return {

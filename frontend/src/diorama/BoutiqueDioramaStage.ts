@@ -35,6 +35,7 @@ import {
 import {
   SIDEWALK_Y,
   buildCityInfrastructure,
+  getDioramaGroundY,
   type InfrastructureHandle,
 } from './dioramaInfrastructure';
 import { buildAllCityBlocks, type BlocksHandle } from './dioramaBlockBuilders';
@@ -291,7 +292,8 @@ export class BoutiqueDioramaStage {
       isResident: false,
     });
     const sp = this.mapToWorld(this.playerX, this.playerY);
-    this.selfAvatar.root.position.set(sp.x, SIDEWALK_Y, sp.z);
+    const spY = getDioramaGroundY(sp.x, sp.z);
+    this.selfAvatar.root.position.set(sp.x, spY, sp.z);
     this.scene.add(this.selfAvatar.root);
 
     // Glowing self beacon ring & resident hover ring
@@ -302,7 +304,7 @@ export class BoutiqueDioramaStage {
       new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
     );
     this.selfRing.rotation.x = -Math.PI / 2;
-    this.selfRing.position.set(sp.x, SIDEWALK_Y + 0.05, sp.z);
+    this.selfRing.position.set(sp.x, spY + 0.03, sp.z);
     this.scene.add(this.selfRing);
 
     this.hoverRing = new THREE.Mesh(
@@ -503,7 +505,7 @@ export class BoutiqueDioramaStage {
     let ent = store.get(id);
     if (!ent) {
       const avatar = createAvatar();
-      avatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
+      avatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
       parent.add(avatar.root);
       ent = {
         snapshot: snap,
@@ -627,8 +629,9 @@ export class BoutiqueDioramaStage {
     this.waypoints = [];
     this.selfAvatar.setSeated(true, slot.yawRad);
     const wp = this.mapToWorld(slot.x, slot.y);
-    this.selfAvatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
-    this.selfRing.position.set(wp.x, SIDEWALK_Y + 0.05, wp.z);
+    const wpY = getDioramaGroundY(wp.x, wp.z);
+    this.selfAvatar.root.position.set(wp.x, wpY, wp.z);
+    this.selfRing.position.set(wp.x, wpY + 0.03, wp.z);
     this.emitAvatarState();
   }
 
@@ -646,8 +649,9 @@ export class BoutiqueDioramaStage {
       this.callbacks.onStandRequest?.();
     }
     const wp = this.mapToWorld(safe.x, safe.y);
-    this.selfAvatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
-    this.selfRing.position.set(wp.x, SIDEWALK_Y + 0.05, wp.z);
+    const wpY = getDioramaGroundY(wp.x, wp.z);
+    this.selfAvatar.root.position.set(wp.x, wpY, wp.z);
+    this.selfRing.position.set(wp.x, wpY + 0.03, wp.z);
     this.desiredTarget.set(wp.x, 0.5, wp.z);
     this.target.copy(this.desiredTarget);
     this.followPlayer = true;
@@ -683,7 +687,7 @@ export class BoutiqueDioramaStage {
       this.waypoints = [];
       this.followPlayer = true;
       const wp = this.mapToWorld(safe.x, safe.y);
-      this.destMarker.position.set(wp.x, SIDEWALK_Y + 0.06, wp.z);
+      this.destMarker.position.set(wp.x, getDioramaGroundY(wp.x, wp.z) + 0.04, wp.z);
       this.destMarker.visible = true;
       this.destMarkerTimer = 1.4;
     }
@@ -767,7 +771,8 @@ export class BoutiqueDioramaStage {
         }),
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(venue.wx, SIDEWALK_Y + 0.08, venue.wz);
+      const venueY = getDioramaGroundY(venue.wx, venue.wz);
+      ring.position.set(venue.wx, venueY + 0.04, venue.wz);
       this.scene.add(ring);
 
       const canvas = document.createElement('canvas');
@@ -794,7 +799,7 @@ export class BoutiqueDioramaStage {
         new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }),
       );
       sprite.scale.set(4.5, 1.05, 1);
-      const baseY = SIDEWALK_Y + 2.35;
+      const baseY = venueY + 2.35;
       sprite.position.set(venue.wx, baseY, venue.wz);
       this.scene.add(sprite);
       this.arcadeBeacons.push({ ring, sprite, baseY });
@@ -1174,8 +1179,9 @@ export class BoutiqueDioramaStage {
     }
 
     const wp = this.mapToWorld(this.playerX, this.playerY);
-    this.selfAvatar.root.position.set(wp.x, SIDEWALK_Y, wp.z);
-    this.selfRing.position.set(wp.x, SIDEWALK_Y + 0.05, wp.z);
+    const wpY = getDioramaGroundY(wp.x, wp.z);
+    this.selfAvatar.root.position.set(wp.x, wpY, wp.z);
+    this.selfRing.position.set(wp.x, wpY + 0.03, wp.z);
     this.selfAvatar.setMoveDirection(Math.sin(this.playerYaw), Math.cos(this.playerYaw));
     this.selfAvatar.update(dt, moved, this.running);
     this.selfAvatar.setViewDistance(this.camera.position.distanceTo(this.selfAvatar.root.position));
@@ -1274,12 +1280,13 @@ export class BoutiqueDioramaStage {
         ent.curX += dx * lerpK;
         ent.curZ += dz * lerpK;
       }
-      ent.avatar.root.position.set(ent.curX, SIDEWALK_Y, ent.curZ);
+      const entY = getDioramaGroundY(ent.curX, ent.curZ);
+      ent.avatar.root.position.set(ent.curX, entY, ent.curZ);
       ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
       ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, false);
       ent.avatar.setViewDistance(this.camera.position.distanceTo(ent.avatar.root.position));
       if (rid === this.hoverResidentId && ent.avatar.root.visible) {
-        this.hoverRing.position.set(ent.curX, SIDEWALK_Y + 0.06, ent.curZ);
+        this.hoverRing.position.set(ent.curX, entY + 0.04, ent.curZ);
         this.hoverRing.visible = true;
         hoverShown = true;
       }
@@ -1296,7 +1303,7 @@ export class BoutiqueDioramaStage {
         ent.curX += dx * lerpK;
         ent.curZ += dz * lerpK;
       }
-      ent.avatar.root.position.set(ent.curX, SIDEWALK_Y, ent.curZ);
+      ent.avatar.root.position.set(ent.curX, getDioramaGroundY(ent.curX, ent.curZ), ent.curZ);
       ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
       ent.avatar.update(dt, ent.snapshot.moving || Math.hypot(dx, dz) > 0.08, false);
       ent.avatar.setViewDistance(this.camera.position.distanceTo(ent.avatar.root.position));

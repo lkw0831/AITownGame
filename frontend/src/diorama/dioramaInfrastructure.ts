@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DIORAMA_COURT, DIORAMA_PARK, dioramaCollidersOfKind } from '@aitown/shared';
+import { DIORAMA_COURT, DIORAMA_PARK, dioramaColliderAabb, dioramaCollidersOfKind } from '@aitown/shared';
 import {
   DIORAMA_COLORS,
   type DioramaLightingPreset,
@@ -26,6 +26,90 @@ export const SIDEWALK_Y = 0.16;
 // Main 2x2 cross-avenue centerlines: x = -52, +52 and z = -52, +52 (width = 12m, asphalt spans ±6m)
 export const ROAD_CENTERS = [-52, 52] as const;
 export const ROAD_HALF_W = 6.0;
+
+const BLOCK_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [-149.5, -58.2],
+  [-45.8, 45.8],
+  [58.2, 149.5],
+];
+
+const ALLEYS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [-104, 13, 91, 3.8], // B4 alley separating Market/Barber from Hardware/Lottery/Pawnshop
+  [104, -3, 91, 3.8], // B6 food-street alley between Hotpot/Ranmian/Qiaojiao and Snacks/Supermarket
+  [0, 1.5, 91, 3.6], // B5 central promenade between Court/Cafe and Park/24H Store
+  [-105, 104, 3.6, 91], // B7 alley between Tutoring/Print and Stepped Apt
+  [118, -104, 3.6, 91], // B3 cultural walk between Concert Hall and Teahouse
+];
+
+const BUILDING_INTERIOR_AABBS = dioramaCollidersOfKind('building').map(dioramaColliderAabb);
+
+/** 沙盘各区域实际可行走表面顶面高度（米），与下方建模几何一一对应 */
+export function getDioramaGroundY(x: number, z: number): number {
+  // B9 滨水木栈桥观景台 (0.76) 与主栈桥 (0.73)
+  if (Math.abs(x - 94) <= 4.0 && Math.abs(z - 110) <= 3.8) return 0.76;
+  if (x >= 70 && x <= 112 && Math.abs(z - 110) <= 1.6) return 0.73;
+
+  // B5 口袋公园十字步道 (0.55) 与草坪 (0.50)
+  const pkDx = Math.abs(x - DIORAMA_PARK.cx);
+  const pkDz = Math.abs(z - DIORAMA_PARK.cz);
+  if (pkDx <= DIORAMA_PARK.w / 2 && pkDz <= DIORAMA_PARK.d / 2) {
+    if (
+      (pkDx <= (DIORAMA_PARK.w - 1.2) / 2 && pkDz <= 1.8) ||
+      (pkDx <= 1.8 && pkDz <= (DIORAMA_PARK.d - 1.2) / 2)
+    ) {
+      return 0.55;
+    }
+    return 0.5;
+  }
+
+  // B9 滨水慢跑公园红色塑胶跑道 (0.53) 与草坪 (0.48)
+  const wpDx = Math.abs(x - 104);
+  const wpDz = Math.abs(z - 104);
+  if (wpDx <= 41 && wpDz <= 41) {
+    if (
+      (wpDx <= 37 && Math.abs(wpDz - 35.5) <= 1.6) ||
+      (wpDz <= 37 && Math.abs(wpDx - 35.5) <= 1.6)
+    ) {
+      return 0.53;
+    }
+    return 0.48;
+  }
+
+  // 掏空商铺 1F 室内地板 (SIDEWALK_Y + 0.14 = 0.30)
+  for (const b of BUILDING_INTERIOR_AABBS) {
+    if (x >= b.minX + 0.2 && x <= b.maxX - 0.2 && z >= b.minZ + 0.2 && z <= b.maxZ - 0.2) {
+      return SIDEWALK_Y + 0.14;
+    }
+  }
+
+  // B5 街角篮球场 (0.21)
+  if (
+    Math.abs(x - DIORAMA_COURT.cx) <= DIORAMA_COURT.w / 2 &&
+    Math.abs(z - DIORAMA_COURT.cz) <= DIORAMA_COURT.d / 2
+  ) {
+    return 0.21;
+  }
+
+  // 判断是否在 9 大街区地台内（否则在主干道柏油/斑马线上: 0.06）
+  const rx = BLOCK_RANGES.find(([a, b]) => x >= a && x <= b);
+  const rz = BLOCK_RANGES.find(([a, b]) => z >= a && z <= b);
+  if (!rx || !rz) return 0.06;
+
+  // 街区内小巷 (0.183) 与临街 3.2m 人行道带 (0.18~0.193)
+  for (const [ax, az, aw, ad] of ALLEYS) {
+    if (Math.abs(x - ax) <= aw / 2 && Math.abs(z - az) <= ad / 2) return 0.185;
+  }
+  if (
+    (rx[0] > -140 && x - rx[0] <= 3.2) ||
+    (rx[1] < 140 && rx[1] - x <= 3.2) ||
+    (rz[0] > -140 && z - rz[0] <= 3.2) ||
+    (rz[1] < 140 && rz[1] - z <= 3.2)
+  ) {
+    return 0.185;
+  }
+
+  return SIDEWALK_Y;
+}
 
 function createBasketballCourtTexture(): THREE.CanvasTexture {
   const w = 1024;
@@ -225,13 +309,8 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   // 2. 9 RAISED SIDEWALK BLOCKS (B1~B9) + CURBS + 2×2 AVENUES + ALLEYS
   // =========================================================================
   // 3 ranges along X and Z: [-149.5..-58.2], [-45.8..+45.8], [+58.2..+149.5]
-  const blockRanges: Array<[number, number]> = [
-    [-149.5, -58.2],
-    [-45.8, 45.8],
-    [58.2, 149.5],
-  ];
-  for (const [x0, x1] of blockRanges) {
-    for (const [z0, z1] of blockRanges) {
+  for (const [x0, x1] of BLOCK_RANGES) {
+    for (const [z0, z1] of BLOCK_RANGES) {
       const w = x1 - x0;
       const d = z1 - z0;
       const cx = (x0 + x1) / 2;
@@ -272,14 +351,7 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   }
 
   // Intimate 4m Chengdu Lifestyle Alleys cutting through dense blocks
-  const alleys: Array<[number, number, number, number]> = [
-    [-104, 13, 91, 3.8], // B4 alley separating Market/Barber from Hardware/Lottery/Pawnshop
-    [104, -3, 91, 3.8], // B6 food-street alley between Hotpot/Ranmian/Qiaojiao and Snacks/Supermarket
-    [0, 1.5, 91, 3.6], // B5 central promenade between Court/Cafe and Park/24H Store
-    [-105, 104, 3.6, 91], // B7 alley between Tutoring/Print and Stepped Apt
-    [118, -104, 3.6, 91], // B3 cultural walk between Concert Hall and Teahouse
-  ];
-  for (const [ax, az, aw, ad] of alleys) {
+  for (const [ax, az, aw, ad] of ALLEYS) {
     addBox(aw, 0.03, ad, ax, 0.168, az, alleyMat, false, true);
   }
 

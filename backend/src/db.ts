@@ -18,6 +18,9 @@ import {
   type ArcadeLeaderboardEntry,
   type ChatChannel,
   type ChatMessage,
+  type CinemaEpisodeItem,
+  type CinemaMediaItem,
+  type CinemaMediaKind,
   type DeliveryItemId,
   type DeliveryOrder,
   type DeliveryOrderStatus,
@@ -141,6 +144,15 @@ export interface StoredTtsConfig {
   model: string;
   dialectPrompt: string;
   defaultVoice: string;
+}
+
+export interface StoredCinemaConfig {
+  baseUrl: string;
+  username: string;
+  password: string;
+  token: string;
+  moviePaths: string;
+  tvPaths: string;
 }
 
 export class TownDatabase {
@@ -298,6 +310,30 @@ export class TownDatabase {
       );
       CREATE INDEX IF NOT EXISTS idx_arcade_scores_board ON arcade_scores(game_id, mode_key, score DESC, created_at ASC);
       CREATE INDEX IF NOT EXISTS idx_arcade_scores_player ON arcade_scores(account_id, game_id, mode_key, score DESC);
+      CREATE TABLE IF NOT EXISTS cinema_media (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL,
+        year TEXT NOT NULL DEFAULT '',
+        score REAL,
+        genres TEXT NOT NULL DEFAULT '',
+        overview TEXT NOT NULL DEFAULT '',
+        poster_file TEXT NOT NULL DEFAULT '',
+        folder_path TEXT NOT NULL DEFAULT '',
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS cinema_episodes (
+        id TEXT PRIMARY KEY,
+        media_id TEXT NOT NULL,
+        season INTEGER NOT NULL DEFAULT 1,
+        episode INTEGER NOT NULL DEFAULT 1,
+        title TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        openlist_path TEXT NOT NULL,
+        subtitle_path TEXT NOT NULL DEFAULT '',
+        size_bytes INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_cinema_episodes_media ON cinema_episodes(media_id, season ASC, episode ASC);
     `);
     this.ensureAccountGenderColumn();
     this.ensureAccountPocketCashColumn();
@@ -588,6 +624,23 @@ export class TownDatabase {
 
   saveTtsConfig(cfg: StoredTtsConfig): void {
     this.saveJsonMeta('tts_config', cfg);
+  }
+
+  loadCinemaConfig(): StoredCinemaConfig | null {
+    const parsed = this.loadJsonMeta<Partial<StoredCinemaConfig>>('cinema_openlist_config');
+    if (!parsed) return null;
+    return {
+      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
+      username: typeof parsed.username === 'string' ? parsed.username : '',
+      password: typeof parsed.password === 'string' ? parsed.password : '',
+      token: typeof parsed.token === 'string' ? parsed.token : '',
+      moviePaths: typeof parsed.moviePaths === 'string' ? parsed.moviePaths : '',
+      tvPaths: typeof parsed.tvPaths === 'string' ? parsed.tvPaths : '',
+    };
+  }
+
+  saveCinemaConfig(cfg: StoredCinemaConfig): void {
+    this.saveJsonMeta('cinema_openlist_config', cfg);
   }
 
   loadJsonMeta<T>(key: string): T | null {
@@ -1757,6 +1810,165 @@ export class TownDatabase {
       earnedCash: r.earned_cash,
       createdAt: r.created_at,
     }));
+  }
+
+  replaceCinemaCatalog(
+    items: Array<Omit<CinemaMediaItem, 'posterPath'> & { posterFile: string }>,
+  ): void {
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('DELETE FROM cinema_episodes').run();
+      this.db.prepare('DELETE FROM cinema_media').run();
+      const insMedia = this.db.prepare(
+        `INSERT INTO cinema_media
+         (id, kind, title, year, score, genres, overview, poster_file, folder_path, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const insEp = this.db.prepare(
+        `INSERT INTO cinema_episodes
+         (id, media_id, season, episode, title, file_name, openlist_path, subtitle_path, size_bytes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const item of items) {
+        insMedia.run(
+          item.id,
+          item.kind,
+          item.title,
+          item.year,
+          item.score,
+          item.genres,
+          item.overview,
+          item.posterFile,
+          item.folderPath,
+          item.updatedAt,
+        );
+        for (const ep of item.episodes) {
+          insEp.run(
+            ep.id,
+            item.id,
+            ep.season,
+            ep.episode,
+            ep.title,
+            ep.fileName,
+            ep.openlistPath,
+            ep.subtitlePath,
+            ep.sizeBytes,
+          );
+        }
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  listCinemaCatalog(): Array<CinemaMediaItem & { posterFile: string }> {
+    const mediaRows = this.db
+      .prepare(
+        `SELECT id, kind, title, year, score, genres, overview, poster_file, folder_path, updated_at
+         FROM cinema_media
+         ORDER BY kind ASC, updated_at DESC, title ASC`,
+      )
+      .all() as Array<{
+      id: string;
+      kind: string;
+      title: string;
+      year: string;
+      score: number | null;
+      genres: string;
+      overview: string;
+      poster_file: string;
+      folder_path: string;
+      updated_at: number;
+    }>;
+    const epRows = this.db
+      .prepare(
+        `SELECT id, media_id, season, episode, title, file_name, openlist_path, subtitle_path, size_bytes
+         FROM cinema_episodes
+         ORDER BY season ASC, episode ASC, file_name ASC`,
+      )
+      .all() as Array<{
+      id: string;
+      media_id: string;
+      season: number;
+      episode: number;
+      title: string;
+      file_name: string;
+      openlist_path: string;
+      subtitle_path: string;
+      size_bytes: number;
+    }>;
+    const epsByMedia = new Map<string, CinemaEpisodeItem[]>();
+    for (const r of epRows) {
+      const list = epsByMedia.get(r.media_id) ?? [];
+      list.push({
+        id: r.id,
+        mediaId: r.media_id,
+        season: r.season,
+        episode: r.episode,
+        title: r.title,
+        fileName: r.file_name,
+        openlistPath: r.openlist_path,
+        subtitlePath: r.subtitle_path,
+        sizeBytes: r.size_bytes,
+      });
+      epsByMedia.set(r.media_id, list);
+    }
+    return mediaRows.map((m) => ({
+      id: m.id,
+      kind: (m.kind === 'series' ? 'series' : 'movie') as CinemaMediaKind,
+      title: m.title,
+      year: m.year,
+      score: m.score,
+      genres: m.genres,
+      overview: m.overview,
+      posterFile: m.poster_file,
+      posterPath: m.poster_file ? `/api/cinema/poster/${m.id}` : '',
+      folderPath: m.folder_path,
+      episodes: epsByMedia.get(m.id) ?? [],
+      updatedAt: m.updated_at,
+    }));
+  }
+
+  getCinemaEpisode(id: string): CinemaEpisodeItem | null {
+    const r = this.db
+      .prepare(
+        `SELECT id, media_id, season, episode, title, file_name, openlist_path, subtitle_path, size_bytes
+         FROM cinema_episodes WHERE id = ?`,
+      )
+      .get(id) as
+      | {
+          id: string;
+          media_id: string;
+          season: number;
+          episode: number;
+          title: string;
+          file_name: string;
+          openlist_path: string;
+          subtitle_path: string;
+          size_bytes: number;
+        }
+      | undefined;
+    if (!r) return null;
+    return {
+      id: r.id,
+      mediaId: r.media_id,
+      season: r.season,
+      episode: r.episode,
+      title: r.title,
+      fileName: r.file_name,
+      openlistPath: r.openlist_path,
+      subtitlePath: r.subtitle_path,
+      sizeBytes: r.size_bytes,
+    };
+  }
+
+  getCinemaPosterFile(mediaId: string): string | null {
+    const r = this.db
+      .prepare('SELECT poster_file FROM cinema_media WHERE id = ?')
+      .get(mediaId) as { poster_file?: string } | undefined;
+    return r?.poster_file || null;
   }
 
   close(): void {

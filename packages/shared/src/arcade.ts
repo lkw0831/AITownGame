@@ -1,7 +1,7 @@
 import { DIORAMA_HALF_M, DIORAMA_PX_PER_METER } from './dioramaWorld.js';
 
-export type ArcadeVenueId = 'basketball' | 'fishing' | 'rhythm_plaza' | 'rhythm_concert';
-export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm';
+export type ArcadeVenueId = 'basketball' | 'fishing' | 'rhythm_plaza' | 'rhythm_concert' | 'cinema';
+export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema';
 
 export interface ArcadeVenueSpec {
   id: ArcadeVenueId;
@@ -81,6 +81,21 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     wz: -84,
     triggerRadiusM: 7.5,
     landmarkId: 'lm_concert_tavern_bar',
+    available: true,
+  },
+  {
+    id: 'cinema',
+    gameId: 'cinema',
+    name: 'B2 太平洋 IMAX 影城',
+    shortName: 'IMAX影城',
+    icon: '🎬',
+    accentHex: '#ef4444',
+    actionLabel: '太平洋 IMAX 影城 · 免费观影',
+    statusText: '正在太平洋 IMAX 影城看电影',
+    wx: 28,
+    wz: -86.5,
+    triggerRadiusM: 8,
+    landmarkId: 'lm_mall_2f_cinema',
     available: true,
   },
 ] as const;

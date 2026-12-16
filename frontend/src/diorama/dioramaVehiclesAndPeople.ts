@@ -15,7 +15,7 @@ import {
   disposeThreeGroup,
   mergeGroupByMaterial,
 } from './dioramaPalette';
-import { ROAD_CENTERS, SIDEWALK_Y } from './dioramaInfrastructure';
+import { ROAD_CENTERS, SIDEWALK_Y, getDioramaGroundY } from './dioramaInfrastructure';
 import { buildHumanFigure, specForPasserby, type HumanFigure } from '../engine/humanFigure';
 import { VrmFigure, VRM_PASSERBY_MODELS } from '../engine/vrmFigure';
 import { BUS_STOP_ANCHORS } from './dioramaStreetFurniture';
@@ -143,6 +143,7 @@ export function buildVehiclesAndPeople(
   const pitMat = trackMat(new THREE.MeshStandardMaterial({ color: '#5b544c', roughness: 0.92 }));
   const contactMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.contactShadow, transparent: true, opacity: 0.46, depthWrite: false }));
   const lampBulbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fff5dc', emissive: '#ffbe61', emissiveIntensity: 0.0, roughness: 0.25 }));
+  const festiveLampMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffdfc0', emissive: '#ff8a3d', emissiveIntensity: 0.0, roughness: 0.3 }));
   const lampPoolMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.lampPool, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false }));
   const headLightMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fff8e3', emissive: '#ffe6ab', emissiveIntensity: 0.15, roughness: 0.18 }));
   const tailLightMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d93226', emissive: '#ff3624', emissiveIntensity: 0.2, roughness: 0.25 }));
@@ -721,7 +722,7 @@ export function buildVehiclesAndPeople(
   // =========================================================================
   const umbrellaColors = ['#d9534f', '#4a8ec2', '#f0b849', '#67a677', '#c97ba8'];
 
-  // 10 Realistic Sidewalk+Crosswalk Transit Routes (entry from map perimeter/bus stops → stroll → exit!)
+  // 18 Realistic Transit & Edge/Park/Alley Stroll Routes (覆盖十字主干道 + 四周外环、边角广场、木栈桥与烟火巷)
   const PASSERBY_ROUTES: Array<Array<[number, number]>> = [
     [[-144, -60.2], [-60.2, -60.2], [-43.8, -60.2], [43.8, -60.2], [60.2, -60.2], [144, -60.2]],
     [[144, -43.8], [60.2, -43.8], [43.8, -43.8], [-43.8, -43.8], [-60.2, -43.8], [-144, -43.8]],
@@ -733,6 +734,22 @@ export function buildVehiclesAndPeople(
     [[60.2, 144], [60.2, 60.2], [60.2, 43.8], [60.2, -43.8], [60.2, -60.2], [60.2, -144]],
     [[-144, -43.8], [-60.2, -43.8], [-60.2, 43.8], [-43.8, 43.8], [-43.8, 60.2], [43.8, 60.2], [43.8, 144]],
     [[144, -60.2], [60.2, -60.2], [60.2, -43.8], [43.8, -43.8], [43.8, 43.8], [60.2, 43.8], [60.2, 144]],
+    // B9 滨水公园木栈桥与南岸跑道散步线
+    [[66, 110], [74, 110], [94, 110], [112, 110], [139.5, 110], [139.5, 139.5], [104, 139.5], [68.5, 139.5], [66, 110]],
+    // B9 滨水公园外环线（文体馆前 → 东南边角）
+    [[62, 66], [104, 66], [142, 66], [144.5, 104], [144.5, 144.5], [104, 144.5], [64, 144.5], [62, 104], [62, 66]],
+    // B7 西南住宅补习巷与西南外边界
+    [[-105, 62], [-105, 104], [-105, 144.5], [-145, 144.5], [-145, 104], [-145, 62], [-105, 62]],
+    // B8 南部底商夜市与梧桐庭院
+    [[-43.8, 113.5], [-10, 113.5], [43.8, 113.5], [43.8, 144.5], [0, 144.5], [-43.8, 144.5], [-43.8, 113.5]],
+    // B4 农贸市场烟火巷与西外环
+    [[-60.2, 13], [-104, 13], [-145.5, 13], [-145.5, 43.8], [-104, 43.8], [-60.2, 43.8], [-60.2, 13]],
+    // B6 火锅美食烟火巷与东外环
+    [[60.2, -3], [100, -3], [145.5, -3], [145.5, 42.5], [100, 42.5], [60.2, 42.5], [60.2, -3]],
+    // B1 西北办公广场与西北外环
+    [[-60.2, -89], [-104, -89], [-145, -89], [-145, -144.5], [-100, -144.5], [-60.2, -144.5], [-60.2, -89]],
+    // B3 东北音乐厅文化巷与东北外环
+    [[60.2, -88], [118, -88], [118, -144.5], [145.5, -144.5], [145.5, -88], [145.5, -60.2], [60.2, -60.2], [60.2, -88]],
   ];
 
   const citizens: WalkingCitizen[] = [];
@@ -889,7 +906,7 @@ export function buildVehiclesAndPeople(
     );
   });
 
-  // C. 16 Recurring Neighborhood Passersby (same outfits reappear throughout the day; active count ebbs & flows 4..16!)
+  // C. 26 Recurring Neighborhood Passersby (前 10 人沿十字大道，后 16 人专攻四周外环、边角街区、木栈桥与烟火小巷)
   const passerbyPool: Array<[string, string, number, 'none' | 'bag' | 'backpack' | 'coffee', number]> = [
     ['#e05f75', '#2c3540', 0, 'bag', 1.42],
     ['#4f8ec9', '#2b313a', 4, 'coffee', 1.38],
@@ -907,26 +924,43 @@ export function buildVehiclesAndPeople(
     ['#f0d8a8', '#524943', 2, 'coffee', 1.22],
     ['#58859c', '#303945', 5, 'none', 1.15],
     ['#d98762', '#353e4a', 1, 'bag', 1.3],
+    // 新增 10 名边角与外环夜游路人
+    ['#eb9458', '#2a323d', 2, 'coffee', 1.26],
+    ['#6db892', '#262e38', 0, 'bag', 1.34],
+    ['#d4739a', '#2e3642', 1, 'none', 1.24],
+    ['#5a99cf', '#2b333e', 3, 'backpack', 1.38],
+    ['#e3c05b', '#333d4a', 4, 'coffee', 1.28],
+    ['#907cc4', '#2c3440', 0, 'bag', 1.32],
+    ['#e07060', '#2b333f', 2, 'none', 1.22],
+    ['#4ca6a8', '#28303b', 5, 'bag', 1.36],
+    ['#e8a87c', '#343c48', 1, 'coffee', 1.25],
+    ['#7aa6d6', '#2a323e', 4, 'backpack', 1.4],
   ];
+  const EDGE_ROUTE_START = 10;
+  const EDGE_ROUTE_COUNT = PASSERBY_ROUTES.length - EDGE_ROUTE_START;
   passerbyPool.forEach(([shirt, pants, hair, prop, spd], i) => {
+    const route =
+      i < 10
+        ? PASSERBY_ROUTES[i]
+        : PASSERBY_ROUTES[EDGE_ROUTE_START + ((i - 10) % EDGE_ROUTE_COUNT)];
     createDetailedCitizen(
       20 + i,
       shirt,
       pants,
       hair,
       prop,
-      PASSERBY_ROUTES[i % PASSERBY_ROUTES.length],
+      route,
       spd,
       'passerby',
       false,
-      i < 9,
+      i < 18,
       0.18,
     );
   });
 
   // Crowd Tide State (organic ebb & flow every 3-6 min + real-world hour density curve)
-  let crowdWaveTarget = 0.58;
-  let crowdWaveCurrent = 0.58;
+  let crowdWaveTarget = 0.72;
+  let crowdWaveCurrent = 0.72;
   let crowdWaveTimer = 18;
   const computeDesiredPasserbyCount = (): number => {
     const cdtHour = (new Date().getUTCHours() + 8) % 24;
@@ -935,13 +969,13 @@ export function buildVehiclesAndPeople(
         ? 0.85
         : cdtHour >= 11 && cdtHour < 14
           ? 0.92
-          : cdtHour >= 17 && cdtHour < 22
+          : cdtHour >= 17 && cdtHour < 23
             ? 1.0
-            : cdtHour >= 23 || cdtHour < 6
-              ? 0.35
-              : 0.68;
-    const blend = Math.max(0.22, Math.min(1.0, hourFactor * 0.55 + crowdWaveCurrent * 0.45));
-    return Math.max(4, Math.min(passerbyPool.length, Math.round(4 + blend * (passerbyPool.length - 4))));
+            : cdtHour < 6
+              ? 0.45
+              : 0.76;
+    const blend = Math.max(0.35, Math.min(1.0, hourFactor * 0.65 + crowdWaveCurrent * 0.35));
+    return Math.max(10, Math.min(passerbyPool.length, Math.round(8 + blend * (passerbyPool.length - 8))));
   };
 
   // =========================================================================
@@ -1095,71 +1129,104 @@ export function buildVehiclesAndPeople(
   }
 
   // =========================================================================
-  // 5. CURVED STREETLAMPS + WARM NIGHT POOLS + 6 STRATEGIC NIGHT POINT LIGHTS
+  // 5. CURVED STREETLAMPS + WARM NIGHT POOLS + FESTIVE AMBIENT LIGHTS + NIGHT POINT LIGHTS
   // =========================================================================
   const lampBulbsRaw = new THREE.Group();
+  const festiveBulbsRaw = new THREE.Group();
   const lampPoolsRaw = new THREE.Group();
+  const addGroundPool = (x: number, z: number, size: number) => {
+    const half = size / 2;
+    const px = THREE.MathUtils.clamp(x, -149.5 + half, 149.5 - half);
+    const pz = THREE.MathUtils.clamp(z, -149.5 + half, 149.5 - half);
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(size, size), lampPoolMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(px, getDioramaGroundY(px, pz) + 0.03, pz);
+    lampPoolsRaw.add(pool);
+  };
   const addStreetLamp = (lx: number, lz: number, rotY: number) => {
+    const baseY = getDioramaGroundY(lx, lz);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.0, 8), metalDark);
-    pole.position.set(lx, GY + 3.0, lz);
-    pole.castShadow = true;
+    pole.position.set(lx, baseY + 3.0, lz);
     staticBatch.add(pole);
     const dx = Math.sin(rotY);
     const dz = Math.cos(rotY);
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.65), metalDark);
-    arm.position.set(lx + dx * 0.78, GY + 5.95, lz + dz * 0.78);
+    arm.position.set(lx + dx * 0.78, baseY + 5.95, lz + dz * 0.78);
     arm.rotation.y = rotY;
     staticBatch.add(arm);
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.64), metalDark);
-    head.position.set(lx + dx * 1.55, GY + 5.94, lz + dz * 1.55);
+    head.position.set(lx + dx * 1.55, baseY + 5.94, lz + dz * 1.55);
     head.rotation.y = rotY;
     staticBatch.add(head);
     const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.54), lampBulbMat);
-    bulb.position.set(lx + dx * 1.55, GY + 5.82, lz + dz * 1.55);
+    bulb.position.set(lx + dx * 1.55, baseY + 5.82, lz + dz * 1.55);
     bulb.rotation.y = rotY;
     lampBulbsRaw.add(bulb);
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(15, 15), lampPoolMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(lx + dx * 1.9, 0.08, lz + dz * 1.9);
-    lampPoolsRaw.add(pool);
+    addGroundPool(lx + dx * 2.1, lz + dz * 2.1, 20);
   };
   for (const c of dioramaCollidersOfKind('streetLamp')) addStreetLamp(c.x, c.z, c.rotY);
-  for (const [cx, , cz] of courtLampPositions) {
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), lampPoolMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(cx, 0.235, cz);
-    lampPoolsRaw.add(pool);
+  for (const [cx, , cz] of courtLampPositions) addGroundPool(cx, cz, 18);
+
+  // B9 滨水木栈桥与观景台暖琥珀栏杆柱灯
+  for (const [px, pz] of [
+    [71, 108.5], [71, 111.5], [82, 108.5], [82, 111.5],
+    [90.2, 106.3], [97.8, 106.3], [90.2, 113.7], [97.8, 113.7],
+    [111, 108.5], [111, 111.5],
+  ] as Array<[number, number]>) {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), festiveLampMat);
+    cap.position.set(px, 1.62, pz);
+    festiveBulbsRaw.add(cap);
   }
+  for (const bx of [74, 84, 94, 106]) addGroundPool(bx, 110, 14);
+
+  // 烟火夜市/文化/住宅小巷高空暖光串灯（合批零额外开销）
+  const addFestoonRun = (x1: number, z1: number, x2: number, z2: number, count: number) => {
+    const y0 = Math.max(getDioramaGroundY(x1, z1), getDioramaGroundY(x2, z2)) + 4.5;
+    for (let i = 0; i <= count; i++) {
+      const t = i / count;
+      const sag = Math.sin(t * Math.PI) * 0.55;
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 5), i % 2 === 0 ? festiveLampMat : lampBulbMat);
+      bulb.position.set(x1 + (x2 - x1) * t, y0 - sag, z1 + (z2 - z1) * t);
+      festiveBulbsRaw.add(bulb);
+    }
+  };
+  addFestoonRun(-136, 13, -70, 13, 14); // B4 农贸烟火巷
+  addFestoonRun(70, -3, 138, -3, 14); // B6 火锅美食巷
+  addFestoonRun(-105, 72, -105, 136, 12); // B7 住宅补习巷
+  addFestoonRun(118, -134, 118, -74, 12); // B3 文化茶社巷
+  addFestoonRun(-38, 113.5, 36, 113.5, 14); // B8 底商前广场
+
   root.add(mergeGroupByMaterial(lampBulbsRaw));
+  root.add(mergeGroupByMaterial(festiveBulbsRaw));
   root.add(mergeGroupByMaterial(lampPoolsRaw));
 
   // 10 Hero Night PointLights (0 intensity in daytime, cozy warm glow at dusk/night!)
   const nightPointLights: THREE.PointLight[] = [];
   for (const [x, y, z, dist, col] of [
-    [-21.5, 8.5, -22.5, 48, '#ffbe66'], // B5 Basketball Court
-    [6.0, 9.0, -80.0, 52, '#ffca7a'], // B2 Mall & Cinema Square
-    [88.0, 9.0, -98.0, 48, '#ffd28a'], // B3 Concert Hall Plaza
-    [-110.0, 8.0, 13.0, 44, '#ffbd66'], // B4 Market & Street Shops
-    [88.0, 7.5, -10.0, 48, '#ff7742'], // B6 Hotpot & Food Street
-    [-104.0, 8.5, -76.0, 46, '#ffd28a'], // B1 Office Plaza
-    [-14.5, 7.5, 24.0, 44, '#ffc978'], // B5 Pocket Park
-    [100.0, 8.0, 110.0, 50, '#bcd9ff'], // B9 Waterfront Park
-    [-104.0, 8.0, 100.0, 48, '#ffca7a'], // B7 Apartments
-    [10.0, 8.0, 96.0, 48, '#ffca7a'], // B8 Apartments
+    [-21.5, 8.5, -22.5, 52, '#ffbe66'], // B5 Basketball Court
+    [6.0, 9.0, -80.0, 56, '#ffca7a'], // B2 Mall & Cinema Square
+    [98.0, 9.0, -106.0, 66, '#ffd28a'], // B3 Concert Hall & NE Corner
+    [-110.0, 8.0, 13.0, 56, '#ffbd66'], // B4 Market & Street Shops
+    [98.0, 7.5, -6.0, 58, '#ff7f47'], // B6 Hotpot & Food Street
+    [-108.0, 8.5, -96.0, 66, '#ffd28a'], // B1 Office Plaza & NW Corner
+    [-14.5, 7.5, 24.0, 52, '#ffc978'], // B5 Pocket Park
+    [104.0, 9.0, 108.0, 68, '#ffd494'], // B9 Waterfront Park & SE Corner
+    [-108.0, 8.5, 108.0, 66, '#ffca7a'], // B7 Apartments & SW Corner
+    [6.0, 8.5, 108.0, 58, '#ffca7a'], // B8 Apartments & South Shops
   ] as Array<[number, number, number, number, string]>) {
-    const pl = new THREE.PointLight(col, 0, dist, 1.35);
+    const pl = new THREE.PointLight(col, 0, dist, 1.3);
     pl.position.set(x, y, z);
     root.add(pl);
     nightPointLights.push(pl);
   }
-  // 点光源每像素都要算一遍，10 盏全开会拖垮填充率：白天全部关闭，夜晚只留离镜头焦点最近的 3 盏
+  // 点光源每像素都要算一遍，10 盏全开会拖垮填充率：白天全部关闭，夜晚只留离镜头焦点最近的 4 盏
   let nightLightBase = 0;
-  const NIGHT_LIGHTS_ON = 3;
+  const NIGHT_LIGHTS_ON = 4;
   const lightOrder = nightPointLights.map((_, i) => i);
   const lightDist = new Float32Array(nightPointLights.length);
 
-  // 夜晚气氛探照灯：屋顶 6 束加色锥形光柱，缓慢扫动（白天完全不可见）
-  const BEAM_LEN = 92;
+  // 夜晚气氛探照灯：仅保留 2 处核心地标屋顶（音乐厅、万象汇）的柔和扫动光柱，不再喧宾夺主
+  const BEAM_LEN = 76;
   const beamMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: '#dbeafe',
@@ -1182,28 +1249,24 @@ export function buildVehiclesAndPeople(
       fog: false,
     }),
   );
-  const beamGeo = trackGeo(new THREE.ConeGeometry(8, BEAM_LEN, 24, 1, true));
+  const beamGeo = trackGeo(new THREE.ConeGeometry(6.2, BEAM_LEN, 20, 1, true));
   beamGeo.rotateX(Math.PI); // 锥尖朝下
   beamGeo.translate(0, BEAM_LEN / 2, 0); // 锥尖落在原点，光柱沿 +Y
   const beamPos = beamGeo.getAttribute('position');
   const beamColors = new Float32Array(beamPos.count * 3);
   for (let i = 0; i < beamPos.count; i++) {
     const t = THREE.MathUtils.clamp(beamPos.getY(i) / BEAM_LEN, 0, 1);
-    const b = Math.pow(1 - t, 1.7); // 越远越暗，加色混合下黑色即不可见
+    const b = Math.pow(1 - t, 1.85); // 越远越暗，加色混合下黑色即不可见
     beamColors[i * 3] = b;
     beamColors[i * 3 + 1] = b;
     beamColors[i * 3 + 2] = b;
   }
   beamGeo.setAttribute('color', new THREE.BufferAttribute(beamColors, 3));
-  const beamLensGeo = trackGeo(new THREE.SphereGeometry(0.55, 12, 8));
+  const beamLensGeo = trackGeo(new THREE.SphereGeometry(0.45, 10, 8));
   const beams: Array<{ pivot: THREE.Group; yaw0: number; phase: number; speed: number }> = [];
   for (const [x, y, z, yaw0, phase, speed] of [
-    [88, 19, -100, 0.6, 0.0, 0.22], // B3 音乐厅屋顶
-    [-16, 19, -96, 2.4, 1.7, 0.18], // B2 万象汇屋顶
-    [-77, 9, -104, 4.1, 3.1, 0.2], // B1 写字楼裙楼
-    [122, 7.7, 86, 5.2, 4.4, 0.26], // B9 文体馆拱顶
-    [-30, 25, 78, 1.4, 2.2, 0.17], // B8 梧桐公寓
-    [-82, 18, 100, 3.5, 5.1, 0.24], // B7 向阳公寓
+    [88, 19, -100, 0.6, 0.0, 0.2], // B3 音乐厅屋顶
+    [-16, 19, -96, 2.4, 1.7, 0.16], // B2 万象汇屋顶
   ] as Array<[number, number, number, number, number, number]>) {
     const pivot = new THREE.Group();
     pivot.position.set(x, y, z);
@@ -1655,8 +1718,11 @@ export function buildVehiclesAndPeople(
           if (!c.active) {
             c.cooldown -= dt;
             if (c.cooldown <= 0 && activePassers < desiredPassers) {
-              // Re-enter the community along a fresh random sidewalk+crosswalk route (same face, new visit!)
-              c.waypoints = PASSERBY_ROUTES[Math.floor(Math.random() * PASSERBY_ROUTES.length)];
+              // 60% 优先派往边角/外环/木栈桥/烟火巷，保持社区四周热闹
+              const pickEdge = Math.random() < 0.6;
+              c.waypoints = pickEdge
+                ? PASSERBY_ROUTES[EDGE_ROUTE_START + Math.floor(Math.random() * EDGE_ROUTE_COUNT)]
+                : PASSERBY_ROUTES[Math.floor(Math.random() * EDGE_ROUTE_START)];
               c.segIdx = 0;
               c.t = 0;
               c.offX = 0;
@@ -1759,7 +1825,10 @@ export function buildVehiclesAndPeople(
           c.offX *= decay;
           c.offZ *= decay;
         }
-        c.group.position.set(nx + c.offX, c.baseY, nz + c.offZ);
+        const fx = nx + c.offX;
+        const fz = nz + c.offZ;
+        const fy = c.role === 'passerby' ? getDioramaGroundY(fx, fz) : c.baseY;
+        c.group.position.set(fx, fy, fz);
         c.group.rotation.y = Math.atan2(nB[0] - nA[0], nB[1] - nA[1]);
 
         const sprinting = c.speed > 2.2;
@@ -1821,20 +1890,21 @@ export function buildVehiclesAndPeople(
       rippleGroup.visible = isRaining;
       for (const c of citizens) c.umbrella.visible = isRaining;
 
-      lampBulbMat.emissiveIntensity = preset.lampGlow * 3.4;
-      lampPoolMat.opacity = Math.min(0.86, preset.lampGlow * 0.72);
+      lampBulbMat.emissiveIntensity = preset.lampGlow * 3.6;
+      festiveLampMat.emissiveIntensity = preset.lampGlow * 3.2;
+      lampPoolMat.opacity = Math.min(0.92, preset.lampGlow * 0.78);
       headLightMat.emissiveIntensity = 0.2 + preset.lampGlow * 2.5;
       tailLightMat.emissiveIntensity = 0.25 + preset.lampGlow * 2.3;
       carGlassMat.envMapIntensity = preset.glassEnvIntensity;
-      nightLightBase = preset.lampGlow * 28;
+      nightLightBase = preset.lampGlow * 32;
       for (const pl of nightPointLights) {
         pl.intensity = nightLightBase;
         pl.visible = nightLightBase > 0.01;
       }
 
       const beamOn = preset.lampGlow > 0.25 && !isRaining;
-      beamMat.opacity = beamOn ? Math.min(0.3, preset.lampGlow * 0.22) : 0;
-      beamLensMat.opacity = beamOn ? Math.min(0.95, preset.lampGlow * 0.7) : 0;
+      beamMat.opacity = beamOn ? Math.min(0.15, preset.lampGlow * 0.11) : 0;
+      beamLensMat.opacity = beamOn ? Math.min(0.65, preset.lampGlow * 0.45) : 0;
       for (const b of beams) b.pivot.visible = beamOn;
     },
     dispose: () => {

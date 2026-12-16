@@ -228,6 +228,29 @@ const BIKES: Array<[number, number, number]> = [
 
 /** 路灯沿四条大道的位置（避开路口 ±13m） */
 const LAMP_POSITIONS = [-126, -108, -90, -18, 0, 18, 90, 108, 126];
+/** 社区四条外边界的大路灯位置（照亮四周外环与边角） */
+const PERIMETER_LAMP_POSITIONS = [-136, -110, -84, -34, -10, 14, 38, 80, 108, 136];
+/** 边角街区内部广场、公园跑道与烟火小巷的大路灯 [x, z, rotY] */
+const CORNER_AREA_LAMPS: Array<[number, number, number]> = [
+  // B9 滨水慢跑公园外环跑道（四角 + 四边中点，避开公园树木与文体馆）
+  [66, 66, Math.PI * 0.25], [104, 65.5, 0], [142, 66, -Math.PI * 0.25],
+  [142.5, 104, -Math.PI / 2], [142, 142, -Math.PI * 0.75],
+  [104, 142.5, Math.PI], [66, 142, Math.PI * 0.75], [65.5, 104, Math.PI / 2],
+  // B1 西北办公广场
+  [-124, -89, 0], [-92, -89, 0], [-76, -86, Math.PI],
+  // B3 东北音乐厅文化巷与茶社广场
+  [118.5, -126, -Math.PI / 2], [118.5, -94, -Math.PI / 2], [90, -88, 0],
+  // B4 农贸市场烟火小巷
+  [-128, 10.5, 0], [-104, 15.5, Math.PI], [-78, 10.5, 0],
+  // B6 火锅美食小巷
+  [78, -5.5, 0], [104, -0.5, Math.PI], [130, -5.5, 0],
+  // B7 西南住宅补习巷
+  [-107.5, 80, Math.PI / 2], [-102.5, 112, -Math.PI / 2], [-107.5, 134, Math.PI / 2],
+  // B8 梧桐公寓庭院与南排底商前
+  [-32, 113, 0], [-4, 113, Math.PI], [24, 113, 0], [22, 86.5, Math.PI],
+  // B5 口袋公园东西入口
+  [-39, 24, Math.PI / 2], [10, 24, -Math.PI / 2],
+];
 
 /** 电线杆走线（首尾重合表示闭合环，闭合点不立杆） */
 export const DIORAMA_WIRE_RUNS: Array<Array<[number, number]>> = [
@@ -383,6 +406,15 @@ function build(): DioramaCollider[] {
     addLamp(d, 45.0, 0);
     addLamp(d, 59.0, Math.PI);
   });
+  // 四条外边界大路灯（悬臂朝向社区内侧）
+  PERIMETER_LAMP_POSITIONS.forEach((d) => {
+    addLamp(-147.2, d, Math.PI / 2);
+    addLamp(147.2, d, -Math.PI / 2);
+    addLamp(d, -147.2, 0);
+    addLamp(d, 147.2, Math.PI);
+  });
+  // 边角街区广场、公园跑道与小巷大路灯
+  CORNER_AREA_LAMPS.forEach(([lx, lz, rotY]) => addLamp(lx, lz, rotY));
 
   // 电线杆
   let poleIdx = 0;

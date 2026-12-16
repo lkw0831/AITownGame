@@ -26,7 +26,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
     lmOf('篮球场', 'lm_basketball_court'),
     lmOf('云朵咖啡', 'lm_lane4_corner'),
     lmOf('万象汇', 'lm_mixc_mall'),
-    lmOf('IMAX影城', 'lm_mall_2f_cinema'),
+    lmOf('影城', 'lm_mall_2f_cinema'),
     lmOf('音乐厅', 'lm_concert_tavern_bar'),
     lmOf('竹韵茶社', 'lm_teahouse_mj1'),
     lmOf('农贸市场', 'lm_wet_market_hall'),
@@ -162,6 +162,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
                 滨水公园: 'fishing',
                 口袋公园: 'rhythm_plaza',
                 音乐厅: 'rhythm_concert',
+                影城: 'cinema',
               };
               const mappedId = spotVenueMap[spot.label];
               const arcadeVenue = mappedId

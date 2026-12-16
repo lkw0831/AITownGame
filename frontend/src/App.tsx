@@ -49,6 +49,7 @@ import {
 } from './api.js';
 import { AuthGate } from './components/AuthGate.js';
 import { BasketballArcadeModal } from './components/arcade/BasketballArcadeModal.js';
+import { CinemaArcadeModal } from './components/arcade/CinemaArcadeModal.js';
 import { FishingArcadeModal } from './components/arcade/FishingArcadeModal.js';
 import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
@@ -1423,6 +1424,16 @@ export function App() {
         }
         if (activeArcadeVenue === 'fishing') {
           return <FishingArcadeModal {...commonProps} displayName={account.displayName} />;
+        }
+        if (activeArcadeVenue === 'cinema') {
+          return (
+            <CinemaArcadeModal
+              token={token}
+              onActivityUpdate={(label) => socketRef.current?.emit('arcade:update', { label })}
+              onToast={showToast}
+              onClose={commonProps.onClose}
+            />
+          );
         }
         return <RhythmArcadeModal {...commonProps} venueId={activeArcadeVenue} />;
       })()}

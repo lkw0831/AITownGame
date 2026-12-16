@@ -5,7 +5,10 @@ import {
   type ArcadeLeaderboardEntry,
   type ArcadeSubmitRequest,
   type ArcadeSubmitResponse,
+  type CinemaBrowseEntry,
+  type CinemaCatalogResponse,
   type CinemaMarqueeState,
+  type CinemaPublicConfig,
   type DecisionLogEntry,
   type DeliveryOrder,
   type DeliveryRecipientKind,
@@ -593,4 +596,83 @@ export function submitArcadeResult(
     body: payload,
     fallbackError: '结算成绩失败',
   });
+}
+
+// === OpenList IMAX Cinema API ===
+
+export function fetchCinemaCatalog(token: string): Promise<CinemaCatalogResponse> {
+  return apiJson<CinemaCatalogResponse>('/api/cinema/catalog', {
+    token,
+    requireOk: false,
+    fallbackError: '读取影城片库失败',
+  });
+}
+
+export function fetchCinemaConfig(token: string): Promise<CinemaPublicConfig> {
+  return apiJson<CinemaPublicConfig>('/api/cinema/config', {
+    token,
+    requireOk: false,
+    fallbackError: '读取影城配置失败',
+  });
+}
+
+export async function saveCinemaConfig(
+  token: string,
+  payload: {
+    baseUrl?: string;
+    username?: string;
+    password?: string;
+    token?: string;
+    moviePaths?: string;
+    tvPaths?: string;
+    clearToken?: boolean;
+    clearPassword?: boolean;
+  },
+): Promise<CinemaPublicConfig> {
+  const body = await apiJson<{ ok: boolean; config: CinemaPublicConfig }>('/api/cinema/config', {
+    method: 'PUT',
+    token,
+    body: payload,
+    fallbackError: '保存影城配置失败',
+  });
+  return body.config;
+}
+
+export async function browseCinemaDirectory(
+  token: string,
+  payload: {
+    path: string;
+    baseUrl?: string;
+    username?: string;
+    password?: string;
+    token?: string;
+  },
+): Promise<{ path: string; entries: CinemaBrowseEntry[] }> {
+  const body = await apiJson<{ ok: boolean; path: string; entries: CinemaBrowseEntry[] }>('/api/cinema/browse', {
+    method: 'POST',
+    token,
+    body: payload,
+    fallbackError: '连接 OpenList 浏览目录失败',
+  });
+  return { path: body.path, entries: body.entries ?? [] };
+}
+
+export async function syncCinemaCatalog(token: string): Promise<CinemaCatalogResponse> {
+  const body = await apiJson<{ ok: boolean; catalog: CinemaCatalogResponse }>('/api/cinema/sync', {
+    method: 'POST',
+    token,
+    fallbackError: '扫描片库失败',
+  });
+  return body.catalog;
+}
+
+export function getCinemaStreamUrl(episodeId: string, token: string, compat = false): string {
+  const qs = new URLSearchParams({ token });
+  if (compat) qs.set('compat', '1');
+  return `/api/cinema/stream/${encodeURIComponent(episodeId)}?${qs.toString()}`;
+}
+
+export function getCinemaSubtitleUrl(episodeId: string, token: string): string {
+  const qs = new URLSearchParams({ token });
+  return `/api/cinema/subtitle/${encodeURIComponent(episodeId)}?${qs.toString()}`;
 }
