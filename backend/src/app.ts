@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -933,6 +933,8 @@ export function createApp(options: AppOptions) {
 
   const openlistCinema =
     options.openlistCinema ?? new OpenListCinemaService({ db, dataDir: options.dataDir });
+  // Track at most 1 live ffmpeg transcode per account so seeking/switching kills old jobs instantly
+  const activeTranscodes = new Map<string, ChildProcess>();
 
   // Public real-time Chengdu now-showing movies & SSRF-safe poster proxy for cinema entrance marquee
   app.get('/api/cinema/now-showing', async (_req, res) => {
@@ -1051,9 +1053,25 @@ export function createApp(options: AppOptions) {
     res.send(vtt);
   });
 
-  app.get('/api/cinema/stream/:episodeId', async (req, res) => {
+  app.get('/api/cinema/meta/:episodeId', async (req, res) => {
     const token = extractBearerToken(req) || (typeof req.query.token === 'string' ? req.query.token : '');
     if (!token || !db.verifyToken(token)) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    const ep = db.getCinemaEpisode(String(req.params.episodeId ?? ''));
+    if (!ep) {
+      res.status(404).json({ ok: false, error: '影片文件不存在' });
+      return;
+    }
+    const durationSec = await openlistCinema.probeDurationSec(ep.openlistPath);
+    res.json({ ok: true, durationSec });
+  });
+
+  app.get('/api/cinema/stream/:episodeId', async (req, res) => {
+    const token = extractBearerToken(req) || (typeof req.query.token === 'string' ? req.query.token : '');
+    const accountId = token ? db.verifyToken(token) : null;
+    if (!accountId) {
       res.status(401).json({ ok: false, error: '未登录' });
       return;
     }
@@ -1071,8 +1089,13 @@ export function createApp(options: AppOptions) {
       return;
     }
 
-    // Optional audio-compat mode (copies video stream verbatim, transcodes AC3/DTS -> AAC) if ffmpeg is installed
+    // Real-time universal web transcode (H.264 yuv420p 720p + Stereo AAC) with fast ?t=<sec> seeking
     if (req.query.compat === '1' && openlistCinema.isFfmpegAvailable()) {
+      const prevProc = activeTranscodes.get(accountId);
+      if (prevProc && !prevProc.killed) {
+        prevProc.kill('SIGKILL');
+      }
+      const startSec = Math.max(0, Math.floor(Number(req.query.t) || 0));
       const headerStr = Object.entries(source.headers)
         .map(([k, v]) => `${k}: ${v}`)
         .join('\r\n');
@@ -1080,19 +1103,38 @@ export function createApp(options: AppOptions) {
         '-hide_banner',
         '-loglevel',
         'error',
+        '-reconnect',
+        '1',
+        '-reconnect_streamed',
+        '1',
+        '-reconnect_delay_max',
+        '3',
         ...(headerStr ? ['-headers', `${headerStr}\r\n`] : []),
+        ...(startSec > 0 ? ['-ss', String(startSec)] : []),
         '-i',
         source.rawUrl,
         '-map',
         '0:v:0',
         '-map',
         '0:a:0?',
+        '-vf',
+        "scale='min(1280,iw)':-2",
         '-c:v',
-        'copy',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '23',
+        '-pix_fmt',
+        'yuv420p',
+        '-g',
+        '48',
         '-c:a',
         'aac',
         '-b:a',
-        '192k',
+        '160k',
+        '-ac',
+        '2',
         '-movflags',
         'frag_keyframe+empty_moov+default_base_moof',
         '-f',
@@ -1100,11 +1142,20 @@ export function createApp(options: AppOptions) {
         'pipe:1',
       ];
       res.setHeader('content-type', 'video/mp4');
+      res.setHeader('cache-control', 'no-store');
+      res.setHeader('x-accel-buffering', 'no');
       const ff = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+      activeTranscodes.set(accountId, ff);
       ff.stdout.pipe(res);
-      req.on('close', () => {
+      const cleanup = () => {
+        if (activeTranscodes.get(accountId) === ff) activeTranscodes.delete(accountId);
         if (!ff.killed) ff.kill('SIGKILL');
+      };
+      ff.on('exit', () => {
+        if (activeTranscodes.get(accountId) === ff) activeTranscodes.delete(accountId);
       });
+      req.on('close', cleanup);
+      res.on('close', cleanup);
       return;
     }
 
@@ -1139,6 +1190,7 @@ export function createApp(options: AppOptions) {
 
       res.status(upstream.status);
       res.setHeader('content-type', ct);
+      res.setHeader('x-accel-buffering', 'no');
       res.setHeader('accept-ranges', upstream.headers.get('accept-ranges') || 'bytes');
       const cl = upstream.headers.get('content-length');
       if (cl) res.setHeader('content-length', cl);

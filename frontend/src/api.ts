@@ -660,9 +660,32 @@ export async function syncCinemaCatalog(): Promise<CinemaCatalogResponse> {
   return body.catalog;
 }
 
-export function getCinemaStreamUrl(episodeId: string, token: string, compat = false): string {
+export async function fetchCinemaEpisodeMeta(
+  episodeId: string,
+  token: string,
+): Promise<{ durationSec: number }> {
+  try {
+    const body = await apiJson<{ ok?: boolean; durationSec?: number }>(
+      `/api/cinema/meta/${encodeURIComponent(episodeId)}`,
+      { token, requireOk: false, fallbackError: '' },
+    );
+    return { durationSec: Math.max(0, Number(body.durationSec) || 0) };
+  } catch {
+    return { durationSec: 0 };
+  }
+}
+
+export function getCinemaStreamUrl(
+  episodeId: string,
+  token: string,
+  compat = false,
+  startSec = 0,
+): string {
   const qs = new URLSearchParams({ token });
-  if (compat) qs.set('compat', '1');
+  if (compat) {
+    qs.set('compat', '1');
+    if (startSec > 0) qs.set('t', String(Math.floor(startSec)));
+  }
   return `/api/cinema/stream/${encodeURIComponent(episodeId)}?${qs.toString()}`;
 }
 

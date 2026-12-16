@@ -25,6 +25,7 @@ import {
   browseCinemaDirectory,
   fetchCinemaCatalog,
   fetchCinemaConfig,
+  fetchCinemaEpisodeMeta,
   getCinemaStreamUrl,
   getCinemaSubtitleUrl,
   saveCinemaConfig,
@@ -43,6 +44,22 @@ function formatSize(bytes: number): string {
   const gb = bytes / (1024 * 1024 * 1024);
   if (gb >= 1) return `${gb.toFixed(2)} GB`;
   return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const mm = String(m).padStart(2, '0');
+  const rr = String(r).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${rr}` : `${mm}:${rr}`;
+}
+
+function shouldAutoTranscode(fileName: string): boolean {
+  return /\.(?:mkv|avi|ts|flv)$|(?:h\.?265|hevc|x265|2160p|4k|hdr|dovi|\.dv\.|ddp|eac3|truehd|dts|atmos|10bit)/i.test(
+    fileName,
+  );
 }
 
 export function CinemaArcadeModal({
@@ -66,7 +83,12 @@ export function CinemaArcadeModal({
   // Playback + lights-down transition state
   const [playing, setPlaying] = useState<{ media: CinemaMediaItem; episode: CinemaEpisodeItem } | null>(null);
   const [lightsDimming, setLightsDimming] = useState(false);
-  const [compatAudio, setCompatAudio] = useState(false);
+  const [compatMode, setCompatMode] = useState(false);
+  const [seekOffsetSec, setSeekOffsetSec] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [dragSec, setDragSec] = useState<number | null>(null);
+  const [durationSec, setDurationSec] = useState(0);
+  const [buffering, setBuffering] = useState(false);
   const [videoError, setVideoError] = useState('');
   const dimTimerRef = useRef<number | null>(null);
 
@@ -232,12 +254,23 @@ export function CinemaArcadeModal({
 
   const startPlayback = (media: CinemaMediaItem, episode: CinemaEpisodeItem) => {
     if (dimTimerRef.current !== null) clearTimeout(dimTimerRef.current);
+    const autoTranscode = ffmpegAvailable && shouldAutoTranscode(episode.fileName);
     setSelectedSeries(null);
     setVideoError('');
-    setCompatAudio(false);
+    setCompatMode(autoTranscode);
+    setSeekOffsetSec(0);
+    setElapsedSec(0);
+    setDragSec(null);
+    setDurationSec(0);
+    setBuffering(true);
     setPlaying({ media, episode });
     setLightsDimming(true);
     onActivityUpdate(`正在 IMAX 影城观看《${media.title}》`);
+    if (ffmpegAvailable) {
+      void fetchCinemaEpisodeMeta(episode.id, token).then((meta) => {
+        setDurationSec(meta.durationSec);
+      });
+    }
     dimTimerRef.current = window.setTimeout(() => {
       setLightsDimming(false);
     }, 750);
@@ -265,16 +298,19 @@ export function CinemaArcadeModal({
       ? playing.media.episodes[currentEpIndex + 1]
       : null;
 
-  const streamUrl = playing ? getCinemaStreamUrl(playing.episode.id, token, compatAudio) : '';
+  const streamUrl = playing
+    ? getCinemaStreamUrl(playing.episode.id, token, compatMode, seekOffsetSec)
+    : '';
+  const directUrl = playing ? getCinemaStreamUrl(playing.episode.id, token, false, 0) : '';
   const subtitleUrl =
     playing && playing.episode.subtitlePath ? getCinemaSubtitleUrl(playing.episode.id, token) : '';
 
   const copyStreamUrl = async () => {
-    if (!streamUrl) return;
-    const abs = `${window.location.origin}${streamUrl}`;
+    if (!directUrl) return;
+    const abs = `${window.location.origin}${directUrl}`;
     try {
       await navigator.clipboard.writeText(abs);
-      onToast('已复制播放直链，可粘贴到 PotPlayer / IINA / VLC 播放');
+      onToast('已复制原画直链，可粘贴到 PotPlayer / IINA / VLC 播放');
     } catch {
       onToast('复制失败，请手动允许剪贴板权限');
     }
@@ -282,18 +318,28 @@ export function CinemaArcadeModal({
 
   // === Theater Playback View (Lights-Down + Pure Screen) ===
   if (playing) {
+    const currentPosSec =
+      dragSec !== null ? dragSec : Math.min(durationSec || Infinity, seekOffsetSec + elapsedSec);
+    const commitSeek = (targetSec: number) => {
+      const clean = Math.max(0, Math.floor(targetSec));
+      setDragSec(null);
+      setSeekOffsetSec(clean);
+      setElapsedSec(0);
+      setBuffering(true);
+      setVideoError('');
+    };
     return (
       <div className="fixed inset-0 z-50 bg-[#020306] flex flex-col select-none">
         {/* Minimal Theater Top Bar */}
-        <div className="h-12 px-3 sm:px-5 bg-gradient-to-b from-black/90 to-transparent flex items-center justify-between gap-2 text-xs shrink-0 z-10">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="h-12 px-2.5 sm:px-4 bg-gradient-to-b from-black/95 to-transparent flex items-center justify-between gap-2 text-xs shrink-0 z-10 overflow-hidden">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => {
                 setPlaying(null);
                 setVideoError('');
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 whitespace-nowrap transition"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 whitespace-nowrap shrink-0 transition"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>返回选片</span>
@@ -303,30 +349,30 @@ export function CinemaArcadeModal({
               {playing.media.kind === 'series' ? ` · ${playing.episode.title}` : ''}
             </span>
             {playing.episode.sizeBytes > 0 && (
-              <span className="hidden md:inline text-[11px] text-slate-400 whitespace-nowrap">
+              <span className="hidden lg:inline text-[11px] text-slate-400 whitespace-nowrap shrink-0">
                 {formatSize(playing.episode.sizeBytes)}
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {prevEp && (
               <button
                 type="button"
                 onClick={() => startPlayback(playing.media, prevEp)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 whitespace-nowrap transition"
+                className="inline-flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 whitespace-nowrap transition"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">上一集</span>
+                <span className="hidden md:inline">上一集</span>
               </button>
             )}
             {nextEp && (
               <button
                 type="button"
                 onClick={() => startPlayback(playing.media, nextEp)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 whitespace-nowrap transition"
+                className="inline-flex items-center gap-0.5 px-2 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 whitespace-nowrap transition"
               >
-                <span className="hidden sm:inline">下一集</span>
+                <span className="hidden md:inline">下一集</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             )}
@@ -334,72 +380,129 @@ export function CinemaArcadeModal({
               <button
                 type="button"
                 onClick={() => {
-                  setCompatAudio((v) => !v);
+                  const next = !compatMode;
+                  setCompatMode(next);
+                  setSeekOffsetSec(0);
+                  setElapsedSec(0);
+                  setBuffering(true);
                   setVideoError('');
                 }}
-                className={`px-2.5 py-1.5 rounded-lg border whitespace-nowrap transition ${
-                  compatAudio
+                className={`px-2 py-1.5 rounded-lg border whitespace-nowrap transition ${
+                  compatMode
                     ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
                     : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
                 }`}
-                title="MKV/杜比音轨无声时开启"
+                title="兼容转码（720p H.264 + AAC）适用于 4K MKV / HEVC / 杜比音轨"
               >
-                {compatAudio ? '兼容音轨：开' : '兼容音轨'}
+                {compatMode ? '流畅转码' : '原画直出'}
               </button>
             )}
             <button
               type="button"
               onClick={() => void copyStreamUrl()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 whitespace-nowrap transition"
-              title="复制到 PotPlayer / IINA / VLC 播放"
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 whitespace-nowrap transition"
+              title="复制原画直链到 PotPlayer / IINA / VLC 播放"
             >
               <Copy className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">复制直链</span>
+              <span className="hidden sm:inline">复制直链</span>
             </button>
             <button
               type="button"
               aria-label="离开影城"
               onClick={onClose}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-900/70 border border-slate-700 hover:border-rose-500/60 text-slate-200 whitespace-nowrap transition"
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-900/70 border border-slate-700 hover:border-rose-500/60 text-slate-200 whitespace-nowrap transition"
             >
               <X className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">离开影城</span>
+              <span className="hidden sm:inline">离开</span>
             </button>
           </div>
         </div>
 
         {/* Main Widescreen IMAX Screen */}
-        <div className="relative flex-1 flex items-center justify-center p-2 sm:p-6 overflow-hidden">
-          <video
-            key={streamUrl}
-            src={streamUrl}
-            controls
-            autoPlay
-            playsInline
-            crossOrigin="anonymous"
-            onEnded={() => {
-              if (nextEp) startPlayback(playing.media, nextEp);
-            }}
-            onError={() => {
-              setVideoError(
-                '当前浏览器可能不支持该视频的封装/编码（如 MKV/HEVC 或杜比音轨）。可点击右上角「复制直链」用 PotPlayer / IINA / VLC 流畅播放。',
-              );
-            }}
-            className="w-full h-full max-h-[calc(100vh-5rem)] max-w-[1440px] rounded-xl bg-black shadow-[0_0_90px_rgba(239,68,68,0.12)]"
-          >
-            {subtitleUrl && <track kind="subtitles" label="外挂字幕" srcLang="zh" src={subtitleUrl} default />}
-          </video>
+        <div className="relative flex-1 flex flex-col items-center justify-center p-2 sm:px-6 sm:pb-4 overflow-hidden gap-2">
+          <div className="relative w-full flex-1 min-h-0 max-w-[1440px] flex items-center justify-center">
+            <video
+              key={streamUrl}
+              src={streamUrl}
+              controls
+              autoPlay
+              playsInline
+              crossOrigin="anonymous"
+              onCanPlay={() => setBuffering(false)}
+              onWaiting={() => setBuffering(true)}
+              onPlaying={() => {
+                setBuffering(false);
+                setVideoError('');
+              }}
+              onTimeUpdate={(e) => {
+                setElapsedSec(e.currentTarget.currentTime || 0);
+              }}
+              onEnded={() => {
+                if (nextEp) startPlayback(playing.media, nextEp);
+              }}
+              onError={() => {
+                if (ffmpegAvailable && !compatMode) {
+                  setCompatMode(true);
+                  setSeekOffsetSec(0);
+                  setElapsedSec(0);
+                  setBuffering(true);
+                  onToast('已自动切换为「流畅转码 (H.264 + AAC)」播放');
+                  return;
+                }
+                setBuffering(false);
+                setVideoError(
+                  '流加载失败或该片源编码异常。可重试切换右上角「流畅转码 / 原画直出」，或点「复制直链」用 PotPlayer / IINA / VLC 播放。',
+                );
+              }}
+              className="w-full h-full rounded-xl bg-black shadow-[0_0_90px_rgba(239,68,68,0.12)]"
+            >
+              {subtitleUrl && !compatMode && (
+                <track kind="subtitles" label="外挂字幕" srcLang="zh" src={subtitleUrl} default />
+              )}
+            </video>
 
-          {videoError && (
-            <div className="absolute bottom-8 left-1/2 -translate-x-1/2 max-w-lg px-4 py-3 rounded-xl bg-slate-950/95 border border-amber-500/50 text-xs text-amber-100 shadow-2xl flex items-center gap-3">
-              <span className="leading-relaxed">{videoError}</span>
-              <button
-                type="button"
-                onClick={() => void copyStreamUrl()}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold whitespace-nowrap shrink-0"
-              >
-                复制直链
-              </button>
+            {buffering && !lightsDimming && !videoError && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="px-4 py-2.5 rounded-xl bg-black/80 border border-slate-700/80 text-xs text-amber-100 flex items-center gap-2 shadow-xl">
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                  <span>{compatMode ? '正在实时转码缓冲（约 2~3 秒）...' : '正在加载视频流...'}</span>
+                </div>
+              </div>
+            )}
+
+            {videoError && (
+              <div className="absolute bottom-8 left-1/2 -translate-x-1/2 max-w-lg px-4 py-3 rounded-xl bg-slate-950/95 border border-amber-500/50 text-xs text-amber-100 shadow-2xl flex items-center gap-3">
+                <span className="leading-relaxed">{videoError}</span>
+                <button
+                  type="button"
+                  onClick={() => void copyStreamUrl()}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold whitespace-nowrap shrink-0"
+                >
+                  复制直链
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Server-side Seek Scrubber for Real-Time Transcoded Streams */}
+          {compatMode && durationSec > 0 && (
+            <div className="w-full max-w-[1440px] px-3 py-2 rounded-xl bg-slate-950/90 border border-slate-800 flex items-center gap-3 text-[11px] text-slate-300 shrink-0">
+              <span className="font-mono text-amber-200 whitespace-nowrap">{formatClock(currentPosSec)}</span>
+              <input
+                type="range"
+                min={0}
+                max={durationSec}
+                value={Math.min(durationSec, Math.floor(currentPosSec))}
+                onChange={(e) => setDragSec(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                onPointerUp={(e) => commitSeek(Number(e.currentTarget.value) || 0)}
+                onKeyUp={(e) => commitSeek(Number(e.currentTarget.value) || 0)}
+                aria-label="拖动转码播放进度"
+                className="flex-1 accent-rose-500 cursor-pointer h-1.5"
+              />
+              <span className="font-mono text-slate-400 whitespace-nowrap">{formatClock(durationSec)}</span>
+              <span className="hidden sm:inline text-[10px] text-slate-500 whitespace-nowrap">
+                720p H.264 兼容流 · 拖动可任意跳转
+              </span>
             </div>
           )}
 

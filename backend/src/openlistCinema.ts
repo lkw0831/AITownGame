@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -200,6 +200,7 @@ export class OpenListCinemaService {
   private syncing = false;
   private lastSyncAt = 0;
   private lastSyncError = '';
+  private durationCache = new Map<string, number>();
   private onCatalogUpdated?: () => void;
 
   constructor(options: { db: TownDatabase; dataDir: string; onCatalogUpdated?: () => void }) {
@@ -841,5 +842,43 @@ export class OpenListCinemaService {
     } catch {
       return null;
     }
+  }
+
+  /** Fast bounded ffprobe for total media duration (cached in memory for transcode seek bar). */
+  async probeDurationSec(openlistPath: string): Promise<number> {
+    const cached = this.durationCache.get(openlistPath);
+    if (cached !== undefined) return cached;
+    if (!this.ffmpegAvailable) return 0;
+    try {
+      const source = await this.resolvePlayableFile(openlistPath);
+      const headerStr = Object.entries(source.headers)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join('\r\n');
+      const args = [
+        '-v',
+        'error',
+        '-probesize',
+        '1000000',
+        '-analyzeduration',
+        '1000000',
+        ...(headerStr ? ['-headers', `${headerStr}\r\n`] : []),
+        '-show_entries',
+        'format=duration',
+        '-of',
+        'default=noprint_wrappers=1:nokey=1',
+        source.rawUrl,
+      ];
+      const out = await new Promise<string>((resolve) => {
+        execFile('ffprobe', args, { timeout: 8000 }, (_err, stdout) => resolve(stdout || ''));
+      });
+      const sec = Math.floor(Number(out.trim()));
+      if (Number.isFinite(sec) && sec > 0) {
+        this.durationCache.set(openlistPath, sec);
+        return sec;
+      }
+    } catch {
+      // Non-fatal
+    }
+    return 0;
   }
 }
