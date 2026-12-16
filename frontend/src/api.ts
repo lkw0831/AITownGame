@@ -608,59 +608,53 @@ export function fetchCinemaCatalog(token: string): Promise<CinemaCatalogResponse
   });
 }
 
-export function fetchCinemaConfig(token: string): Promise<CinemaPublicConfig> {
+export function fetchCinemaConfig(): Promise<CinemaPublicConfig> {
   return apiJson<CinemaPublicConfig>('/api/cinema/config', {
-    token,
+    editorAuth: true,
     requireOk: false,
     fallbackError: '读取影城配置失败',
   });
 }
 
-export async function saveCinemaConfig(
-  token: string,
-  payload: {
-    baseUrl?: string;
-    username?: string;
-    password?: string;
-    token?: string;
-    moviePaths?: string;
-    tvPaths?: string;
-    clearToken?: boolean;
-    clearPassword?: boolean;
-  },
-): Promise<CinemaPublicConfig> {
+export async function saveCinemaConfig(payload: {
+  baseUrl?: string;
+  username?: string;
+  password?: string;
+  token?: string;
+  moviePaths?: string;
+  tvPaths?: string;
+  clearToken?: boolean;
+  clearPassword?: boolean;
+}): Promise<CinemaPublicConfig> {
   const body = await apiJson<{ ok: boolean; config: CinemaPublicConfig }>('/api/cinema/config', {
     method: 'PUT',
-    token,
+    editorAuth: true,
     body: payload,
     fallbackError: '保存影城配置失败',
   });
   return body.config;
 }
 
-export async function browseCinemaDirectory(
-  token: string,
-  payload: {
-    path: string;
-    baseUrl?: string;
-    username?: string;
-    password?: string;
-    token?: string;
-  },
-): Promise<{ path: string; entries: CinemaBrowseEntry[] }> {
+export async function browseCinemaDirectory(payload: {
+  path: string;
+  baseUrl?: string;
+  username?: string;
+  password?: string;
+  token?: string;
+}): Promise<{ path: string; entries: CinemaBrowseEntry[] }> {
   const body = await apiJson<{ ok: boolean; path: string; entries: CinemaBrowseEntry[] }>('/api/cinema/browse', {
     method: 'POST',
-    token,
+    editorAuth: true,
     body: payload,
     fallbackError: '连接 OpenList 浏览目录失败',
   });
   return { path: body.path, entries: body.entries ?? [] };
 }
 
-export async function syncCinemaCatalog(token: string): Promise<CinemaCatalogResponse> {
+export async function syncCinemaCatalog(): Promise<CinemaCatalogResponse> {
   const body = await apiJson<{ ok: boolean; catalog: CinemaCatalogResponse }>('/api/cinema/sync', {
     method: 'POST',
-    token,
+    editorAuth: true,
     fallbackError: '扫描片库失败',
   });
   return body.catalog;

@@ -57,6 +57,7 @@ export function CinemaArcadeModal({
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [lastSyncError, setLastSyncError] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const [filterKind, setFilterKind] = useState<'all' | 'movie' | 'series'>('all');
   const [search, setSearch] = useState('');
@@ -102,6 +103,15 @@ export function CinemaArcadeModal({
 
   useEffect(() => {
     void loadCatalog();
+    // Silently check if current browser holds admin privilege (localhost or EDITOR_TOKEN); normal players never see settings
+    void fetchCinemaConfig()
+      .then((cfg) => {
+        setIsAdmin(true);
+        setCfgState(cfg);
+      })
+      .catch(() => {
+        setIsAdmin(false);
+      });
   }, [loadCatalog]);
 
   useEffect(() => {
@@ -133,7 +143,7 @@ export function CinemaArcadeModal({
     setShowSettings(true);
     setBrowseError('');
     try {
-      const cfg = await fetchCinemaConfig(token);
+      const cfg = await fetchCinemaConfig();
       setCfgState(cfg);
       setBaseUrl(cfg.baseUrl || 'http://127.0.0.1:5244');
       setUsername(cfg.username || '');
@@ -150,7 +160,7 @@ export function CinemaArcadeModal({
     setBrowsing(true);
     setBrowseError('');
     try {
-      const res = await browseCinemaDirectory(token, {
+      const res = await browseCinemaDirectory({
         path: targetPath,
         baseUrl,
         username,
@@ -179,7 +189,7 @@ export function CinemaArcadeModal({
     setSavingCfg(true);
     setSyncing(true);
     try {
-      const saved = await saveCinemaConfig(token, {
+      const saved = await saveCinemaConfig({
         baseUrl,
         username,
         password: password || undefined,
@@ -189,7 +199,7 @@ export function CinemaArcadeModal({
       });
       setCfgState(saved);
       setConfigured(saved.enabled);
-      const catalog = await syncCinemaCatalog(token);
+      const catalog = await syncCinemaCatalog();
       setItems(catalog.items);
       setLastSyncError(catalog.lastSyncError);
       setShowSettings(false);
@@ -209,7 +219,7 @@ export function CinemaArcadeModal({
     }
     setSyncing(true);
     try {
-      const catalog = await syncCinemaCatalog(token);
+      const catalog = await syncCinemaCatalog();
       setItems(catalog.items);
       setLastSyncError(catalog.lastSyncError);
       onToast(`🎬 已刷新片库，共 ${catalog.items.length} 部影视`);
@@ -459,24 +469,28 @@ export function CinemaArcadeModal({
               />
             </div>
 
-            <button
-              type="button"
-              onClick={() => void handleRefreshCatalog()}
-              disabled={syncing}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 whitespace-nowrap disabled:opacity-50 transition"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-amber-300' : ''}`} />
-              <span className="hidden md:inline">{syncing ? '扫描中' : '刷新片库'}</span>
-            </button>
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshCatalog()}
+                  disabled={syncing}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 whitespace-nowrap disabled:opacity-50 transition"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-amber-300' : ''}`} />
+                  <span className="hidden md:inline">{syncing ? '扫描中' : '刷新片库'}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => void openSettings()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 whitespace-nowrap transition"
-            >
-              <Settings className="w-3.5 h-3.5 text-amber-300" />
-              <span className="hidden sm:inline">片库设置</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => void openSettings()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 whitespace-nowrap transition"
+                >
+                  <Settings className="w-3.5 h-3.5 text-amber-300" />
+                  <span className="hidden sm:inline">片库设置</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -500,31 +514,44 @@ export function CinemaArcadeModal({
           ) : !configured ? (
             <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-3">
               <div className="text-5xl">🎞️</div>
-              <h3 className="text-lg font-black text-amber-100">接入你的 OpenList / 夸克网盘片库</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                填一下服务器上 OpenList（默认 <code className="text-amber-300">http://127.0.0.1:5244</code>）的账号密码或 Token，勾选电影与连续剧目录，系统会自动免 Key 刮削中文海报，点海报熄灯即播。
-              </p>
-              <button
-                type="button"
-                onClick={() => void openSettings()}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg transition"
-              >
-                <Settings className="w-4 h-4" />
-                配置 OpenList 片库
-              </button>
+              {isAdmin ? (
+                <>
+                  <h3 className="text-lg font-black text-amber-100">接入服务器 OpenList 全服片库</h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    仅管理员配置一次（全服玩家共享，无需各自设置）。填入 OpenList（默认 <code className="text-amber-300">http://127.0.0.1:5244</code>）令牌并选好目录即可自动免 Key 刮削海报。
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void openSettings()}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg transition"
+                  >
+                    <Settings className="w-4 h-4" />
+                    配置全服片库
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h3 className="text-lg font-black text-amber-100">影城正在排片筹备中</h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    管理员正在整理片库，片单就绪后打开影城即可直接免费观看。
+                  </p>
+                </>
+              )}
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center space-y-3 text-slate-400 text-xs">
               <div className="text-4xl">🍿</div>
               <div>{items.length === 0 ? '当前目录下还没有扫到影片' : '没有匹配的影片'}</div>
-              {lastSyncError && <div className="text-rose-400 max-w-md">{lastSyncError}</div>}
-              <button
-                type="button"
-                onClick={() => void openSettings()}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
-              >
-                检查片库目录设置
-              </button>
+              {isAdmin && lastSyncError && <div className="text-rose-400 max-w-md">{lastSyncError}</div>}
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => void openSettings()}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
+                >
+                  检查片库目录设置
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 sm:gap-4">

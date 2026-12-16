@@ -985,21 +985,12 @@ export function createApp(options: AppOptions) {
     res.json(openlistCinema.getCatalog());
   });
 
-  app.get('/api/cinema/config', (req, res) => {
-    const token = extractBearerToken(req);
-    if (!token || !db.verifyToken(token)) {
-      res.status(401).json({ ok: false, error: '未登录' });
-      return;
-    }
+  // Admin-only OpenList configuration, folder browsing, and catalog sync (protected by writeGuard / EDITOR_TOKEN)
+  app.get('/api/cinema/config', writeGuard, (_req, res) => {
     res.json(openlistCinema.getPublicConfig());
   });
 
-  app.put('/api/cinema/config', (req, res) => {
-    const token = extractBearerToken(req);
-    if (!token || !db.verifyToken(token)) {
-      res.status(401).json({ ok: false, error: '未登录' });
-      return;
-    }
+  app.put('/api/cinema/config', writeGuard, (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const updated = openlistCinema.updateConfig({
       baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
@@ -1014,12 +1005,7 @@ export function createApp(options: AppOptions) {
     res.json({ ok: true, config: updated });
   });
 
-  app.post('/api/cinema/browse', async (req, res) => {
-    const token = extractBearerToken(req);
-    if (!token || !db.verifyToken(token)) {
-      res.status(401).json({ ok: false, error: '未登录' });
-      return;
-    }
+  app.post('/api/cinema/browse', writeGuard, async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const dirPath = typeof body.path === 'string' ? body.path : '/';
     try {
@@ -1035,12 +1021,7 @@ export function createApp(options: AppOptions) {
     }
   });
 
-  app.post('/api/cinema/sync', async (req, res) => {
-    const token = extractBearerToken(req);
-    if (!token || !db.verifyToken(token)) {
-      res.status(401).json({ ok: false, error: '未登录' });
-      return;
-    }
+  app.post('/api/cinema/sync', writeGuard, async (_req, res) => {
     try {
       const catalog = await openlistCinema.syncCatalog();
       res.json({ ok: true, catalog });
@@ -1339,6 +1320,17 @@ export async function createTownServer(options: AppOptions): Promise<{
   });
   realtime.residents.getLlmClient().setCinemaMoviesProvider(() => getActiveMarquee().movies);
   realtimeRef = realtime;
+
+  // If OpenList is configured via .env/DB and catalog is empty on boot, trigger one background initial scan
+  if (
+    !options.disableResidentTimers &&
+    openlistCinema.isConfigured() &&
+    openlistCinema.getCatalog().items.length === 0
+  ) {
+    void openlistCinema.syncCatalog().catch((err) => {
+      console.warn('[cinema] initial OpenList sync failed:', err instanceof Error ? err.message : err);
+    });
+  }
 
   return {
     httpServer,

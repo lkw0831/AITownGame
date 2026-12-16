@@ -14,7 +14,10 @@ import type {
 import type { StoredCinemaConfig, TownDatabase } from './db.js';
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.webm', '.mov', '.m4v', '.avi', '.ts', '.flv']);
-const SUB_EXTS = new Set(['.srt', '.vtt']);
+const SUB_EXTS = new Set(['.srt', '.vtt', '.ass']);
+const SKIP_DIR_RE = /^(?:sample|screens|screenshots|bdmv|certificate|extras|featurettes|subs|subtitles|\..*|@.*)$/i;
+const PROMO_FILE_RE = /(?:更多.*请访问|请访问\s*www\.|www\.(?:bp|hd|pt)hdtv\.com|宣传片|公众号|扫码关注)/i;
+const MIN_MAIN_VIDEO_BYTES = 15 * 1024 * 1024; // 15 MB threshold to drop tiny ad clips when real videos exist
 
 interface OpenListFsEntry {
   name: string;
@@ -61,28 +64,59 @@ function detectFfmpegBinary(): boolean {
   }
 }
 
-/** Clean noisy netdisk filename/folder into a crisp searchable Chinese/English title + year. */
+/** Clean real-world Quark / BT folder & file names into a crisp searchable title + year. */
 export function parseTitleAndYear(rawName: string): { title: string; year: string } {
-  const noExt = rawName.replace(/\.[a-zA-Z0-9]{2,4}$/, '');
-  const yearMatch = noExt.match(/(?:^|[\s._([（-])((?:19|20)\d{2})(?:$|[\s._)\]）-])/);
+  const noExt = rawName.replace(/\.(?:mp4|mkv|webm|mov|m4v|avi|ts|flv|nfo)$/i, '');
+  const yearMatch = noExt.match(/(?:^|[\s._([（【-])((?:19|20)\d{2})(?:$|[\s._)\]）】-])/);
   const year = yearMatch ? yearMatch[1] : '';
 
-  let s = noExt
-    .replace(/【[^】]*】/g, ' ')
-    .replace(/\[[^\]]*\]/g, ' ')
-    .replace(/\((?:19|20)\d{2}\)/g, ' ')
-    .replace(/（(?:19|20)\d{2}）/g, ' ');
+  let s = noExt.trim();
 
-  // Cut everything starting from common release/resolution/season markers
+  // Handle "[心想事成][2023][全36集]..." where the actual title is inside the leading [brackets]
+  const leadingBracketTitle = s.match(/^\[([^\]]{2,30})\]\s*\[(?:(?:19|20)\d{2}|全\d+集|国语|中字|4K|1080)/i);
+  if (leadingBracketTitle) {
+    s = leadingBracketTitle[1];
+  } else {
+    // Strip site release prefixes like 【高清剧集网发布 www.BPHDTV.com】 and bracketed tech tags
+    s = s
+      .replace(/【[^】]*】/g, ' ')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/\((?:19|20)\d{2}\)/g, ' ')
+      .replace(/（(?:19|20)\d{2}）/g, ' ');
+  }
+
+  // Strip Quark single-letter anti-censorship prefix like "T 特别小组" / "D 独角兽之死" / "W 无I.限超I.越班"
+  s = s.replace(/^[A-Z]\s+(?=[\u4e00-\u9fa5])/u, '');
+  // Strip noisy obfuscation like "I." inside Chinese titles ("无I.限超I.越班" -> "无限超越班")
+  s = s.replace(/([\u4e00-\u9fa5])[I|]\.(?=[\u4e00-\u9fa5])/gu, '$1');
+  // Collapse single dots between Chinese characters ("锦.囊.妙.录" -> "锦囊妙录")
+  while (/([\u4e00-\u9fa5])\.(?=[\u4e00-\u9fa5])/u.test(s)) {
+    s = s.replace(/([\u4e00-\u9fa5])\.(?=[\u4e00-\u9fa5])/gu, '$1');
+  }
+
+  // Cut trailing release/resolution/season markers
   const cutRe =
-    /(?:^|[\s._-])(?:S\d{1,2}E\d{1,3}|S\d{1,2}|EP?\d{1,3}|第\s*\d+\s*[集话期季]|2160p|4K|1080p|720p|480p|BluRay|BDRip|WEB-DL|WEBRip|HDTV|REMUX|HEVC|H\.?265|x265|H\.?264|x264|HDR|DV|AAC|DDP\d|DTS|TrueHD|国粤双语|国语|粤语|中英双字|中文字幕|双语字幕|高码|无删减|完整版|全\d+集)/i;
+    /(?:^|[\s._（(「-])(?:S\d{1,2}E\d{1,3}|S\d{1,2}|EP?\d{1,3}|第\s*\d+\s*[集话期]|2160p|4K|1080p|720p|480p|BluRay|BDRip|CHDRip|WEB-DL|WEBRip|WEB\.|HDTV|REMUX|Hybrid|HEVC|H\.?265|x265|H\.?264|x264|HDR|DV|DoVi|AAC|DDP\d|DD\d|DTS|TrueHD|Atmos|杜比|内封|外挂|内嵌|国粤双语|国语|粤语|中英双字|中文字幕|双语字幕|高码|无删减|完整版|全\d+集|更新至)/i;
   const cutIdx = s.search(cutRe);
   if (cutIdx > 1) s = s.slice(0, cutIdx);
   if (year) {
     const yIdx = s.indexOf(year);
     if (yIdx > 1) s = s.slice(0, yIdx);
   }
-  s = s.replace(/[._]+/g, ' ').replace(/[-–—]+$/, '').replace(/\s+/g, ' ').trim();
+
+  // If title starts with clean Chinese followed by a dot/space English alias ("悬案解码 .Dept.Q" / "泰坦尼克号 .Titanic"), keep Chinese
+  const zhLead = s
+    .trim()
+    .match(/^([\u4e00-\u9fa5][\u4e00-\u9fa5\d：:·\s第季]{1,22}?)(?:\s*\.[A-Za-z]|\s+[A-Za-z]{3,})/);
+  if (zhLead && zhLead[1].trim().length >= 2) {
+    s = zhLead[1];
+  }
+
+  s = s
+    .replace(/[._]+/g, ' ')
+    .replace(/[-–—（(\s]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return { title: s || noExt.trim(), year };
 }
 
@@ -95,22 +129,66 @@ export function parseEpisodeNumbers(fileName: string): { season: number; episode
   if (zh) return { season: 1, episode: Number(zh[1]), matched: true };
   const ep = stem.match(/(?:^|[\s._-])EP?(\d{1,3})(?:$|[\s._-])/i);
   if (ep) return { season: 1, episode: Number(ep[1]), matched: true };
+  // Leading episode number like "01.mkv", "07 4K.mp4", "15 4K.mkv", "10 HDR.mkv"
+  const lead = stem.match(/^(\d{1,3})(?:$|[\s._-])/);
+  if (lead && Number(lead[1]) > 0 && Number(lead[1]) < 400) {
+    return { season: 1, episode: Number(lead[1]), matched: true };
+  }
   const tail = stem.match(/(?:^|[\s._-])(\d{1,3})$/);
-  if (tail && Number(tail[1]) < 400 && !(Number(tail[1]) >= 1900 && Number(tail[1]) <= 2099)) {
+  if (tail && Number(tail[1]) > 0 && Number(tail[1]) < 400) {
     return { season: 1, episode: Number(tail[1]), matched: true };
   }
   return { season: 1, episode: 1, matched: false };
 }
 
-/** Convert standard .srt subtitle text to browser-native WebVTT. */
-export function srtToWebVtt(raw: string): string {
+/** Convert standard .srt or .ass subtitle text to browser-native WebVTT. */
+export function subtitleToWebVtt(raw: string, ext: string): string {
   const cleaned = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   if (/^WEBVTT/i.test(cleaned.trimStart())) return cleaned;
+
+  if (ext === '.ass') {
+    const cues: string[] = [];
+    for (const line of cleaned.split('\n')) {
+      if (!line.startsWith('Dialogue:')) continue;
+      const parts = line.slice(9).split(',');
+      if (parts.length < 10) continue;
+      const start = formatAssTime(parts[1].trim());
+      const end = formatAssTime(parts[2].trim());
+      const text = parts
+        .slice(9)
+        .join(',')
+        .replace(/\{[^}]*\}/g, '')
+        .replace(/\\N/g, '\n')
+        .replace(/\\n/g, '\n')
+        .trim();
+      if (start && end && text) {
+        cues.push(`${start} --> ${end}\n${text}`);
+      }
+    }
+    return `WEBVTT\n\n${cues.join('\n\n')}\n`;
+  }
+
   const converted = cleaned.replace(
     /(\d{2}:\d{2}:\d{2}),(\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}),(\d{3})/g,
     '$1.$2 --> $3.$4',
   );
   return `WEBVTT\n\n${converted}`;
+}
+
+function formatAssTime(ts: string): string {
+  const m = ts.match(/^(\d+):(\d{2}):(\d{2})\.(\d{1,3})$/);
+  if (!m) return '';
+  const hh = m[1].padStart(2, '0');
+  const ms = (m[4] + '000').slice(0, 3);
+  return `${hh}:${m[2]}:${m[3]}.${ms}`;
+}
+
+function isUsableTitle(name: string): boolean {
+  const { title } = parseTitleAndYear(name);
+  if (title.length < 2) return false;
+  if (/^(?:4k|1080p|720p|hdr|dv|sdr|aoc|nfo|movie|movies|tv|series)$/i.test(title)) return false;
+  if (/[\u{1F300}-\u{1FAFF}]/u.test(title)) return false;
+  return true;
 }
 
 export class OpenListCinemaService {
@@ -343,6 +421,7 @@ export class OpenListCinemaService {
       if (!entry.name || entry.name.startsWith('.') || entry.name.startsWith('@')) continue;
       const fullPath = `${base}/${entry.name}`;
       if (entry.is_dir) {
+        if (SKIP_DIR_RE.test(entry.name)) continue;
         await this.walkFolder(fullPath, maxDepth, outVideos, outSubs, depth + 1);
       } else {
         const ext = path.posix.extname(entry.name).toLowerCase();
@@ -354,6 +433,7 @@ export class OpenListCinemaService {
           sizeBytes: Number(entry.size) || 0,
         };
         if (VIDEO_EXTS.has(ext)) {
+          if (PROMO_FILE_RE.test(entry.name)) continue;
           outVideos.push(rec);
         } else if (SUB_EXTS.has(ext)) {
           const list = outSubs.get(rootPath) ?? [];
@@ -371,7 +451,7 @@ export class OpenListCinemaService {
     const exact = subs.find((s) => s.name.toLowerCase().startsWith(stem));
     if (exact) return exact.fullPath;
     if (subs.length === 1) return subs[0].fullPath;
-    return '';
+    return subs.find((s) => /简|chs|zh|中/i.test(s.name))?.fullPath ?? subs[0].fullPath;
   }
 
   private async scrapeMetadataKeyless(rawTitle: string, yearHint: string, kind: CinemaMediaKind): Promise<ScrapedMeta> {
@@ -385,7 +465,7 @@ export class OpenListCinemaService {
       posterUrl: '',
     };
 
-    // 1. Primary keyless source: Douban Suggest (fast, covers both Chinese & global Movies + TV series!)
+    // 1. Primary keyless source: Douban Suggest (covers both Chinese & foreign Movies + TV series)
     try {
       const url = `https://movie.douban.com/j/subject_suggest?q=${encodeURIComponent(query)}`;
       const res = await fetch(url, {
@@ -510,7 +590,7 @@ export class OpenListCinemaService {
       const movieRoots = normalizePathList(cfg.moviePaths);
       const tvRoots = normalizePathList(cfg.tvPaths);
       if (movieRoots.length === 0 && tvRoots.length === 0) {
-        throw new Error('请至少填写一个电影目录或连续剧目录（如 /夸克网盘/电影）');
+        throw new Error('请至少填写一个电影目录或连续剧目录（如 /夸克网盘/来自：分享）');
       }
 
       // Preserve existing scraped metadata & local poster files across incremental syncs
@@ -522,80 +602,104 @@ export class OpenListCinemaService {
           kind: CinemaMediaKind;
           rawName: string;
           folderPath: string;
-          files: Array<{ file: RawFileRecord; subtitlePath: string }>;
+          files: Array<{ file: RawFileRecord; subtitlePath: string; edition: string }>;
         }
       >();
 
-      // Scan Movie Roots
-      for (const root of movieRoots) {
+      const scanRoot = async (root: string, forceSeries: boolean) => {
         const videos: RawFileRecord[] = [];
         const subs = new Map<string, RawFileRecord[]>();
         await this.walkFolder(root, 3, videos, subs);
 
-        // Group by immediate folder; if a folder has >=2 episode-numbered videos treat as series
-        const byFolder = new Map<string, RawFileRecord[]>();
+        // Group every discovered video by its top-level item directly under `root`
+        const byTop = new Map<string, RawFileRecord[]>();
         for (const v of videos) {
-          const list = byFolder.get(v.folderPath) ?? [];
-          list.push(v);
-          byFolder.set(v.folderPath, list);
-        }
-        for (const [folderPath, files] of byFolder) {
-          const isSubfolderSeries =
-            folderPath !== root &&
-            files.length >= 2 &&
-            files.filter((f) => parseEpisodeNumbers(f.name).matched).length >= 2;
-          if (isSubfolderSeries) {
-            const id = stableId('ser', folderPath);
-            groups.set(id, {
-              id,
-              kind: 'series',
-              rawName: path.posix.basename(folderPath),
-              folderPath,
-              files: files.map((file) => ({ file, subtitlePath: this.matchSubtitle(file, subs) })),
-            });
-          } else {
-            for (const file of files) {
-              const id = stableId('mov', file.fullPath);
-              const useFolder =
-                folderPath !== root &&
-                files.length === 1 &&
-                parseTitleAndYear(file.name).title.length < 2;
-              groups.set(id, {
-                id,
-                kind: 'movie',
-                rawName: useFolder ? path.posix.basename(folderPath) : file.name,
-                folderPath: file.folderPath,
-                files: [{ file, subtitlePath: this.matchSubtitle(file, subs) }],
-              });
-            }
-          }
-        }
-      }
-
-      // Scan TV Series Roots
-      for (const root of tvRoots) {
-        const videos: RawFileRecord[] = [];
-        const subs = new Map<string, RawFileRecord[]>();
-        await this.walkFolder(root, 4, videos, subs);
-
-        for (const file of videos) {
-          // Group under the first folder below tvRoot (e.g. /夸克网盘/连续剧/漫长的季节/S01/E01.mp4 -> /夸克网盘/连续剧/漫长的季节)
-          const rel = file.fullPath.slice(root === '/' ? 1 : root.length + 1);
-          const firstSeg = rel.split('/')[0] || file.name;
+          const rel = v.fullPath.slice(root === '/' ? 1 : root.length + 1);
+          const firstSeg = rel.split('/')[0] || v.name;
           const isDirectFile = !rel.includes('/');
-          const showFolder = isDirectFile ? file.fullPath : `${root === '/' ? '' : root}/${firstSeg}`;
-          const id = stableId('ser', showFolder);
-          const g = groups.get(id) ?? {
-            id,
-            kind: 'series' as const,
-            rawName: firstSeg,
-            folderPath: showFolder,
-            files: [],
-          };
-          g.files.push({ file, subtitlePath: this.matchSubtitle(file, subs) });
-          groups.set(id, g);
+          const topKey = isDirectFile ? v.fullPath : `${root === '/' ? '' : root}/${firstSeg}`;
+          const list = byTop.get(topKey) ?? [];
+          list.push(v);
+          byTop.set(topKey, list);
         }
-      }
+
+        for (const [topPath, rawFiles] of byTop) {
+          const topName = path.posix.basename(topPath);
+          // Skip non-film course/study folders cleanly
+          if (/(?:初中数学|高中数学|考研|网课|教程|试卷|新课标)/.test(topName)) continue;
+
+          // Filter out tiny promo/sample clips if real feature files (>15MB) exist in this folder
+          const largeFiles = rawFiles.filter((f) => f.sizeBytes >= MIN_MAIN_VIDEO_BYTES || f.sizeBytes === 0);
+          const files = largeFiles.length > 0 ? largeFiles : rawFiles;
+          if (files.length === 0) continue;
+
+          // Determine series vs movie:
+          // - Forced by tvPaths, OR folder name mentions 集/季/S01, OR >=2 distinct episode numbers exist
+          const epNumbers = new Set(
+            files.map((f) => parseEpisodeNumbers(f.name)).filter((p) => p.matched).map((p) => `${p.season}-${p.episode}`),
+          );
+          const hasSeriesCue =
+            forceSeries ||
+            epNumbers.size >= 2 ||
+            /(?:全\d+集|更新至|第[一二三四五六七八九十\d]+季|S\d{1,2}E\d{1,2})/i.test(topName) ||
+            (files.length >= 4 && files.every((f) => f.folderPath === files[0].folderPath));
+
+          // If a folder contains multiple resolution subfolders (e.g. 1080P & 4K.DV), prefer 1080P/MP4 for web playback or dedupe single movie
+          const bySubfolder = new Map<string, RawFileRecord[]>();
+          for (const f of files) {
+            const sub = f.folderPath === topPath ? '' : path.posix.relative(topPath, f.folderPath);
+            const list = bySubfolder.get(sub) ?? [];
+            list.push(f);
+            bySubfolder.set(sub, list);
+          }
+
+          let chosenFiles: Array<{ file: RawFileRecord; edition: string }> = [];
+          if (!hasSeriesCue && files.length > 1) {
+            // Multiple versions of a single movie (e.g. 4K SDR vs 4K DV): pick the most web-friendly single file (prefer mp4/1080p/SDR)
+            const ranked = [...files].sort((a, b) => {
+              const score = (f: RawFileRecord) =>
+                (f.name.toLowerCase().endsWith('.mp4') ? 4 : 0) +
+                (/1080p/i.test(f.fullPath) ? 3 : 0) +
+                (/sdr/i.test(f.fullPath) ? 2 : 0) -
+                (/dv|杜比视界/i.test(f.fullPath) ? 1 : 0);
+              return score(b) - score(a) || b.sizeBytes - a.sizeBytes;
+            });
+            chosenFiles = [{ file: ranked[0], edition: '' }];
+          } else if (hasSeriesCue && bySubfolder.size > 1) {
+            // Multi-edition series folder (e.g. "1080P" + "4K.DV"): pick the best single edition folder so episodes aren't duplicated
+            const bestEntry = [...bySubfolder.entries()].sort((a, b) => {
+              const rank = (subName: string, list: RawFileRecord[]) =>
+                (/1080p/i.test(subName) ? 5 : 0) +
+                (/sdr/i.test(subName) ? 3 : 0) +
+                (list.some((f) => f.name.toLowerCase().endsWith('.mp4')) ? 2 : 0) -
+                (/dv|杜比视界/i.test(subName) ? 1 : 0) +
+                Math.min(list.length, 40) * 0.1;
+              return rank(b[0], b[1]) - rank(a[0], a[1]);
+            })[0];
+            chosenFiles = bestEntry[1].map((file) => ({ file, edition: bestEntry[0] }));
+          } else {
+            chosenFiles = files.map((file) => ({ file, edition: '' }));
+          }
+
+          const kind: CinemaMediaKind = hasSeriesCue ? 'series' : 'movie';
+          const id = stableId(kind === 'series' ? 'ser' : 'mov', topPath);
+          const rawName = isUsableTitle(topName) ? topName : chosenFiles[0].file.name;
+          groups.set(id, {
+            id,
+            kind,
+            rawName,
+            folderPath: topPath,
+            files: chosenFiles.map(({ file, edition }) => ({
+              file,
+              edition,
+              subtitlePath: this.matchSubtitle(file, subs),
+            })),
+          });
+        }
+      };
+
+      for (const root of movieRoots) await scanRoot(root, false);
+      for (const root of tvRoots) await scanRoot(root, true);
 
       const now = Date.now();
       const catalog: Array<Omit<CinemaMediaItem, 'posterPath'> & { posterFile: string }> = [];
@@ -622,13 +726,13 @@ export class OpenListCinemaService {
           if (scraped.posterUrl) {
             posterFile = await this.downloadPosterToDisk(g.id, scraped.posterUrl);
           }
-          // Polite delay between scrape requests to avoid rate-limiting
           await new Promise((r) => setTimeout(r, 180));
         }
 
         const episodes: CinemaEpisodeItem[] = g.files
           .map(({ file, subtitlePath }) => {
-            const { season, episode } = parseEpisodeNumbers(file.name);
+            const { season, episode, matched } = parseEpisodeNumbers(file.name);
+            const fallbackLabel = file.name.replace(/\.[a-zA-Z0-9]{2,4}$/, '').slice(0, 22);
             return {
               id: stableId('ep', file.fullPath),
               mediaId: g.id,
@@ -636,9 +740,11 @@ export class OpenListCinemaService {
               episode,
               title:
                 g.kind === 'series'
-                  ? season > 1
-                    ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
-                    : `第 ${episode} 集`
+                  ? matched
+                    ? season > 1
+                      ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+                      : `第 ${episode} 集`
+                    : fallbackLabel
                   : title,
               fileName: file.name,
               openlistPath: file.fullPath,
@@ -647,14 +753,6 @@ export class OpenListCinemaService {
             };
           })
           .sort((a, b) => a.season - b.season || a.episode - b.episode || a.fileName.localeCompare(b.fileName, 'zh-CN'));
-
-        // Re-number series episodes cleanly if filenames had no numbers
-        if (g.kind === 'series' && episodes.length > 1 && episodes.every((e) => e.episode === 1)) {
-          episodes.forEach((e, idx) => {
-            e.episode = idx + 1;
-            e.title = `第 ${idx + 1} 集`;
-          });
-        }
 
         catalog.push({
           id: g.id,
@@ -716,7 +814,6 @@ export class OpenListCinemaService {
         else if (Array.isArray(v) && typeof v[0] === 'string') headers[k] = v[0];
       }
     }
-    // Quark netdisk CDN safety default if OpenList omitted headers
     if (data.raw_url.includes('quark.cn') && !headers.Referer && !headers.referer) {
       headers.Referer = 'https://pan.quark.cn/';
     }
@@ -739,7 +836,8 @@ export class OpenListCinemaService {
       const res = await fetch(rawUrl, { headers, signal: AbortSignal.timeout(10_000) });
       if (!res.ok) return null;
       const text = await res.text();
-      return srtToWebVtt(text);
+      const ext = path.posix.extname(subtitlePath).toLowerCase();
+      return subtitleToWebVtt(text, ext);
     } catch {
       return null;
     }
