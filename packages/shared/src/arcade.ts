@@ -51,7 +51,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     wz: 110,
     triggerRadiusM: 7,
     landmarkId: 'lm_waterfront_park',
-    available: false,
+    available: true,
   },
   {
     id: 'rhythm_plaza',
@@ -66,7 +66,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     wz: 14.5,
     triggerRadiusM: 7.5,
     landmarkId: 'lm_plaza_center',
-    available: false,
+    available: true,
   },
   {
     id: 'rhythm_concert',
@@ -81,7 +81,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     wz: -84,
     triggerRadiusM: 7.5,
     landmarkId: 'lm_concert_tavern_bar',
-    available: false,
+    available: true,
   },
 ] as const;
 

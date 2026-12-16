@@ -931,7 +931,7 @@ export function BasketballArcadeModal({
   const windDir = Math.abs(hud.wind) < 0.08 ? '微风平稳' : hud.wind > 0 ? `顺风 +${(hud.wind * 5).toFixed(1)}` : `逆风 ${(hud.wind * 5).toFixed(1)}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3 sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#060913] p-3 sm:p-5">
       <div className="relative w-full max-w-[1040px] rounded-2xl overflow-hidden bg-slate-950/95 border border-amber-500/40 shadow-[0_24px_80px_rgba(0,0,0,0.75)] flex flex-col">
         {/* Top Frosted Gold HUD */}
         <div className="h-12 px-4 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border-b border-amber-500/25 flex items-center justify-between gap-3 text-xs shrink-0">
@@ -1075,18 +1075,18 @@ export function BasketballArcadeModal({
             </div>
           )}
 
-          {/* Control Hint Pill at bottom while playing */}
-          {phase === 'playing' && (
-            <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-full bg-slate-950/75 border border-slate-700/80 text-[11px] text-slate-300">
-              鼠标 <span className="text-amber-300 font-semibold">按住向后拖拽</span> 瞄准抛物线，或按住{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-200">Space</kbd> 蓄力松手出手 · 空心额外 +1 分
+          {/* Control Hint Pill — auto-hides after first shot so court stays unobstructed */}
+          {phase === 'playing' && hud.shotsTaken === 0 && (
+            <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/82 border border-slate-700/80 text-[10px] sm:text-xs text-slate-300 whitespace-nowrap max-w-[94%] truncate">
+              <span className="text-amber-300 font-semibold">按住向后拖拽</span> 瞄准出手，或按住{' '}
+              <kbd className="px-1 rounded bg-slate-800 text-amber-200">Space</kbd> 蓄力 · 空心 +1 分
             </div>
           )}
 
           {/* Lobby Mode Selector Overlay */}
           {phase === 'lobby' && (
-            <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-[3px] flex items-center justify-center p-4">
-              <div className="w-full max-w-2xl rounded-2xl bg-slate-900/95 border border-amber-500/40 p-5 shadow-2xl space-y-4">
+            <div className="absolute inset-0 bg-slate-950/72 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+              <div className="w-full max-w-2xl my-auto rounded-2xl bg-slate-900/95 border border-amber-500/40 p-3.5 sm:p-5 shadow-2xl space-y-3 sm:space-y-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-black text-amber-200 tracking-wide">
@@ -1158,8 +1158,8 @@ export function BasketballArcadeModal({
 
           {/* Post-Game Settlement Overlay */}
           {phase === 'finished' && (
-            <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-[3px] flex items-center justify-center p-4">
-              <div className="w-full max-w-md rounded-2xl bg-slate-900/95 border border-amber-500/45 p-5 shadow-2xl space-y-4 text-center">
+            <div className="absolute inset-0 bg-slate-950/74 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+              <div className="w-full max-w-md my-auto rounded-2xl bg-slate-900/95 border border-amber-500/45 p-3.5 sm:p-5 shadow-2xl space-y-3 sm:space-y-4 text-center">
                 <div>
                   {isDuel ? (
                     <h3 className="text-xl font-black text-amber-200">

@@ -592,6 +592,36 @@ export function createApp(options: AppOptions) {
         res.status(400).json({ ok: false, error: '不支持的篮球赛制' });
         return;
       }
+    } else if (venue.gameId === 'fishing') {
+      // modeKey = 'catch_weight' (score = weight in grams, up to 25,000g = 25kg giant koi)
+      if (modeKey !== 'catch_weight') {
+        res.status(400).json({ ok: false, error: '不支持的钓鱼结算模式' });
+        return;
+      }
+      score = Math.min(25_000, score);
+      // Rarity tier encoded cleanly in streak (0=junk, 1=common, 2=fine, 3=rare, 4=legendary)
+      const rarityTier = Math.min(4, streak);
+      if (rarityTier === 0) {
+        earnedCash = 2;
+      } else if (rarityTier === 1) {
+        earnedCash = Math.min(18, Math.max(5, Math.round(5 + score / 280)));
+      } else if (rarityTier === 2) {
+        earnedCash = Math.min(38, Math.max(16, Math.round(14 + score / 220)));
+      } else if (rarityTier === 3) {
+        earnedCash = Math.min(82, Math.max(40, Math.round(36 + score / 180)));
+      } else {
+        earnedCash = Math.min(180, Math.max(110, Math.round(95 + score / 140)));
+      }
+    } else if (venue.gameId === 'rhythm') {
+      // modeKey = `<trackId>_<easy|normal|hard>`, score = 0..1000000 rhythm score
+      if (!/^[a-z0-9_]+_(easy|normal|hard)$/.test(modeKey)) {
+        res.status(400).json({ ok: false, error: '不支持的音游曲目模式' });
+        return;
+      }
+      score = Math.min(1_000_000, score);
+      const diffMul = modeKey.endsWith('_hard') ? 1.45 : modeKey.endsWith('_normal') ? 1.18 : 1.0;
+      const base = Math.round((score / 100_000) * 4.2 * diffMul);
+      earnedCash = Math.min(68, Math.max(8, base + (streak >= 40 ? 6 : 0)));
     } else {
       res.status(400).json({ ok: false, error: '该场馆结算规则尚未启用' });
       return;
@@ -615,13 +645,20 @@ export function createApp(options: AppOptions) {
       earnedCash,
     });
     const pocketCash = db.addPocketCash(accId, earnedCash);
-    const isNewRecord = score > prevTop && score >= 12;
+    const minRecordScore = venue.gameId === 'rhythm' ? 500_000 : venue.gameId === 'fishing' ? 1500 : 12;
+    const isNewRecord = score > prevTop && score >= minRecordScore;
     const personalBest = Math.max(prevBest, score);
     const leaderboard = db.getArcadeLeaderboard(venue.gameId, modeKey, 10);
 
     let highlightBroadcasted = false;
     const engine = options.getResidentEngine?.();
-    if (engine && (isNewRecord || wonRival || streak >= 4)) {
+    const shouldHighlight =
+      isNewRecord ||
+      Boolean(wonRival) ||
+      (venue.gameId === 'basketball' && streak >= 4) ||
+      (venue.gameId === 'fishing' && (streak >= 3 || streak === 0)) ||
+      (venue.gameId === 'rhythm' && score >= 880_000);
+    if (engine && shouldHighlight) {
       const summary =
         typeof body.highlightSummary === 'string' && body.highlightSummary.trim()
           ? body.highlightSummary.trim().slice(0, 80)

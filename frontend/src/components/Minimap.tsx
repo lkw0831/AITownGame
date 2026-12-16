@@ -157,17 +157,25 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
 
           <div className="grid grid-cols-3 gap-1">
             {quickSpots.map((spot) => {
-              const arcadeVenue = ARCADE_VENUES.find(
-                (v) => v.available && v.shortName === spot.label,
-              ) ?? (spot.label === '篮球场' ? ARCADE_VENUES.find((v) => v.id === 'basketball' && v.available) : undefined);
+              const spotVenueMap: Record<string, string> = {
+                篮球场: 'basketball',
+                滨水公园: 'fishing',
+                口袋公园: 'rhythm_plaza',
+                音乐厅: 'rhythm_concert',
+              };
+              const mappedId = spotVenueMap[spot.label];
+              const arcadeVenue = mappedId
+                ? ARCADE_VENUES.find((v) => v.id === mappedId && v.available)
+                : undefined;
+              const jumpPos = arcadeVenue ? getArcadeVenueMapPos(arcadeVenue) : { x: spot.x, y: spot.y };
               return (
                 <button
                   key={spot.label}
                   type="button"
-                  onClick={() => onJump(spot.x, spot.y, spot.floor)}
+                  onClick={() => onJump(jumpPos.x, jumpPos.y, spot.floor)}
                   className={`px-1.5 py-1 rounded border text-[10px] truncate transition ${
                     arcadeVenue
-                      ? 'bg-orange-950/75 hover:bg-orange-800/80 border-orange-500/60 text-amber-100 font-semibold'
+                      ? 'bg-amber-950/75 hover:bg-amber-800/80 border-amber-500/60 text-amber-100 font-semibold'
                       : 'bg-slate-800 hover:bg-sky-700/80 border-slate-700 text-slate-200'
                   }`}
                 >

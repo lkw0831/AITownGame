@@ -723,6 +723,7 @@ export class BoutiqueDioramaStage {
   }
 
   setSelfArcadeVenue(venueId: ArcadeVenueId | null): void {
+    const wasActive = this.selfArcadeVenue !== null;
     this.selfArcadeVenue = venueId;
     if (venueId) {
       this.keys.clear();
@@ -732,6 +733,20 @@ export class BoutiqueDioramaStage {
       this.seatedSlotId = null;
       this.seatedSlotLabel = null;
       this.selfAvatar.setSeated(false);
+      // Completely suspend 3D map/NPC/crowd rendering so 100% GPU/CPU goes to the 60fps arcade game!
+      if (this.rafId) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = 0;
+      }
+      this.renderer.domElement.style.visibility = 'hidden';
+      if (this.fpsEl) this.fpsEl.style.display = 'none';
+    } else if (wasActive && !this.destroyed) {
+      this.renderer.domElement.style.visibility = 'visible';
+      if (this.fpsEl) this.fpsEl.style.display = '';
+      this.clock.getDelta();
+      if (!this.rafId) {
+        this.rafId = requestAnimationFrame(this.tick);
+      }
     }
   }
 

@@ -49,6 +49,8 @@ import {
 } from './api.js';
 import { AuthGate } from './components/AuthGate.js';
 import { BasketballArcadeModal } from './components/arcade/BasketballArcadeModal.js';
+import { FishingArcadeModal } from './components/arcade/FishingArcadeModal.js';
+import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
 import { LlmSettingsModal } from './components/LlmSettingsModal.js';
@@ -533,6 +535,8 @@ export function App() {
         residents?: ResidentSnapshot[];
         occupiedSlots: Record<string, string>;
       }) => {
+        // Freeze background 3D world & NPC updates while inside a full-focus arcade game
+        if (activeArcadeRef.current) return;
         setRemotePlayers(data.players);
         stageRef.current?.syncRemotePlayers(data.players, data.occupiedSlots);
         if (data.residents) {
@@ -1113,6 +1117,8 @@ export function App() {
         <AuthGate kickedReason={kickedReason} onAuthenticated={handleAuthenticated} />
       )}
 
+      {!activeArcadeVenue && (
+        <>
       <TopBar
         townName={townMap.meta.townName}
         lightingMode={lightingMode}
@@ -1353,6 +1359,8 @@ export function App() {
         avatar={avatar}
         onJump={(x, y, fl) => stageRef.current?.jumpTo(x, y, fl ?? 1)}
       />
+        </>
+      )}
 
       {showLlmSettings && (
         <LlmSettingsModal
@@ -1387,27 +1395,37 @@ export function App() {
         />
       )}
 
-      {activeArcadeVenue === 'basketball' && token && account && (
-        <BasketballArcadeModal
-          token={token}
-          displayName={account.displayName}
-          pocketCash={account.pocketCash ?? 0}
-          timeOfDay={stageRef.current?.getActiveAtmosphere().time ?? (dioramaTimeMode === 'auto' ? 'day' : dioramaTimeMode)}
-          weather={stageRef.current?.getActiveAtmosphere().weather ?? dioramaWeather}
-          onPocketCashChange={(nextCash) => {
+      {activeArcadeVenue && token && account && (() => {
+        const atmo = stageRef.current?.getActiveAtmosphere() ?? {
+          time: dioramaTimeMode === 'auto' ? 'day' : dioramaTimeMode,
+          weather: dioramaWeather,
+        };
+        const commonProps = {
+          token,
+          pocketCash: account.pocketCash ?? 0,
+          timeOfDay: atmo.time,
+          weather: atmo.weather,
+          onPocketCashChange: (nextCash: number) => {
             setAccount((prev) => (prev ? { ...prev, pocketCash: nextCash } : prev));
-          }}
-          onActivityUpdate={(label, streak) => {
+          },
+          onActivityUpdate: (label: string, streak?: number) => {
             socketRef.current?.emit('arcade:update', { label, streak });
-          }}
-          onToast={showToast}
-          onClose={() => {
+          },
+          onToast: showToast,
+          onClose: () => {
             setActiveArcadeVenue(null);
             stageRef.current?.setSelfArcadeVenue(null);
             socketRef.current?.emit('arcade:leave');
-          }}
-        />
-      )}
+          },
+        };
+        if (activeArcadeVenue === 'basketball') {
+          return <BasketballArcadeModal {...commonProps} displayName={account.displayName} />;
+        }
+        if (activeArcadeVenue === 'fishing') {
+          return <FishingArcadeModal {...commonProps} displayName={account.displayName} />;
+        }
+        return <RhythmArcadeModal {...commonProps} venueId={activeArcadeVenue} />;
+      })()}
 
       {indoorRoster && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 w-80 bg-slate-900/95 backdrop-blur-md border border-amber-400/60 rounded-2xl shadow-2xl p-4 z-40 text-slate-100">
