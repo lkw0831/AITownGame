@@ -1,50 +1,14 @@
+import { ArcadeSfxBase, createNoiseBuffer } from './arcadeAudioBase';
+
 /** Procedural Web Audio synthesizer for B9 Waterfront Fishing (zero external assets). */
-export class FishingAudio {
-  private ctx: AudioContext | null = null;
-  muted = false;
+export class FishingAudio extends ArcadeSfxBase {
   private lastReelTick = 0;
-
-  private ensure(): AudioContext | null {
-    if (this.muted) return null;
-    if (!this.ctx) {
-      const Ctx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return null;
-      this.ctx = new Ctx();
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => undefined);
-    }
-    return this.ctx;
-  }
-
-  private tone(freq: number, endFreq: number, dur: number, gainPeak: number, type: OscillatorType, delay = 0): void {
-    const ctx = this.ensure();
-    if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const t0 = ctx.currentTime + delay;
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t0);
-    if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
-    gain.gain.setValueAtTime(0.0008, t0);
-    gain.gain.linearRampToValueAtTime(gainPeak, t0 + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.02);
-  }
 
   private noise(dur: number, hz: number, q: number, peak: number, type: BiquadFilterType = 'bandpass', delay = 0): void {
     const ctx = this.ensure();
     if (!ctx) return;
-    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     const src = ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = createNoiseBuffer(ctx, dur);
     const flt = ctx.createBiquadFilter();
     flt.type = type;
     flt.frequency.value = hz;
@@ -119,12 +83,5 @@ export class FishingAudio {
   playLineSnap(): void {
     this.tone(920, 140, 0.16, 0.16, 'sawtooth');
     this.noise(0.14, 2600, 1.5, 0.15, 'highpass');
-  }
-
-  dispose(): void {
-    if (this.ctx) {
-      void this.ctx.close().catch(() => undefined);
-      this.ctx = null;
-    }
   }
 }

@@ -1,32 +1,14 @@
-/** Procedural Web Audio SFX synthesizer for B5 Streetball Court (zero external assets). */
-export class StreetballAudio {
-  private ctx: AudioContext | null = null;
-  muted = false;
+import { ArcadeSfxBase, createNoiseBuffer } from './arcadeAudioBase';
 
-  private ensure(): AudioContext | null {
-    if (this.muted) return null;
-    if (!this.ctx) {
-      const Ctx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return null;
-      this.ctx = new Ctx();
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => undefined);
-    }
-    return this.ctx;
-  }
+/** Procedural Web Audio SFX synthesizer for B5 Streetball Court (zero external assets). */
+export class StreetballAudio extends ArcadeSfxBase {
+  protected override toneAttack = 0.01;
 
   private noiseBurst(dur: number, filterHz: number, q: number, gainPeak: number, type: BiquadFilterType = 'bandpass'): void {
     const ctx = this.ensure();
     if (!ctx) return;
-    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
     const src = ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = createNoiseBuffer(ctx, dur);
     const filter = ctx.createBiquadFilter();
     filter.type = type;
     filter.frequency.value = filterHz;
@@ -39,23 +21,6 @@ export class StreetballAudio {
     src.connect(filter).connect(gain).connect(ctx.destination);
     src.start(now);
     src.stop(now + dur);
-  }
-
-  private tone(freq: number, endFreq: number, dur: number, gainPeak: number, type: OscillatorType, delay = 0): void {
-    const ctx = this.ensure();
-    if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const t0 = ctx.currentTime + delay;
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t0);
-    if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
-    gain.gain.setValueAtTime(0.0008, t0);
-    gain.gain.linearRampToValueAtTime(gainPeak, t0 + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0008, t0 + dur);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.02);
   }
 
   playShoot(): void {
@@ -112,12 +77,5 @@ export class StreetballAudio {
     this.tone(523.25, 523.25, 0.14, 0.1, 'triangle', 0.05);
     this.tone(659.25, 659.25, 0.16, 0.1, 'triangle', 0.14);
     this.tone(783.99, 783.99, 0.25, 0.12, 'triangle', 0.24);
-  }
-
-  dispose(): void {
-    if (this.ctx) {
-      void this.ctx.close().catch(() => undefined);
-      this.ctx = null;
-    }
   }
 }

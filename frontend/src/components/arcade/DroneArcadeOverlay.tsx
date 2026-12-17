@@ -22,6 +22,7 @@ import type {
   DroneMode,
   DroneSkyPreset,
 } from '../../diorama/DroneController.js';
+import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 interface DroneStageApi {
   startDroneMode: (onHud: (hud: DroneHudSnapshot) => void) => void;
@@ -518,15 +519,7 @@ export function DroneArcadeOverlay({
               </button>
             </div>
 
-            {leaderboard.length > 0 && (
-              <div className="flex items-center gap-1.5 text-[11px] text-amber-200/90">
-                <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                <span>
-                  榜首：{leaderboard[0].displayName} ·{' '}
-                  <b className="tabular-nums">{leaderboard[0].score.toLocaleString()}</b> 分
-                </span>
-              </div>
-            )}
+            <ArcadeTopScoreStrip leader={leaderboard[0]} />
           </div>
         </div>
       )}
@@ -578,11 +571,7 @@ export function DroneArcadeOverlay({
                   <span className="text-sm font-semibold text-cyan-300">分</span>
                 </h3>
               </div>
-              {settlement && settlement.earnedCash > 0 && (
-                <div className="px-3 py-1.5 rounded-2xl bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-black">
-                  +¥{settlement.earnedCash} 零花钱
-                </div>
-              )}
+              <SettlementCashBadge earnedCash={settlement?.earnedCash} />
             </div>
 
             {settlement?.isNewRecord && (
