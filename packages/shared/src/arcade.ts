@@ -9,9 +9,8 @@ export type ArcadeVenueId =
   | 'parkour'
   | 'drone'
   | 'kart'
-  | 'zombie'
-  | 'mecha';
-export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour' | 'drone' | 'kart' | 'zombie' | 'mecha';
+  | 'zombie';
+export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour' | 'drone' | 'kart' | 'zombie';
 
 /** 10-minute baseline for inverted-time Kart leaderboard scores: score = max(100, BASE - finishTimeMs). */
 export const KART_SCORE_BASE_MS = 600_000;
@@ -182,22 +181,6 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     available: true,
     npcBrief: '位于 B2 太平洋 IMAX 影城正南、甜心法式蛋糕坊正东的封闭古墓园，高墙铁网内关着 30 只跑不出来的远古丧尸；路过可隔栏敲铁门/扔生肉/火锅底料/鞭炮逗尸，也可登上东南角木质瞭望台用弹弓、朝天椒迫击炮、糯米符连弩、火油罐守门打丧尸。',
   },
-  {
-    id: 'mecha',
-    gameId: 'mecha',
-    name: 'B1 川电04号 · 秘密巨型机甲井',
-    shortName: '巨型机甲',
-    icon: '🤖',
-    accentHex: '#dc2626',
-    actionLabel: '进入地下整备井 · 启动 13 米猎人巨型机甲',
-    statusText: '正在驾驶 13 米猎人巨型机甲守卫全城',
-    wx: -76,
-    wz: -63.5,
-    triggerRadiusM: 8.5,
-    landmarkId: 'lm_mecha_silo',
-    available: true,
-    npcBrief: '位于 B1 天府科创写字楼东南角广场、表面伪装成「川电 04 号老式变电站」的秘密地下整备井，井下常驻一台 13 米高环太平洋风格重装猎人巨型机甲；平时可隔栅试亮驾驶舱舷窗、放蒸汽、鸣警报，任意一名街坊进入独占驾驶舱后，全社区都会实时看到它液压开盖缓缓升过楼顶、踩着主干道用导弹、烈焰铁拳和胸口热能炮迎战天降陨石与玄铁炎龙。',
-  },
 ] as const;
 
 export function getArcadeVenue(id: string): ArcadeVenueSpec | undefined {
@@ -325,63 +308,4 @@ export interface KartRoomInvite {
   memberCount: number;
   maxPlayers: typeof KART_MP_MAX_PLAYERS;
   createdAt: number;
-}
-
-// =============================================================================
-// B1 秘密地下整备井 · 川剧红脸巨型机甲 全服共享实景同步协议 (ADR 0023)
-// =============================================================================
-
-export type MechaWorldPhase = 'idle' | 'rising' | 'fighting' | 'victory' | 'defeat' | 'descending';
-
-export type MechaEnemyKind = 'meteor' | 'bird' | 'kaiju' | 'boss';
-
-export interface MechaEnemySyncItem {
-  id: number;
-  kind: MechaEnemyKind;
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  hpRatio: number;
-  hitFlash: boolean;
-}
-
-export interface MechaShockwaveEvent {
-  seq: number;
-  x: number;
-  z: number;
-  radius: number;
-  power: number;
-  kind: 'stomp' | 'punch' | 'meteor' | 'fire';
-}
-
-export interface MechaWorldSnapshot {
-  phase: MechaWorldPhase;
-  pilotAccountId: string | null;
-  pilotName: string | null;
-  /** 0 = closed hatch, 1 = fully opened hydraulic hatch */
-  hatchOpen: number;
-  /** World pose of the 13m Crimson Opera Mecha */
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  aimYaw: number;
-  walkCycle: number;
-  moving: boolean;
-  dashing: boolean;
-  punchTimer: number;
-  fireBreathActive: boolean;
-  fireTargetX: number;
-  fireTargetY: number;
-  fireTargetZ: number;
-  wave: number;
-  cityIntegrity: number;
-  mechaHpRatio: number;
-  score: number;
-  bossHpRatio: number;
-  enemies: MechaEnemySyncItem[];
-  /** Latest shockwave emitted since previous snapshot (consumed once per seq on spectators) */
-  shockwave: MechaShockwaveEvent | null;
-  serverNowMs: number;
 }

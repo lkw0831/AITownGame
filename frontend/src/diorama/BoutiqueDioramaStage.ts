@@ -13,8 +13,6 @@ import {
   type InteractionSlot,
   type KartRoomSnapshot,
   type KartTelemetryPacket,
-  type MechaShockwaveEvent,
-  type MechaWorldSnapshot,
   type NowShowingMovie,
   type PlayerSnapshot,
   type Point,
@@ -74,11 +72,6 @@ import {
   type ZombieTeaseKind,
   type ZombieWeaponId,
 } from './ZombieParkController';
-import {
-  MechaWorldController,
-  type MechaPilotHudSnapshot,
-  type MechaTeaseKind,
-} from './MechaWorldController';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -221,13 +214,6 @@ export class BoutiqueDioramaStage {
   private readonly kartShadowPos = new THREE.Vector3();
   private zombiePark: ZombieParkController;
   private readonly zombieSpectatorBuf: Array<{ x: number; z: number }> = [];
-  private mechaWorld: MechaWorldController;
-  private mechaTelemetrySink: ((snapshot: MechaWorldSnapshot) => void) | null = null;
-  private readonly mechaFocusPos = new THREE.Vector3();
-  /** Harmless comedic shockwave toss state for spectator player & nearby AI residents (Q6-B). */
-  private selfKnock: { vx: number; vy: number; vz: number; y: number; spin: number } | null = null;
-  private lastSelfKnockToastAt = 0;
-  private resKnocks = new Map<string, { ox: number; oy: number; oz: number; vx: number; vy: number; vz: number; spin: number }>();
   private arcadeBeacons: Array<{ ring: THREE.Mesh; sprite: THREE.Sprite; baseY: number }> = [];
   private colliderDebug: THREE.LineSegments | null = null;
   private timeOverride: DioramaTimeOfDay | 'auto' = 'auto';
@@ -329,13 +315,6 @@ export class BoutiqueDioramaStage {
       scene: this.scene,
       camera: this.camera,
       domElement: this.renderer.domElement,
-    });
-    this.mechaWorld = new MechaWorldController({
-      scene: this.scene,
-      camera: this.camera,
-      domElement: this.renderer.domElement,
-      onEmitTelemetry: (snap) => this.mechaTelemetrySink?.(snap),
-      onShockwave: (ev) => this.applyMechaShockwaveKnockback(ev),
     });
     if (new URLSearchParams(window.location.search).has('colliders')) {
       this.colliderDebug = buildStaticColliderDebug();
@@ -799,7 +778,6 @@ export class BoutiqueDioramaStage {
     const wasDrone = this.selfArcadeVenue === 'drone';
     const wasKart = this.selfArcadeVenue === 'kart';
     const wasZombie = this.selfArcadeVenue === 'zombie';
-    const wasMecha = this.selfArcadeVenue === 'mecha';
     this.selfArcadeVenue = venueId;
     if (venueId) {
       this.keys.clear();
@@ -809,14 +787,13 @@ export class BoutiqueDioramaStage {
       this.seatedSlotId = null;
       this.seatedSlotLabel = null;
       this.selfAvatar.setSeated(false);
-      if (venueId === 'parkour' || venueId === 'drone' || venueId === 'kart' || venueId === 'zombie' || venueId === 'mecha') {
+      if (venueId === 'parkour' || venueId === 'drone' || venueId === 'kart' || venueId === 'zombie') {
         // Native 3D Real-Scene Arcade: keep 60fps WebGL running on the live Chengdu diorama!
         this.renderer.domElement.style.visibility = 'visible';
         if (this.fpsEl) this.fpsEl.style.display = 'none';
         if (venueId === 'parkour') this.setParkourWorldIsolation(true);
         else if (venueId === 'kart') this.setKartWorldIsolation(true);
         else if (venueId === 'zombie') this.setZombieWorldIsolation(true);
-        else if (venueId === 'mecha') this.setMechaPilotIsolation(true);
         else this.setDroneWorldIsolation(true);
         this.clock.getDelta();
         if (!this.rafId && !this.destroyed) {
@@ -848,141 +825,11 @@ export class BoutiqueDioramaStage {
         this.stopZombieDefenseMode();
         this.setZombieWorldIsolation(false);
       }
-      if (wasMecha || this.mechaWorld.isPilotActive()) {
-        this.stopMechaPilotMode();
-        this.setMechaPilotIsolation(false);
-      }
       this.renderer.domElement.style.visibility = 'visible';
       if (this.fpsEl) this.fpsEl.style.display = '';
       this.clock.getDelta();
       if (!this.rafId) {
         this.rafId = requestAnimationFrame(this.tick);
-      }
-    }
-  }
-
-  private setMechaPilotIsolation(active: boolean): void {
-    this.selfAvatar.root.visible = !active;
-    this.selfRing.visible = !active;
-    this.hoverRing.visible = false;
-    this.destMarker.visible = false;
-    this.renderer.domElement.style.cursor = active ? 'crosshair' : 'grab';
-    for (const b of this.arcadeBeacons) {
-      b.ring.visible = !active;
-      b.sprite.visible = !active;
-    }
-    if (!active) {
-      this.camera.fov = 34;
-      this.camera.near = 1.5;
-      this.camera.up.set(0, 1, 0);
-      this.camera.updateProjectionMatrix();
-      const wp = this.mapToWorld(this.playerX, this.playerY);
-      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
-      this.desiredTarget.set(wp.x, 0.5, wp.z);
-      this.syncCamera(1);
-    }
-  }
-
-  setMechaTelemetrySink(sink: ((snapshot: MechaWorldSnapshot) => void) | null): void {
-    this.mechaTelemetrySink = sink;
-  }
-
-  startMechaPilotMode(
-    pilotAccountId: string,
-    pilotName: string,
-    onHudUpdate: (hud: MechaPilotHudSnapshot) => void,
-  ): void {
-    this.setMechaPilotIsolation(true);
-    this.mechaWorld.enterPilotMode(pilotAccountId, pilotName, onHudUpdate);
-  }
-
-  stopMechaPilotMode(): void {
-    this.mechaWorld.exitPilotMode();
-    this.setMechaPilotIsolation(false);
-  }
-
-  restartMechaPilotRun(): void {
-    this.mechaWorld.restartPilotRun();
-  }
-
-  triggerMechaFireBreath(): void {
-    this.mechaWorld.triggerFireBreath();
-  }
-
-  setMechaMuted(muted: boolean): void {
-    this.mechaWorld.setMuted(muted);
-  }
-
-  toggleMechaCameraMode(): void {
-    this.mechaWorld.toggleCameraMode();
-  }
-
-  triggerMechaTease(kind: MechaTeaseKind, silentAudio = false): string {
-    return this.mechaWorld.triggerTease(kind, silentAudio);
-  }
-
-  applyRemoteMechaState(snapshot: MechaWorldSnapshot): void {
-    this.mechaWorld.applyRemoteSnapshot(snapshot);
-  }
-
-  focusCameraOnMecha(): void {
-    if (this.selfArcadeVenue) return;
-    const p = this.mechaWorld.getMechaWorldPos(this.mechaFocusPos);
-    this.followPlayer = false;
-    this.desiredTarget.set(p.x, Math.min(9, p.y * 0.45), p.z);
-    this.desiredDist = 66;
-    this.desiredPitch = 0.44;
-  }
-
-  /** Q6-B: Harmless comedic shockwave knockback toss for nearby street spectators & AI residents! */
-  private applyMechaShockwaveKnockback(ev: MechaShockwaveEvent): void {
-    const now = performance.now();
-    // 1. Toss local spectator player if not piloting the mecha
-    if (!this.mechaWorld.isPilotActive() && !this.selfArcadeVenue) {
-      const wp = this.mapToWorld(this.playerX, this.playerY);
-      const dx = wp.x - ev.x;
-      const dz = wp.z - ev.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist <= ev.radius) {
-        const falloff = Math.max(0.45, 1 - dist / ev.radius);
-        const nx = dist > 0.2 ? dx / dist : Math.cos(now);
-        const nz = dist > 0.2 ? dz / dist : Math.sin(now);
-        const spd = (5.5 + 6.5 * falloff) * ev.power;
-        this.selfKnock = {
-          vx: nx * spd,
-          vy: (5.2 + 3.2 * falloff) * Math.min(1.3, ev.power),
-          vz: nz * spd,
-          y: 0.05,
-          spin: (Math.random() > 0.5 ? 1 : -1) * 9.5,
-        };
-        this.route = [];
-        this.waypoints = [];
-        if (now - this.lastSelfKnockToastAt > 4500) {
-          this.lastSelfKnockToastAt = now;
-          this.callbacks.onToast('💥 巨型机甲气浪把你掀翻打了个滚，灰头土脸爬起来继续仰望看戏！');
-        }
-      }
-    }
-
-    // 2. Harmless visual tumble arc for nearby outdoor AI residents
-    for (const [rid, ent] of this.residents) {
-      if (ent.snapshot.indoors) continue;
-      const dx = ent.curX - ev.x;
-      const dz = ent.curZ - ev.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist <= ev.radius) {
-        const falloff = Math.max(0.4, 1 - dist / ev.radius);
-        const nx = dist > 0.2 ? dx / dist : Math.cos(dist + 1);
-        const nz = dist > 0.2 ? dz / dist : Math.sin(dist + 1);
-        this.resKnocks.set(rid, {
-          ox: 0,
-          oy: 0.08,
-          oz: 0,
-          vx: nx * (4.5 + 5.5 * falloff) * ev.power,
-          vy: (4.6 + 2.8 * falloff) * Math.min(1.25, ev.power),
-          vz: nz * (4.5 + 5.5 * falloff) * ev.power,
-          spin: (rid.charCodeAt(0) % 2 === 0 ? 1 : -1) * 8.5,
-        });
       }
     }
   }
@@ -1502,7 +1349,7 @@ export class BoutiqueDioramaStage {
     const el = this.renderer.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive() || this.mechaWorld.isPilotActive()) return;
+      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (e.button !== 0) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.lastPointer = { x: e.clientX, y: e.clientY };
@@ -1512,7 +1359,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive() || this.mechaWorld.isPilotActive()) return;
+      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (this.draggingMode === 'none') {
         const picked = this.pickResidentAtClient(e.clientX, e.clientY);
         this.hoverResidentId = picked?.snapshot.residentId ?? null;
@@ -1542,7 +1389,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive() || this.mechaWorld.isPilotActive()) return;
+      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (e.button !== 0) return;
       const wasClick = !this.pointerMoved;
       this.draggingMode = 'none';
@@ -1575,7 +1422,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive() || this.mechaWorld.isPilotActive()) return;
+      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       e.preventDefault();
       this.markInteracting();
       this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.00095), MIN_DIST, MAX_DIST);
@@ -1810,80 +1657,8 @@ export class BoutiqueDioramaStage {
 
     const nightFactor = this.activeTime === 'night' ? 1 : this.activeTime === 'dusk' ? 0.6 : this.activeTime === 'dawn' ? 0.25 : 0;
 
-    if (this.mechaWorld.isPilotActive()) {
-      this.mechaWorld.update(dt, elapsed, nightFactor);
-      this.blocks.update(elapsed);
-      this.zombiePark.update(dt, elapsed, [], nightFactor);
-      this.life.update({ elapsed, dt, focusX: 0, focusZ: 0, courtOccupied: false });
-
-      // Keep AI residents & remote players live on the streets below (including comedic knockback tosses!)
-      const lerpK = Math.min(1, dt * 8.5);
-      for (const [rid, ent] of this.residents) {
-        ent.curX += (ent.targetX - ent.curX) * lerpK;
-        ent.curZ += (ent.targetZ - ent.curZ) * lerpK;
-        const baseY = getDioramaGroundY(ent.curX, ent.curZ);
-        const k = this.resKnocks.get(rid);
-        if (k) {
-          k.vy -= 18 * dt;
-          k.ox += k.vx * dt;
-          k.oy += k.vy * dt;
-          k.oz += k.vz * dt;
-          k.vx *= Math.exp(-2.8 * dt);
-          k.vz *= Math.exp(-2.8 * dt);
-          if (k.oy <= 0) {
-            this.resKnocks.delete(rid);
-            ent.avatar.root.rotation.x = 0;
-            ent.avatar.root.position.set(ent.curX, baseY, ent.curZ);
-          } else {
-            ent.avatar.root.position.set(ent.curX + k.ox, baseY + k.oy, ent.curZ + k.oz);
-            ent.avatar.root.rotation.x += k.spin * dt;
-          }
-        } else {
-          ent.avatar.root.rotation.x = 0;
-          ent.avatar.root.position.set(ent.curX, baseY, ent.curZ);
-        }
-        ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
-        ent.avatar.update(dt, ent.snapshot.moving, false);
-        ent.avatar.setViewDistance(65);
-      }
-      for (const ent of this.remotePlayers.values()) {
-        ent.curX += (ent.targetX - ent.curX) * lerpK;
-        ent.curZ += (ent.targetZ - ent.curZ) * lerpK;
-        ent.avatar.root.position.set(ent.curX, getDioramaGroundY(ent.curX, ent.curZ), ent.curZ);
-        ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
-        ent.avatar.update(dt, ent.snapshot.moving, false);
-      }
-
-      const mp = this.mechaWorld.getMechaWorldPos(this.mechaFocusPos);
-      const preset = LIGHTING_PRESETS[this.activeTime];
-      const span = 165;
-      if (Math.abs(this.sunLight.shadow.camera.right - span) > 6) {
-        this.sunLight.shadow.camera.left = -span;
-        this.sunLight.shadow.camera.right = span;
-        this.sunLight.shadow.camera.top = span;
-        this.sunLight.shadow.camera.bottom = -span;
-        this.sunLight.shadow.camera.updateProjectionMatrix();
-        this.shadowDirty = true;
-      }
-      this.sunLight.position.set(
-        mp.x + preset.sunPos[0] * 1.4,
-        preset.sunPos[1] * 1.4,
-        mp.z + preset.sunPos[2] * 1.4,
-      );
-      this.sunLight.target.position.set(mp.x, 0, mp.z);
-      this.sunLight.target.updateMatrixWorld();
-      if (this.shadowDirty || mp.distanceTo(this.lastShadowTarget) > 22) {
-        this.shadowDirty = false;
-        this.lastShadowTarget.copy(mp);
-        this.renderer.shadowMap.needsUpdate = true;
-      }
-      this.renderer.render(this.scene, this.camera);
-      return;
-    }
-
     if (this.zombiePark.isDefenseActive()) {
       this.zombiePark.update(dt, elapsed, [], nightFactor);
-      this.mechaWorld.update(dt, elapsed, nightFactor);
       this.blocks.update(elapsed);
       this.renderer.render(this.scene, this.camera);
       return;
@@ -1892,7 +1667,6 @@ export class BoutiqueDioramaStage {
     if (this.kart) {
       this.kart.update(dt, elapsed);
       this.zombiePark.update(dt, elapsed, [], nightFactor);
-      this.mechaWorld.update(dt, elapsed, nightFactor);
       this.blocks.update(elapsed);
 
       const kp = this.kart.getPlayerWorldPos(this.kartShadowPos);
@@ -1916,9 +1690,17 @@ export class BoutiqueDioramaStage {
 
     if (this.drone) {
       this.drone.update(dt, elapsed);
-      this.mechaWorld.update(dt, elapsed, nightFactor);
       this.blocks.update(elapsed);
-      this.life.update({ elapsed, dt, focusX: 0, focusZ: 0, courtOccupied: false });
+      this.life.update({
+        elapsed,
+        dt,
+        focusX: this.target.x,
+        focusZ: this.target.z,
+        camX: this.camera.position.x,
+        camY: this.camera.position.y,
+        camZ: this.camera.position.z,
+        courtOccupied: false,
+      });
 
       // Keep the 20 AI residents strolling naturally below during aerial flight!
       const lerpK = Math.min(1, dt * 8.5);
@@ -1957,7 +1739,6 @@ export class BoutiqueDioramaStage {
     if (this.parkour) {
       this.parkour.update(dt, elapsed);
       this.zombiePark.update(dt, elapsed, [], nightFactor);
-      this.mechaWorld.update(dt, elapsed, nightFactor);
       this.blocks.update(elapsed);
 
       // Keep sun shadow frustum centered around the runner on the real avenue
@@ -1997,33 +1778,6 @@ export class BoutiqueDioramaStage {
 
     this.updatePlayer(dt, nowMs);
 
-    // Apply harmless comedic shockwave toss arc if spectator player was hit by mecha/meteor blast!
-    if (this.selfKnock) {
-      const sk = this.selfKnock;
-      sk.vy -= 18 * dt;
-      sk.y += sk.vy * dt;
-      const wp = this.mapToWorld(this.playerX, this.playerY);
-      const candPx = this.worldToMap(wp.x + sk.vx * dt, wp.z + sk.vz * dt);
-      if (this.isWalkablePx(candPx.x, candPx.y)) {
-        this.playerX = candPx.x;
-        this.playerY = candPx.y;
-      }
-      sk.vx *= Math.exp(-2.5 * dt);
-      sk.vz *= Math.exp(-2.5 * dt);
-      const curWp = this.mapToWorld(this.playerX, this.playerY);
-      const groundY = getDioramaGroundY(curWp.x, curWp.z);
-      if (sk.y <= 0) {
-        this.selfKnock = null;
-        this.selfAvatar.root.rotation.x = 0;
-        this.selfAvatar.root.position.set(curWp.x, groundY, curWp.z);
-      } else {
-        this.selfAvatar.root.position.set(curWp.x, groundY + sk.y, curWp.z);
-        this.selfAvatar.root.rotation.x += sk.spin * dt;
-      }
-    } else if (this.selfAvatar.root.rotation.x !== 0) {
-      this.selfAvatar.root.rotation.x = 0;
-    }
-
     // Smoothly interpolate all 20 AI Residents & remote players
     const lerpK = Math.min(1, dt * 8.5);
     let hoverShown = false;
@@ -2039,26 +1793,7 @@ export class BoutiqueDioramaStage {
         ent.curZ += dz * lerpK;
       }
       const entY = getDioramaGroundY(ent.curX, ent.curZ);
-      const rk = this.resKnocks.get(rid);
-      if (rk) {
-        rk.vy -= 18 * dt;
-        rk.ox += rk.vx * dt;
-        rk.oy += rk.vy * dt;
-        rk.oz += rk.vz * dt;
-        rk.vx *= Math.exp(-2.8 * dt);
-        rk.vz *= Math.exp(-2.8 * dt);
-        if (rk.oy <= 0) {
-          this.resKnocks.delete(rid);
-          ent.avatar.root.rotation.x = 0;
-          ent.avatar.root.position.set(ent.curX, entY, ent.curZ);
-        } else {
-          ent.avatar.root.position.set(ent.curX + rk.ox, entY + rk.oy, ent.curZ + rk.oz);
-          ent.avatar.root.rotation.x += rk.spin * dt;
-        }
-      } else {
-        ent.avatar.root.rotation.x = 0;
-        ent.avatar.root.position.set(ent.curX, entY, ent.curZ);
-      }
+      ent.avatar.root.position.set(ent.curX, entY, ent.curZ);
       ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
       ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, false);
       ent.avatar.setViewDistance(this.camera.position.distanceTo(ent.avatar.root.position));
@@ -2105,7 +1840,16 @@ export class BoutiqueDioramaStage {
 
     // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game, joggers & 30 ancient zombies!)
     this.blocks.update(elapsed);
-    this.life.update({ elapsed, dt, focusX: this.target.x, focusZ: this.target.z, courtOccupied });
+    this.life.update({
+      elapsed,
+      dt,
+      focusX: this.target.x,
+      focusZ: this.target.z,
+      camX: this.camera.position.x,
+      camY: this.camera.position.y,
+      camZ: this.camera.position.z,
+      courtOccupied,
+    });
     this.zombieSpectatorBuf.length = 0;
     const selfWp = this.mapToWorld(this.playerX, this.playerY);
     this.zombieSpectatorBuf.push({ x: selfWp.x, z: selfWp.z });
@@ -2113,7 +1857,6 @@ export class BoutiqueDioramaStage {
       if (!ent.snapshot.indoors) this.zombieSpectatorBuf.push({ x: ent.curX, z: ent.curZ });
     }
     this.zombiePark.update(dt, elapsed, this.zombieSpectatorBuf, nightFactor);
-    this.mechaWorld.update(dt, elapsed, nightFactor);
 
     this.syncCamera(Math.min(1, dt * 10));
 
@@ -2182,7 +1925,6 @@ export class BoutiqueDioramaStage {
     this.furniture.dispose();
     this.life.dispose();
     this.zombiePark.dispose();
-    this.mechaWorld.dispose();
     this.textures.dispose();
     this.sunLight.dispose();
     this.envRT?.dispose();

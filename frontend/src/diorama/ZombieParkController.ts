@@ -1207,12 +1207,16 @@ export class ZombieParkController {
     if (this.gateShake > 0) this.gateShake = Math.max(0, this.gateShake - dt * 2.8);
     if (this.gateLureTimer > 0) this.gateLureTimer = Math.max(0, this.gateLureTimer - dt);
 
+    const camDist = this.camera.position.distanceTo(
+      this.tmpVec.set(DIORAMA_ZOMBIE_PARK.cx, SIDEWALK_Y + 2, DIORAMA_ZOMBIE_PARK.cz),
+    );
     const gateHpRatio = this.defenseMode ? Math.max(0, this.gateHp / GATE_MAX_HP) : 1;
     this.sanctuary.update(elapsed, simDt, {
       tense: this.defenseMode,
       gateShake: this.gateShake,
       gateHpRatio,
       nightFactor,
+      camDist,
     });
 
     if (this.defenseMode) {
@@ -1232,12 +1236,23 @@ export class ZombieParkController {
     spectators: ReadonlyArray<{ x: number; z: number }>,
     nightFactor: number,
   ): void {
+    // Distance LOD in ambient mode: far away (>130m) hide pit mob; mid-far (88..130m) show 10 reps; close (<88m) show all 30!
+    const camDist = Math.hypot(
+      this.camera.position.x - DIORAMA_ZOMBIE_PARK.cx,
+      this.camera.position.z - DIORAMA_ZOMBIE_PARK.cz,
+    );
+    const maxVisible = camDist > 135 ? 0 : camDist > 88 ? 10 : this.units.length;
+
     // Find nearest meat or hotpot or cracker tease zone
     const meatZone = this.hazards.find((h) => h.kind === 'meat');
     const crackerZone = this.hazards.find((h) => h.kind === 'cracker');
 
-    for (const u of this.units) {
+    for (let idx = 0; idx < this.units.length; idx++) {
+      const u = this.units[idx];
       if (!u.active) continue;
+      const show = idx < maxVisible;
+      u.rig.root.visible = show;
+      if (!show) continue;
       // Glowing eyes brighten eerily at night!
       u.rig.eyeMat.emissiveIntensity = 1.6 + nightFactor * 2.2;
 

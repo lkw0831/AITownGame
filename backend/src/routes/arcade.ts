@@ -18,7 +18,7 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
     if (!accId) return;
     const gameId = String(req.query.gameId ?? '') as ArcadeGameId;
     const modeKey = String(req.query.modeKey ?? '').trim().slice(0, 32);
-    if (!['basketball', 'fishing', 'rhythm', 'parkour', 'drone', 'kart', 'zombie', 'mecha'].includes(gameId) || !modeKey) {
+    if (!['basketball', 'fishing', 'rhythm', 'parkour', 'drone', 'kart', 'zombie'].includes(gameId) || !modeKey) {
       res.status(400).json({ ok: false, error: '无效的场馆排行榜参数' });
       return;
     }
@@ -156,18 +156,6 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
             ? 5
             : 0
           : Math.min(85, Math.max(8, Math.round(score / 120) + Math.min(24, streak * 3)));
-    } else if (venue.gameId === 'mecha') {
-      if (modeKey !== 'crimson_defense') {
-        res.status(400).json({ ok: false, error: '不支持的巨型机甲结算模式' });
-        return;
-      }
-      score = Math.min(500_000, score);
-      earnedCash =
-        score < 150
-          ? durationSec >= 12
-            ? 6
-            : 0
-          : Math.min(96, Math.max(12, Math.round(score / 95) + Math.min(25, streak * 8)));
     } else {
       res.status(400).json({ ok: false, error: '该场馆结算规则尚未启用' });
       return;
@@ -198,7 +186,7 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
           ? 450_000
           : venue.gameId === 'fishing'
             ? 1500
-            : venue.gameId === 'parkour' || venue.gameId === 'drone' || venue.gameId === 'zombie' || venue.gameId === 'mecha'
+            : venue.gameId === 'parkour' || venue.gameId === 'drone' || venue.gameId === 'zombie'
               ? 1500
               : 12;
     const isNewRecord = score > prevTop && score >= minRecordScore;
@@ -215,12 +203,11 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
       (venue.gameId === 'rhythm' && score >= 880_000) ||
       (venue.gameId === 'parkour' && score >= 2600) ||
       (venue.gameId === 'drone' && score >= 2200) ||
-      (venue.gameId === 'zombie' && (score >= 2800 || streak >= 4)) ||
-      (venue.gameId === 'mecha' && (score >= 2400 || streak >= 3));
+      (venue.gameId === 'zombie' && (score >= 2800 || streak >= 4));
     const shouldRemember =
       shouldBroadcast ||
       (venue.gameId === 'kart' && durationSec >= 38) ||
-      ((venue.gameId === 'parkour' || venue.gameId === 'drone' || venue.gameId === 'zombie' || venue.gameId === 'mecha') &&
+      ((venue.gameId === 'parkour' || venue.gameId === 'drone' || venue.gameId === 'zombie') &&
         (durationSec >= 8 || score >= 120));
     if (engine && shouldRemember) {
       const summary =

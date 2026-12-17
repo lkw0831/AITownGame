@@ -291,7 +291,12 @@ export class Avatar3D {
         if (sprite) this.applyLabelScale(sprite);
       }
     }
-    this.vrm?.setDetail(distM > 60 ? 'lite' : 'full');
+    if (this.vrm) {
+      // 超远景俯瞰全城时 1.7m 人物仅 2px 高：保留头顶铭牌定位，暂隐高 DC 的 VRM 网格体
+      const showBody = distM <= 145;
+      this.vrm.root.visible = showBody;
+      if (showBody) this.vrm.setDetail(distM > 32 ? 'lite' : 'full');
+    }
   }
 
   setThinking(thinking: boolean): void {

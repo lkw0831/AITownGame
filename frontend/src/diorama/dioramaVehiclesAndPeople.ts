@@ -23,7 +23,16 @@ import { BUS_STOP_ANCHORS } from './dioramaStreetFurniture';
 
 export interface StreetLife300mHandle {
   group: THREE.Group;
-  update: (t: { elapsed: number; dt: number; focusX: number; focusZ: number; courtOccupied?: boolean }) => void;
+  update: (t: {
+    elapsed: number;
+    dt: number;
+    focusX: number;
+    focusZ: number;
+    camX?: number;
+    camY?: number;
+    camZ?: number;
+    courtOccupied?: boolean;
+  }) => void;
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
   dispose: () => void;
 }
@@ -221,18 +230,28 @@ export function buildVehiclesAndPeople(
       g.add(mesh);
     };
 
+  const carPaintCache = new Map<string, THREE.MeshPhysicalMaterial>();
+  const getCarPaintMat = (paintHex: string, clearcoat = 0.88): THREE.MeshPhysicalMaterial => {
+    let mat = carPaintCache.get(paintHex);
+    if (!mat) {
+      mat = trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: paintHex,
+          roughness: 0.27,
+          metalness: 0.3,
+          clearcoat,
+          clearcoatRoughness: 0.08,
+        }),
+      );
+      carPaintCache.set(paintHex, mat);
+    }
+    return mat;
+  };
+
   /** Sculpted Modern City Sedan (Tapered glasshouse cabin, visible seats, sloped hood, 5-spoke alloys!) */
   const buildDetailedSedan = (paintHex: string, isEV = false): THREE.Group => {
     const g = new THREE.Group();
-    const paintMat = trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: paintHex,
-        roughness: 0.26,
-        metalness: 0.32,
-        clearcoat: 0.9,
-        clearcoatRoughness: 0.08,
-      }),
-    );
+    const paintMat = getCarPaintMat(paintHex, 0.9);
     const put = makeBoxPlacer(g);
 
     put(1.78, 0.14, 4.28, 0, 0.34, 0, metalDark);
@@ -265,24 +284,21 @@ export function buildVehiclesAndPeople(
       put(0.22, 0.12, 0.14, sx * 0.98, 0.96, 0.56, paintMat);
     }
 
-    // Proud glossy windshield, rear glass & tapered side windows (NEVER buried inside body!)
+    // Proud glossy windshield, rear glass & tapered side windows (all share carGlassMat so they batch into 1 DC!)
     const windGlass = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.04, 0.88), carGlassMat);
     windGlass.position.set(0, 1.15, 0.78);
     windGlass.rotation.x = 0.66;
-    windGlass.userData.noMerge = true;
     g.add(windGlass);
 
     const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.40, 0.04, 0.92), carGlassMat);
     rearGlass.position.set(0, 1.15, -1.20);
     rearGlass.rotation.x = -0.62;
-    rearGlass.userData.noMerge = true;
     g.add(rearGlass);
 
     for (const sx of [-1, 1]) {
       const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.54, 1.62), carGlassMat);
       sideGlass.position.set(sx * 0.76, 1.15, -0.22);
       sideGlass.rotation.z = sx * 0.24;
-      sideGlass.userData.noMerge = true;
       g.add(sideGlass);
     }
 
@@ -307,15 +323,7 @@ export function buildVehiclesAndPeople(
   /** Sculpted Modern Urban SUV (Muscular stance, tapered 3-window cabin, roof rails, skid plates!) */
   const buildDetailedSUV = (paintHex: string): THREE.Group => {
     const g = new THREE.Group();
-    const paintMat = trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: paintHex,
-        roughness: 0.28,
-        metalness: 0.28,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.08,
-      }),
-    );
+    const paintMat = getCarPaintMat(paintHex, 0.85);
     const put = makeBoxPlacer(g);
 
     put(1.94, 0.22, 4.48, 0, 0.44, 0, metalDark);
@@ -345,20 +353,17 @@ export function buildVehiclesAndPeople(
     const windGlass = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.04, 0.82), carGlassMat);
     windGlass.position.set(0, 1.44, 0.84);
     windGlass.rotation.x = 0.88;
-    windGlass.userData.noMerge = true;
     g.add(windGlass);
 
     const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.04, 0.72), carGlassMat);
     rearGlass.position.set(0, 1.44, -1.98);
     rearGlass.rotation.x = -1.18;
-    rearGlass.userData.noMerge = true;
     g.add(rearGlass);
 
     for (const sx of [-1, 1]) {
       const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.58, 2.52), carGlassMat);
       sideGlass.position.set(sx * 0.83, 1.42, -0.58);
       sideGlass.rotation.z = sx * 0.2;
-      sideGlass.userData.noMerge = true;
       g.add(sideGlass);
     }
 
@@ -706,7 +711,8 @@ export function buildVehiclesAndPeople(
     const car = PARKED_LOOKS[c.variant]();
     car.position.set(c.x, GY + 0.02, c.z);
     car.rotation.y = c.rotY;
-    root.add(car);
+    // Merge all parked cars into staticBatch (~192 DC -> ~12 DC!)
+    staticBatch.add(car);
   }
   // Wet-market & supermarket electric produce trikes!
   for (const c of dioramaCollidersOfKind('trike')) buildProduceTrike(c.x, c.z, c.rotY);
@@ -1430,29 +1436,42 @@ export function buildVehiclesAndPeople(
       });
   };
 
-  /** 离镜头焦点超过这个距离就关掉弹簧骨与表情 */
-  const VRM_FULL_DIST = 46;
-  /** 已换成 VRM 的路人：驱动骨骼并按距离降级；还是程序化小人时返回 false */
+  /** 按真实 3D 相机距离分层降级：>30m 关描边/弹簧骨；>115m 暂隐极小装饰路人（拉远俯瞰全城立省 600+ DC！） */
+  const VRM_FULL_DIST = 30;
+  const VRM_HIDE_DIST = 115;
+  /** 已换成 VRM 的路人：驱动骨骼并按真实 3D 相机距离降级；还是程序化小人时返回 false */
   const poseVrm = (
     c: WalkingCitizen,
     dt: number,
-    focusX: number,
-    focusZ: number,
+    refX: number,
+    refY: number,
+    refZ: number,
     moving: boolean,
     sprinting: boolean,
     armsUp = false,
   ): boolean => {
     const vrm = c.vrm;
     if (!vrm) return false;
-    const far = (c.group.position.x - focusX) ** 2 + (c.group.position.z - focusZ) ** 2 > VRM_FULL_DIST ** 2;
-    vrm.setDetail(far ? 'lite' : 'full');
+    const dx = c.group.position.x - refX;
+    const dy = c.group.position.y - refY;
+    const dz = c.group.position.z - refZ;
+    const distSq = dx * dx + dy * dy + dz * dz;
+    if (distSq > VRM_HIDE_DIST * VRM_HIDE_DIST) {
+      vrm.root.visible = false;
+      return true;
+    }
+    vrm.root.visible = true;
+    vrm.setDetail(distSq > VRM_FULL_DIST * VRM_FULL_DIST ? 'lite' : 'full');
     vrm.update(dt, { moving, sprinting, seated: false, actionPose: null, moodCue: null, vehicle: null, armsUp });
     return true;
   };
 
   return {
     group: root,
-    update: ({ elapsed, dt, focusX, focusZ, courtOccupied }) => {
+    update: ({ elapsed, dt, focusX, focusZ, camX, camY, camZ, courtOccupied }) => {
+      const vrmRefX = camX ?? focusX;
+      const vrmRefY = camY ?? 22;
+      const vrmRefZ = camZ ?? focusZ;
       if (!vrmBusy && vrmPending.length > 0) upgradeNextCitizen();
       // 0. 夜晚点光源只保留离镜头焦点最近的 3 盏（数量恒定，避免着色器重编译；远处由灯下光斑承担）
       if (nightLightBase > 0.01) {
@@ -1685,7 +1704,7 @@ export function buildVehiclesAndPeople(
             c.group.position.y = c.baseY;
           }
 
-          if (poseVrm(c, dt, focusX, focusZ, running, true, jumping)) continue;
+          if (poseVrm(c, dt, vrmRefX, vrmRefY, vrmRefZ, running, true, jumping)) continue;
 
           if (running) {
             const swing = Math.sin(elapsed * 9.0 + c.phase) * 0.65;
@@ -1836,7 +1855,7 @@ export function buildVehiclesAndPeople(
         c.group.rotation.y = Math.atan2(nB[0] - nA[0], nB[1] - nA[1]);
 
         const sprinting = c.speed > 2.2;
-        if (poseVrm(c, dt, focusX, focusZ, !waitingAtSignal, sprinting)) continue;
+        if (poseVrm(c, dt, vrmRefX, vrmRefY, vrmRefZ, !waitingAtSignal, sprinting)) continue;
 
         if (waitingAtSignal) {
           c.leftLeg.rotation.x *= 0.85;

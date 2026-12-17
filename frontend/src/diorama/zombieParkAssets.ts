@@ -17,7 +17,7 @@ export interface ZombieSanctuaryHandle {
   altarGlowMat: THREE.MeshStandardMaterial;
   miasmaPlanes: THREE.Mesh[];
   /** Update swaying lanterns, flickering ghost lights, drifting green miasma & gate shake. */
-  update: (elapsed: number, dt: number, opts: { tense: boolean; gateShake: number; gateHpRatio: number; nightFactor: number }) => void;
+  update: (elapsed: number, dt: number, opts: { tense: boolean; gateShake: number; gateHpRatio: number; nightFactor: number; camDist: number }) => void;
   dispose: () => void;
 }
 
@@ -704,28 +704,32 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
   addBox(2.2, 0.12, 0.18, 0, 2.05, 0.12, matBarbed, 0, 0.16, 0, gateDoorGroup);
   addBox(2.2, 0.12, 0.18, 0, 2.05, 0.12, matBarbed, 0, -0.16, 0, gateDoorGroup);
   addBox(0.32, 0.42, 0.22, 0, 1.88, 0.18, matDarkIron, 0, 0, 0, gateDoorGroup);
-  root.add(gateDoorGroup);
+  // Batch 44 gate bars/spears/chains down to ~4 draw calls while keeping gateDoorGroup shakeable!
+  const gateDoorRaw = gateDoorGroup;
+  const gateDoorBatched = mergeGroupByMaterial(gateDoorRaw);
+  gateDoorBatched.position.set(gateX, GY, gateZ);
+  root.add(gateDoorBatched);
 
-  // Twin Swaying Ghost-Fire Lanterns on Gate Pillars
+  // Twin Swaying Ghost-Fire Lanterns on Gate Pillars (batched to 2 draw calls each!)
   const buildGhostLantern = (x: number, y: number, z: number): { grp: THREE.Group; light: THREE.PointLight } => {
-    const grp = new THREE.Group();
-    grp.position.set(x, y, z);
-    // Bracket arm
+    const raw = new THREE.Group();
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.95), matDarkIron);
     arm.position.set(0, 0, 0.4);
-    grp.add(arm);
-    // Hanging chain + hex lantern cage + eerie glowing core
+    raw.add(arm);
     const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.5, 5), matDarkIron);
     chain.position.set(0, -0.25, 0.82);
-    grp.add(chain);
+    raw.add(chain);
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.22, 6), matDarkIron);
     cap.position.set(0, -0.52, 0.82);
-    grp.add(cap);
+    raw.add(cap);
     const core = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.48, 6), lanternGlassMat);
     core.position.set(0, -0.82, 0.82);
-    grp.add(core);
-    const light = new THREE.PointLight('#4ade80', 4.5, 14, 1.7);
+    raw.add(core);
+    const grp = mergeGroupByMaterial(raw);
+    grp.position.set(x, y, z);
+    const light = new THREE.PointLight('#4ade80', 0, 14, 1.7);
     light.position.set(0, -0.85, 0.95);
+    light.visible = false;
     grp.add(light);
     root.add(grp);
     return { grp, light };
@@ -783,8 +787,9 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
   lampHead.position.set(towerX + 1.15, deckY + 1.25, towerZ - 1.05);
   lampHead.rotation.set(0.45, -0.6, 0);
   staticRaw.add(lampHead);
-  const towerSpot = new THREE.PointLight('#fb923c', 3.5, 28, 1.4);
+  const towerSpot = new THREE.PointLight('#fb923c', 0, 28, 1.4);
   towerSpot.position.set(towerX + 0.85, deckY + 1.35, towerZ - 1.35);
+  towerSpot.visible = false;
   root.add(towerSpot);
 
   // --- E. Graveyard Interior: Ancient Sacrificial Altar, Cracked Sarcophagus, Dead Trees & Tombstones ---
@@ -903,7 +908,7 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
 
   return {
     group: root,
-    gateDoorGroup,
+    gateDoorGroup: gateDoorBatched,
     gateCrackMat,
     lanternL,
     lanternR,
@@ -912,15 +917,20 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
     towerSpot,
     altarGlowMat,
     miasmaPlanes,
-    update(elapsed, _dt, { tense, gateShake, gateHpRatio, nightFactor }) {
+    update(elapsed, _dt, { tense, gateShake, gateHpRatio, nightFactor, camDist }) {
       const sway = Math.sin(elapsed * 1.9) * 0.09 + Math.sin(elapsed * 4.3) * 0.025;
       lanternL.rotation.z = sway;
       lanternR.rotation.z = -sway * 0.92;
 
       const flicker = 0.82 + Math.sin(elapsed * 11.3) * 0.12 + Math.sin(elapsed * 23.7) * 0.06;
-      const baseGlow = tense ? 7.5 : 2.8 + nightFactor * 4.5;
-      ghostLightL.intensity = baseGlow * flicker;
-      ghostLightR.intensity = baseGlow * (1.7 - flicker * 0.7);
+      // Keep PointLights OFF unless in defense mode OR zoomed close at night (max 1 ambient light so GPU stays fast!)
+      const closeNight = !tense && nightFactor > 0.05 && camDist < 58;
+      ghostLightL.visible = tense || closeNight;
+      ghostLightR.visible = tense;
+      towerSpot.visible = tense;
+      const baseGlow = tense ? 7.5 : nightFactor * 5.2;
+      ghostLightL.intensity = ghostLightL.visible ? baseGlow * flicker : 0;
+      ghostLightR.intensity = ghostLightR.visible ? baseGlow * (1.7 - flicker * 0.7) : 0;
       lanternGlassMat.emissiveIntensity = (tense ? 2.8 : 1.4 + nightFactor * 1.4) * flicker;
 
       // Color shifts eerie emerald → alarming crimson when gate HP is low in defense mode
@@ -943,15 +953,15 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
       const dmgRatio = Math.max(0, 1 - gateHpRatio);
       gateCrackMat.emissiveIntensity = tense ? 0.25 + dmgRatio * 2.8 + gateShake * 3.0 : 0.1;
       if (gateShake > 0.005) {
-        gateDoorGroup.position.set(
+        gateDoorBatched.position.set(
           gateX + (Math.sin(elapsed * 78) * 0.14) * gateShake,
           GY,
           gateZ + Math.cos(elapsed * 64) * 0.12 * gateShake,
         );
-        gateDoorGroup.rotation.x = Math.sin(elapsed * 55) * 0.045 * gateShake;
+        gateDoorBatched.rotation.x = Math.sin(elapsed * 55) * 0.045 * gateShake;
       } else {
-        gateDoorGroup.position.set(gateX, GY, gateZ);
-        gateDoorGroup.rotation.x = 0;
+        gateDoorBatched.position.set(gateX, GY, gateZ);
+        gateDoorBatched.rotation.x = 0;
       }
 
       // Drifting eerie graveyard miasma
@@ -1140,7 +1150,6 @@ export function createZombieSharedResources(): ZombieSharedResources {
 
     const chest = new THREE.Mesh(upperChestGeo, bodyMat);
     chest.position.set(0, 0.46, 0);
-    chest.castShadow = true;
     bodyPivot.add(chest);
 
     // Protruding skeletal collarbones & spine vertebrae down the back
@@ -1244,7 +1253,6 @@ export function createZombieSharedResources(): ZombieSharedResources {
     const skullMesh = new THREE.Mesh(craniumGeo, skullMat);
     skullMesh.position.set(0, 0.14, 0);
     skullMesh.rotation.y = -Math.PI / 2;
-    skullMesh.castShadow = true;
     headPivot.add(skullMesh);
 
     // Sculpted overhanging brow ridge + hollow dark eye sockets + glowing pinpoint eyes + prominent gaunt cheekbones
@@ -1395,7 +1403,6 @@ export function createZombieSharedResources(): ZombieSharedResources {
       pivot.add(shoulder);
       const upper = new THREE.Mesh(armUpperGeo, bodyMat);
       upper.position.set(0, -0.20, 0);
-      upper.castShadow = true;
       pivot.add(upper);
       const elbow = new THREE.Mesh(jointKnobGeo, skullMat);
       elbow.scale.setScalar(0.8);
@@ -1461,7 +1468,6 @@ export function createZombieSharedResources(): ZombieSharedResources {
       pivot.position.set(side * 0.115, 0.86, 0);
       const upper = new THREE.Mesh(legUpperGeo, bodyMat);
       upper.position.set(0, -0.23, 0);
-      upper.castShadow = true;
       pivot.add(upper);
       const knee = new THREE.Mesh(jointKnobGeo, skullMat);
       knee.scale.setScalar(0.85);
@@ -1478,6 +1484,37 @@ export function createZombieSharedResources(): ZombieSharedResources {
     };
     const leftLegPivot = buildLeg(-1);
     const rightLegPivot = buildLeg(1);
+
+    // Merge all static sub-meshes inside each articulated limb pivot by material!
+    // Keeps 100% of sculpted anatomy (teeth, ribs, claws, hair, armor, chattering jaw, detachable mask)
+    // while slashing each zombie from ~82 draw calls down to ~12 draw calls!
+    const batchDirectMeshes = (pivot: THREE.Group) => {
+      const directMeshes: THREE.Mesh[] = [];
+      for (const ch of pivot.children) {
+        if (ch instanceof THREE.Mesh) directMeshes.push(ch);
+      }
+      if (directMeshes.length <= 1) return;
+      const tmp = new THREE.Group();
+      for (const m of directMeshes) {
+        pivot.remove(m);
+        tmp.add(m);
+      }
+      const merged = mergeGroupByMaterial(tmp, { disposeSources: false });
+      while (merged.children.length > 0) {
+        const child = merged.children[0] as THREE.Mesh;
+        merged.remove(child);
+        if (child.geometry) geometries.push(child.geometry);
+        pivot.add(child);
+      }
+    };
+    batchDirectMeshes(bodyPivot);
+    batchDirectMeshes(headPivot);
+    batchDirectMeshes(jawPivot);
+    batchDirectMeshes(leftArmPivot);
+    batchDirectMeshes(rightArmPivot);
+    batchDirectMeshes(leftLegPivot);
+    batchDirectMeshes(rightLegPivot);
+    if (maskMesh) batchDirectMeshes(maskMesh);
 
     if (archetype === 'boss') {
       const aura = new THREE.Mesh(auraRingGeo, matBossAura);
