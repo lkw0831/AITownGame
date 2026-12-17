@@ -277,68 +277,6 @@ export async function fetchResidentDebug(residentId: string): Promise<ResidentDe
   return body.resident;
 }
 
-export interface TtsConfigView {
-  enabled: boolean;
-  baseUrl: string;
-  model: string;
-  dialectPrompt: string;
-  defaultVoice: string;
-  hasApiKey: boolean;
-  apiKeyMasked: string;
-  ready: boolean;
-}
-
-export function fetchTtsConfig(): Promise<TtsConfigView> {
-  return apiJson<TtsConfigView>('/api/tts-config', {
-    editorAuth: true,
-    requireOk: false,
-    fallbackError: '读取语音配置失败',
-  });
-}
-
-export function saveTtsConfig(payload: {
-  enabled: boolean;
-  baseUrl: string;
-  model: string;
-  dialectPrompt: string;
-  defaultVoice: string;
-  apiKey?: string;
-  clearApiKey?: boolean;
-}): Promise<TtsConfigView> {
-  return apiJson<TtsConfigView>('/api/tts-config', {
-    method: 'PUT',
-    editorAuth: true,
-    body: payload,
-    fallbackError: '保存语音配置失败',
-  });
-}
-
-export async function previewTtsAudio(payload: {
-  text?: string;
-  baseUrl?: string;
-  model?: string;
-  dialectPrompt?: string;
-  defaultVoice?: string;
-  apiKey?: string;
-}): Promise<Blob> {
-  const res = await fetch('/api/tts-config/preview', {
-    method: 'POST',
-    headers: editorHeaders({ 'content-type': 'application/json' }),
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? `语音试听失败 (${res.status})`);
-  }
-  return await res.blob();
-}
-
-export async function fetchTtsStatus(): Promise<{ ready: boolean }> {
-  const res = await fetch('/api/tts/status');
-  if (!res.ok) return { ready: false };
-  return (await res.json()) as { ready: boolean };
-}
-
 export async function knockResidentApi(
   token: string,
   residentId: string,
@@ -358,23 +296,6 @@ export async function fetchCinemaNowShowing(): Promise<CinemaMarqueeState> {
   const res = await fetch('/api/cinema/now-showing');
   if (!res.ok) return { movies: [], updatedAt: 0 };
   return (await res.json()) as CinemaMarqueeState;
-}
-
-export async function synthesizeResidentSpeech(
-  token: string,
-  residentId: string,
-  text: string,
-): Promise<Blob | null> {
-  const res = await fetch('/api/tts/speak', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ residentId, text }),
-  });
-  if (res.status === 204 || !res.ok) return null;
-  return await res.blob();
 }
 
 // === Town Phone & Street Feed API ===

@@ -122,21 +122,6 @@ export interface ScheduleBlock {
   activityLabel: string;
 }
 
-export type TtsVoicePreset =
-  | 'alex'
-  | 'benjamin'
-  | 'charles'
-  | 'david'
-  | 'anna'
-  | 'bella'
-  | 'claire'
-  | 'diana';
-
-export interface ResidentVoiceProfile {
-  preset: TtsVoicePreset;
-  speed: number;
-}
-
 export interface ResidentProfile {
   id: string;
   name: string;
@@ -154,7 +139,6 @@ export interface ResidentProfile {
   fallbackLines: string[];
   cognitive: CognitiveProfile;
   appearance: ResidentAppearance;
-  voice: ResidentVoiceProfile;
   schedule: ScheduleBlock[];
 }
 
@@ -462,7 +446,6 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
 export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   {
     id: 'res_zhang_niangniang',
-    voice: { preset: 'claire', speed: 0.95 },
     name: '张淑芬',
     nickname: '张嬢嬢',
     gender: 'female',
@@ -502,7 +485,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_wang_laoban',
-    voice: { preset: 'charles', speed: 1.0 },
     name: '王建国',
     nickname: '王老板',
     gender: 'male',
@@ -542,7 +524,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_li_daifu',
-    voice: { preset: 'benjamin', speed: 0.96 },
     name: '李明远',
     nickname: '李大夫',
     gender: 'male',
@@ -581,7 +562,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_zhou_pianjing',
-    voice: { preset: 'david', speed: 1.0 },
     name: '周明',
     nickname: '周片警',
     gender: 'male',
@@ -621,7 +601,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_lin_xiaoyu',
-    voice: { preset: 'diana', speed: 1.05 },
     name: '林晓雨',
     nickname: '晓雨',
     gender: 'female',
@@ -664,7 +643,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_chen_hao',
-    voice: { preset: 'alex', speed: 1.06 },
     name: '陈浩',
     nickname: '程序员小陈',
     gender: 'male',
@@ -706,7 +684,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_zhao_jie',
-    voice: { preset: 'anna', speed: 1.04 },
     name: '赵敏',
     nickname: '赵姐',
     gender: 'female',
@@ -746,7 +723,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_liu_daye',
-    voice: { preset: 'benjamin', speed: 0.88 },
     name: '刘强',
     nickname: '刘大爷',
     gender: 'male',
@@ -786,7 +762,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_sun_ting',
-    voice: { preset: 'bella', speed: 0.98 },
     name: '孙婷',
     nickname: '小孙柜员',
     gender: 'female',
@@ -829,7 +804,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_wu_xiaobao',
-    voice: { preset: 'alex', speed: 1.12 },
     name: '吴小宝',
     nickname: '冰粉小宝',
     gender: 'male',
@@ -871,7 +845,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_lele',
-    voice: { preset: 'diana', speed: 1.12 },
     name: '陈小乐',
     nickname: '乐乐',
     gender: 'male',
@@ -912,7 +885,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_lu_fei',
-    voice: { preset: 'alex', speed: 1.08 },
     name: '陆飞',
     nickname: '骑手阿飞',
     gender: 'male',
@@ -958,7 +930,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   // === 8 Brand-New Chengdu Neighborhood Residents (+2 Male, +6 Female -> Total 10M / 10F) ===
   {
     id: 'res_liao_laoban',
-    voice: { preset: 'charles', speed: 1.04 },
     name: '廖大川',
     nickname: '廖老板',
     gender: 'male',
@@ -997,7 +968,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_lao_tan',
-    voice: { preset: 'david', speed: 0.96 },
     name: '谭文博',
     nickname: '老谭',
     gender: 'male',
@@ -1036,7 +1006,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_zhao_xiaoman',
-    voice: { preset: 'diana', speed: 1.08 },
     name: '赵小满',
     nickname: '赵小满',
     gender: 'female',
@@ -1076,7 +1045,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_tang_tang',
-    voice: { preset: 'bella', speed: 1.04 },
     name: '唐糖',
     nickname: '唐糖',
     gender: 'female',
@@ -1117,7 +1085,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_shen_wei',
-    voice: { preset: 'anna', speed: 0.96 },
     name: '沈薇',
     nickname: '沈薇',
     gender: 'female',
@@ -1158,7 +1125,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_he_laoshi',
-    voice: { preset: 'claire', speed: 1.0 },
     name: '何佳宁',
     nickname: '何老师',
     gender: 'female',
@@ -1199,7 +1165,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_chen_erjie',
-    voice: { preset: 'anna', speed: 1.02 },
     name: '陈桂芳',
     nickname: '陈二姐',
     gender: 'female',
@@ -1239,7 +1204,6 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
   },
   {
     id: 'res_wu_popo',
-    voice: { preset: 'claire', speed: 0.88 },
     name: '吴秀兰',
     nickname: '吴婆婆',
     gender: 'female',

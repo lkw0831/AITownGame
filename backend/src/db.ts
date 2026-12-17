@@ -137,15 +137,6 @@ export interface StoredLlmConfig {
   chatModel?: string;
 }
 
-export interface StoredTtsConfig {
-  enabled: boolean;
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  dialectPrompt: string;
-  defaultVoice: string;
-}
-
 export interface StoredCinemaConfig {
   baseUrl: string;
   username: string;
@@ -607,23 +598,6 @@ export class TownDatabase {
 
   saveLlmConfig(cfg: StoredLlmConfig): void {
     this.saveJsonMeta('llm_config', cfg);
-  }
-
-  loadTtsConfig(): StoredTtsConfig | null {
-    const parsed = this.loadJsonMeta<Partial<StoredTtsConfig>>('tts_config');
-    if (!parsed) return null;
-    return {
-      enabled: Boolean(parsed.enabled),
-      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-      model: typeof parsed.model === 'string' ? parsed.model : '',
-      dialectPrompt: typeof parsed.dialectPrompt === 'string' ? parsed.dialectPrompt : '',
-      defaultVoice: typeof parsed.defaultVoice === 'string' ? parsed.defaultVoice : '',
-    };
-  }
-
-  saveTtsConfig(cfg: StoredTtsConfig): void {
-    this.saveJsonMeta('tts_config', cfg);
   }
 
   loadCinemaConfig(): StoredCinemaConfig | null {

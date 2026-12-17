@@ -41,7 +41,6 @@ interface TopBarProps {
   avatar: AvatarState;
   account: AccountProfile | null;
   muted: boolean;
-  voiceEnabled: boolean;
   volume: number;
   onCycleLighting: () => void;
   onToggleResidents: () => void;
@@ -50,7 +49,6 @@ interface TopBarProps {
   onToggleRunMode: () => void;
   onResetCameraYaw: () => void;
   onToggleMute: () => void;
-  onToggleVoice: () => void;
   onVolumeChange: (v: number) => void;
   onChangeOutfit: (color: OutfitColorId) => void;
   onChangeGender: (gender: Gender) => void;
@@ -61,8 +59,8 @@ export function TopBar(props: TopBarProps) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   return (
-    <header className="absolute top-2.5 left-3 right-3 h-11 px-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl flex items-center justify-between gap-2 z-30 text-xs overflow-x-auto [scrollbar-width:none]">
-      <div className="flex items-center gap-2 shrink-0">
+    <header className="absolute top-2.5 left-3 right-3 h-11 px-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl flex items-center justify-between gap-2 z-30 text-xs">
+      <div className="flex items-center gap-1.5 min-w-0">
         <span className="hidden xl:inline font-bold text-sm text-amber-200 tracking-wide truncate">
           {props.townName}
         </span>
@@ -126,29 +124,6 @@ export function TopBar(props: TopBarProps) {
           <span>回正视角</span>
         </button>
 
-        {/* NPC Voice Playback Toggle (default ON) */}
-        <button
-          type="button"
-          onClick={props.onToggleVoice}
-          className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border font-medium transition ${
-            props.voiceEnabled
-              ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-200 hover:bg-emerald-900/60'
-              : 'bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700'
-          }`}
-          title={
-            props.voiceEnabled
-              ? '点击关闭街坊语音播报（50岁以上四川话，50岁以下普通话）'
-              : '点击开启街坊语音播报（50岁以上四川话，50岁以下普通话）'
-          }
-        >
-          {props.voiceEnabled ? (
-            <Volume2 className="w-3.5 h-3.5 text-emerald-300" />
-          ) : (
-            <VolumeX className="w-3.5 h-3.5 text-slate-500" />
-          )}
-          <span>{props.voiceEnabled ? '语音开' : '语音关'}</span>
-        </button>
-
         {/* Quiet Ambient Sound Control */}
         <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 border border-slate-700">
           <button
@@ -177,7 +152,7 @@ export function TopBar(props: TopBarProps) {
         <button
           type="button"
           onClick={props.onTogglePhone}
-          className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
+          className={`relative flex items-center gap-1 px-2 py-1.5 rounded-lg border font-medium transition ${
             props.showPhone
               ? 'bg-emerald-600/90 border-emerald-400 text-white'
               : 'bg-slate-800 border-slate-700 text-emerald-300 hover:bg-slate-700'
@@ -197,7 +172,7 @@ export function TopBar(props: TopBarProps) {
         <button
           type="button"
           onClick={props.onToggleResidents}
-          className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
+          className={`relative flex items-center gap-1 px-2 py-1.5 rounded-lg border font-medium transition ${
             props.showResidents
               ? 'bg-amber-600/90 border-amber-400 text-slate-950'
               : 'bg-slate-800 border-slate-700 text-amber-200 hover:bg-slate-700'
@@ -217,7 +192,7 @@ export function TopBar(props: TopBarProps) {
         <button
           type="button"
           onClick={props.onOpenLlmSettings}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 font-medium transition"
+          className="flex items-center gap-1 px-2 py-1.5 rounded-lg border bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 font-medium transition"
           title="配置大模型 Base URL / API Key / Model ID（保存即时热生效）"
         >
           <Sparkles className="w-3.5 h-3.5 text-amber-300" />
@@ -231,7 +206,7 @@ export function TopBar(props: TopBarProps) {
         <button
           type="button"
           onClick={props.onCycleLighting}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-medium transition ${
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border font-medium transition ${
             props.isNight
               ? 'bg-indigo-950 border-indigo-400/70 text-amber-200'
               : 'bg-amber-500/20 border-amber-400/50 text-amber-100 hover:bg-amber-500/30'
@@ -250,22 +225,35 @@ export function TopBar(props: TopBarProps) {
           </span>
         </button>
 
-        {/* Signed-in Player Badge + Quick Outfit Switch & Logout */}
+        {/* Signed-in Player Badge + Quick Outfit Switch & Direct Logout Button */}
         {props.account && (
-          <div className="relative">
+          <div className="relative flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setShowProfileMenu((v) => !v)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100"
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100"
+              title="点击切换性别与外套颜色"
             >
               <span
-                className="w-2.5 h-2.5 rounded-full border border-white/30"
+                className="w-2.5 h-2.5 rounded-full border border-white/30 shrink-0"
                 style={{
                   backgroundColor:
                     OUTFIT_COLORS.find((c) => c.id === props.account!.outfitColor)?.hex ?? '#4b5843',
                 }}
               />
               <span className="max-w-20 truncate">{props.account.displayName}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowProfileMenu(false);
+                props.onLogout();
+              }}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/80 border border-slate-700 hover:border-rose-500/60 text-slate-200 hover:text-rose-200 font-medium transition"
+              title="退出当前账号，使用其他用户名重新登录"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>退出</span>
             </button>
             {showProfileMenu && (
               <div className="absolute right-0 top-10 w-44 rounded-xl bg-slate-900/95 border border-slate-700 shadow-2xl p-2.5 space-y-2 z-50">
@@ -307,17 +295,6 @@ export function TopBar(props: TopBarProps) {
                     />
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileMenu(false);
-                    props.onLogout();
-                  }}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-950/70 text-red-200 border border-slate-700 text-[11px]"
-                >
-                  <LogOut className="w-3 h-3" />
-                  <span>退出登录</span>
-                </button>
               </div>
             )}
           </div>

@@ -36,14 +36,12 @@ import {
   fetchLlmConfig,
   fetchPhoneMessages,
   fetchTownMap,
-  fetchTtsStatus,
   knockResidentApi,
   leavePhoneGroup,
   markPhoneThreadRead,
   openPhoneDm,
   openPhonePlayerDm,
   placeDeliveryOrderApi,
-  synthesizeResidentSpeech,
   updateAccountProfile,
   updatePhoneGroup,
 } from './api.js';
@@ -64,8 +62,6 @@ import { TownPhone, type PhoneAppId } from './components/TownPhone.js';
 import type { AvatarState, NearAction } from './engine/stageTypes.js';
 import { BoutiqueDioramaStage } from './diorama/BoutiqueDioramaStage.js';
 import type { DioramaTimeOfDay, DioramaWeather } from './diorama/dioramaPalette.js';
-
-const VOICE_ENABLED_KEY = 'aitown_npc_voice_enabled_v1';
 
 function isInputFocused(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -99,9 +95,6 @@ export function App() {
   const [clock, setClock] = useState<TownClockState | null>(null);
   const [runMode, setRunMode] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(
-    () => localStorage.getItem(VOICE_ENABLED_KEY) !== 'false',
-  );
   const [volume, setVolume] = useState(0.25);
   const [avatar, setAvatar] = useState<AvatarState>(() => {
     const plaza = townMap.landmarks.find((l) => l.id === 'lm_plaza_center');
@@ -148,16 +141,8 @@ export function App() {
   const activePhoneThreadRef = useRef<string | null>(null);
   const loadedPhoneThreadsRef = useRef<Set<string>>(new Set());
   const [llmEnabled, setLlmEnabled] = useState(false);
-  const [ttsReady, setTtsReady] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget>({ kind: 'nearby' });
   const [chatFocusSignal, setChatFocusSignal] = useState(0);
-  const ttsReadyRef = useRef(false);
-  const mutedRef = useRef(false);
-  const voiceEnabledRef = useRef(voiceEnabled);
-  const volumeRef = useRef(0.25);
-  const avatarRef = useRef<AvatarState>(avatar);
-  const residentsRef = useRef<ResidentSnapshot[]>([]);
-  const activeVoiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const [sendingTalk, setSendingTalk] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -249,30 +234,6 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    ttsReadyRef.current = ttsReady;
-  }, [ttsReady]);
-  useEffect(() => {
-    mutedRef.current = muted;
-    if (muted) activeVoiceAudioRef.current?.pause();
-  }, [muted]);
-  useEffect(() => {
-    voiceEnabledRef.current = voiceEnabled;
-    localStorage.setItem(VOICE_ENABLED_KEY, String(voiceEnabled));
-    if (!voiceEnabled) {
-      activeVoiceAudioRef.current?.pause();
-      activeVoiceAudioRef.current = null;
-    }
-  }, [voiceEnabled]);
-  useEffect(() => {
-    volumeRef.current = volume;
-  }, [volume]);
-  useEffect(() => {
-    avatarRef.current = avatar;
-  }, [avatar]);
-  useEffect(() => {
-    residentsRef.current = residents;
-  }, [residents]);
-  useEffect(() => {
     showPhoneRef.current = showPhone;
   }, [showPhone]);
   useEffect(() => {
@@ -299,49 +260,12 @@ export function App() {
     [phoneUnreadByThread],
   );
 
-  const playSpatialResidentSpeech = useCallback(
-    async (residentId: string, content: string, authToken: string, isWhisper: boolean) => {
-      if (!voiceEnabledRef.current || !ttsReadyRef.current || mutedRef.current || !content.trim()) {
-        return;
-      }
-      const res = residentsRef.current.find((r) => r.residentId === residentId);
-      let distanceGain = 1;
-      if (!isWhisper) {
-        if (!res || res.floor !== avatarRef.current.floor) return;
-        const dist = Math.hypot(res.x - avatarRef.current.x, res.y - avatarRef.current.y);
-        if (dist > 480) return;
-        distanceGain = Math.max(0.28, 1 - dist / 520);
-      }
-      try {
-        const blob = await synthesizeResidentSpeech(authToken, residentId, content);
-        if (!blob || mutedRef.current || !voiceEnabledRef.current) return;
-        const url = URL.createObjectURL(blob);
-        activeVoiceAudioRef.current?.pause();
-        const audio = new Audio(url);
-        // Spoken voice stays clearly audible relative to quiet ambient volume
-        audio.volume = Math.min(1, Math.max(0.18, volumeRef.current * 2.4) * distanceGain);
-        activeVoiceAudioRef.current = audio;
-        audio.onended = () => URL.revokeObjectURL(url);
-        audio.onerror = () => URL.revokeObjectURL(url);
-        void audio.play().catch(() => URL.revokeObjectURL(url));
-      } catch {
-        // Silent fallback to text bubble
-      }
-    },
-    [],
-  );
-
-  // Load persisted town_map.json & initial LLM/TTS status on boot
+  // Load persisted town_map.json & initial LLM status on boot
   useEffect(() => {
     let active = true;
     fetchLlmConfig()
       .then((cfg) => {
         if (active) setLlmEnabled(cfg.enabled);
-      })
-      .catch(() => {});
-    fetchTtsStatus()
-      .then((st) => {
-        if (active) setTtsReady(st.ready);
       })
       .catch(() => {});
     fetchCinemaNowShowing()
@@ -642,14 +566,6 @@ export function App() {
     sock.on('chat:message', (msg: ChatMessage) => {
       setMessages((prev) => [...prev.slice(-79), msg]);
       stageRef.current?.showPlayerChatBubble(msg.accountId, msg.content);
-      if (msg.accountId.startsWith('res_')) {
-        void playSpatialResidentSpeech(
-          msg.accountId,
-          msg.content,
-          token,
-          msg.channel === 'whisper',
-        );
-      }
     });
 
     sock.on('phone:message', (msg: PhoneMessage) => {
@@ -809,18 +725,28 @@ export function App() {
 
   const handleLogout = () => {
     socketRef.current?.disconnect();
+    loadedPhoneThreadsRef.current.clear();
     localStorage.removeItem(AUTH_TOKEN_KEY);
     setToken(null);
     setAccount(null);
+    setKickedReason(null);
     setMessages([]);
     setRemotePlayers([]);
+    setFamiliarity({});
+    setRomance({});
+    setDeliveryOrders([]);
+    setDeliveryUnreadCount(0);
     setPhoneThreads([]);
     setPhoneContacts([]);
     setPhoneMessagesByThread({});
     setPhoneUnreadByThread({});
     setPhoneTypingByThread({});
     setActivePhoneThreadId(null);
+    setActiveArcadeVenue(null);
     setShowPhone(false);
+    setShowResidents(false);
+    setShowLlmSettings(false);
+    setShowDebugDrawer(false);
     setChatTarget({ kind: 'nearby' });
   };
 
@@ -1136,7 +1062,6 @@ export function App() {
         avatar={avatar}
         account={account}
         muted={muted}
-        voiceEnabled={voiceEnabled}
         volume={volume}
         onCycleLighting={handleCycleLighting}
         onToggleResidents={() =>
@@ -1163,7 +1088,6 @@ export function App() {
         }
         onResetCameraYaw={() => stageRef.current?.resetCameraYaw()}
         onToggleMute={() => setMuted((m) => !m)}
-        onToggleVoice={() => setVoiceEnabled((v) => !v)}
         onVolumeChange={(v) => setVolume(v)}
         onChangeOutfit={(c) => void handleChangeOutfit(c)}
         onChangeGender={(g) => void handleChangeGender(g)}
@@ -1376,14 +1300,6 @@ export function App() {
               cfg.enabled
                 ? `模型已热生效（行为驱动：${cfg.model} ｜ ${chatLabel}）`
                 : '已保存配置（当前未完整配置，使用本地川渝兜底台词）',
-            );
-          }}
-          onTtsSaved={(cfg) => {
-            setTtsReady(cfg.ready);
-            showToast(
-              cfg.ready
-                ? `四川话语音已启用（${cfg.model}）`
-                : '四川话语音已关闭或未填写 Key（仅文字气泡）',
             );
           }}
         />
