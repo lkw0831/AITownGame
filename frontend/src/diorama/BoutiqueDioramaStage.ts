@@ -42,6 +42,12 @@ import { buildAllCityBlocks, type BlocksHandle } from './dioramaBlockBuilders';
 import { buildStreetFurniture, type StreetFurnitureHandle } from './dioramaStreetFurniture';
 import { buildStaticColliderDebug } from './dioramaColliderDebug';
 import { buildVehiclesAndPeople, type StreetLife300mHandle } from './dioramaVehiclesAndPeople';
+import {
+  ParkourController,
+  type ParkourHudSnapshot,
+  type ParkourSkyMode,
+  type VrmParkourRunnerId,
+} from './ParkourController';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -175,6 +181,8 @@ export class BoutiqueDioramaStage {
 
   // Atmosphere & Perf
   private selfArcadeVenue: ArcadeVenueId | null = null;
+  private parkour: ParkourController | null = null;
+  private parkourSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private arcadeBeacons: Array<{ ring: THREE.Mesh; sprite: THREE.Sprite; baseY: number }> = [];
   private timeOverride: DioramaTimeOfDay | 'auto' = 'auto';
   /** 顶部工具栏的「跟随时间 / 锁定白天 / 锁定夜晚」，实时同步时必须尊重它 */
@@ -728,6 +736,7 @@ export class BoutiqueDioramaStage {
 
   setSelfArcadeVenue(venueId: ArcadeVenueId | null): void {
     const wasActive = this.selfArcadeVenue !== null;
+    const wasParkour = this.selfArcadeVenue === 'parkour';
     this.selfArcadeVenue = venueId;
     if (venueId) {
       this.keys.clear();
@@ -737,7 +746,19 @@ export class BoutiqueDioramaStage {
       this.seatedSlotId = null;
       this.seatedSlotLabel = null;
       this.selfAvatar.setSeated(false);
-      // Completely suspend 3D map/NPC/crowd rendering so 100% GPU/CPU goes to the 60fps arcade game!
+      if (venueId === 'parkour') {
+        // Native 3D Real-Scene Parkour: keep 60fps WebGL running on the live Chengdu diorama,
+        // hiding only NPCs/ambient vehicles/beacons/nameplate to guarantee zero clipping & 60fps!
+        this.renderer.domElement.style.visibility = 'visible';
+        if (this.fpsEl) this.fpsEl.style.display = 'none';
+        this.setParkourWorldIsolation(true);
+        this.clock.getDelta();
+        if (!this.rafId && !this.destroyed) {
+          this.rafId = requestAnimationFrame(this.tick);
+        }
+        return;
+      }
+      // Completely suspend 3D map/NPC/crowd rendering so 100% GPU/CPU goes to the 60fps 2D arcade game!
       if (this.rafId) {
         cancelAnimationFrame(this.rafId);
         this.rafId = 0;
@@ -745,6 +766,10 @@ export class BoutiqueDioramaStage {
       this.renderer.domElement.style.visibility = 'hidden';
       if (this.fpsEl) this.fpsEl.style.display = 'none';
     } else if (wasActive && !this.destroyed) {
+      if (wasParkour || this.parkour) {
+        this.stopParkourMode();
+        this.setParkourWorldIsolation(false);
+      }
       this.renderer.domElement.style.visibility = 'visible';
       if (this.fpsEl) this.fpsEl.style.display = '';
       this.clock.getDelta();
@@ -752,6 +777,79 @@ export class BoutiqueDioramaStage {
         this.rafId = requestAnimationFrame(this.tick);
       }
     }
+  }
+
+  private setParkourWorldIsolation(active: boolean): void {
+    this.residentRoot.visible = !active;
+    this.remoteRoot.visible = !active;
+    this.life.group.visible = !active;
+    this.selfRing.visible = !active;
+    this.hoverRing.visible = false;
+    this.destMarker.visible = false;
+    this.selfAvatar.setNameplateVisible(!active);
+    for (const b of this.arcadeBeacons) {
+      b.ring.visible = !active;
+      b.sprite.visible = !active;
+    }
+    if (!active) {
+      this.camera.fov = 34;
+      this.camera.near = 1.5;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      const wp = this.mapToWorld(this.playerX, this.playerY);
+      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
+      this.desiredTarget.set(wp.x, 0.5, wp.z);
+      this.syncCamera(1);
+    }
+  }
+
+  startParkourMode(onHudUpdate: (hud: ParkourHudSnapshot) => void): void {
+    this.stopParkourMode();
+    this.parkourSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
+    this.setParkourWorldIsolation(true);
+    this.parkour = new ParkourController({
+      scene: this.scene,
+      camera: this.camera,
+      selfAvatar: this.selfAvatar,
+      onHudUpdate,
+      onApplyAtmosphere: (time, weather) => {
+        if (time !== this.activeTime || weather !== this.activeWeather) {
+          this.applyAtmosphere(time, weather);
+        }
+      },
+      getCommunityAtmosphere: () =>
+        this.parkourSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+    });
+  }
+
+  stopParkourMode(): void {
+    if (this.parkour) {
+      this.parkour.dispose();
+      this.parkour = null;
+    }
+    if (this.parkourSavedAtmo) {
+      const saved = this.parkourSavedAtmo;
+      this.parkourSavedAtmo = null;
+      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
+        this.applyAtmosphere(saved.time, saved.weather);
+      }
+    }
+  }
+
+  startParkourRun(): void {
+    this.parkour?.startRun();
+  }
+
+  toggleParkourPause(): void {
+    this.parkour?.togglePause();
+  }
+
+  setParkourSkyMode(mode: ParkourSkyMode): void {
+    this.parkour?.setSkyMode(mode);
+  }
+
+  setParkourRunner(id: VrmParkourRunnerId): void {
+    this.parkour?.setRunner(id);
   }
 
   getActiveAtmosphere(): { time: DioramaTimeOfDay; weather: DioramaWeather } {
@@ -947,6 +1045,7 @@ export class BoutiqueDioramaStage {
     const el = this.renderer.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
+      if (this.parkour) return;
       if (e.button !== 0) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.lastPointer = { x: e.clientX, y: e.clientY };
@@ -956,6 +1055,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (this.parkour) return;
       if (this.draggingMode === 'none') {
         const picked = this.pickResidentAtClient(e.clientX, e.clientY);
         this.hoverResidentId = picked?.snapshot.residentId ?? null;
@@ -985,6 +1085,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (this.parkour) return;
       if (e.button !== 0) return;
       const wasClick = !this.pointerMoved;
       this.draggingMode = 'none';
@@ -1017,6 +1118,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onWheel = (e: WheelEvent) => {
+      if (this.parkour) return;
       e.preventDefault();
       this.markInteracting();
       this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.00095), MIN_DIST, MAX_DIST);
@@ -1249,6 +1351,30 @@ export class BoutiqueDioramaStage {
       }
     }
 
+    if (this.parkour) {
+      this.parkour.update(dt, elapsed);
+      this.blocks.update(elapsed);
+
+      // Keep sun shadow frustum centered around the runner on the real avenue
+      const rp = this.selfAvatar.root.position;
+      const preset = LIGHTING_PRESETS[this.activeTime];
+      this.sunLight.position.set(
+        rp.x + preset.sunPos[0] * 1.4,
+        preset.sunPos[1] * 1.4,
+        rp.z + preset.sunPos[2] * 1.4,
+      );
+      this.sunLight.target.position.set(rp.x, 0, rp.z);
+      this.sunLight.target.updateMatrixWorld();
+      if (this.shadowDirty || rp.distanceTo(this.lastShadowTarget) > 18) {
+        this.shadowDirty = false;
+        this.lastShadowTarget.copy(rp);
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     // Auto-sync live 1:1 Chengdu real-time lighting every 30s when in 'auto'
     if (this.timeOverride === 'auto' && nowMs - this.lastTimeCheck > 30_000) {
       this.lastTimeCheck = nowMs;
@@ -1373,6 +1499,7 @@ export class BoutiqueDioramaStage {
 
   destroy(): void {
     this.destroyed = true;
+    this.stopParkourMode();
     cancelAnimationFrame(this.rafId);
     this.unbindEvents();
     this.selfAvatar.dispose();

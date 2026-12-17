@@ -51,6 +51,7 @@ import { AuthGate } from './components/AuthGate.js';
 import { BasketballArcadeModal } from './components/arcade/BasketballArcadeModal.js';
 import { CinemaArcadeModal } from './components/arcade/CinemaArcadeModal.js';
 import { FishingArcadeModal } from './components/arcade/FishingArcadeModal.js';
+import { ParkourArcadeOverlay } from './components/arcade/ParkourArcadeOverlay.js';
 import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
@@ -1430,6 +1431,18 @@ export function App() {
             <CinemaArcadeModal
               token={token}
               onActivityUpdate={(label) => socketRef.current?.emit('arcade:update', { label })}
+              onToast={showToast}
+              onClose={commonProps.onClose}
+            />
+          );
+        }
+        if (activeArcadeVenue === 'parkour') {
+          return (
+            <ParkourArcadeOverlay
+              token={token}
+              stage={stageRef.current}
+              onPocketCashChange={commonProps.onPocketCashChange}
+              onActivityUpdate={commonProps.onActivityUpdate}
               onToast={showToast}
               onClose={commonProps.onClose}
             />

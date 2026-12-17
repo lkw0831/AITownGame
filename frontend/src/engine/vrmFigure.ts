@@ -72,6 +72,24 @@ export const VRM_PASSERBY_MODELS = {
   ],
 } as const;
 
+/** 跑酷可选高精度 3D VRM 角色（共享缓存、单蒙皮网格、零额外网络等待） */
+export const VRM_PARKOUR_RUNNERS = [
+  { id: 'shino', label: '活力少女', url: VRM_MODELS.sendagayaShino },
+  { id: 'male', label: '街头少年', url: VRM_MODELS.hairSampleMale },
+  { id: 'dark', label: '暗夜酷客', url: VRM_MODELS.darknessShibu },
+] as const;
+
+export type VrmParkourRunnerId = (typeof VRM_PARKOUR_RUNNERS)[number]['id'];
+
+export interface VrmParkourPose {
+  mode: 'idle' | 'run' | 'jump' | 'fall' | 'flip' | 'slide' | 'surf' | 'stumble';
+  speedRatio: number;
+  bankRad: number;
+  flipProgress: number;
+  squashY: number;
+  yawRad: number;
+}
+
 export interface VrmPoseState {
   moving: boolean;
   sprinting: boolean;
@@ -477,6 +495,154 @@ export class VrmFigure {
       this.humanoid.update();
       this.expressionManager?.update();
     }
+  }
+
+  /** 高精度 VRM 跑酷骨骼驱动：冲刺步频、屈膝跃起、360° 前空翻、低姿滑铲、滑板冲浪与弹性形变 */
+  updateParkour(dt: number, pose: VrmParkourPose): void {
+    this.idlePhase += dt;
+    const lerp = Math.min(1, dt * 18);
+    const target = (axis: 'x' | 'y' | 'z', value: number) => (axis === 'y' ? value : value * this.axisSign);
+    const ease = (name: VRMHumanBoneName, axis: 'x' | 'y' | 'z', value: number) => {
+      const node = this.bones.get(name);
+      if (!node) return;
+      const v = target(axis, value);
+      node.rotation[axis] += (v - node.rotation[axis]) * lerp;
+    };
+    const snap = (name: VRMHumanBoneName, axis: 'x' | 'y' | 'z', value: number) => {
+      const node = this.bones.get(name);
+      if (node) node.rotation[axis] = target(axis, value);
+    };
+
+    // Root orientation, banking lean, volume-preserving squash & stretch
+    this.root.rotation.y = pose.yawRad;
+    this.root.rotation.z = -pose.bankRad;
+    const sy = Math.max(0.76, Math.min(1.22, pose.squashY));
+    const sxz = 1 / Math.sqrt(sy);
+    this.root.scale.set(sxz, sy, sxz);
+
+    let drop = 0;
+    let bodyPitchX = 0;
+
+    if (pose.mode === 'slide') {
+      drop = 0.56;
+      bodyPitchX = -0.82;
+      ease('spine', 'x', -0.25);
+      ease('head', 'x', 0.65);
+      ease('leftUpperLeg', 'x', -1.25);
+      ease('leftLowerLeg', 'x', 0.14);
+      ease('rightUpperLeg', 'x', -0.32);
+      ease('rightLowerLeg', 'x', 1.55);
+      ease('leftUpperArm', 'z', -0.85);
+      ease('rightUpperArm', 'z', 0.85);
+      ease('leftUpperArm', 'x', 0.55);
+      ease('rightUpperArm', 'x', -0.78);
+      ease('leftLowerArm', 'y', -0.45);
+      ease('rightLowerArm', 'y', 0.65);
+    } else if (pose.mode === 'flip') {
+      drop = -0.08;
+      bodyPitchX = pose.flipProgress * Math.PI * 2;
+      ease('spine', 'x', 0.42);
+      ease('head', 'x', 0.35);
+      ease('leftUpperLeg', 'x', -1.42);
+      ease('rightUpperLeg', 'x', -1.22);
+      ease('leftLowerLeg', 'x', 1.65);
+      ease('rightLowerLeg', 'x', 1.55);
+      ease('leftUpperArm', 'z', -1.1);
+      ease('rightUpperArm', 'z', 1.1);
+      ease('leftUpperArm', 'x', -1.15);
+      ease('rightUpperArm', 'x', -1.15);
+      ease('leftLowerArm', 'y', -1.2);
+      ease('rightLowerArm', 'y', 1.2);
+    } else if (pose.mode === 'jump' || pose.mode === 'fall') {
+      const rising = pose.mode === 'jump';
+      drop = rising ? -0.05 : 0.02;
+      ease('spine', 'x', rising ? 0.18 : 0.24);
+      ease('head', 'x', rising ? -0.12 : 0.12);
+      ease('leftUpperLeg', 'x', rising ? -1.08 : -0.48);
+      ease('leftLowerLeg', 'x', rising ? 1.32 : 0.62);
+      ease('rightUpperLeg', 'x', rising ? 0.45 : 0.24);
+      ease('rightLowerLeg', 'x', rising ? 0.42 : 0.72);
+      ease('leftUpperArm', 'z', rising ? -0.72 : -0.58);
+      ease('rightUpperArm', 'z', rising ? 0.72 : 0.58);
+      ease('leftUpperArm', 'x', rising ? -1.45 : -0.95);
+      ease('rightUpperArm', 'x', rising ? -1.15 : -0.82);
+      ease('leftLowerArm', 'y', -0.75);
+      ease('rightLowerArm', 'y', 0.75);
+    } else if (pose.mode === 'surf') {
+      drop = 0.08 - Math.sin(this.idlePhase * 9) * 0.02;
+      ease('spine', 'x', 0.14);
+      ease('head', 'x', -0.06);
+      ease('leftUpperLeg', 'x', -0.38);
+      ease('rightUpperLeg', 'x', 0.35);
+      ease('leftLowerLeg', 'x', 0.48);
+      ease('rightLowerLeg', 'x', 0.48);
+      ease('leftUpperArm', 'z', -0.52);
+      ease('rightUpperArm', 'z', 0.52);
+      ease('leftUpperArm', 'x', -0.25);
+      ease('rightUpperArm', 'x', 0.25);
+      ease('leftLowerArm', 'y', -0.45);
+      ease('rightLowerArm', 'y', 0.45);
+    } else if (pose.mode === 'stumble') {
+      drop = 0.08;
+      ease('spine', 'x', -0.22);
+      ease('head', 'x', -0.14);
+      ease('leftUpperArm', 'z', -0.6);
+      ease('rightUpperArm', 'z', 0.6);
+      ease('leftUpperArm', 'x', -0.95);
+      ease('rightUpperArm', 'x', -0.95);
+    } else if (pose.mode === 'run') {
+      const freq = 11.4 + pose.speedRatio * 4.2;
+      const stride = 0.88;
+      const armSwing = 0.92;
+      this.walkPhase += dt * freq;
+      const s = Math.sin(this.walkPhase);
+      const c = Math.cos(this.walkPhase);
+      snap('leftUpperLeg', 'x', s * stride);
+      snap('rightUpperLeg', 'x', -s * stride);
+      snap('leftLowerLeg', 'x', Math.max(0, -c) * 1.05);
+      snap('rightLowerLeg', 'x', Math.max(0, c) * 1.05);
+      snap('leftUpperArm', 'x', -s * armSwing);
+      snap('rightUpperArm', 'x', s * armSwing);
+      ease('leftUpperArm', 'z', -1.24);
+      ease('rightUpperArm', 'z', 1.24);
+      ease('leftLowerArm', 'y', -(1.0 + Math.max(0, -s) * 0.38));
+      ease('rightLowerArm', 'y', 1.0 + Math.max(0, s) * 0.38);
+      ease('spine', 'x', 0.2 + pose.speedRatio * 0.05);
+      ease('head', 'x', -0.14);
+      drop = -Math.abs(c) * 0.068;
+    } else {
+      // Athletic ready stance at starting line
+      drop = 0.07 - Math.sin(this.idlePhase * 3.0) * 0.015;
+      ease('spine', 'x', 0.14);
+      ease('head', 'x', -0.1);
+      ease('leftUpperLeg', 'x', -0.32);
+      ease('rightUpperLeg', 'x', 0.28);
+      ease('leftLowerLeg', 'x', 0.42);
+      ease('rightLowerLeg', 'x', 0.38);
+      ease('leftUpperArm', 'z', -1.22);
+      ease('rightUpperArm', 'z', 1.22);
+      ease('leftUpperArm', 'x', -0.52);
+      ease('rightUpperArm', 'x', 0.42);
+      ease('leftLowerArm', 'y', -0.95);
+      ease('rightLowerArm', 'y', 0.9);
+    }
+
+    this.dropY += (drop - this.dropY) * lerp;
+    // Rotate around waist center during 360° flip or slide tilt so feet stay cleanly anchored!
+    const pivotY = 0.84;
+    if (Math.abs(bodyPitchX) > 0.001) {
+      this.vrm.scene.rotation.x = bodyPitchX;
+      this.vrm.scene.position.y =
+        this.baseY - this.dropY + pivotY * (1 - Math.cos(bodyPitchX));
+      this.vrm.scene.position.z = -pivotY * Math.sin(bodyPitchX);
+    } else {
+      this.vrm.scene.rotation.x += (0 - this.vrm.scene.rotation.x) * lerp;
+      this.vrm.scene.position.y = this.baseY - this.dropY;
+      this.vrm.scene.position.z += (0 - this.vrm.scene.position.z) * lerp;
+    }
+
+    this.updateFace(dt, pose.mode === 'stumble' ? 'upset' : 'happy');
+    this.vrm.update(dt);
   }
 
   private updateFace(dt: number, mood: ResidentMoodCue): void {

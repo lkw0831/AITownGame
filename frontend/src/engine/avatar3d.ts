@@ -107,6 +107,20 @@ function drawChatBubble(text: string): { tex: THREE.CanvasTexture; aspect: numbe
   return { tex, aspect: c.width / c.height };
 }
 
+export interface ParkourAvatarPose {
+  mode: 'idle' | 'run' | 'jump' | 'fall' | 'flip' | 'slide' | 'surf' | 'stumble';
+  /** Normalized ground speed factor (1.0 ≈ 15 m/s). */
+  speedRatio: number;
+  /** Lateral body bank in radians (positive leans right). */
+  bankRad: number;
+  /** 0..1 progress for double-jump 360° front flip. */
+  flipProgress: number;
+  /** Volume-preserving vertical squash/stretch (1.0 neutral, 0.84 landing, 1.12 takeoff). */
+  squashY: number;
+  /** Exact yaw facing along the street in radians. */
+  yawRad: number;
+}
+
 /**
  * 程序化 3D 成都人 / AI 街坊（1.74m 基准，7 头身），模型与材质全部来自 `humanFigure.ts`：
  * - 街坊按 `residentId` 查造型表，化身与远程玩家按 seed 变化
@@ -149,6 +163,7 @@ export class Avatar3D {
   private seated = false;
   private blinkT = 2;
   private blinkHold = 0;
+  private parkourPose: ParkourAvatarPose | null = null;
 
   constructor(options?: {
     outfitHex?: number;
@@ -469,6 +484,18 @@ export class Avatar3D {
     this.targetYawRad = Math.atan2(du, dw);
   }
 
+  setNameplateVisible(visible: boolean): void {
+    if (this.nameplateSprite) this.nameplateSprite.visible = visible;
+  }
+
+  setParkourPose(pose: ParkourAvatarPose | null): void {
+    this.parkourPose = pose;
+    if (!pose) {
+      this.figure.root.scale.set(1, 1, 1);
+      this.figure.root.rotation.z = 0;
+    }
+  }
+
   /** 眨眼 + 眉毛/嘴随情绪变化 */
   private updateFace(dt: number): void {
     const f = this.figure;
@@ -565,6 +592,141 @@ export class Avatar3D {
     }
 
     const f = this.figure;
+    if (this.parkourPose) {
+      const p = this.parkourPose;
+      this.yawRad = p.yawRad;
+      this.targetYawRad = p.yawRad;
+      f.root.rotation.y = p.yawRad;
+      f.root.rotation.z = -p.bankRad;
+      const sy = Math.max(0.75, Math.min(1.25, p.squashY));
+      const sxz = 1 / Math.sqrt(sy);
+      f.root.scale.set(sxz, sy, sxz);
+
+      this.idlePhase += dt;
+      const lerp = Math.min(1, dt * 20);
+      const hipY = f.hipY;
+      const ease = (obj: THREE.Object3D, axis: 'x' | 'y' | 'z', target: number) => {
+        obj.rotation[axis] += (target - obj.rotation[axis]) * lerp;
+      };
+
+      if (p.mode === 'slide') {
+        f.body.position.y += (hipY - 0.56 - f.body.position.y) * lerp;
+        f.body.position.z += (-0.12 - f.body.position.z) * lerp;
+        ease(f.body, 'x', -0.95);
+        ease(f.body, 'z', 0.14);
+        ease(f.leftLeg, 'x', -1.28);
+        ease(f.leftKnee, 'x', 0.16);
+        ease(f.rightLeg, 'x', -0.35);
+        ease(f.rightKnee, 'x', 1.65);
+        ease(f.leftArm, 'x', 0.65);
+        ease(f.rightArm, 'x', -0.82);
+        ease(f.rightArm, 'z', 0.28);
+        ease(f.leftElbow, 'x', -0.45);
+        ease(f.rightElbow, 'x', -0.65);
+        ease(f.head, 'x', 0.72);
+        ease(f.head, 'y', 0);
+      } else if (p.mode === 'flip') {
+        f.body.position.y += (hipY + 0.08 - f.body.position.y) * lerp;
+        f.body.position.z += (0 - f.body.position.z) * lerp;
+        f.body.rotation.x = p.flipProgress * Math.PI * 2;
+        ease(f.body, 'z', 0);
+        ease(f.leftLeg, 'x', -1.42);
+        ease(f.rightLeg, 'x', -1.22);
+        ease(f.leftKnee, 'x', 1.65);
+        ease(f.rightKnee, 'x', 1.55);
+        ease(f.leftArm, 'x', -1.15);
+        ease(f.rightArm, 'x', -1.15);
+        ease(f.rightArm, 'z', 0);
+        ease(f.leftElbow, 'x', -1.35);
+        ease(f.rightElbow, 'x', -1.35);
+        ease(f.head, 'x', 0.45);
+        ease(f.head, 'y', 0);
+      } else if (p.mode === 'jump' || p.mode === 'fall') {
+        const rising = p.mode === 'jump';
+        f.body.position.y += (hipY + (rising ? 0.05 : -0.02) - f.body.position.y) * lerp;
+        f.body.position.z += (0 - f.body.position.z) * lerp;
+        ease(f.body, 'x', rising ? 0.18 : 0.26);
+        ease(f.body, 'z', 0);
+        ease(f.leftLeg, 'x', rising ? -1.05 : -0.48);
+        ease(f.leftKnee, 'x', rising ? 1.32 : 0.62);
+        ease(f.rightLeg, 'x', rising ? 0.48 : 0.25);
+        ease(f.rightKnee, 'x', rising ? 0.42 : 0.75);
+        ease(f.leftArm, 'x', rising ? -1.65 : -1.15);
+        ease(f.rightArm, 'x', rising ? -1.25 : -0.95);
+        ease(f.rightArm, 'z', rising ? -0.35 : -0.5);
+        ease(f.leftElbow, 'x', -0.75);
+        ease(f.rightElbow, 'x', -0.75);
+        ease(f.head, 'x', rising ? -0.1 : 0.12);
+        ease(f.head, 'y', 0);
+      } else if (p.mode === 'surf') {
+        const sway = Math.sin(this.idlePhase * 7.5) * 0.08;
+        f.body.position.y += (hipY - 0.06 + Math.sin(this.idlePhase * 9) * 0.025 - f.body.position.y) * lerp;
+        f.body.position.z += (0 - f.body.position.z) * lerp;
+        ease(f.body, 'x', 0.14);
+        ease(f.body, 'z', sway);
+        ease(f.leftLeg, 'x', -0.35);
+        ease(f.rightLeg, 'x', 0.35);
+        ease(f.leftKnee, 'x', 0.48);
+        ease(f.rightKnee, 'x', 0.48);
+        ease(f.leftArm, 'x', -0.45);
+        ease(f.rightArm, 'x', 0.35);
+        ease(f.rightArm, 'z', -0.68);
+        ease(f.leftElbow, 'x', -0.55);
+        ease(f.rightElbow, 'x', -0.45);
+        ease(f.head, 'x', -0.04);
+        ease(f.head, 'y', 0);
+      } else if (p.mode === 'stumble') {
+        const wob = Math.sin(this.idlePhase * 28) * 0.28;
+        f.body.position.y += (hipY - 0.08 - f.body.position.y) * lerp;
+        ease(f.body, 'x', -0.22);
+        ease(f.body, 'z', wob);
+        ease(f.leftArm, 'x', -1.1);
+        ease(f.rightArm, 'x', -1.1);
+        ease(f.rightArm, 'z', -0.55);
+        ease(f.head, 'x', -0.15);
+      } else if (p.mode === 'run') {
+        const freq = 11.5 + p.speedRatio * 4.2;
+        const stride = 0.86;
+        const armSwing = 0.94;
+        this.walkPhase += dt * freq;
+        const s = Math.sin(this.walkPhase);
+        f.leftLeg.rotation.x = s * stride;
+        f.rightLeg.rotation.x = -s * stride;
+        f.leftKnee.rotation.x = Math.max(0, -Math.cos(this.walkPhase)) * 1.05;
+        f.rightKnee.rotation.x = Math.max(0, Math.cos(this.walkPhase)) * 1.05;
+        f.leftArm.rotation.x = -s * armSwing;
+        f.rightArm.rotation.x = s * armSwing;
+        ease(f.rightArm, 'z', 0);
+        ease(f.leftElbow, 'x', -(1.05 + Math.max(0, -s) * 0.38));
+        ease(f.rightElbow, 'x', -(1.05 + Math.max(0, s) * 0.38));
+        f.body.position.y = hipY + Math.abs(Math.cos(this.walkPhase)) * 0.072;
+        f.body.position.z += (0 - f.body.position.z) * lerp;
+        ease(f.body, 'x', 0.22 + p.speedRatio * 0.05);
+        ease(f.body, 'z', 0);
+        ease(f.head, 'x', -0.12);
+        ease(f.head, 'y', 0);
+      } else {
+        // Athletic ready crouch idle at the starting line
+        f.body.position.y += (hipY - 0.08 + Math.sin(this.idlePhase * 3.2) * 0.014 - f.body.position.y) * lerp;
+        f.body.position.z += (0 - f.body.position.z) * lerp;
+        ease(f.body, 'x', 0.16);
+        ease(f.body, 'z', 0);
+        ease(f.leftLeg, 'x', -0.32);
+        ease(f.rightLeg, 'x', 0.28);
+        ease(f.leftKnee, 'x', 0.42);
+        ease(f.rightKnee, 'x', 0.38);
+        ease(f.leftArm, 'x', -0.58);
+        ease(f.rightArm, 'x', 0.45);
+        ease(f.rightArm, 'z', 0);
+        ease(f.leftElbow, 'x', -1.05);
+        ease(f.rightElbow, 'x', -0.95);
+        ease(f.head, 'x', -0.1);
+        ease(f.head, 'y', 0);
+      }
+      this.updateFace(dt);
+      return;
+    }
+
     f.root.rotation.y = this.yawRad;
 
     this.idlePhase += dt;

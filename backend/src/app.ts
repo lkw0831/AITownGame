@@ -545,7 +545,7 @@ export function createApp(options: AppOptions) {
     if (!accId) return;
     const gameId = String(req.query.gameId ?? '') as ArcadeGameId;
     const modeKey = String(req.query.modeKey ?? '').trim().slice(0, 32);
-    if (!['basketball', 'fishing', 'rhythm'].includes(gameId) || !modeKey) {
+    if (!['basketball', 'fishing', 'rhythm', 'parkour'].includes(gameId) || !modeKey) {
       res.status(400).json({ ok: false, error: '无效的场馆排行榜参数' });
       return;
     }
@@ -627,6 +627,18 @@ export function createApp(options: AppOptions) {
       const diffMul = modeKey.endsWith('_hard') ? 1.45 : modeKey.endsWith('_normal') ? 1.18 : 1.0;
       const base = Math.round((score / 100_000) * 4.2 * diffMul);
       earnedCash = Math.min(68, Math.max(8, base + (streak >= 40 ? 6 : 0)));
+    } else if (venue.gameId === 'parkour') {
+      if (modeKey !== 'endless_loop') {
+        res.status(400).json({ ok: false, error: '不支持的跑酷结算模式' });
+        return;
+      }
+      score = Math.min(500_000, score);
+      earnedCash =
+        score < 120
+          ? durationSec >= 10
+            ? 4
+            : 0
+          : Math.min(72, Math.max(6, Math.round(score / 185) + Math.min(14, streak)));
     } else {
       res.status(400).json({ ok: false, error: '该场馆结算规则尚未启用' });
       return;
@@ -650,7 +662,14 @@ export function createApp(options: AppOptions) {
       earnedCash,
     });
     const pocketCash = db.addPocketCash(accId, earnedCash);
-    const minRecordScore = venue.gameId === 'rhythm' ? 500_000 : venue.gameId === 'fishing' ? 1500 : 12;
+    const minRecordScore =
+      venue.gameId === 'rhythm'
+        ? 500_000
+        : venue.gameId === 'fishing'
+          ? 1500
+          : venue.gameId === 'parkour'
+            ? 1500
+            : 12;
     const isNewRecord = score > prevTop && score >= minRecordScore;
     const personalBest = Math.max(prevBest, score);
     const leaderboard = db.getArcadeLeaderboard(venue.gameId, modeKey, 10);

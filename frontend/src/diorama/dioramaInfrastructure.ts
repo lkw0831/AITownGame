@@ -280,30 +280,138 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   };
 
   // =========================================================================
-  // 1. 300m × 300m FLOATING ARCHITECTURAL SCALE-MODEL THICK PLINTH
+  // 1. 332m × 332m ARCHITECTURAL PLINTH + OUTER RING BOULEVARD + GARDEN WALLS
   // =========================================================================
-  addBox(PLINTH_SIZE, 0.5, PLINTH_SIZE, 0, -0.25, 0, asphaltMat, false, true);
-  // Crisp outer chamfer rim framing all 300m
+  // Inner 9 blocks stay strictly in [-150..+150]; outer perimeter ring boulevard
+  // spans [±150..±162] (center ±156m), enclosed on all 4 sides by Sichuan red-brick
+  // walls + tiered blooming flowerbeds at ±163.5m (zero map-edge void from any angle!).
+  const OUTER_SIZE = PLINTH_SIZE + 32; // 332m ([-166..+166])
+  const OUTER_HALF = OUTER_SIZE / 2; // 166m
+  addBox(OUTER_SIZE, 0.5, OUTER_SIZE, 0, -0.25, 0, asphaltMat, false, true);
+  // Crisp outer chamfer rim framing all 332m
   const rimT = 1.6;
   const rimH = 0.85;
-  addBox(PLINTH_SIZE + rimT * 2, rimH, rimT, 0, -0.15, -HALF - rimT / 2, plinthRimMat, true, true);
-  addBox(PLINTH_SIZE + rimT * 2, rimH, rimT, 0, -0.15, HALF + rimT / 2, plinthRimMat, true, true);
-  addBox(rimT, rimH, PLINTH_SIZE, -HALF - rimT / 2, -0.15, 0, plinthRimMat, true, true);
-  addBox(rimT, rimH, PLINTH_SIZE, HALF + rimT / 2, -0.15, 0, plinthRimMat, true, true);
+  addBox(OUTER_SIZE + rimT * 2, rimH, rimT, 0, -0.15, -OUTER_HALF - rimT / 2, plinthRimMat, true, true);
+  addBox(OUTER_SIZE + rimT * 2, rimH, rimT, 0, -0.15, OUTER_HALF + rimT / 2, plinthRimMat, true, true);
+  addBox(rimT, rimH, OUTER_SIZE, -OUTER_HALF - rimT / 2, -0.15, 0, plinthRimMat, true, true);
+  addBox(rimT, rimH, OUTER_SIZE, OUTER_HALF + rimT / 2, -0.15, 0, plinthRimMat, true, true);
 
   // Stratified dark architectural stone cut-section underneath
-  addBox(PLINTH_SIZE + 2.0, 5.5, PLINTH_SIZE + 2.0, 0, -3.3, 0, plinthTopMat, false, true);
-  addBox(PLINTH_SIZE + 0.6, 4.5, PLINTH_SIZE + 0.6, 0, -8.3, 0, plinthBotMat, false, false);
-  addBox(PLINTH_SIZE - 4.0, 1.8, PLINTH_SIZE - 4.0, 0, -11.4, 0, plinthBaseMat, false, false);
+  addBox(OUTER_SIZE + 2.0, 5.5, OUTER_SIZE + 2.0, 0, -3.3, 0, plinthTopMat, false, true);
+  addBox(OUTER_SIZE + 0.6, 4.5, OUTER_SIZE + 0.6, 0, -8.3, 0, plinthBotMat, false, false);
+  addBox(OUTER_SIZE - 4.0, 1.8, OUTER_SIZE - 4.0, 0, -11.4, 0, plinthBaseMat, false, false);
 
   const plinthShadowMat = trackMat(
     new THREE.MeshBasicMaterial({ map: textures.plinthShadow, transparent: true, opacity: 0.68, depthWrite: false }),
   );
-  const plinthShadow = new THREE.Mesh(new THREE.PlaneGeometry(390, 390), plinthShadowMat);
+  const plinthShadow = new THREE.Mesh(new THREE.PlaneGeometry(430, 430), plinthShadowMat);
   plinthShadow.rotation.x = -Math.PI / 2;
   plinthShadow.position.y = -15.5;
   plinthShadow.userData.noMerge = true;
   root.add(plinthShadow);
+
+  // Outer Perimeter Ring Boulevard (x = ±156, z = ±156, 12m asphalt + dashed center lines)
+  const RING_C = 156;
+  addBox(OUTER_SIZE - 6, 0.04, 12.4, 0, 0.02, -RING_C, asphaltMat, false, true);
+  addBox(OUTER_SIZE - 6, 0.04, 12.4, 0, 0.02, RING_C, asphaltMat, false, true);
+  addBox(12.4, 0.04, OUTER_SIZE - 6, -RING_C, 0.02, 0, asphaltMat, false, true);
+  addBox(12.4, 0.04, OUTER_SIZE - 6, RING_C, 0.02, 0, asphaltMat, false, true);
+  for (let p = -148; p <= 148; p += 7.5) {
+    addBox(3.4, 0.015, 0.22, p, 0.045, -RING_C, roadLineMat, false, false);
+    addBox(3.4, 0.015, 0.22, p, 0.045, RING_C, roadLineMat, false, false);
+    addBox(0.22, 0.015, 3.4, -RING_C, 0.045, p, roadLineMat, false, false);
+    addBox(0.22, 0.015, 3.4, RING_C, 0.045, p, roadLineMat, false, false);
+  }
+
+  // Sichuan Red-Brick Courtyard Wall + Tiered Blooming Flowerbeds around all 4 outer edges (±162.8..±165.4)
+  const wallBrickMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#a84a38', map: textures.stucco, roughness: 0.86 }),
+  );
+  const wallStuccoMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#f1ebe0', map: textures.stucco, roughness: 0.84 }),
+  );
+  const wallTileMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#3b424c', roughness: 0.62, metalness: 0.18 }),
+  );
+  const flowerMats = [
+    trackMat(new THREE.MeshStandardMaterial({ color: '#f43f5e', roughness: 0.72 })),
+    trackMat(new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.72 })),
+    trackMat(new THREE.MeshStandardMaterial({ color: '#ec4899', roughness: 0.72 })),
+    trackMat(new THREE.MeshStandardMaterial({ color: '#a855f7', roughness: 0.72 })),
+  ];
+  const shrubGeo = new THREE.DodecahedronGeometry(0.95, 1);
+  const flowerGeo = new THREE.DodecahedronGeometry(0.32, 0);
+  const crownGeo = new THREE.DodecahedronGeometry(2.35, 1);
+  const trunkGeo = new THREE.CylinderGeometry(0.2, 0.28, 3.4, 7);
+  const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6b4c35', roughness: 0.9 }));
+  const leafLightMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4d9b58', roughness: 0.84, flatShading: true }));
+  const leafGoldMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d4a638', roughness: 0.84, flatShading: true }));
+
+  const buildGardenWallEdge = (axis: 'x' | 'z', sign: -1 | 1) => {
+    const wallCoord = sign * 164.6;
+    const bedCoord = sign * 162.85;
+    const span = OUTER_SIZE - 1.6;
+    if (axis === 'z') {
+      // Raised stone flowerbed curb + soil + continuous hedge base + red-brick wall + grey tile coping
+      addBox(span, 0.56, 2.2, 0, 0.28, bedCoord, curbMat, true, true);
+      addBox(span - 1.0, 0.65, 1.5, 0, 0.72, bedCoord, hedgeMat, true, true);
+      addBox(span, 2.85, 0.58, 0, 1.425, wallCoord, wallBrickMat, true, true);
+      addBox(span + 0.3, 0.26, 0.96, 0, 2.94, wallCoord, wallTileMat, true, true);
+      addBox(span, 0.42, 0.72, 0, 0.21, wallCoord, wallStuccoMat, false, true);
+    } else {
+      addBox(2.2, 0.56, span, bedCoord, 0.28, 0, curbMat, true, true);
+      addBox(1.5, 0.65, span - 1.0, bedCoord, 0.72, 0, hedgeMat, true, true);
+      addBox(0.58, 2.85, span, wallCoord, 1.425, 0, wallBrickMat, true, true);
+      addBox(0.96, 0.26, span + 0.3, wallCoord, 2.94, 0, wallTileMat, true, true);
+      addBox(0.72, 0.42, span, wallCoord, 0.21, 0, wallStuccoMat, false, true);
+    }
+
+    // Pilasters every 16m + sculpted blooming flower clusters + ginkgo/camphor shade trees behind wall
+    for (let u = -160; u <= 160; u += 16) {
+      const px = axis === 'z' ? u : wallCoord;
+      const pz = axis === 'z' ? wallCoord : u;
+      addBox(1.05, 3.35, 1.05, px, 1.675, pz, wallStuccoMat, true, true);
+      addBox(1.32, 0.26, 1.32, px, 3.46, pz, wallTileMat, true, true);
+
+      // Colorful sculpted shrubs & flowers every 8m along the flowerbed
+      for (const du of [-4, 4]) {
+        const fu = u + du;
+        if (Math.abs(fu) > 161) continue;
+        const bx = axis === 'z' ? fu : bedCoord;
+        const bz = axis === 'z' ? bedCoord : fu;
+        const bush = new THREE.Mesh(shrubGeo, (Math.abs(fu) % 16 === 4) ? leafLightMat : hedgeMat);
+        bush.scale.set(1.25, 0.72, 1.25);
+        bush.position.set(bx, 1.05, bz);
+        staticRaw.add(bush);
+        for (let k = -1; k <= 1; k++) {
+          const fl = new THREE.Mesh(flowerGeo, flowerMats[Math.abs(Math.round(fu + k)) % flowerMats.length]);
+          fl.position.set(
+            bx + (axis === 'z' ? k * 0.72 : (k % 2) * 0.25),
+            1.36 + (k === 0 ? 0.12 : 0),
+            bz + (axis === 'z' ? (k % 2) * 0.25 : k * 0.72),
+          );
+          staticRaw.add(fl);
+        }
+      }
+
+      // Tall lush courtyard trees every 32m rising gracefully above the red-brick wall!
+      if (Math.abs(u) <= 144 && (u + 160) % 32 === 0) {
+        const tx = axis === 'z' ? u : sign * 163.4;
+        const tz = axis === 'z' ? sign * 163.4 : u;
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.set(tx, 1.7, tz);
+        const crown = new THREE.Mesh(crownGeo, ((u + 160) / 32) % 3 === 0 ? leafGoldMat : leafLightMat);
+        crown.scale.set(1.15, 0.92, 1.15);
+        crown.position.set(tx, 4.75, tz);
+        crown.castShadow = true;
+        staticRaw.add(trunk, crown);
+      }
+    }
+  };
+  buildGardenWallEdge('z', -1);
+  buildGardenWallEdge('z', 1);
+  buildGardenWallEdge('x', -1);
+  buildGardenWallEdge('x', 1);
 
   // =========================================================================
   // 2. 9 RAISED SIDEWALK BLOCKS (B1~B9) + CURBS + 2×2 AVENUES + ALLEYS
@@ -344,10 +452,10 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     }
   }
 
-  // Main 12m Asphalt Road Strips (4 strips spanning 300m)
+  // Main 12m Asphalt Road Strips (4 strips spanning all the way into the outer perimeter ring!)
   for (const rc of ROAD_CENTERS) {
-    addBox(PLINTH_SIZE, 0.04, 12.4, 0, 0.02, rc, asphaltMat, false, true);
-    addBox(12.4, 0.04, PLINTH_SIZE, rc, 0.02, 0, asphaltMat, false, true);
+    addBox(OUTER_SIZE - 8, 0.04, 12.4, 0, 0.02, rc, asphaltMat, false, true);
+    addBox(12.4, 0.04, OUTER_SIZE - 8, rc, 0.02, 0, asphaltMat, false, true);
   }
 
   // Intimate 4m Chengdu Lifestyle Alleys cutting through dense blocks

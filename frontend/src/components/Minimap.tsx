@@ -21,19 +21,21 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
     const lm = lmById.get(id);
     return lm ? { label, x: lm.x, y: lm.y, floor: lm.floor } : null;
   };
+  const parkourVenue = ARCADE_VENUES.find((v) => v.id === 'parkour');
+  const parkourPos = parkourVenue ? getArcadeVenueMapPos(parkourVenue) : null;
   const quickSpots = [
+    parkourPos ? { label: '街区跑酷', x: parkourPos.x, y: parkourPos.y, floor: 1 } : null,
     lmOf('口袋公园', 'lm_plaza_center'),
     lmOf('篮球场', 'lm_basketball_court'),
-    lmOf('云朵咖啡', 'lm_lane4_corner'),
-    lmOf('万象汇', 'lm_mixc_mall'),
     lmOf('影城', 'lm_mall_2f_cinema'),
     lmOf('音乐厅', 'lm_concert_tavern_bar'),
+    lmOf('滨水公园', 'lm_waterfront_park'),
+    lmOf('万象汇', 'lm_mixc_mall'),
+    lmOf('云朵咖啡', 'lm_lane4_corner'),
     lmOf('竹韵茶社', 'lm_teahouse_mj1'),
     lmOf('农贸市场', 'lm_wet_market_hall'),
     lmOf('老火锅', 'lm_hotpot_1f_hall'),
-    lmOf('滨水公园', 'lm_waterfront_park'),
     lmOf('南巷洋房', 'lm_apt3_1f_home'),
-    lmOf('梧桐公寓', 'lm_highrise_1f_lobby'),
   ].filter((s): s is { label: string; x: number; y: number; floor: number } => s !== null);
 
   return (
@@ -158,6 +160,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
           <div className="grid grid-cols-3 gap-1">
             {quickSpots.map((spot) => {
               const spotVenueMap: Record<string, string> = {
+                街区跑酷: 'parkour',
                 篮球场: 'basketball',
                 滨水公园: 'fishing',
                 口袋公园: 'rhythm_plaza',

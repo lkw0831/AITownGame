@@ -1,7 +1,13 @@
 import { DIORAMA_HALF_M, DIORAMA_PX_PER_METER } from './dioramaWorld.js';
 
-export type ArcadeVenueId = 'basketball' | 'fishing' | 'rhythm_plaza' | 'rhythm_concert' | 'cinema';
-export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema';
+export type ArcadeVenueId =
+  | 'basketball'
+  | 'fishing'
+  | 'rhythm_plaza'
+  | 'rhythm_concert'
+  | 'cinema'
+  | 'parkour';
+export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour';
 
 export interface ArcadeVenueSpec {
   id: ArcadeVenueId;
@@ -96,6 +102,21 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     wz: -86.5,
     triggerRadiusM: 8,
     landmarkId: 'lm_mall_2f_cinema',
+    available: true,
+  },
+  {
+    id: 'parkour',
+    gameId: 'parkour',
+    name: 'B5 北大街 · 蓉城街区跑酷',
+    shortName: '街区跑酷',
+    icon: '🏃',
+    accentHex: '#10b981',
+    actionLabel: '蓉城街区跑酷 · 3D 实景疾行',
+    statusText: '正在社区主干道跑酷',
+    wx: 0,
+    wz: -43.5,
+    triggerRadiusM: 8.5,
+    landmarkId: 'lm_plaza_center',
     available: true,
   },
 ] as const;
