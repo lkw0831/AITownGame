@@ -19,7 +19,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/lkw0831/AITownGame/actions/workflows/ci.yml"><img src="https://github.com/lkw0831/AITownGame/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/lkw0831/AITownGame/actions/workflows/deploy.yml"><img src="https://github.com/lkw0831/AITownGame/actions/workflows/deploy.yml/badge.svg" alt="CI &amp; Deploy" /></a>
   <a href="https://github.com/lkw0831/AITownGame/releases"><img src="https://img.shields.io/github/v/release/lkw0831/AITownGame?include_prereleases&color=f59e0b" alt="Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0" /></a>
   <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
