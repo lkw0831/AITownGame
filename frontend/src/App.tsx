@@ -33,6 +33,7 @@ import {
   deletePhoneGroup,
   fetchCinemaNowShowing,
   fetchCurrentAccount,
+  fetchLlmConfig,
   fetchPhoneMessages,
   fetchTownMap,
   knockResidentApi,
@@ -53,6 +54,7 @@ import { ParkourArcadeOverlay } from './components/arcade/ParkourArcadeOverlay.j
 import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
+import { LlmSettingsModal } from './components/LlmSettingsModal.js';
 import { ResidentDebugDrawer } from './components/ResidentDebugDrawer.js';
 import { Minimap } from './components/Minimap.js';
 import { ResidentDirectory, isResidentEventActive } from './components/ResidentDirectory.js';
@@ -61,6 +63,19 @@ import { TownPhone, type PhoneAppId } from './components/TownPhone.js';
 import type { AvatarState, NearAction } from './engine/stageTypes.js';
 import { BoutiqueDioramaStage } from './diorama/BoutiqueDioramaStage.js';
 import type { DioramaTimeOfDay, DioramaWeather } from './diorama/dioramaPalette.js';
+
+/** Replace items whose key matches an update and append new ones, preserving order of existing items. */
+function mergeById<T>(current: T[], updates: T[], key: (item: T) => string): T[] {
+  if (updates.length === 0) return current;
+  const byKey = new Map(updates.map((u) => [key(u), u]));
+  const merged = current.map((item) => {
+    const k = key(item);
+    const next = byKey.get(k);
+    if (next) byKey.delete(k);
+    return next ?? item;
+  });
+  return byKey.size > 0 ? [...merged, ...byKey.values()] : merged;
+}
 
 function isInputFocused(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -108,14 +123,32 @@ export function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [remotePlayers, setRemotePlayers] = useState<PlayerSnapshot[]>([]);
   const [residents, setResidents] = useState<ResidentSnapshot[]>([]);
+  // Latest merged world state from world:init / world:snapshot / world:delta (kept even while an arcade game freezes the UI)
+  const worldRef = useRef<{
+    players: PlayerSnapshot[];
+    residents: ResidentSnapshot[];
+    occupiedSlots: Record<string, string>;
+  }>({ players: [], residents: [], occupiedSlots: {} });
   const [familiarity, setFamiliarity] = useState<Record<string, FamiliarityLabel>>({});
   const [romance, setRomance] = useState<Record<string, RomanceLabel>>({});
   const [showResidents, setShowResidents] = useState(false);
+  const [showLlmSettings, setShowLlmSettings] = useState(false);
   const [showDebugDrawer, setShowDebugDrawer] = useState(false);
   const [showBulletinBoard, setShowBulletinBoard] = useState(false);
   const [activeArcadeVenue, setActiveArcadeVenue] = useState<ArcadeVenueId | null>(null);
   const activeArcadeRef = useRef<ArcadeVenueId | null>(null);
   activeArcadeRef.current = activeArcadeVenue;
+
+  // world:delta keeps merging into worldRef while an arcade game freezes the town UI; re-sync on exit
+  useEffect(() => {
+    if (activeArcadeVenue) return;
+    const w = worldRef.current;
+    if (w.players.length === 0 && w.residents.length === 0) return;
+    setRemotePlayers(w.players);
+    setResidents(w.residents);
+    stageRef.current?.syncRemotePlayers(w.players, w.occupiedSlots);
+    stageRef.current?.syncResidents(w.residents);
+  }, [activeArcadeVenue]);
   const [indoorRoster, setIndoorRoster] = useState<{
     buildingId: string;
     buildingName: string;
@@ -138,6 +171,7 @@ export function App() {
   const phoneAppRef = useRef<PhoneAppId | 'home'>('wechat');
   const activePhoneThreadRef = useRef<string | null>(null);
   const loadedPhoneThreadsRef = useRef<Set<string>>(new Set());
+  const [llmEnabled, setLlmEnabled] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget>({ kind: 'nearby' });
   const [chatFocusSignal, setChatFocusSignal] = useState(0);
   const [sendingTalk, setSendingTalk] = useState(false);
@@ -257,9 +291,14 @@ export function App() {
     [phoneUnreadByThread],
   );
 
-  // Load persisted town_map.json on boot
+  // Load persisted town_map.json & initial LLM status on boot
   useEffect(() => {
     let active = true;
+    fetchLlmConfig()
+      .then((cfg) => {
+        if (active) setLlmEnabled(cfg.enabled);
+      })
+      .catch(() => {});
     fetchCinemaNowShowing()
       .then((st) => {
         if (!active || st.movies.length === 0) return;
@@ -401,6 +440,11 @@ export function App() {
       }) => {
         setMessages([]);
         setSendingTalk(false);
+        worldRef.current = {
+          players: data.players,
+          residents: data.residents ?? [],
+          occupiedSlots: data.occupiedSlots,
+        };
         setRemotePlayers(data.players);
         if (data.clock) setClock(data.clock);
         if (data.familiarity) setFamiliarity(data.familiarity);
@@ -453,6 +497,11 @@ export function App() {
         residents?: ResidentSnapshot[];
         occupiedSlots: Record<string, string>;
       }) => {
+        worldRef.current = {
+          players: data.players,
+          residents: data.residents ?? worldRef.current.residents,
+          occupiedSlots: data.occupiedSlots,
+        };
         // Freeze background 3D world & NPC updates while inside a full-focus arcade game
         if (activeArcadeRef.current) return;
         setRemotePlayers(data.players);
@@ -460,6 +509,31 @@ export function App() {
         if (data.residents) {
           setResidents(data.residents);
           stageRef.current?.syncResidents(data.residents);
+        }
+      },
+    );
+
+    // 20Hz tick: server sends only entities whose snapshot changed; merge into the full world state
+    sock.on(
+      'world:delta',
+      (data: {
+        players: PlayerSnapshot[];
+        residents: ResidentSnapshot[];
+        occupiedSlots?: Record<string, string>;
+      }) => {
+        const world = worldRef.current;
+        const players = mergeById(world.players, data.players, (p) => p.accountId);
+        const residentsNext = mergeById(world.residents, data.residents, (r) => r.residentId);
+        const occupiedSlots = data.occupiedSlots ?? world.occupiedSlots;
+        worldRef.current = { players, residents: residentsNext, occupiedSlots };
+        if (activeArcadeRef.current) return;
+        if (data.players.length > 0 || data.occupiedSlots) {
+          setRemotePlayers(players);
+          stageRef.current?.syncRemotePlayers(players, occupiedSlots);
+        }
+        if (data.residents.length > 0) {
+          setResidents(residentsNext);
+          stageRef.current?.syncResidents(residentsNext);
         }
       },
     );
@@ -538,6 +612,10 @@ export function App() {
     sock.on('player:joined', (data: { player?: PlayerSnapshot }) => {
       if (data.player) {
         const joined = data.player;
+        worldRef.current.players = [
+          ...worldRef.current.players.filter((p) => p.accountId !== joined.accountId),
+          joined,
+        ];
         setRemotePlayers((prev) => [
           ...prev.filter((p) => p.accountId !== joined.accountId),
           joined,
@@ -547,6 +625,7 @@ export function App() {
     });
 
     sock.on('player:left', (data: { accountId: string }) => {
+      worldRef.current.players = worldRef.current.players.filter((p) => p.accountId !== data.accountId);
       setRemotePlayers((prev) => prev.filter((p) => p.accountId !== data.accountId));
       stageRef.current?.removeRemotePlayer(data.accountId);
     });
@@ -737,6 +816,7 @@ export function App() {
     setActiveArcadeVenue(null);
     setShowPhone(false);
     setShowResidents(false);
+    setShowLlmSettings(false);
     setShowDebugDrawer(false);
     setChatTarget({ kind: 'nearby' });
   };
@@ -1048,6 +1128,7 @@ export function App() {
         activeEventCount={activeEventCount}
         showPhone={showPhone}
         phoneUnreadCount={phoneUnreadCount + (phoneHasPublicUnread ? 1 : 0) + deliveryUnreadCount}
+        llmEnabled={llmEnabled}
         runMode={runMode}
         avatar={avatar}
         account={account}
@@ -1068,6 +1149,7 @@ export function App() {
             return next;
           })
         }
+        onOpenLlmSettings={() => setShowLlmSettings(true)}
         onToggleRunMode={() =>
           setRunMode((prev) => {
             const next = !prev;
@@ -1275,6 +1357,23 @@ export function App() {
         onJump={(x, y, fl) => stageRef.current?.jumpTo(x, y, fl ?? 1)}
       />
         </>
+      )}
+
+      {showLlmSettings && (
+        <LlmSettingsModal
+          onClose={() => setShowLlmSettings(false)}
+          onLlmSaved={(cfg) => {
+            setLlmEnabled(cfg.enabled);
+            const chatLabel = cfg.chatConfigured
+              ? `对话模型：${cfg.effectiveChatModel}`
+              : `对话复用：${cfg.model}`;
+            showToast(
+              cfg.enabled
+                ? `模型已热生效（行为驱动：${cfg.model} ｜ ${chatLabel}）`
+                : '已保存配置（当前未完整配置，使用本地川渝兜底台词）',
+            );
+          }}
+        />
       )}
 
       {showDebugDrawer && (
