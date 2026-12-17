@@ -29,7 +29,7 @@ interface OnlinePlayer extends PlayerSnapshot {
   lastMoveAt: number;
 }
 
-export interface PhoneThreadRemovedPayload {
+interface PhoneThreadRemovedPayload {
   threadId: string;
   title: string;
   reason: 'kicked' | 'disbanded' | 'left';

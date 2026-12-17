@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 
-export function isLocalAddress(remoteAddress: string | undefined): boolean {
+function isLocalAddress(remoteAddress: string | undefined): boolean {
   if (!remoteAddress) return false;
   return (
     remoteAddress === '127.0.0.1' ||

@@ -10,7 +10,7 @@ import {
 } from './dioramaPalette';
 import { SIDEWALK_Y } from './dioramaInfrastructure';
 
-export interface BusStopAnchor {
+interface BusStopAnchor {
   axis: 'x' | 'z';
   roadCenter: number;
   dir: 1 | -1;

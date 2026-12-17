@@ -3,15 +3,11 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 export type DioramaTimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
 export type DioramaWeather = 'clear' | 'puddles' | 'rain';
-export type DioramaCameraPreset =
-  | 'overview'
-  | 'court'
-  | 'mall'
-  | 'concert'
-  | 'market'
-  | 'food'
-  | 'office'
-  | 'waterpark';
+
+/** Current wall-clock hour in Chengdu (UTC+8), independent of the viewer's local timezone. */
+export function chengduHour(now = new Date()): number {
+  return (now.getUTCHours() + 8) % 24;
+}
 
 export interface DioramaLightingPreset {
   bgTop: string;

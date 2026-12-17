@@ -12,7 +12,7 @@ export const MEMORY_RETENTION_DAYS: Record<AgeGroup, number> = {
 };
 
 /** Residents aged 50+ speak Sichuan dialect; residents under 50 speak everyday Mandarin. */
-export const DIALECT_MIN_AGE = 50;
+const DIALECT_MIN_AGE = 50;
 
 /** Strict real-world human movement speeds (meters/second), converted to world px/s via `ISO_GRID.pxPerMeter`. */
 export const ADULT_WALK_SPEED_MPS = 1.4;
@@ -32,9 +32,9 @@ export const AGE_GROUP_LABELS: Record<AgeGroup, string> = {
   elderly: '长辈',
 };
 
-export type LookupStyle = 'phone_slow' | 'phone_fast' | 'no_phone';
+type LookupStyle = 'phone_slow' | 'phone_fast' | 'no_phone';
 
-export interface CognitiveProfile {
+interface CognitiveProfile {
   /** Concrete professional & life domains this resident knows deeply (NO vague fluff!). */
   domainExpertise: string;
   /** Domains this resident genuinely does not understand or gets confused about. */
@@ -114,7 +114,7 @@ export interface ResidentAppearance {
   bottomHex: number;
 }
 
-export interface ScheduleBlock {
+interface ScheduleBlock {
   startHour: number;
   endHour: number;
   landmarkId: string;
@@ -234,12 +234,12 @@ export const IDLE_DORMANCY_MS = 5 * 60 * 1000;
 
 const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 
-export function isNightMinute(minuteOfDay: number): boolean {
+function isNightMinute(minuteOfDay: number): boolean {
   return minuteOfDay >= 18 * 60 + 30 || minuteOfDay < 6 * 60 + 30;
 }
 
 /** Chengdu / China Standard Time (UTC+8, no DST) — keeps town clock accurate even on UTC cloud servers. */
-export const TOWN_TIMEZONE_OFFSET_MS = 8 * 60 * 60 * 1000;
+const TOWN_TIMEZONE_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 /** 1:1 real-time Chengdu (UTC+8) system clock (1 real minute = 1 game minute). */
 export function getSystemTownClock(nowMs = Date.now(), dormant = false): TownClockState {
@@ -267,7 +267,7 @@ export function formatTownDateYMD(nowMs = Date.now()): string {
   return `${c.year}-${String(c.month).padStart(2, '0')}-${String(c.dayOfMonth).padStart(2, '0')}`;
 }
 
-export function formatClockHHMM(clock: Pick<TownClockState, 'minuteOfDay'>): string {
+function formatClockHHMM(clock: Pick<TownClockState, 'minuteOfDay'>): string {
   const total = Math.floor(clock.minuteOfDay);
   const hh = String(Math.floor(total / 60) % 24).padStart(2, '0');
   const mm = String(total % 60).padStart(2, '0');

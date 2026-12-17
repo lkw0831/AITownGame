@@ -204,13 +204,13 @@ interface ResidentRuntime {
   sightings: Sighting[];
 }
 
-export interface RomanceChangeEvent {
+interface RomanceChangeEvent {
   kind: 'stage' | 'confession' | 'jealous' | 'soothed';
   residentName: string;
   detail: string;
 }
 
-export interface ResidentEngineHooks {
+interface ResidentEngineHooks {
   findFreeSlot: (prefixOrLandmarkId: string, floor: number, refX: number, refY: number) => InteractionSlot | null;
   acquireSlot: (slotId: string, occupantId: string) => InteractionSlot | null;
   releaseSlot: (slotId: string, occupantId: string) => void;
@@ -251,7 +251,7 @@ export interface ResidentEngineHooks {
   onDeliveryReceived?: (accountId: string, payload: DeliveryReceivedPayload) => void;
 }
 
-export interface ResidentEngineOptions {
+interface ResidentEngineOptions {
   dataDir: string;
   db: TownDatabase;
   initialMap: TownMap;
@@ -325,6 +325,11 @@ interface ActiveDeliveryTask {
 export class ResidentEngine {
   private db: TownDatabase;
   private map: TownMap;
+  private mapLookupsFor: TownMap | null = null;
+  private mapLookups: {
+    lmById: Map<string, TownMap['landmarks'][number]>;
+    bldgById: Map<string, TownMap['buildings'][number]>;
+  } = { lmById: new Map(), bldgById: new Map() };
   private navigator: MultiFloorNavigator;
   private hooks: ResidentEngineHooks;
   private llm: ResidentLlmClient;
@@ -1249,10 +1254,21 @@ export class ResidentEngine {
     return { ok: true, message: `已敲门叫出${r.profile.nickname}` };
   }
 
+  /** Landmark/building id lookups, rebuilt only when the map object is swapped (getSnapshots runs at 20Hz). */
+  private getMapLookups() {
+    if (this.mapLookupsFor !== this.map) {
+      this.mapLookupsFor = this.map;
+      this.mapLookups = {
+        lmById: new Map(this.map.landmarks.map((l) => [l.id, l])),
+        bldgById: new Map(this.map.buildings.map((b) => [b.id, b])),
+      };
+    }
+    return this.mapLookups;
+  }
+
   getSnapshots(): ResidentSnapshot[] {
     const now = Date.now();
-    const lmById = new Map(this.map.landmarks.map((l) => [l.id, l]));
-    const bldgById = new Map(this.map.buildings.map((b) => [b.id, b]));
+    const { lmById, bldgById } = this.getMapLookups();
     return this.residentOrder.map((id) => {
       const r = this.residents.get(id)!;
       const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);

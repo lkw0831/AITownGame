@@ -6,11 +6,11 @@
  */
 
 /** 视距：认得出是谁、在做什么动作的最大距离 */
-export const VISION_RANGE_M = 25;
+const VISION_RANGE_M = 25;
 /** 注意力被占用（打电话 / 托腮思考）时的视距 */
-export const VISION_DISTRACTED_RANGE_M = 12;
+const VISION_DISTRACTED_RANGE_M = 12;
 /** 正面视野锥夹角 */
-export const VISION_CONE_DEG = 120;
+const VISION_CONE_DEG = 120;
 /** 看得见玩家才主动打招呼的距离 */
 export const VISION_GREET_RANGE_M = 8;
 /** 提示词里最多列出的人数，其余概括为「更远处还有 N 个人」 */
@@ -65,7 +65,7 @@ export type HiddenReason = '太远' | '背对着' | '被楼挡住';
 const HALF_CONE_RAD = ((VISION_CONE_DEG / 2) * Math.PI) / 180;
 const STRAIGHT_AHEAD_RAD = (30 * Math.PI) / 180;
 
-export function wrapAngle(a: number): number {
+function wrapAngle(a: number): number {
   let x = a;
   while (x > Math.PI) x -= Math.PI * 2;
   while (x < -Math.PI) x += Math.PI * 2;
@@ -116,7 +116,7 @@ export function isSightBlocked(a: MeterPoint, b: MeterPoint, blockers: MeterPoin
   return false;
 }
 
-export function visionRangeM(observer: SightObserver): number {
+function visionRangeM(observer: SightObserver): number {
   return observer.distracted ? VISION_DISTRACTED_RANGE_M : VISION_RANGE_M;
 }
 
@@ -136,7 +136,7 @@ export function whyCannotSee(
 }
 
 /** 目标是否面朝观察者（同样按 120° 正面锥判断） */
-export function isFacing(observer: MeterPoint, target: SightTarget): boolean {
+function isFacing(observer: MeterPoint, target: SightTarget): boolean {
   const dir = Math.atan2(observer.u - target.u, observer.w - target.w);
   return Math.abs(wrapAngle(dir - target.yawRad)) <= HALF_CONE_RAD;
 }

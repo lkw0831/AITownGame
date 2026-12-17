@@ -17,7 +17,7 @@ export interface DirectorFeedPost {
   };
 }
 
-export interface PersonalLifeEventDef {
+interface PersonalLifeEventDef {
   id: string;
   residentId: string;
   mood: MoodKind;
@@ -54,14 +54,14 @@ interface MiniArcStageDef {
   beats: ArcParticipantBeat[];
 }
 
-export interface MiniArcDef {
+interface MiniArcDef {
   id: string;
   title: string;
   participantIds: string[];
   stages: MiniArcStageDef[];
 }
 
-export interface LifeDirectorPersistedState {
+interface LifeDirectorPersistedState {
   lastScheduledDay: number;
   dailyPersonalCount: number;
   nextPersonalEventAtMs: number;

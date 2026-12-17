@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fsSync from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
   DEFAULT_RESIDENTS,
   MAX_CUSTOM_GROUPS_PER_ACCOUNT,
@@ -127,6 +127,16 @@ function loadOrCreateAuthSecret(dataDir: string, envSecret?: string): string {
   return fresh;
 }
 
+interface StoredLlmConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  /** Optional dedicated dialogue LLM (chat tier); empty fields inherit from behavior LLM above. */
+  chatBaseUrl?: string;
+  chatApiKey?: string;
+  chatModel?: string;
+}
+
 export interface StoredCinemaConfig {
   baseUrl: string;
   username: string;
@@ -138,6 +148,17 @@ export interface StoredCinemaConfig {
 
 export class TownDatabase {
   private db: DatabaseSync;
+  private readonly stmtCache = new Map<string, StatementSync>();
+
+  /** Prepare once and reuse: node:sqlite recompiles SQL on every prepare() call. */
+  private stmt(sql: string): StatementSync {
+    let cached = this.stmtCache.get(sql);
+    if (!cached) {
+      cached = this.db.prepare(sql);
+      this.stmtCache.set(sql, cached);
+    }
+    return cached;
+  }
   private authSecret: string;
 
   constructor(dataDir: string, options?: { authSecret?: string }) {
@@ -324,7 +345,7 @@ export class TownDatabase {
   }
 
   private ensureAccountGenderColumn(): void {
-    const cols = this.db.prepare('PRAGMA table_info(accounts)').all() as Array<{ name: string }>;
+    const cols = this.stmt('PRAGMA table_info(accounts)').all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === 'gender')) {
       this.db.exec(`ALTER TABLE accounts ADD COLUMN gender TEXT NOT NULL DEFAULT 'male'`);
     }
@@ -332,7 +353,7 @@ export class TownDatabase {
   }
 
   private ensureAccountPocketCashColumn(): void {
-    const cols = this.db.prepare('PRAGMA table_info(accounts)').all() as Array<{ name: string }>;
+    const cols = this.stmt('PRAGMA table_info(accounts)').all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === 'pocket_cash')) {
       this.db.exec(`ALTER TABLE accounts ADD COLUMN pocket_cash INTEGER NOT NULL DEFAULT 0`);
     }
@@ -348,7 +369,7 @@ export class TownDatabase {
   }
 
   private ensureChatTargetColumns(): void {
-    const cols = this.db.prepare('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>;
+    const cols = this.stmt('PRAGMA table_info(chat_messages)').all() as Array<{ name: string }>;
     const names = new Set(cols.map((c) => c.name));
     if (!names.has('target_id')) {
       this.db.exec('ALTER TABLE chat_messages ADD COLUMN target_id TEXT');
@@ -421,8 +442,8 @@ export class TownDatabase {
       throw new Error('街坊花名需为 1~16 个字符');
     }
 
-    const exists = this.db
-      .prepare('SELECT id FROM accounts WHERE username = ?')
+    const exists = this
+      .stmt('SELECT id FROM accounts WHERE username = ?')
       .get(username) as { id: string } | undefined;
     if (exists) {
       throw new Error('该用户名已被占用，请换一个');
@@ -430,8 +451,8 @@ export class TownDatabase {
 
     const id = `acc_${crypto.randomBytes(8).toString('hex')}`;
     const now = Date.now();
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO accounts
           (id, username, password_hash, display_name, gender, outfit_color, last_x, last_y, last_floor, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -464,16 +485,16 @@ export class TownDatabase {
   }
 
   loginAccount(username: string, password: string): AccountProfile | null {
-    const row = this.db
-      .prepare('SELECT * FROM accounts WHERE username = ?')
+    const row = this
+      .stmt('SELECT * FROM accounts WHERE username = ?')
       .get(username.trim()) as AccountRow | undefined;
     if (!row || !verifyPassword(password, row.password_hash)) return null;
     return rowToProfile(row);
   }
 
   getAccountById(id: string): AccountProfile | null {
-    const row = this.db
-      .prepare('SELECT * FROM accounts WHERE id = ?')
+    const row = this
+      .stmt('SELECT * FROM accounts WHERE id = ?')
       .get(id) as AccountRow | undefined;
     return row ? rowToProfile(row) : null;
   }
@@ -500,8 +521,8 @@ export class TownDatabase {
             return patch.gender;
           })()
         : current.gender;
-    this.db
-      .prepare(
+    this
+      .stmt(
         'UPDATE accounts SET display_name = ?, gender = ?, outfit_color = ?, updated_at = ? WHERE id = ?',
       )
       .run(nextName, nextGender, nextColor, Date.now(), id);
@@ -510,8 +531,8 @@ export class TownDatabase {
 
   /** Internal helper for server-side matchmaking & romance gender checks (never exposed publicly). */
   listAccountsForRomance(): Array<{ id: string; displayName: string; gender: Gender }> {
-    const rows = this.db
-      .prepare('SELECT id, display_name, gender FROM accounts ORDER BY created_at ASC')
+    const rows = this
+      .stmt('SELECT id, display_name, gender FROM accounts ORDER BY created_at ASC')
       .all() as Array<{ id: string; display_name: string; gender?: string }>;
     return rows.map((r) => ({
       id: r.id,
@@ -521,8 +542,8 @@ export class TownDatabase {
   }
 
   saveAccountPosition(id: string, x: number, y: number, floor: number): void {
-    this.db
-      .prepare('UPDATE accounts SET last_x = ?, last_y = ?, last_floor = ?, updated_at = ? WHERE id = ?')
+    this
+      .stmt('UPDATE accounts SET last_x = ?, last_y = ?, last_floor = ?, updated_at = ? WHERE id = ?')
       .run(Math.round(x), Math.round(y), floor, Date.now(), id);
   }
 
@@ -540,8 +561,8 @@ export class TownDatabase {
     const createdAt = Date.now();
     const targetId = input.targetId ?? null;
     const targetName = input.targetName ?? null;
-    const res = this.db
-      .prepare(
+    const res = this
+      .stmt(
         `INSERT INTO chat_messages
           (account_id, display_name, channel, target_id, target_name, floor, x, y, content, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -573,6 +594,23 @@ export class TownDatabase {
     };
   }
 
+  loadLlmConfig(): StoredLlmConfig | null {
+    const parsed = this.loadJsonMeta<Partial<StoredLlmConfig>>('llm_config');
+    if (!parsed) return null;
+    return {
+      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      model: typeof parsed.model === 'string' ? parsed.model : '',
+      chatBaseUrl: typeof parsed.chatBaseUrl === 'string' ? parsed.chatBaseUrl : '',
+      chatApiKey: typeof parsed.chatApiKey === 'string' ? parsed.chatApiKey : '',
+      chatModel: typeof parsed.chatModel === 'string' ? parsed.chatModel : '',
+    };
+  }
+
+  saveLlmConfig(cfg: StoredLlmConfig): void {
+    this.saveJsonMeta('llm_config', cfg);
+  }
+
   loadCinemaConfig(): StoredCinemaConfig | null {
     const parsed = this.loadJsonMeta<Partial<StoredCinemaConfig>>('cinema_openlist_config');
     if (!parsed) return null;
@@ -591,8 +629,8 @@ export class TownDatabase {
   }
 
   loadJsonMeta<T>(key: string): T | null {
-    const row = this.db
-      .prepare('SELECT value FROM town_meta WHERE key = ?')
+    const row = this
+      .stmt('SELECT value FROM town_meta WHERE key = ?')
       .get(key) as { value: string } | undefined;
     if (!row) return null;
     try {
@@ -603,8 +641,8 @@ export class TownDatabase {
   }
 
   saveJsonMeta(key: string, value: unknown): void {
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO town_meta (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
@@ -629,8 +667,8 @@ export class TownDatabase {
   }
 
   private getPlayerContact(accountId: string): PhonePlayerContact | null {
-    const row = this.db
-      .prepare('SELECT id, display_name, outfit_color FROM accounts WHERE id = ?')
+    const row = this
+      .stmt('SELECT id, display_name, outfit_color FROM accounts WHERE id = ?')
       .get(accountId) as { id: string; display_name: string; outfit_color: string } | undefined;
     if (!row) return null;
     return {
@@ -642,8 +680,8 @@ export class TownDatabase {
 
   /** All registered real players (display name + outfit color only, never online state or coordinates). */
   listRegisteredPhoneContacts(excludeAccountId?: string): PhonePlayerContact[] {
-    const rows = this.db
-      .prepare('SELECT id, display_name, outfit_color FROM accounts ORDER BY display_name ASC')
+    const rows = this
+      .stmt('SELECT id, display_name, outfit_color FROM accounts ORDER BY display_name ASC')
       .all() as Array<{ id: string; display_name: string; outfit_color: string }>;
     const out: PhonePlayerContact[] = [];
     for (const row of rows) {
@@ -658,8 +696,8 @@ export class TownDatabase {
   }
 
   getThreadPlayerAccountIds(threadId: string): string[] {
-    const rows = this.db
-      .prepare(
+    const rows = this
+      .stmt(
         'SELECT account_id FROM phone_thread_players WHERE thread_id = ? ORDER BY joined_at ASC',
       )
       .all(threadId) as Array<{ account_id: string }>;
@@ -667,8 +705,8 @@ export class TownDatabase {
   }
 
   private getThreadJoinedAt(threadId: string, accountId: string): number | null {
-    const row = this.db
-      .prepare('SELECT joined_at FROM phone_thread_players WHERE thread_id = ? AND account_id = ?')
+    const row = this
+      .stmt('SELECT joined_at FROM phone_thread_players WHERE thread_id = ? AND account_id = ?')
       .get(threadId, accountId) as { joined_at: number } | undefined;
     return row ? row.joined_at : null;
   }
@@ -687,8 +725,8 @@ export class TownDatabase {
       .filter((c): c is PhonePlayerContact => Boolean(c));
     const joinedAt = viewerAccountId ? this.getThreadJoinedAt(row.id, viewerAccountId) : null;
     const since = joinedAt ?? 0;
-    const last = this.db
-      .prepare(
+    const last = this
+      .stmt(
         `SELECT sender_name, content, created_at FROM phone_messages
          WHERE thread_id = ? AND created_at >= ? ORDER BY id DESC LIMIT 1`,
       )
@@ -702,14 +740,14 @@ export class TownDatabase {
 
     let unreadCount: number | undefined;
     if (viewerAccountId) {
-      const readRow = this.db
-        .prepare(
+      const readRow = this
+        .stmt(
           'SELECT last_read_message_id FROM phone_thread_reads WHERE account_id = ? AND thread_id = ?',
         )
         .get(viewerAccountId, row.id) as { last_read_message_id: number } | undefined;
       const lastRead = readRow?.last_read_message_id ?? 0;
-      const cnt = this.db
-        .prepare(
+      const cnt = this
+        .stmt(
           `SELECT COUNT(*) AS cnt FROM phone_messages
            WHERE thread_id = ? AND id > ? AND sender_id != ? AND created_at >= ?`,
         )
@@ -735,8 +773,8 @@ export class TownDatabase {
 
   ensurePublicGroup(): PhoneThread {
     const allPhoneIds = DEFAULT_RESIDENTS.filter((r) => hasResidentPhone(r)).map((r) => r.id);
-    const existing = this.db
-      .prepare('SELECT * FROM phone_threads WHERE id = ?')
+    const existing = this
+      .stmt('SELECT * FROM phone_threads WHERE id = ?')
       .get(PUBLIC_GROUP_ID) as PhoneThreadRow | undefined;
     if (existing) {
       let currentIds: string[] = [];
@@ -749,16 +787,16 @@ export class TownDatabase {
       if (allPhoneIds.some((id) => !currentIds.includes(id))) {
         const merged = Array.from(new Set([...currentIds, ...allPhoneIds]));
         const nextJson = JSON.stringify(merged);
-        this.db
-          .prepare('UPDATE phone_threads SET member_ids = ? WHERE id = ?')
+        this
+          .stmt('UPDATE phone_threads SET member_ids = ? WHERE id = ?')
           .run(nextJson, PUBLIC_GROUP_ID);
         return this.mapPhoneThreadRow({ ...existing, member_ids: nextJson }, null);
       }
       return this.mapPhoneThreadRow(existing, null);
     }
     const now = Date.now();
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO phone_threads (id, kind, title, owner_account_id, member_ids, created_at, updated_at)
          VALUES (?, 'public_group', ?, NULL, ?, ?, ?)`,
       )
@@ -777,8 +815,8 @@ export class TownDatabase {
 
   listPhoneThreadsForAccount(accountId: string): PhoneThread[] {
     this.ensurePublicGroup();
-    const rows = this.db
-      .prepare(
+    const rows = this
+      .stmt(
         `SELECT * FROM phone_threads
          WHERE kind = 'public_group' OR owner_account_id = ?
             OR id IN (SELECT thread_id FROM phone_thread_players WHERE account_id = ?)
@@ -789,8 +827,8 @@ export class TownDatabase {
   }
 
   getPhoneThreadForAccount(accountId: string, threadId: string): PhoneThread | null {
-    const row = this.db
-      .prepare(
+    const row = this
+      .stmt(
         `SELECT * FROM phone_threads
          WHERE id = ? AND (
            kind = 'public_group'
@@ -810,14 +848,14 @@ export class TownDatabase {
     }
     const id = dmThreadIdFor(accountId, residentId);
     const now = Date.now();
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT OR IGNORE INTO phone_threads (id, kind, title, owner_account_id, member_ids, created_at, updated_at)
          VALUES (?, 'dm', ?, ?, ?, ?, ?)`,
       )
       .run(id, resident.nickname, accountId, JSON.stringify([residentId]), now, now);
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT OR IGNORE INTO phone_thread_players (thread_id, account_id, joined_at)
          VALUES (?, ?, 0)`,
       )
@@ -834,13 +872,13 @@ export class TownDatabase {
     const existing = this.getPhoneThreadForAccount(accountId, id);
     if (existing) return existing;
     const now = Date.now();
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO phone_threads (id, kind, title, owner_account_id, member_ids, created_at, updated_at)
          VALUES (?, 'player_dm', ?, NULL, '[]', ?, ?)`,
       )
       .run(id, target.displayName, now, now);
-    const insert = this.db.prepare(
+    const insert = this.stmt(
       `INSERT OR IGNORE INTO phone_thread_players (thread_id, account_id, joined_at)
        VALUES (?, ?, ?)`,
     );
@@ -855,8 +893,8 @@ export class TownDatabase {
     rawResidentIds: string[],
     rawPlayerIds: string[] = [],
   ): PhoneThread {
-    const countRow = this.db
-      .prepare(
+    const countRow = this
+      .stmt(
         `SELECT COUNT(*) AS cnt FROM phone_threads
          WHERE kind = 'custom_group' AND owner_account_id = ?`,
       )
@@ -882,14 +920,14 @@ export class TownDatabase {
     const id = `grp_${crypto.randomBytes(6).toString('hex')}`;
     const now = Date.now();
 
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO phone_threads (id, kind, title, owner_account_id, member_ids, created_at, updated_at)
          VALUES (?, 'custom_group', ?, ?, ?, ?, ?)`,
       )
       .run(id, title, ownerId, JSON.stringify(memberIds), now, now);
 
-    const insertPlayer = this.db.prepare(
+    const insertPlayer = this.stmt(
       `INSERT OR IGNORE INTO phone_thread_players (thread_id, account_id, joined_at)
        VALUES (?, ?, ?)`,
     );
@@ -956,8 +994,8 @@ export class TownDatabase {
     }
 
     const now = Date.now();
-    this.db
-      .prepare(
+    this
+      .stmt(
         `UPDATE phone_threads SET title = ?, member_ids = ?, updated_at = ?
          WHERE id = ? AND owner_account_id = ?`,
       )
@@ -965,17 +1003,17 @@ export class TownDatabase {
 
     const addedPlayerIds = nextPlayerIds.filter((id) => !currentPlayerIds.includes(id));
     const removedPlayerIds = currentPlayerIds.filter((id) => !nextPlayerIds.includes(id));
-    const insertPlayer = this.db.prepare(
+    const insertPlayer = this.stmt(
       `INSERT OR IGNORE INTO phone_thread_players (thread_id, account_id, joined_at)
        VALUES (?, ?, ?)`,
     );
     for (const pid of addedPlayerIds) insertPlayer.run(threadId, pid, now);
     for (const pid of removedPlayerIds) {
-      this.db
-        .prepare('DELETE FROM phone_thread_players WHERE thread_id = ? AND account_id = ?')
+      this
+        .stmt('DELETE FROM phone_thread_players WHERE thread_id = ? AND account_id = ?')
         .run(threadId, pid);
-      this.db
-        .prepare('DELETE FROM phone_thread_reads WHERE thread_id = ? AND account_id = ?')
+      this
+        .stmt('DELETE FROM phone_thread_reads WHERE thread_id = ? AND account_id = ?')
         .run(threadId, pid);
     }
 
@@ -996,11 +1034,11 @@ export class TownDatabase {
       throw new Error('群主只能解散群聊，不能退出');
     }
     const displayName = this.getPlayerContact(accountId)?.displayName ?? '某位居民';
-    this.db
-      .prepare('DELETE FROM phone_thread_players WHERE thread_id = ? AND account_id = ?')
+    this
+      .stmt('DELETE FROM phone_thread_players WHERE thread_id = ? AND account_id = ?')
       .run(threadId, accountId);
-    this.db
-      .prepare('DELETE FROM phone_thread_reads WHERE thread_id = ? AND account_id = ?')
+    this
+      .stmt('DELETE FROM phone_thread_reads WHERE thread_id = ? AND account_id = ?')
       .run(threadId, accountId);
     return this.savePhoneMessage({
       threadId,
@@ -1018,11 +1056,11 @@ export class TownDatabase {
       return null;
     }
     const playerIds = this.getThreadPlayerAccountIds(threadId).filter((id) => id !== ownerId);
-    this.db.prepare('DELETE FROM phone_messages WHERE thread_id = ?').run(threadId);
-    this.db.prepare('DELETE FROM phone_thread_players WHERE thread_id = ?').run(threadId);
-    this.db.prepare('DELETE FROM phone_thread_reads WHERE thread_id = ?').run(threadId);
-    this.db
-      .prepare(`DELETE FROM phone_threads WHERE id = ? AND owner_account_id = ?`)
+    this.stmt('DELETE FROM phone_messages WHERE thread_id = ?').run(threadId);
+    this.stmt('DELETE FROM phone_thread_players WHERE thread_id = ?').run(threadId);
+    this.stmt('DELETE FROM phone_thread_reads WHERE thread_id = ?').run(threadId);
+    this
+      .stmt(`DELETE FROM phone_threads WHERE id = ? AND owner_account_id = ?`)
       .run(threadId, ownerId);
     return playerIds;
   }
@@ -1030,13 +1068,13 @@ export class TownDatabase {
   markPhoneThreadRead(accountId: string, threadId: string, upToMessageId?: number): number {
     let target = upToMessageId;
     if (target === undefined) {
-      const row = this.db
-        .prepare('SELECT MAX(id) AS max_id FROM phone_messages WHERE thread_id = ?')
+      const row = this
+        .stmt('SELECT MAX(id) AS max_id FROM phone_messages WHERE thread_id = ?')
         .get(threadId) as { max_id: number | null };
       target = row.max_id ?? 0;
     }
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO phone_thread_reads (account_id, thread_id, last_read_message_id, updated_at)
          VALUES (?, ?, ?, ?)
          ON CONFLICT(account_id, thread_id) DO UPDATE SET
@@ -1048,8 +1086,8 @@ export class TownDatabase {
   }
 
   listCustomGroupsContainingResident(residentId: string): PhoneThread[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM phone_threads WHERE kind = 'custom_group'`)
+    const rows = this
+      .stmt(`SELECT * FROM phone_threads WHERE kind = 'custom_group'`)
       .all() as unknown as PhoneThreadRow[];
     return rows
       .map((r) => this.mapPhoneThreadRow(r, null))
@@ -1059,8 +1097,8 @@ export class TownDatabase {
   /** Returns the official public group plus custom groups that have at least one online human member. */
   listProactiveEligibleGroups(onlineAccountIds: string[]): PhoneThread[] {
     const onlineSet = new Set(onlineAccountIds);
-    const rows = this.db
-      .prepare(`SELECT * FROM phone_threads WHERE kind IN ('public_group', 'custom_group')`)
+    const rows = this
+      .stmt(`SELECT * FROM phone_threads WHERE kind IN ('public_group', 'custom_group')`)
       .all() as unknown as PhoneThreadRow[];
     return rows
       .map((r) => this.mapPhoneThreadRow(r, null))
@@ -1082,8 +1120,8 @@ export class TownDatabase {
   }): PhoneMessage {
     const createdAt = input.createdAt ?? Date.now();
     const content = input.content.trim().slice(0, 800);
-    const info = this.db
-      .prepare(
+    const info = this
+      .stmt(
         `INSERT INTO phone_messages (thread_id, sender_kind, sender_id, sender_name, content, landmark_id, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
@@ -1097,13 +1135,13 @@ export class TownDatabase {
         createdAt,
       );
 
-    this.db
-      .prepare('UPDATE phone_threads SET updated_at = ? WHERE id = ?')
+    this
+      .stmt('UPDATE phone_threads SET updated_at = ? WHERE id = ?')
       .run(createdAt, input.threadId);
 
     // Keep at most MAX_PHONE_MESSAGES_PER_THREAD messages per thread
-    this.db
-      .prepare(
+    this
+      .stmt(
         `DELETE FROM phone_messages
          WHERE thread_id = ? AND id NOT IN (
            SELECT id FROM phone_messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?
@@ -1152,8 +1190,8 @@ export class TownDatabase {
   }
 
   addStreetFeedItem(item: StreetFeedItem): void {
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT OR REPLACE INTO street_feed
           (id, category, author_id, author_name, content, landmark_id, landmark_name, resident_ids, clock_text, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1170,8 +1208,8 @@ export class TownDatabase {
         item.clockText,
         item.createdAt,
       );
-    this.db
-      .prepare(
+    this
+      .stmt(
         `DELETE FROM street_feed WHERE id NOT IN (
            SELECT id FROM street_feed ORDER BY created_at DESC LIMIT 40
          )`,
@@ -1180,8 +1218,8 @@ export class TownDatabase {
   }
 
   getRecentStreetFeed(limit = 20): StreetFeedItem[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM street_feed ORDER BY created_at DESC LIMIT ?`)
+    const rows = this
+      .stmt(`SELECT * FROM street_feed ORDER BY created_at DESC LIMIT ?`)
       .all(limit) as Array<{
       id: string;
       category: string;
@@ -1232,8 +1270,8 @@ export class TownDatabase {
     townDay: number;
     createdAt: number;
   }): void {
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO street_notes
           (id, author_id, author_name, title, body, tags, landmark_id, landmark_name, clock_text, town_day, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1328,7 +1366,7 @@ export class TownDatabase {
   }
 
   getStreetNote(noteId: string, viewerAccountId: string): StreetNote | null {
-    const row = this.db.prepare('SELECT * FROM street_notes WHERE id = ?').get(noteId) as
+    const row = this.stmt('SELECT * FROM street_notes WHERE id = ?').get(noteId) as
       | Parameters<TownDatabase['mapStreetNoteRow']>[0]
       | undefined;
     if (!row) return null;
@@ -1413,8 +1451,8 @@ export class TownDatabase {
     content: string;
   }): StreetNoteComment {
     const createdAt = Date.now();
-    const info = this.db
-      .prepare(
+    const info = this
+      .stmt(
         `INSERT INTO street_note_comments
           (note_id, parent_id, author_kind, author_id, author_name, content, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -1432,61 +1470,61 @@ export class TownDatabase {
   }
 
   deleteStreetNoteComment(commentId: number, accountId: string): boolean {
-    const info = this.db
-      .prepare('DELETE FROM street_note_comments WHERE id = ? AND author_kind = ? AND author_id = ?')
+    const info = this
+      .stmt('DELETE FROM street_note_comments WHERE id = ? AND author_kind = ? AND author_id = ?')
       .run(commentId, 'player', accountId);
     return Number(info.changes) > 0;
   }
 
   countStreetNoteComments(noteId: string, authorKind?: NoteAuthorKind): number {
     const row = authorKind
-      ? (this.db
-          .prepare(
+      ? (this
+          .stmt(
             'SELECT COUNT(*) AS cnt FROM street_note_comments WHERE note_id = ? AND author_kind = ?',
           )
           .get(noteId, authorKind) as { cnt: number })
-      : (this.db
-          .prepare('SELECT COUNT(*) AS cnt FROM street_note_comments WHERE note_id = ?')
+      : (this
+          .stmt('SELECT COUNT(*) AS cnt FROM street_note_comments WHERE note_id = ?')
           .get(noteId) as { cnt: number });
     return Number(row?.cnt ?? 0);
   }
 
   toggleStreetNoteLike(noteId: string, accountId: string): { liked: boolean; likeCount: number } {
-    const exists = this.db
-      .prepare('SELECT 1 FROM street_note_likes WHERE note_id = ? AND account_id = ?')
+    const exists = this
+      .stmt('SELECT 1 FROM street_note_likes WHERE note_id = ? AND account_id = ?')
       .get(noteId, accountId);
     if (exists) {
-      this.db
-        .prepare('DELETE FROM street_note_likes WHERE note_id = ? AND account_id = ?')
+      this
+        .stmt('DELETE FROM street_note_likes WHERE note_id = ? AND account_id = ?')
         .run(noteId, accountId);
     } else {
-      this.db
-        .prepare('INSERT INTO street_note_likes (note_id, account_id, created_at) VALUES (?, ?, ?)')
+      this
+        .stmt('INSERT INTO street_note_likes (note_id, account_id, created_at) VALUES (?, ?, ?)')
         .run(noteId, accountId, Date.now());
     }
-    const row = this.db
-      .prepare('SELECT COUNT(*) AS cnt FROM street_note_likes WHERE note_id = ?')
+    const row = this
+      .stmt('SELECT COUNT(*) AS cnt FROM street_note_likes WHERE note_id = ?')
       .get(noteId) as { cnt: number };
     return { liked: !exists, likeCount: Number(row?.cnt ?? 0) };
   }
 
   countStreetNotesSince(since: number): number {
-    const row = this.db
-      .prepare('SELECT COUNT(*) AS cnt FROM street_notes WHERE created_at > ?')
+    const row = this
+      .stmt('SELECT COUNT(*) AS cnt FROM street_notes WHERE created_at > ?')
       .get(since) as { cnt: number };
     return Number(row?.cnt ?? 0);
   }
 
   countStreetNotesByAuthorOnDay(authorId: string, townDay: number): number {
-    const row = this.db
-      .prepare('SELECT COUNT(*) AS cnt FROM street_notes WHERE author_id = ? AND town_day = ?')
+    const row = this
+      .stmt('SELECT COUNT(*) AS cnt FROM street_notes WHERE author_id = ? AND town_day = ?')
       .get(authorId, townDay) as { cnt: number };
     return Number(row?.cnt ?? 0);
   }
 
   countStreetNotesOnDay(townDay: number): number {
-    const row = this.db
-      .prepare('SELECT COUNT(*) AS cnt FROM street_notes WHERE town_day = ?')
+    const row = this
+      .stmt('SELECT COUNT(*) AS cnt FROM street_notes WHERE town_day = ?')
       .get(townDay) as { cnt: number };
     return Number(row?.cnt ?? 0);
   }
@@ -1545,8 +1583,8 @@ export class TownDatabase {
   }): DeliveryOrder {
     const id = `del_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
     const createdAt = input.createdAt ?? Date.now();
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO delivery_orders
           (id, item_id, item_name, price_yuan, merchant_name, ordered_by_kind, ordered_by_id, ordered_by_name,
            recipient_kind, recipient_id, recipient_name, note, status, acknowledged, created_at, delivered_at)
@@ -1571,7 +1609,7 @@ export class TownDatabase {
   }
 
   getDeliveryOrder(id: string): DeliveryOrder | null {
-    const row = this.db.prepare('SELECT * FROM delivery_orders WHERE id = ?').get(id) as
+    const row = this.stmt('SELECT * FROM delivery_orders WHERE id = ?').get(id) as
       | Parameters<TownDatabase['mapDeliveryRow']>[0]
       | undefined;
     return row ? this.mapDeliveryRow(row) : null;
@@ -1583,19 +1621,19 @@ export class TownDatabase {
     deliveredAt?: number | null,
   ): DeliveryOrder | null {
     if (deliveredAt !== undefined) {
-      this.db
-        .prepare('UPDATE delivery_orders SET status = ?, delivered_at = ? WHERE id = ?')
+      this
+        .stmt('UPDATE delivery_orders SET status = ?, delivered_at = ? WHERE id = ?')
         .run(status, deliveredAt, id);
     } else {
-      this.db.prepare('UPDATE delivery_orders SET status = ? WHERE id = ?').run(status, id);
+      this.stmt('UPDATE delivery_orders SET status = ? WHERE id = ?').run(status, id);
     }
     return this.getDeliveryOrder(id);
   }
 
   /** Active queue ordered by: already in-progress first, then human orders ahead of NPC self-orders, FIFO. */
   listActiveDeliveryOrders(): DeliveryOrder[] {
-    const rows = this.db
-      .prepare(
+    const rows = this
+      .stmt(
         `SELECT * FROM delivery_orders
          WHERE status IN ('queued', 'picking_up', 'delivering')
          ORDER BY
@@ -1608,8 +1646,8 @@ export class TownDatabase {
   }
 
   countActiveDeliveryOrdersByAccount(accountId: string): number {
-    const row = this.db
-      .prepare(
+    const row = this
+      .stmt(
         `SELECT COUNT(*) AS cnt FROM delivery_orders
          WHERE ordered_by_kind = 'player' AND ordered_by_id = ?
            AND status IN ('queued', 'picking_up', 'delivering')`,
@@ -1619,8 +1657,8 @@ export class TownDatabase {
   }
 
   countActiveDeliveryOrdersGlobal(): number {
-    const row = this.db
-      .prepare(
+    const row = this
+      .stmt(
         `SELECT COUNT(*) AS cnt FROM delivery_orders
          WHERE status IN ('queued', 'picking_up', 'delivering')`,
       )
@@ -1631,8 +1669,8 @@ export class TownDatabase {
   listDeliveryOrdersForAccount(accountId: string, limit = 30): DeliveryOrder[] {
     const active = this.listActiveDeliveryOrders();
     const queuePos = new Map(active.map((o) => [o.id, o.queuePosition]));
-    const rows = this.db
-      .prepare(
+    const rows = this
+      .stmt(
         `SELECT * FROM delivery_orders
          WHERE status IN ('queued', 'picking_up', 'delivering')
             OR (ordered_by_kind = 'player' AND ordered_by_id = ?)
@@ -1651,8 +1689,8 @@ export class TownDatabase {
   }
 
   listUnacknowledgedDeliveriesForPlayer(accountId: string): DeliveryOrder[] {
-    const rows = this.db
-      .prepare(
+    const rows = this
+      .stmt(
         `SELECT * FROM delivery_orders
          WHERE recipient_kind = 'player' AND recipient_id = ?
            AND status = 'delivered' AND acknowledged = 0
@@ -1663,8 +1701,8 @@ export class TownDatabase {
   }
 
   acknowledgeDeliveriesForPlayer(accountId: string): void {
-    this.db
-      .prepare(
+    this
+      .stmt(
         `UPDATE delivery_orders SET acknowledged = 1
          WHERE recipient_kind = 'player' AND recipient_id = ?
            AND status = 'delivered' AND acknowledged = 0`,
@@ -1675,12 +1713,12 @@ export class TownDatabase {
   addPocketCash(accountId: string, delta: number): number {
     const safeDelta = Math.max(0, Math.floor(delta));
     if (safeDelta > 0) {
-      this.db
-        .prepare('UPDATE accounts SET pocket_cash = COALESCE(pocket_cash, 0) + ?, updated_at = ? WHERE id = ?')
+      this
+        .stmt('UPDATE accounts SET pocket_cash = COALESCE(pocket_cash, 0) + ?, updated_at = ? WHERE id = ?')
         .run(safeDelta, Date.now(), accountId);
     }
-    const row = this.db
-      .prepare('SELECT pocket_cash FROM accounts WHERE id = ?')
+    const row = this
+      .stmt('SELECT pocket_cash FROM accounts WHERE id = ?')
       .get(accountId) as { pocket_cash?: number } | undefined;
     return Math.max(0, Math.floor(row?.pocket_cash ?? 0));
   }
@@ -1694,8 +1732,8 @@ export class TownDatabase {
     metricLabel: string;
     earnedCash: number;
   }): void {
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO arcade_scores
           (game_id, mode_key, account_id, display_name, score, metric_label, earned_cash, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1713,8 +1751,8 @@ export class TownDatabase {
   }
 
   getArcadePersonalBest(accountId: string, gameId: ArcadeGameId, modeKey: string): number {
-    const row = this.db
-      .prepare(
+    const row = this
+      .stmt(
         `SELECT MAX(score) AS best FROM arcade_scores
          WHERE account_id = ? AND game_id = ? AND mode_key = ?`,
       )
@@ -1724,8 +1762,8 @@ export class TownDatabase {
 
   getArcadeLeaderboard(gameId: ArcadeGameId, modeKey: string, limit = 10): ArcadeLeaderboardEntry[] {
     // Best score per player (SQLite keeps the highest score row per account_id)
-    const rows = this.db
-      .prepare(
+    const rows = this
+      .stmt(
         `SELECT s.account_id, s.display_name, s.score, s.metric_label, s.earned_cash, s.created_at
          FROM arcade_scores s
          INNER JOIN (
@@ -1764,14 +1802,14 @@ export class TownDatabase {
   ): void {
     this.db.exec('BEGIN');
     try {
-      this.db.prepare('DELETE FROM cinema_episodes').run();
-      this.db.prepare('DELETE FROM cinema_media').run();
-      const insMedia = this.db.prepare(
+      this.stmt('DELETE FROM cinema_episodes').run();
+      this.stmt('DELETE FROM cinema_media').run();
+      const insMedia = this.stmt(
         `INSERT INTO cinema_media
          (id, kind, title, year, score, genres, overview, poster_file, folder_path, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
-      const insEp = this.db.prepare(
+      const insEp = this.stmt(
         `INSERT INTO cinema_episodes
          (id, media_id, season, episode, title, file_name, openlist_path, subtitle_path, size_bytes)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1811,8 +1849,8 @@ export class TownDatabase {
   }
 
   listCinemaCatalog(): Array<CinemaMediaItem & { posterFile: string }> {
-    const mediaRows = this.db
-      .prepare(
+    const mediaRows = this
+      .stmt(
         `SELECT id, kind, title, year, score, genres, overview, poster_file, folder_path, updated_at
          FROM cinema_media
          ORDER BY kind ASC, updated_at DESC, title ASC`,
@@ -1829,8 +1867,8 @@ export class TownDatabase {
       folder_path: string;
       updated_at: number;
     }>;
-    const epRows = this.db
-      .prepare(
+    const epRows = this
+      .stmt(
         `SELECT id, media_id, season, episode, title, file_name, openlist_path, subtitle_path, size_bytes
          FROM cinema_episodes
          ORDER BY season ASC, episode ASC, file_name ASC`,
@@ -1879,8 +1917,8 @@ export class TownDatabase {
   }
 
   getCinemaEpisode(id: string): CinemaEpisodeItem | null {
-    const r = this.db
-      .prepare(
+    const r = this
+      .stmt(
         `SELECT id, media_id, season, episode, title, file_name, openlist_path, subtitle_path, size_bytes
          FROM cinema_episodes WHERE id = ?`,
       )
@@ -1912,8 +1950,8 @@ export class TownDatabase {
   }
 
   getCinemaPosterFile(mediaId: string): string | null {
-    const r = this.db
-      .prepare('SELECT poster_file FROM cinema_media WHERE id = ?')
+    const r = this
+      .stmt('SELECT poster_file FROM cinema_media WHERE id = ?')
       .get(mediaId) as { poster_file?: string } | undefined;
     return r?.poster_file || null;
   }

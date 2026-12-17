@@ -30,7 +30,7 @@ export interface ChartNote {
   holdCompleted: boolean;
 }
 
-export const RHYTHM_TRACKS: readonly RhythmTrackSpec[] = [
+const RHYTHM_TRACKS: readonly RhythmTrackSpec[] = [
   // === B5 口袋公园 · 夜市坝坝舞 ===
   {
     id: 'plaza_disco',

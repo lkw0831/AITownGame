@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DEFAULT_RESIDENTS, type ResidentAppearance } from '@aitown/shared';
 
-export type HairStyle = 'short' | 'messy' | 'buzz' | 'bob' | 'bun' | 'lowTail' | 'highTail' | 'long';
-export type TopKind = 'tee' | 'shirt' | 'jacket' | 'sweater' | 'coat';
-export type BottomKind = 'trousers' | 'shorts' | 'skirt' | 'dress';
-export type ShoeKind = 'sneaker' | 'leather' | 'flat';
-export type BagKind = 'shoulder' | 'backpack';
-export type Accessory = 'glasses' | 'hat' | 'scarf' | 'bag' | 'headphones' | 'badge' | 'headband';
+type HairStyle = 'short' | 'messy' | 'buzz' | 'bob' | 'bun' | 'lowTail' | 'highTail' | 'long';
+type TopKind = 'tee' | 'shirt' | 'jacket' | 'sweater' | 'coat';
+type BottomKind = 'trousers' | 'shorts' | 'skirt' | 'dress';
+type ShoeKind = 'sneaker' | 'leather' | 'flat';
+type BagKind = 'shoulder' | 'backpack';
+type Accessory = 'glasses' | 'hat' | 'scarf' | 'bag' | 'headphones' | 'badge' | 'headband';
 export type Build = 'slim' | 'normal' | 'sturdy' | 'child';
 
-export interface HumanSpec {
+interface HumanSpec {
   heightScale: number;
   build: Build;
   female: boolean;

@@ -1,4 +1,3 @@
-import fsSync from 'node:fs';
 import {
   BODY_CONDITION_LABELS,
   MOOD_LABELS,
@@ -15,10 +14,10 @@ import {
 import type { MemoryEntry, ResidentLifeState, SocialRelationship } from './residentMemory.js';
 import type { UrlReadResult } from './urlReader.js';
 
-export type LlmTier = 'routine' | 'chat';
-export type LlmLane = 'human' | 'background';
+type LlmTier = 'routine' | 'chat';
+type LlmLane = 'human' | 'background';
 
-export interface PhoneDialogueContext {
+interface PhoneDialogueContext {
   threadTitle: string;
   isGroup: boolean;
   groupMemberNames?: string[];
@@ -40,49 +39,16 @@ export interface LlmConfig {
   timeoutMs?: number;
 }
 
-function stripYamlInlineComment(raw: string): string {
-  const s = raw.trim();
-  if (!s) return '';
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    return s.slice(1, -1).trim();
-  }
-  const commentIdx = s.search(/\s+#/);
-  return (commentIdx >= 0 ? s.slice(0, commentIdx) : s).trim();
+interface ResolvedLlmConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  chatBaseUrl: string;
+  chatApiKey: string;
+  chatModel: string;
 }
 
-export function loadLlmYamlConfig(filePath: string): LlmConfig | undefined {
-  if (!fsSync.existsSync(filePath)) return undefined;
-  const raw = fsSync.readFileSync(filePath, 'utf8');
-  const map: Record<string, string> = {};
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const colon = trimmed.indexOf(':');
-    if (colon <= 0) continue;
-    const key = trimmed.slice(0, colon).trim();
-    const val = stripYamlInlineComment(trimmed.slice(colon + 1));
-    if (val) map[key] = val;
-  }
-  const toPosInt = (v?: string): number | undefined => {
-    if (!v) return undefined;
-    const n = Number(v);
-    return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
-  };
-  const cfg: LlmConfig = {
-    baseUrl: map.baseUrl,
-    apiKey: map.apiKey,
-    model: map.routineModel ?? map.model,
-    chatBaseUrl: map.chatBaseUrl,
-    chatApiKey: map.chatApiKey,
-    chatModel: map.chatModel,
-    maxConcurrent: toPosInt(map.maxConcurrent),
-    maxChatConcurrent: toPosInt(map.maxChatConcurrent),
-    timeoutMs: toPosInt(map.timeoutMs),
-  };
-  return Object.values(cfg).some((v) => v !== undefined) ? cfg : undefined;
-}
-
-export interface LlmCallMetrics {
+interface LlmCallMetrics {
   timestamp: number;
   residentId?: string;
   triggerKind: string;
@@ -100,7 +66,7 @@ export interface LlmCallMetrics {
   toolNames?: string[];
 }
 
-export interface LlmCacheStatsSnapshot {
+interface LlmCacheStatsSnapshot {
   calls: number;
   promptTokens: number;
   cacheHitTokens: number;
@@ -119,7 +85,7 @@ export interface RomancePromptContext {
   nowMs?: number;
 }
 
-export interface MatchmakeImpression {
+interface MatchmakeImpression {
   targetName: string;
   romanceDelta: number;
   note: string;
@@ -178,7 +144,7 @@ export interface ChatTurnMessage {
   tool_call_id?: string;
 }
 
-export type AgentToolStepResult =
+type AgentToolStepResult =
   | {
       kind: 'perform_turn';
       decision: DialogueDecision;
@@ -206,7 +172,7 @@ export type AgentToolStepResult =
       usedNativeTools: boolean;
     };
 
-export interface DialoguePromptParams {
+interface DialoguePromptParams {
   resident: ResidentProfile;
   retentionDays: number;
   lifeSummary?: string | null;
@@ -245,14 +211,14 @@ function parseProactiveBubblesResult(
   };
 }
 
-export interface IdleDecision {
+interface IdleDecision {
   goToPlace: string | null;
   activityLabel: string | null;
   mutter: string | null;
   actions?: ResidentMicroAction[];
 }
 
-export interface NearbyListener {
+interface NearbyListener {
   residentId: string;
   nickname: string;
   occupation: string;
@@ -270,7 +236,7 @@ export interface NearbyListener {
   perceptionSummary?: string;
 }
 
-export interface VisionPromptContext {
+interface VisionPromptContext {
   /** 此刻看得见的人，已按距离从近到远截断 */
   sightings: Array<{
     name: string;
@@ -285,7 +251,7 @@ export interface VisionPromptContext {
   speakerHiddenReason: string | null;
 }
 
-export interface NearbyRelevanceVerdict {
+interface NearbyRelevanceVerdict {
   residentId: string;
   relevant: boolean;
   /** 无关但被吸引注意时的小动作；null = 没动作 */
@@ -496,7 +462,7 @@ function parseBubbles(raw: unknown, maxCharsPerBubble: number): string[] {
   return cleaned;
 }
 
-export function parseMicroActions(raw: unknown, isPhone: boolean): ResidentMicroAction[] {
+function parseMicroActions(raw: unknown, isPhone: boolean): ResidentMicroAction[] {
   if (!Array.isArray(raw)) return [];
   const out: ResidentMicroAction[] = [];
   for (const item of raw) {
@@ -614,7 +580,7 @@ function formatLifeStateBlock(lifeState?: ResidentLifeState | null): string {
   return `【此刻心境与近况】${parts.join(' ｜ ')}`;
 }
 
-export function formatVisionBlock(v: VisionPromptContext, speakerName?: string): string {
+function formatVisionBlock(v: VisionPromptContext, speakerName?: string): string {
   const lines = v.sightings.map(
     (s) =>
       `- ${s.name}（${Math.max(1, Math.round(s.distanceM))}m，你${s.bearing}，${s.action}${s.facingMe ? '，面朝你' : '，没朝向你'}）`,
@@ -723,6 +689,34 @@ export class ResidentLlmClient {
 
   get enabled(): boolean {
     return Boolean(this.baseUrl && this.apiKey && this.model);
+  }
+
+  get chatConfigured(): boolean {
+    return Boolean(this.chatBaseUrl || this.chatApiKey || this.chatModel);
+  }
+
+  getConfig(): ResolvedLlmConfig {
+    return {
+      baseUrl: this.baseUrl,
+      apiKey: this.apiKey,
+      model: this.model,
+      chatBaseUrl: this.chatBaseUrl,
+      chatApiKey: this.chatApiKey,
+      chatModel: this.chatModel,
+    };
+  }
+
+  updateConfig(next: Partial<ResolvedLlmConfig>): void {
+    if (typeof next.baseUrl === 'string') this.baseUrl = next.baseUrl.trim().replace(/\/+$/, '');
+    if (typeof next.apiKey === 'string') this.apiKey = next.apiKey.trim();
+    if (typeof next.model === 'string') this.model = next.model.trim();
+    if (typeof next.chatBaseUrl === 'string') {
+      this.chatBaseUrl = next.chatBaseUrl.trim().replace(/\/+$/, '');
+    }
+    if (typeof next.chatApiKey === 'string') this.chatApiKey = next.chatApiKey.trim();
+    if (typeof next.chatModel === 'string') this.chatModel = next.chatModel.trim();
+    this.thinkingFieldsCache.clear();
+    this.nativeToolsUnsupported.clear();
   }
 
   resolveEndpoint(tier: LlmTier): { baseUrl: string; apiKey: string; model: string } {
@@ -963,6 +957,59 @@ export class ResidentLlmClient {
     return lastRes;
   }
 
+  async testConnection(override?: {
+    tier?: LlmTier;
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+  }): Promise<{ ok: boolean; latencyMs: number; preview?: string; error?: string }> {
+    const tier: LlmTier = override?.tier === 'chat' ? 'chat' : 'routine';
+    const fallback = this.resolveEndpoint(tier);
+    const baseUrl = (override?.baseUrl?.trim() || fallback.baseUrl).replace(/\/+$/, '');
+    const apiKey = (override?.apiKey?.trim() || fallback.apiKey).trim();
+    const model = (override?.model?.trim() || fallback.model).trim();
+    if (!baseUrl || !apiKey || !model) {
+      return { ok: false, latencyMs: 0, error: '请填写完整的 Base URL、API Key 和 Model ID' };
+    }
+    const start = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(this.timeoutMs, 15_000));
+    try {
+      const res = await this.postChatCompletion(
+        baseUrl,
+        apiKey,
+        {
+          model,
+          temperature: 0.3,
+          max_tokens: 128,
+          messages: [{ role: 'user', content: '用一句简短成都话打个招呼（不超过15字）。' }],
+        },
+        controller.signal,
+      );
+      const latencyMs = Date.now() - start;
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        return { ok: false, latencyMs, error: `HTTP ${res.status}: ${body.slice(0, 160)}` };
+      }
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
+      };
+      const preview =
+        data.choices?.[0]?.message?.content?.trim() ||
+        data.choices?.[0]?.message?.reasoning_content?.trim() ||
+        '连接成功（已收到响应）';
+      return { ok: true, latencyMs, preview: preview.slice(0, 80) };
+    } catch (err) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - start,
+        error: err instanceof Error ? err.message : '连接失败',
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private enqueue<T>(
     lane: LlmLane,
     priority: number,
@@ -990,8 +1037,10 @@ export class ResidentLlmClient {
         task.onAbort = onAbort;
         signal.addEventListener('abort', onAbort, { once: true });
       }
-      queue.push(task);
-      queue.sort((a, b) => b.priority - a.priority);
+      // Keep the queue sorted by priority (desc) with FIFO among equals, without re-sorting on every enqueue.
+      let insertAt = queue.length;
+      while (insertAt > 0 && queue[insertAt - 1].priority < priority) insertAt -= 1;
+      queue.splice(insertAt, 0, task);
       this.pumpLane(lane);
     });
   }

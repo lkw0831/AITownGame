@@ -5,7 +5,7 @@ export const COURT_H = 560;
 export const GROUND_Y = 472;
 export const RIM_X = 784;
 export const RIM_Y = 216;
-export const RIM_HALF_W = 28;
+const RIM_HALF_W = 28;
 export const RIM_LEFT_X = RIM_X - RIM_HALF_W;
 export const RIM_RIGHT_X = RIM_X + RIM_HALF_W;
 export const BOARD_X = 824;
@@ -13,7 +13,7 @@ export const BOARD_TOP = 122;
 export const BOARD_BOTTOM = 244;
 export const BALL_R = 16;
 
-export interface BallRenderState {
+interface BallRenderState {
   x: number;
   y: number;
   vx: number;
@@ -47,14 +47,7 @@ export interface FloatingCallout {
   color: string;
 }
 
-export interface NetNode {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-}
-
-export interface StreetballSceneState {
+interface StreetballSceneState {
   timeOfDay: DioramaTimeOfDay;
   weather: DioramaWeather;
   elapsed: number;

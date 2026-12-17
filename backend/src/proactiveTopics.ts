@@ -1,6 +1,6 @@
 import type { AgeGroup, ResidentProfile } from '@aitown/shared';
 
-export interface ProactiveTopicSeed {
+interface ProactiveTopicSeed {
   id: string;
   /** Optional resident whitelist (occupation/persona-specific topics). */
   residentIds?: string[];
@@ -21,7 +21,7 @@ export interface ProactiveTopicSeed {
  * Deliberately spans tech, banking, health, Xiaohongshu, Zhihu, short dramas,
  * household chores, pets, commutes, movies, and hotpot — NEVER repetitive food spam.
  */
-export const PROACTIVE_TOPIC_SEEDS: ProactiveTopicSeed[] = [
+const PROACTIVE_TOPIC_SEEDS: ProactiveTopicSeed[] = [
   // --- Occupation & Domain-Specific ---
   {
     id: 'tech_backend_retry',

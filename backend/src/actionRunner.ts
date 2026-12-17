@@ -12,7 +12,7 @@ export type ActionSlotKind =
   | 'autonomous'
   | 'stroll';
 
-export const ACTION_SLOT_PRIORITY: Record<ActionSlotKind, number> = {
+const ACTION_SLOT_PRIORITY: Record<ActionSlotKind, number> = {
   human_interaction: 6,
   delivery: 5,
   follow: 4,

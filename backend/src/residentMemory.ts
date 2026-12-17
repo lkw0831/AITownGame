@@ -1,6 +1,6 @@
 import fsSync from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import {
   MEMORY_RETENTION_DAYS,
   getFamiliarityLabel,
@@ -169,6 +169,17 @@ export class ResidentMemoryStore {
   readonly retentionDays: number;
   readonly dbPath: string;
   private db: DatabaseSync;
+  private readonly stmtCache = new Map<string, StatementSync>();
+
+  /** Prepare once and reuse: node:sqlite recompiles SQL on every prepare() call. */
+  private stmt(sql: string): StatementSync {
+    let cached = this.stmtCache.get(sql);
+    if (!cached) {
+      cached = this.db.prepare(sql);
+      this.stmtCache.set(sql, cached);
+    }
+    return cached;
+  }
 
   constructor(residentsDir: string, residentId: string, ageGroup: AgeGroup) {
     this.residentId = residentId;
@@ -248,7 +259,7 @@ export class ResidentMemoryStore {
   }
 
   private ensureRomanceColumns(): void {
-    const cols = this.db.prepare('PRAGMA table_info(relationships)').all() as Array<{ name: string }>;
+    const cols = this.stmt('PRAGMA table_info(relationships)').all() as Array<{ name: string }>;
     const existing = new Set(cols.map((c) => c.name));
     if (!existing.has('romance')) {
       this.db.exec('ALTER TABLE relationships ADD COLUMN romance INTEGER NOT NULL DEFAULT 0');
@@ -268,8 +279,8 @@ export class ResidentMemoryStore {
   }
 
   getLifeState(nowMs = Date.now(), virtualDay?: number, virtualMinute?: number): ResidentLifeState {
-    const row = this.db
-      .prepare('SELECT * FROM life_state WHERE id = 1')
+    const row = this
+      .stmt('SELECT * FROM life_state WHERE id = 1')
       .get() as LifeStateRow | undefined;
     if (!row) {
       return {
@@ -342,8 +353,8 @@ export class ResidentMemoryStore {
       ...patch,
       updatedAt: nowMs,
     };
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO life_state (
            id, mood, mood_until_ms, body_condition, body_until_ms,
            obsession, obsession_key, obsession_importance, obsession_until_ms,
@@ -396,8 +407,8 @@ export class ResidentMemoryStore {
     importance?: number;
     nowMs?: number;
   }): boolean {
-    const existing = this.db
-      .prepare('SELECT id FROM memories WHERE summary LIKE ? LIMIT 1')
+    const existing = this
+      .stmt('SELECT id FROM memories WHERE summary LIKE ? LIMIT 1')
       .get(`%${input.dedupToken.slice(0, 24)}%`) as { id: number } | undefined;
     if (existing) return false;
     this.addMemory({
@@ -414,7 +425,7 @@ export class ResidentMemoryStore {
   /** Delete episodic & conversation rows older than `retentionDays` real calendar days. */
   pruneExpired(nowMs = Date.now()): number {
     const cutoff = nowMs - this.retentionDays * DAY_MS;
-    const res = this.db.prepare('DELETE FROM memories WHERE created_at < ?').run(cutoff);
+    const res = this.stmt('DELETE FROM memories WHERE created_at < ?').run(cutoff);
     return Number(res.changes ?? 0);
   }
 
@@ -429,8 +440,8 @@ export class ResidentMemoryStore {
   }): number {
     const now = input.createdAt ?? Date.now();
     const imp = Math.max(1, Math.min(10, Math.round(input.importance ?? 5)));
-    const res = this.db
-      .prepare(
+    const res = this
+      .stmt(
         `INSERT INTO memories (kind, partner_id, partner_name, summary, private_note, importance, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
@@ -453,8 +464,8 @@ export class ResidentMemoryStore {
     nowMs = Date.now(),
   ): Array<MemoryEntry & { timeAgo: string }> {
     this.pruneExpired(nowMs);
-    const rows = this.db
-      .prepare('SELECT * FROM memories ORDER BY created_at DESC LIMIT 80')
+    const rows = this
+      .stmt('SELECT * FROM memories ORDER BY created_at DESC LIMIT 80')
       .all() as unknown as MemoryRow[];
 
     const tokens = query
@@ -525,8 +536,8 @@ export class ResidentMemoryStore {
   }
 
   getRelationship(targetId: string, fallbackName = '街坊'): SocialRelationship {
-    const row = this.db
-      .prepare('SELECT * FROM relationships WHERE target_id = ?')
+    const row = this
+      .stmt('SELECT * FROM relationships WHERE target_id = ?')
       .get(targetId) as RelationshipRow | undefined;
     if (!row) {
       return {
@@ -557,8 +568,8 @@ export class ResidentMemoryStore {
   }
 
   listActiveRomances(minRomance = 35): SocialRelationship[] {
-    const rows = this.db
-      .prepare('SELECT * FROM relationships WHERE romance >= ? ORDER BY romance DESC, updated_at DESC')
+    const rows = this
+      .stmt('SELECT * FROM relationships WHERE romance >= ? ORDER BY romance DESC, updated_at DESC')
       .all(minRomance) as unknown as RelationshipRow[];
     return rows.map((r) => this.rowToRelationship(r));
   }
@@ -625,8 +636,8 @@ export class ResidentMemoryStore {
         ? input.romanceNote.trim().slice(0, 80)
         : cur.romanceNote;
 
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO relationships (
            target_id, target_name, affinity, face, favors_json,
            romance, romance_committed, jealous_until_ms, jealousy_strikes, romance_note, updated_at
@@ -689,8 +700,8 @@ export class ResidentMemoryStore {
     nowMs?: number;
   }): void {
     const now = input.nowMs ?? Date.now();
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO decision_logs (
           created_at, trigger_kind, model, tier,
           prompt_tokens, cache_hit_tokens, thinking_tokens, completion_tokens,
@@ -712,8 +723,8 @@ export class ResidentMemoryStore {
         input.error ? input.error.slice(0, 200) : null,
         input.perceptionPreview ? input.perceptionPreview.slice(0, 600) : null,
       );
-    this.db
-      .prepare(
+    this
+      .stmt(
         `DELETE FROM decision_logs WHERE id NOT IN (
           SELECT id FROM decision_logs ORDER BY id DESC LIMIT ?
         )`,
@@ -722,8 +733,8 @@ export class ResidentMemoryStore {
   }
 
   getRecentDecisionLogs(limit = 30): DecisionLogEntry[] {
-    const rows = this.db
-      .prepare('SELECT * FROM decision_logs ORDER BY id DESC LIMIT ?')
+    const rows = this
+      .stmt('SELECT * FROM decision_logs ORDER BY id DESC LIMIT ?')
       .all(Math.max(1, Math.min(MAX_DECISION_LOGS, limit))) as unknown as DecisionLogRow[];
     return rows.map((r) => {
       let tools: string[] = [];
@@ -753,13 +764,13 @@ export class ResidentMemoryStore {
   }
 
   getMemoryCount(): number {
-    const row = this.db.prepare('SELECT COUNT(*) AS cnt FROM memories').get() as { cnt?: number } | undefined;
+    const row = this.stmt('SELECT COUNT(*) AS cnt FROM memories').get() as { cnt?: number } | undefined;
     return Number(row?.cnt ?? 0);
   }
 
   getLifeSummary(): LifeSummaryRecord | null {
-    const row = this.db
-      .prepare('SELECT value, updated_at FROM resident_meta WHERE key = ?')
+    const row = this
+      .stmt('SELECT value, updated_at FROM resident_meta WHERE key = ?')
       .get('life_summary') as { value?: string; updated_at?: number } | undefined;
     if (!row?.value) return null;
     try {
@@ -778,8 +789,8 @@ export class ResidentMemoryStore {
   saveLifeSummary(summary: string, memoryCountAtBuild: number, nowMs = Date.now()): void {
     const trimmed = summary.trim().slice(0, 260);
     if (!trimmed) return;
-    this.db
-      .prepare(
+    this
+      .stmt(
         `INSERT INTO resident_meta (key, value, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
       )
@@ -789,11 +800,11 @@ export class ResidentMemoryStore {
   /** Localhost developer diagnostic dump only (NEVER sent to normal game clients). */
   getDebugDump(nowMs = Date.now()) {
     this.pruneExpired(nowMs);
-    const memories = this.db
-      .prepare('SELECT * FROM memories ORDER BY created_at DESC LIMIT 40')
+    const memories = this
+      .stmt('SELECT * FROM memories ORDER BY created_at DESC LIMIT 40')
       .all() as unknown as MemoryRow[];
-    const rels = this.db
-      .prepare('SELECT * FROM relationships ORDER BY updated_at DESC')
+    const rels = this
+      .stmt('SELECT * FROM relationships ORDER BY updated_at DESC')
       .all() as unknown as RelationshipRow[];
     const decisionLogs = this.getRecentDecisionLogs(40);
     const lifeSummary = this.getLifeSummary();
