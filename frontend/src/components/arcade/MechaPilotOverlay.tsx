@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Crosshair,
+  Eye,
   Flame,
   RotateCcw,
   Shield,
   Sparkles,
   Trophy,
+  Video,
   Volume2,
   VolumeX,
   X,
@@ -26,6 +28,7 @@ interface MechaStageApi {
   restartMechaPilotRun: () => void;
   triggerMechaFireBreath: () => void;
   setMechaMuted: (muted: boolean) => void;
+  toggleMechaCameraMode: () => void;
 }
 
 interface MechaPilotOverlayProps {
@@ -41,8 +44,14 @@ interface MechaPilotOverlayProps {
 
 const INITIAL_HUD: MechaPilotHudSnapshot = {
   phase: 'rising',
+  cameraMode: 'first',
   riseProgress: 0,
-  altitudeLabel: '重型钢铁井盖正在液压开启…',
+  altitudeM: 0,
+  headingDeg: 45,
+  cockpitShakeX: 0,
+  cockpitShakeY: 0,
+  steamVeil: 0.85,
+  altitudeLabel: '重型钢铁井盖液压解锁开启中 · 泄压蒸汽狂喷…',
   wave: 1,
   remainingInWave: 0,
   score: 0,
@@ -113,7 +122,7 @@ export function MechaPilotOverlay({
   useEffect(() => {
     if (hud.phase === 'fighting' && hud.wave !== lastWaveRef.current) {
       lastWaveRef.current = hud.wave;
-      onActivityUpdate(`正驾驶13米川剧机甲激战第 ${hud.wave} 波空天来敌`, hud.wave);
+      onActivityUpdate(`正驾驶13米猎人机甲激战第 ${hud.wave} 波空天来敌`, hud.wave);
     }
   }, [hud.phase, hud.wave, onActivityUpdate]);
 
@@ -131,8 +140,8 @@ export function MechaPilotOverlay({
       durationSec: Math.max(1, hud.durationSec),
       streak: won ? 3 : Math.max(0, hud.wave - 1),
       highlightSummary: won
-        ? `驾驶13米川剧红脸机甲击溃玄铁炎龙（建筑完整度 ${hud.cityIntegrity}%，得分 ${hud.score}）`
-        : `驾驶川剧机甲激战至第 ${hud.wave} 波（击落 ${hud.kills} 敌，得分 ${hud.score}）`,
+        ? `驾驶13米猎人机甲击溃玄铁炎龙（建筑完整度 ${hud.cityIntegrity}%，得分 ${hud.score}）`
+        : `驾驶猎人机甲激战至第 ${hud.wave} 波（击落 ${hud.kills} 敌，得分 ${hud.score}）`,
     })
       .then((res) => {
         if (res.ok) {
@@ -144,7 +153,7 @@ export function MechaPilotOverlay({
           setLeaderboard(res.leaderboard);
           onPocketCashChange(res.pocketCash);
           if (res.isNewRecord) {
-            onToast(`🏆 新纪录！川剧机甲守护榜登顶，获得 ¥${res.earnedCash} 零花钱！`);
+            onToast(`🏆 新纪录！猎人机甲守护榜登顶，获得 ¥${res.earnedCash} 零花钱！`);
           }
         }
       })
@@ -162,11 +171,147 @@ export function MechaPilotOverlay({
   const isRising = hud.phase === 'rising';
   const isFighting = hud.phase === 'fighting';
   const isEnded = hud.phase === 'victory' || hud.phase === 'defeat';
+  const isFirstPerson = hud.cameraMode === 'first';
   const hpRatio = Math.max(0, Math.min(1, hud.mechaHp / Math.max(1, hud.mechaMaxHp)));
 
   return (
     <div className="fixed inset-0 z-40 pointer-events-none select-none overflow-hidden">
-      {/* Subtle Crimson Cockpit Frame Glow during Opera Fire Breath */}
+      {/* Pacific Rim First-Person Conn-Pod Armored Bridge Porthole Frame (shakes with hydraulics & footsteps!) */}
+      {isFirstPerson && (
+        <div
+          className="absolute -inset-5 pointer-events-none will-change-transform"
+          style={{
+            transform: `translate3d(${hud.cockpitShakeX}px, ${hud.cockpitShakeY}px, 0)`,
+          }}
+        >
+          {/* Pressurized silo steam mist sweeping across the cockpit porthole glass during slow ascent */}
+          {hud.steamVeil > 0.02 && (
+            <div
+              className="absolute inset-0 transition-opacity duration-150"
+              style={{
+                opacity: hud.steamVeil,
+                background:
+                  'radial-gradient(ellipse at 50% 108%, rgba(226,232,240,0.68) 0%, rgba(148,163,184,0.34) 38%, rgba(15,23,42,0.08) 72%, transparent 100%)',
+              }}
+            />
+          )}
+
+          {/* Subtle curved glass amber-cyan refraction rim + holographic scanlines */}
+          <div
+            className="absolute inset-0"
+            style={{
+              boxShadow: isRising
+                ? 'inset 0 0 110px rgba(245, 158, 11, 0.28), inset 0 0 36px rgba(56, 189, 248, 0.22)'
+                : 'inset 0 0 70px rgba(15, 23, 42, 0.58), inset 0 0 24px rgba(56, 189, 248, 0.16)',
+            }}
+          />
+
+          {/* Heavy Titanium Armored Bridge Mullions & Trapezoid Viewport Struts */}
+          <svg
+            viewBox="0 0 1600 900"
+            preserveAspectRatio="none"
+            className="w-full h-full block"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="jaegerSteel" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#1e2530" />
+                <stop offset="50%" stopColor="#11161e" />
+                <stop offset="100%" stopColor="#090c12" />
+              </linearGradient>
+              <linearGradient id="jaegerBevel" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#475569" stopOpacity="0.85" />
+                <stop offset="50%" stopColor="#1e293b" stopOpacity="0.9" />
+                <stop offset="100%" stopColor="#475569" stopOpacity="0.85" />
+              </linearGradient>
+            </defs>
+
+            {/* Top armored brow beam */}
+            <polygon
+              points="0,0 1600,0 1600,48 1390,48 1280,26 320,26 210,48 0,48"
+              fill="url(#jaegerSteel)"
+              stroke="#334155"
+              strokeWidth="2.5"
+            />
+            {/* Left & Right angled conn-pod corner pillars */}
+            <polygon
+              points="0,46 155,46 72,220 44,680 140,860 0,900"
+              fill="url(#jaegerSteel)"
+              stroke="#334155"
+              strokeWidth="2.5"
+            />
+            <polygon
+              points="1600,46 1445,46 1528,220 1556,680 1460,860 1600,900"
+              fill="url(#jaegerSteel)"
+              stroke="#334155"
+              strokeWidth="2.5"
+            />
+            {/* Lower heavy cockpit console coaming */}
+            <polygon
+              points="0,900 135,856 320,874 1280,874 1465,856 1600,900"
+              fill="url(#jaegerSteel)"
+              stroke="#334155"
+              strokeWidth="2.5"
+            />
+            {/* Inner angled structural window struts (Pacific Rim signature bridge ribs!) */}
+            <polygon
+              points="210,48 242,48 112,240 88,240"
+              fill="url(#jaegerBevel)"
+              opacity="0.92"
+            />
+            <polygon
+              points="1390,48 1358,48 1488,240 1512,240"
+              fill="url(#jaegerBevel)"
+              opacity="0.92"
+            />
+            {/* Glowing cyan/amber conn-pod glass edge telemetry traces */}
+            <polyline
+              points="155,54 78,220 52,676 144,850"
+              fill="none"
+              stroke="#38bdf8"
+              strokeOpacity="0.45"
+              strokeWidth="2"
+            />
+            <polyline
+              points="1445,54 1522,220 1548,676 1456,850"
+              fill="none"
+              stroke="#38bdf8"
+              strokeOpacity="0.45"
+              strokeWidth="2"
+            />
+            {/* Mechanical rivets & corner status lamps */}
+            <circle cx="96" cy="118" r="5" fill="#f59e0b" opacity="0.85" />
+            <circle cx="96" cy="142" r="4" fill="#38bdf8" opacity="0.75" />
+            <circle cx="1504" cy="118" r="5" fill="#f59e0b" opacity="0.85" />
+            <circle cx="1504" cy="142" r="4" fill="#ef4444" opacity={isRising ? '0.95' : '0.45'} />
+          </svg>
+
+          {/* Left Glass Telemetry: Live Hydraulic Altitude Scale */}
+          <div className="absolute left-10 top-1/2 -translate-y-1/2 hidden sm:flex flex-col items-start gap-1 text-[10px] font-mono text-sky-300/80">
+            <span className="text-[9px] tracking-widest text-amber-300/90 font-bold">ALT / 海拔</span>
+            <span className="text-sm font-black text-sky-200 leading-none">+{hud.altitudeM.toFixed(1)}m</span>
+            <div className="w-12 h-px bg-sky-400/50 my-0.5" />
+            <span className="text-[9px] text-sky-300/70">HDG {String(hud.headingDeg).padStart(3, '0')}°</span>
+            <span className="text-[9px] text-amber-300/80">
+              {isRising ? 'HYD · LOCK' : 'CONN-POD OK'}
+            </span>
+          </div>
+
+          {/* Right Glass Telemetry: Reactor & Pressure Status */}
+          <div className="absolute right-10 top-1/2 -translate-y-1/2 hidden sm:flex flex-col items-end gap-1 text-[10px] font-mono text-amber-300/80">
+            <span className="text-[9px] tracking-widest text-sky-300/90 font-bold">MARK-IV JAEGER</span>
+            <span className="text-sm font-black text-amber-200 leading-none">
+              {Math.round(hpRatio * 100)}% CORE
+            </span>
+            <div className="w-12 h-px bg-amber-400/50 my-0.5" />
+            <span className="text-[9px] text-amber-200/70">
+              {isRising ? 'STEAM VENTING' : 'WEAPONS HOT'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Subtle Crimson Cockpit Frame Glow during Thermal Vortex Beam */}
       {hud.fireActiveSec > 0 && (
         <div
           className="absolute inset-0"
@@ -176,16 +321,16 @@ export function MechaPilotOverlay({
         />
       )}
 
-      {/* Dramatic 4.8s Hydraulic Silo Ascent Altitude Telemetry */}
+      {/* Dramatic 6.5s Mechanical-Punk Hydraulic Silo Ascent Telemetry */}
       {isRising && (
-        <div className="absolute bottom-12 left-1/2 -translate-x-1/2 w-[min(92vw,460px)] rounded-2xl bg-slate-950/90 backdrop-blur-md border border-amber-400/70 px-5 py-3.5 shadow-2xl text-center space-y-2">
-          <div className="text-[11px] font-black tracking-widest text-red-400 uppercase">
-            川电 04 号秘密整备井 · 液压出击升井中（全服实景直播）
+        <div className="absolute bottom-14 left-1/2 -translate-x-1/2 w-[min(92vw,500px)] rounded-2xl bg-slate-950/90 backdrop-blur-md border border-amber-400/70 px-5 py-3.5 shadow-2xl text-center space-y-2">
+          <div className="text-[11px] font-black tracking-widest text-sky-300 uppercase">
+            ⚙ 川电 04 号整备井 · 驾驶舱第一人称液压升井（按 V 可切换第三人称）
           </div>
-          <div className="text-base font-black text-amber-200">{hud.altitudeLabel}</div>
+          <div className="text-sm sm:text-base font-black text-amber-200">{hud.altitudeLabel}</div>
           <div className="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden border border-slate-700">
             <div
-              className="h-full bg-gradient-to-r from-red-600 via-orange-500 to-amber-300 transition-all duration-75"
+              className="h-full bg-gradient-to-r from-sky-500 via-amber-400 to-red-500 transition-all duration-75"
               style={{ width: `${Math.round(hud.riseProgress * 100)}%` }}
             />
           </div>
@@ -193,11 +338,11 @@ export function MechaPilotOverlay({
       )}
 
       {/* Top Pilot HUD */}
-      <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-3">
+      <div className="absolute top-4 left-6 right-6 flex items-start justify-between gap-3">
         {/* Left: Wave, Kills & Score */}
-        <div className="bg-slate-950/85 backdrop-blur-md border border-red-500/45 rounded-xl px-3.5 py-2.5 shadow-xl text-slate-100 min-w-[205px]">
+        <div className="bg-slate-950/85 backdrop-blur-md border border-sky-500/45 rounded-xl px-3.5 py-2.5 shadow-xl text-slate-100 min-w-[205px]">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-black text-red-300">🎭 第 {hud.wave} / 3 波</span>
+            <span className="text-xs font-black text-sky-300">🤖 第 {hud.wave} / 3 波</span>
             <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-red-950/80 border border-red-500/40 text-amber-200">
               敌情 {hud.remainingInWave}
             </span>
@@ -275,8 +420,18 @@ export function MechaPilotOverlay({
           )}
         </div>
 
-        {/* Right: Sound & Exit */}
+        {/* Right: Camera Mode Toggle (1st / 3rd), Sound & Exit */}
         <div className="flex items-center gap-1.5 pointer-events-auto">
+          <button
+            type="button"
+            onClick={() => stage?.toggleMechaCameraMode()}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-950/90 hover:bg-sky-950/90 border border-sky-500/60 text-xs font-extrabold text-sky-200 shadow-lg"
+            title="切换第一人称驾驶舱 / 第三人称全景视角 (快捷键 V)"
+          >
+            {isFirstPerson ? <Eye className="w-3.5 h-3.5 text-amber-300" /> : <Video className="w-3.5 h-3.5 text-sky-300" />}
+            {isFirstPerson ? '驾驶舱视角' : '第三人称'}
+            <kbd className="px-1 py-0.5 rounded bg-black/50 text-[10px] font-mono text-slate-300">V</kbd>
+          </button>
           <button
             type="button"
             onClick={() => stage?.setMechaMuted(!hud.muted)}
@@ -385,7 +540,7 @@ export function MechaPilotOverlay({
             <div className="relative flex items-center justify-between gap-1.5 text-xs font-black">
               <span className="flex items-center gap-1">
                 <Flame className="w-3.5 h-3.5 text-amber-300" />
-                川剧吐火
+                胸口热能炮
               </span>
               <kbd className="px-1.5 py-0.5 rounded bg-black/50 text-[10px] font-mono">F</kbd>
             </div>
@@ -413,7 +568,7 @@ export function MechaPilotOverlay({
                 }`}
               >
                 {hud.phase === 'victory' ? <Sparkles className="w-3.5 h-3.5" /> : <Trophy className="w-3.5 h-3.5" />}
-                {hud.phase === 'victory' ? '川剧机甲凯旋大捷！' : '防线告急 · 紧急回井'}
+                {hud.phase === 'victory' ? '猎人机甲凯旋大捷！' : '防线告急 · 紧急回井'}
               </div>
               <div className="font-mono text-4xl font-black text-amber-300 mt-2">
                 {hud.score.toLocaleString()}

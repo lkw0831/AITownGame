@@ -36,7 +36,8 @@ export interface CrimsonMechaRig {
   eyeMat: THREE.MeshStandardMaterial;
   flagMat: THREE.MeshStandardMaterial;
   coreMat: THREE.MeshStandardMaterial;
-  /** World-space helper positions for muzzle/mouth origins */
+  /** World-space helper positions for cockpit bridge, shoulder pods, chest beam & fist */
+  getCockpitWorldPos: (out: THREE.Vector3) => THREE.Vector3;
   getShoulderPodWorldPos: (side: -1 | 1, out: THREE.Vector3) => THREE.Vector3;
   getMouthWorldPos: (out: THREE.Vector3) => THREE.Vector3;
   getRightFistWorldPos: (out: THREE.Vector3) => THREE.Vector3;
@@ -44,133 +45,43 @@ export interface CrimsonMechaRig {
 }
 
 // =============================================================================
-// 1. PROCEDURAL SICHUAN OPERA & SUBSTATION TEXTURES
+// 1. PROCEDURAL PACIFIC RIM JAEGER & SUBSTATION TEXTURES
 // =============================================================================
 
-function createOperaRedMaskTexture(): THREE.CanvasTexture {
+function createJaegerVisorTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 512;
+  c.height = 256;
   const ctx = c.getContext('2d')!;
 
-  // Lacquered vermilion Sichuan Opera crimson base
-  const g = ctx.createRadialGradient(256, 230, 40, 256, 256, 290);
-  g.addColorStop(0, '#ef2323');
-  g.addColorStop(0.65, '#b91c1c');
-  g.addColorStop(1, '#6f0f0f');
+  // Gipsy Danger / Jaeger golden-amber illuminated panoramic bridge glass
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#fde047');
+  g.addColorStop(0.45, '#f59e0b');
+  g.addColorStop(0.85, '#b45309');
+  g.addColorStop(1, '#451a03');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, 512, 256);
 
-  // Metallic gold cheek & forehead armor border lines
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(24, 24, 464, 464);
-
-  // Iconic Sichuan Opera black sweeping phoenix brows (丹凤剑眉)
-  ctx.fillStyle = '#09090b';
-  const drawBrow = (sign: -1 | 1) => {
+  // Subtle internal bridge holo-grid reflection lines
+  ctx.strokeStyle = 'rgba(254, 249, 195, 0.36)';
+  ctx.lineWidth = 3;
+  for (let y = 36; y < 220; y += 34) {
     ctx.beginPath();
-    ctx.moveTo(256 + sign * 24, 185);
-    ctx.quadraticCurveTo(256 + sign * 115, 118, 256 + sign * 204, 148);
-    ctx.quadraticCurveTo(256 + sign * 145, 182, 256 + sign * 34, 214);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#fcd34d';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-  };
-  drawBrow(-1);
-  drawBrow(1);
-
-  // Forehead sacred gold flame crest (眉心烈焰金纹)
-  ctx.fillStyle = '#fbbf24';
-  ctx.beginPath();
-  ctx.moveTo(256, 56);
-  ctx.quadraticCurveTo(298, 108, 256, 174);
-  ctx.quadraticCurveTo(214, 108, 256, 56);
-  ctx.fill();
-  ctx.fillStyle = '#fef08a';
-  ctx.beginPath();
-  ctx.moveTo(256, 86);
-  ctx.quadraticCurveTo(276, 114, 256, 152);
-  ctx.quadraticCurveTo(236, 114, 256, 86);
-  ctx.fill();
-
-  // Sharp white-and-black painted eye rings around glowing eye slits
-  for (const sign of [-1, 1] as const) {
-    const ex = 256 + sign * 92;
-    ctx.fillStyle = '#09090b';
-    ctx.beginPath();
-    ctx.ellipse(ex, 242, 56, 26, sign * -0.18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 5;
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
     ctx.stroke();
   }
-
-  // Stylized golden nose bridge & fierce opera cheek swirl lines
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.moveTo(256, 198);
-  ctx.lineTo(240, 304);
-  ctx.lineTo(272, 304);
-  ctx.closePath();
-  ctx.stroke();
-
-  // Fierce black opera beard / armored jaw grille + fire-breath vent
-  ctx.fillStyle = '#111114';
-  ctx.beginPath();
-  ctx.moveTo(118, 344);
-  ctx.quadraticCurveTo(256, 314, 394, 344);
-  ctx.lineTo(364, 464);
-  ctx.lineTo(148, 464);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 6;
-  ctx.stroke();
-
-  // Glowing golden-orange fire-breath vent slats at mouth
-  ctx.fillStyle = '#f97316';
-  for (let i = -2; i <= 2; i++) {
-    ctx.fillRect(256 + i * 28 - 9, 366, 18, 42);
+  // Angled heavy titanium bridge window mullions (classic Jaeger conn-pod struts!)
+  ctx.fillStyle = '#181c22';
+  ctx.fillRect(0, 0, 512, 24);
+  ctx.fillRect(0, 232, 512, 24);
+  for (const x of [126, 248, 370]) {
+    ctx.fillRect(x, 0, 16, 256);
   }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createOperaFlagTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 384;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createLinearGradient(0, 0, 256, 384);
-  g.addColorStop(0, '#dc2626');
-  g.addColorStop(0.55, '#991b1b');
-  g.addColorStop(1, '#450a0a');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 384);
-
-  // Gold embroidered Sichuan cloud border
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(12, 12, 232, 360);
-  ctx.strokeStyle = '#fef08a';
+  ctx.strokeStyle = '#64748b';
   ctx.lineWidth = 4;
-  ctx.strokeRect(26, 26, 204, 332);
-
-  // Bold gold calligraphy character "蜀"
-  ctx.fillStyle = '#fde047';
-  ctx.shadowColor = '#f97316';
-  ctx.shadowBlur = 18;
-  ctx.font = '900 132px "STKaiti", "KaiTi", "Noto Serif SC", serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('蜀', 128, 188);
+  ctx.strokeRect(4, 24, 504, 208);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -490,25 +401,30 @@ export function buildCrimsonOperaMechaRig(): CrimsonMechaRig {
     return t;
   };
 
-  const maskTex = trackTex(createOperaRedMaskTexture());
-  const flagTex = trackTex(createOperaFlagTexture());
+  const visorTex = trackTex(createJaegerVisorTexture());
 
-  const matCrimson = trackMat(new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.34, metalness: 0.52 }));
-  const matDarkArmor = trackMat(new THREE.MeshStandardMaterial({ color: '#1e222a', roughness: 0.45, metalness: 0.72 }));
-  const matGold = trackMat(new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.28, metalness: 0.85 }));
-  const matSteel = trackMat(new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.38, metalness: 0.78 }));
-  const matOperaFace = trackMat(new THREE.MeshStandardMaterial({ map: maskTex, roughness: 0.32, metalness: 0.25 }));
+  const matCrimson = trackMat(new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.36, metalness: 0.62 }));
+  const matDarkArmor = trackMat(new THREE.MeshStandardMaterial({ color: '#1b2029', roughness: 0.42, metalness: 0.78 }));
+  const matGold = trackMat(new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.32, metalness: 0.82 }));
+  const matSteel = trackMat(new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.36, metalness: 0.82 }));
   const flagMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: flagTex,
-      emissive: '#dc2626',
-      emissiveIntensity: 0.45,
-      roughness: 0.4,
-      side: THREE.DoubleSide,
+      color: '#38bdf8',
+      emissive: '#0284c7',
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+      metalness: 0.5,
     }),
   );
   const eyeMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#facc15', emissiveIntensity: 3.4, roughness: 0.1 }),
+    new THREE.MeshStandardMaterial({
+      map: visorTex,
+      color: '#fef08a',
+      emissive: '#f59e0b',
+      emissiveIntensity: 2.2,
+      roughness: 0.12,
+      metalness: 0.35,
+    }),
   );
   const coreMat = trackMat(
     new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#f97316', emissiveIntensity: 2.6, roughness: 0.15 }),
@@ -615,33 +531,25 @@ export function buildCrimsonOperaMechaRig(): CrimsonMechaRig {
   const thrusterFlameL = buildThruster(-1);
   const thrusterFlameR = buildThruster(1);
 
-  // 4 Iconic Glowing Sichuan Opera War Flags (川剧大靠背旗) fanning behind shoulders!
-  for (const [angZ, angY, ox] of [
-    [0.52, -0.25, -1.45],
-    [0.22, -0.1, -0.55],
-    [-0.22, 0.1, 0.55],
-    [-0.52, 0.25, 1.45],
-  ] as const) {
-    const holder = new THREE.Group();
-    holder.position.set(ox, 3.6, -1.65);
-    holder.rotation.set(-0.22, angY, angZ);
-    addPart(new THREE.CylinderGeometry(0.08, 0.08, 4.4, 6), matGold, 0, 1.9, 0, holder);
-    addPart(new THREE.SphereGeometry(0.18, 6, 6), matGold, 0, 4.15, 0, holder);
-    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 2.25), flagMat);
-    cloth.position.set(0, 2.85, -0.08);
-    cloth.castShadow = true;
-    holder.add(cloth);
-    torsoPivot.add(holder);
+  // Pacific Rim Dual Heavy Dorsal Stabilizer Fins & Glowing Coolant Exhaust Vents
+  for (const sx of [-1, 1] as const) {
+    const fin = new THREE.Group();
+    fin.position.set(sx * 1.45, 3.85, -1.75);
+    fin.rotation.set(-0.28, sx * 0.12, -sx * 0.22);
+    addPart(new THREE.BoxGeometry(0.42, 3.6, 1.35), matDarkArmor, 0, 1.5, 0, fin);
+    addPart(new THREE.BoxGeometry(0.48, 2.8, 0.26), flagMat, 0, 1.5, -0.58, fin);
+    addPart(new THREE.BoxGeometry(0.52, 0.28, 1.45), matGold, 0, 3.25, 0, fin);
+    torsoPivot.add(fin);
   }
 
-  // Dual Shoulder 6-Tube Crimson Missile Pods
+  // Dual Shoulder 6-Tube Missile Pods (visible in peripheral edges of first-person bridge window!)
   const leftPodRef = new THREE.Object3D();
   const rightPodRef = new THREE.Object3D();
   for (const sx of [-1, 1] as const) {
     const pod = new THREE.Group();
-    pod.position.set(sx * 2.55, 4.25, -0.2);
-    addPart(new THREE.BoxGeometry(1.35, 1.25, 2.1), matDarkArmor, 0, 0, 0, pod);
-    addPart(new THREE.BoxGeometry(1.42, 0.22, 2.18), matGold, 0, 0.6, 0, pod);
+    pod.position.set(sx * 2.7, 4.25, 0.15);
+    addPart(new THREE.BoxGeometry(1.38, 1.25, 2.15), matDarkArmor, 0, 0, 0, pod);
+    addPart(new THREE.BoxGeometry(1.44, 0.24, 2.22), matGold, 0, 0.6, 0, pod);
     for (let r = 0; r < 2; r++) {
       for (let c = 0; c < 3; c++) {
         addPart(
@@ -649,52 +557,74 @@ export function buildCrimsonOperaMechaRig(): CrimsonMechaRig {
           coreMat,
           (c - 1) * 0.36,
           (r - 0.5) * 0.42,
-          1.05,
+          1.08,
           pod,
         ).rotation.x = Math.PI / 2;
       }
     }
     const muzzle = sx === -1 ? leftPodRef : rightPodRef;
-    muzzle.position.set(0, 0, 1.25);
+    muzzle.position.set(0, 0, 1.3);
     pod.add(muzzle);
     torsoPivot.add(pod);
   }
 
-  // --- Sculpted Sichuan Opera Crimson Face Head & Golden Warrior Crown (y ≈ 11.4..13.2m!) ---
+  // --- Pacific Rim Standard Jaeger Conn-Pod Head (Gipsy Danger / Striker Eureka Style!) ---
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 4.15, 0.15);
+  headPivot.position.set(0, 4.15, 0.22);
   torsoPivot.add(headPivot);
 
-  addPart(new THREE.CylinderGeometry(0.68, 0.85, 0.72, 8), matDarkArmor, 0, 0.32, 0, headPivot);
-  addPart(new THREE.BoxGeometry(1.88, 1.95, 1.72), matDarkArmor, 0, 1.48, -0.05, headPivot);
-  // Front high-res Crimson Sichuan Opera Face Plate
-  addPart(new THREE.BoxGeometry(1.82, 1.88, 0.18), matOperaFace, 0, 1.48, 0.82, headPivot);
-  // Glowing golden opera eyes recessed into mask
+  // Heavy articulated neck pistons & armored collar
+  addPart(new THREE.CylinderGeometry(0.74, 0.94, 0.72, 8), matDarkArmor, 0, 0.32, 0, headPivot);
   for (const sx of [-1, 1]) {
-    addPart(new THREE.BoxGeometry(0.42, 0.16, 0.12), eyeMat, sx * 0.38, 1.56, 0.92, headPivot);
-  }
-  // Golden warrior crown + sweeping curved opera pheasant plumes (紫金冠 + 双翎)
-  addPart(new THREE.BoxGeometry(2.05, 0.38, 1.92), matGold, 0, 2.52, -0.05, headPivot);
-  addPart(new THREE.ConeGeometry(0.55, 1.15, 6), matGold, 0, 3.15, 0.1, headPivot);
-  for (const sx of [-1, 1]) {
-    const fin = addPart(new THREE.BoxGeometry(0.22, 1.35, 0.85), matGold, sx * 1.05, 2.25, 0.1, headPivot);
-    fin.rotation.z = -sx * 0.25;
-    const plume = addPart(new THREE.CylinderGeometry(0.05, 0.08, 2.6, 5), matCrimson, sx * 0.65, 3.4, -0.95, headPivot);
-    plume.rotation.x = -0.78;
-    plume.rotation.z = -sx * 0.35;
+    addPart(new THREE.CylinderGeometry(0.14, 0.14, 0.85, 6), matSteel, sx * 0.68, 0.38, 0.24, headPivot);
   }
 
-  // Mouth Emitter & "川剧吐火" Giant Blazing Golden-Crimson Flame Beam!
+  // Sculpted rounded-dome + beveled titanium Jaeger cranium
+  const dome = addPart(new THREE.SphereGeometry(1.06, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), matDarkArmor, 0, 1.52, -0.05, headPivot);
+  dome.scale.set(1.02, 0.92, 1.08);
+  addPart(new THREE.BoxGeometry(1.92, 1.05, 1.65), matDarkArmor, 0, 1.18, -0.08, headPivot);
+  // Crimson-and-gold armored forehead brow plate & central ridge crest
+  const brow = addPart(new THREE.BoxGeometry(1.96, 0.42, 0.62), matCrimson, 0, 1.88, 0.68, headPivot);
+  brow.rotation.x = 0.22;
+  addPart(new THREE.BoxGeometry(0.34, 0.48, 1.55), matGold, 0, 2.38, -0.02, headPivot);
+  // Iconic Wide Curved Glowing Panoramic Jaeger Bridge Visor (the actual Conn-Pod window!)
+  const visor = addPart(
+    new THREE.CylinderGeometry(1.04, 1.02, 0.72, 16, 1, true, -Math.PI * 0.36, Math.PI * 0.72),
+    eyeMat,
+    0,
+    1.46,
+    0.04,
+    headPivot,
+  );
+  visor.castShadow = false;
+  // Angular armored jaw cheek guards & mechanical respirator chin grille
+  for (const sx of [-1, 1]) {
+    const cheek = addPart(new THREE.BoxGeometry(0.46, 0.86, 1.18), matCrimson, sx * 0.92, 1.12, 0.22, headPivot);
+    cheek.rotation.y = -sx * 0.18;
+    // Side ear sensor pods + twin swept-back tactical comms antennas
+    addPart(new THREE.CylinderGeometry(0.34, 0.34, 0.36, 8), matSteel, sx * 1.12, 1.48, -0.05, headPivot).rotation.z = Math.PI / 2;
+    const ant = addPart(new THREE.CylinderGeometry(0.04, 0.07, 1.75, 5), matSteel, sx * 1.08, 2.35, -0.52, headPivot);
+    ant.rotation.x = -0.45;
+  }
+  addPart(new THREE.BoxGeometry(1.05, 0.56, 0.68), matSteel, 0, 0.84, 0.72, headPivot);
+  addPart(new THREE.BoxGeometry(0.76, 0.16, 0.74), matGold, 0, 0.72, 0.74, headPivot);
+
+  // First-person cockpit eye anchor directly inside the Jaeger Conn-Pod visor!
+  const cockpitAnchor = new THREE.Object3D();
+  cockpitAnchor.position.set(0, 1.52, 0.52);
+  headPivot.add(cockpitAnchor);
+
+  // Chest Nuclear Vortex Thermal Cannon Emitter (visible firing below the bridge window in 1st person too!)
   const mouthAnchor = new THREE.Object3D();
-  mouthAnchor.position.set(0, 1.02, 0.98);
-  headPivot.add(mouthAnchor);
+  mouthAnchor.position.set(0, 2.65, 1.85);
+  torsoPivot.add(mouthAnchor);
 
   const fireBeamGroup = new THREE.Group();
-  const outerGeo = new THREE.CylinderGeometry(2.4, 0.42, 1, 14, 1, true);
+  const outerGeo = new THREE.CylinderGeometry(2.4, 0.48, 1, 14, 1, true);
   outerGeo.translate(0, 0.5, 0);
   outerGeo.rotateX(Math.PI / 2);
   const fireOuterMesh = new THREE.Mesh(outerGeo, fireOuterMat);
-  const innerGeo = new THREE.CylinderGeometry(1.15, 0.22, 1, 10, 1, true);
+  const innerGeo = new THREE.CylinderGeometry(1.15, 0.24, 1, 10, 1, true);
   innerGeo.translate(0, 0.5, 0);
   innerGeo.rotateX(Math.PI / 2);
   const fireInnerMesh = new THREE.Mesh(innerGeo, fireInnerMat);
@@ -745,6 +675,10 @@ export function buildCrimsonOperaMechaRig(): CrimsonMechaRig {
     eyeMat,
     flagMat,
     coreMat,
+    getCockpitWorldPos(out) {
+      root.updateMatrixWorld(true);
+      return cockpitAnchor.getWorldPosition(out);
+    },
     getShoulderPodWorldPos(side, out) {
       root.updateMatrixWorld(true);
       return (side === -1 ? leftPodRef : rightPodRef).getWorldPosition(out);
@@ -1006,16 +940,24 @@ export class MechaSoundFx {
     src.start(t0);
   }
 
-  /** Dramatic Sichuan Opera brass gong + heavy hydraulic launch rise! */
+  /** 6.5s Heavy Mechanical-Punk Hydraulic Launch Symphony (hatch grind + steam vent + rhythmic piston clanks + Jaeger turbine spool)! */
   playLaunchSequence(): void {
-    // Opera Gong ("铛——!")
-    this.tone(420, 395, 1.25, 'triangle', 0.22);
-    this.tone(632, 608, 0.95, 'sawtooth', 0.11);
-    this.noise(0.55, 1600, 0.14);
-    // Steam hiss + deep rising hydraulic rumble
-    this.noise(1.2, 900, 0.18, 0.25);
-    this.tone(58, 124, 3.2, 'sawtooth', 0.14, 0.8);
-    this.tone(42, 82, 3.2, 'sine', 0.2, 0.8);
+    // Blast-door heavy pneumatic release clang + sustained pressurized steam vent
+    this.tone(140, 48, 0.45, 'square', 0.22, 0.02);
+    this.noise(1.5, 950, 0.22, 0.08);
+    this.tone(62, 54, 1.2, 'sawtooth', 0.14, 0.1);
+    // Deep Jaeger nuclear turbine spooling up across the 5s hydraulic climb
+    this.tone(42, 128, 4.6, 'sawtooth', 0.12, 1.2);
+    this.tone(36, 86, 4.8, 'sine', 0.22, 1.2);
+    // 7 rhythmic mechanical-punk hydraulic ratchet clanks + steam bursts during slow ascent!
+    for (let i = 0; i < 7; i++) {
+      const t = 1.45 + i * 0.62;
+      this.tone(185 + i * 14, 58, 0.16, 'triangle', 0.18, t);
+      this.noise(0.18, 1200 + i * 90, 0.13, t + 0.03);
+    }
+    // Top-deck heavy lock-in slam at 5.8s
+    this.tone(110, 32, 0.42, 'sine', 0.28, 5.75);
+    this.noise(0.28, 420, 0.24, 5.75);
   }
 
   playStomp(): void {

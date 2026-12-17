@@ -21,6 +21,7 @@ import {
 } from './mechaAssets';
 
 export type MechaTeaseKind = 'glow' | 'steam' | 'siren';
+export type MechaCameraMode = 'first' | 'third';
 
 export interface MechaDamagePopup {
   id: number;
@@ -33,7 +34,13 @@ export interface MechaDamagePopup {
 
 export interface MechaPilotHudSnapshot {
   phase: MechaWorldPhase;
-  riseProgress: number; // 0..1 during 4.8s hydraulic ascent
+  cameraMode: MechaCameraMode;
+  riseProgress: number; // 0..1 during 6.5s mechanical-punk hydraulic ascent
+  altitudeM: number;
+  headingDeg: number;
+  cockpitShakeX: number;
+  cockpitShakeY: number;
+  steamVeil: number; // 0..1 pressurized steam haze brushing across bridge glass
   altitudeLabel: string;
   wave: number;
   remainingInWave: number;
@@ -126,7 +133,7 @@ const PARKED_Y = -10.25;
 const DECK_TOP_Y = SIDEWALK_Y + 1.85;
 const GROUND_Y = SIDEWALK_Y;
 const MECHA_MAX_HP = 1000;
-const RISE_TOTAL_SEC = 4.8;
+const RISE_TOTAL_SEC = 6.5;
 const LAUNCH_STEP_X = -52;
 const LAUNCH_STEP_Z = -52;
 
@@ -228,6 +235,11 @@ export class MechaWorldController {
   private ambientSteamTimer = 2.5;
 
   // Pilot input & juice
+  private cameraMode: MechaCameraMode = 'first';
+  private cockpitShakeX = 0;
+  private cockpitShakeY = 0;
+  private steamVeil = 0;
+  private lastRatchetStep = -1;
   private keys = new Set<string>();
   private pointerNdc = new THREE.Vector2(0, 0.08);
   private cursorXPct = 50;
@@ -299,7 +311,7 @@ export class MechaWorldController {
     if (kind === 'glow') {
       this.teaseGlowTimer = 4.2;
       this.spawnBurst(SILO_X, SIDEWALK_Y + 2.2, SILO_Z, '#facc15', 14, 4.5, 0.65);
-      return '🎭 井下川剧红脸机甲亮起赤金双目，能量靠旗缓缓展开！';
+      return '⚡ 井下猎人机甲启动神经桥接，驾驶舱金色舷窗与胸口反应堆骤然亮起！';
     }
     if (kind === 'steam') {
       for (const [dx, dz] of [[-4.8, -4.8], [4.8, -4.8], [-4.8, 4.8], [4.8, 4.8]]) {
@@ -329,6 +341,9 @@ export class MechaWorldController {
 
     this.clearCombatEntities();
     this.resetRunState();
+    this.cameraMode = 'first';
+    this.lastRatchetStep = -1;
+    this.steamVeil = 0.85;
     this.phase = 'rising';
     this.riseTimer = 0;
     this.hatchOpen = 0;
@@ -338,13 +353,30 @@ export class MechaWorldController {
     this.myaw = Math.PI * 0.25;
     this.aimYaw = this.myaw;
     this.sound.playLaunchSequence();
-    this.pushCallout('🚨 液压开盖！川剧红脸巨型机甲正在徐徐升出地面！', 'gold', 4.5);
+    this.pushCallout('⚙ 驾驶舱神经桥接完成！重型井盖液压开启，正在缓缓升出地面…', 'gold', 5.8);
 
-    this.camera.fov = 50;
-    this.camera.near = 0.6;
-    this.camera.updateProjectionMatrix();
+    this.applyCameraProjection();
     this.bindPilotInputs();
     this.emitTelemetryNow();
+    this.emitHud();
+  }
+
+  private applyCameraProjection(): void {
+    this.camera.fov = this.cameraMode === 'first' ? 68 : 52;
+    this.camera.near = this.cameraMode === 'first' ? 0.35 : 0.6;
+    this.camera.updateProjectionMatrix();
+  }
+
+  toggleCameraMode(): void {
+    if (!this.pilotMode) return;
+    this.cameraMode = this.cameraMode === 'first' ? 'third' : 'first';
+    this.applyCameraProjection();
+    this.mecha.headPivot.visible = this.cameraMode === 'third';
+    this.pushCallout(
+      this.cameraMode === 'first' ? '👁 已切换：第一人称驾驶舱舷窗视角 (V 切换)' : '🎥 已切换：第三人称巨型机甲全景视角 (V 切换)',
+      'info',
+      2.0,
+    );
     this.emitHud();
   }
 
@@ -355,6 +387,7 @@ export class MechaWorldController {
     this.onHudUpdate = null;
     this.keys.clear();
     this.mouseLeftDown = false;
+    this.mecha.headPivot.visible = true;
     this.clearCombatEntities();
     this.returnToIdleDocked();
   }
@@ -377,7 +410,7 @@ export class MechaWorldController {
     this.fireTickTimer = 0;
     this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.55);
     this.sound.playOperaFireBreath();
-    this.pushCallout('🔥 川剧绝活 · 烈焰吐火横扫苍穹！', 'gold', 3.0);
+    this.pushCallout('🔥 胸口核能热浪炮 · 超载横扫苍穹！', 'gold', 3.0);
     this.emitShockwave(this.mx, this.mz, 16, 1.3, 'fire');
     this.emitHud();
   }
@@ -531,6 +564,9 @@ export class MechaWorldController {
     } else if (k === 'f') {
       e.preventDefault();
       this.triggerFireBreath();
+    } else if (k === 'v') {
+      e.preventDefault();
+      this.toggleCameraMode();
     } else if (e.key === 'Shift') {
       this.tryThrusterDash();
     }
@@ -678,69 +714,102 @@ export class MechaWorldController {
       this.riseTimer += dt;
       const t = this.riseTimer;
 
-      // 0.0..1.1s: Hydraulic blast doors slide wide open + steam clouds erupt!
-      this.hatchOpen = Math.min(1, t / 1.1);
-      if (t < 4.2 && Math.random() < dt * 16) {
+      // 0.0..1.4s: Heavy steel blast doors slowly grind open overhead + dense pressurized steam vents!
+      this.hatchOpen = Math.min(1, t / 1.4);
+      if (t < 5.75 && Math.random() < dt * 24) {
         const ang = Math.random() * Math.PI * 2;
+        const r = 3.2 + Math.random() * 2.4;
+        const steamY = Math.max(SIDEWALK_Y + 0.6, this.my + 9.2 + Math.random() * 2.8);
         this.spawnBurst(
-          SILO_X + Math.cos(ang) * 4.8,
-          SIDEWALK_Y + 2.1,
-          SILO_Z + Math.sin(ang) * 4.8,
+          SILO_X + Math.cos(ang) * r,
+          steamY,
+          SILO_Z + Math.sin(ang) * r,
           '#e2e8f0',
           2,
-          4.2,
-          1.4,
-          -2.4,
+          3.6,
+          1.6,
+          -3.2,
         );
       }
 
-      if (t < 1.1) {
+      if (t < 1.4) {
         this.my = PARKED_Y;
-        this.shakeTrauma = 0.25;
-      } else if (t < 4.2) {
-        // 1.1..4.2s: Slow awe-inspiring hydraulic ascent from underground past roofs!
-        const u = (t - 1.1) / 3.1;
+        this.shakeTrauma = 0.42;
+        this.steamVeil = 0.78 - (t / 1.4) * 0.25;
+      } else if (t < 5.75) {
+        // 1.4..5.75s (4.35s): Slow mechanical-punk hydraulic climb with rhythmic piston jolts!
+        const u = (t - 1.4) / 4.35;
         const smooth = u * u * (3 - 2 * u);
-        this.my = PARKED_Y + (DECK_TOP_Y - PARKED_Y) * smooth;
-        this.shakeTrauma = 0.2;
-        this.mecha.headPivot.rotation.x = -0.25 * (1 - smooth);
+        // Subtle 7-stage mechanical ratchet pulses so you literally feel hydraulic teeth locking!
+        const ratchetIdx = Math.floor((t - 1.4) / 0.62);
+        if (ratchetIdx !== this.lastRatchetStep) {
+          this.lastRatchetStep = ratchetIdx;
+          this.shakeTrauma = Math.min(1, 0.52);
+          // Steam puffs right across the cockpit flanks on each piston lock
+          for (const side of [-1, 1]) {
+            this.spawnBurst(
+              SILO_X + Math.cos(this.aimYaw) * side * 3.4,
+              this.my + 10.6,
+              SILO_Z - Math.sin(this.aimYaw) * side * 3.4,
+              '#f1f5f9',
+              5,
+              4.2,
+              1.5,
+              -3.8,
+            );
+          }
+        } else {
+          this.shakeTrauma = Math.max(0.24, this.shakeTrauma - dt * 0.9);
+        }
+        const microPulse = Math.sin(u * Math.PI * 14) * 0.04;
+        this.my = PARKED_Y + (DECK_TOP_Y - PARKED_Y) * Math.min(1, smooth + microPulse * 0.15);
+        this.steamVeil = Math.max(0.08, (1 - u) * 0.58 + Math.sin(t * 7) * 0.08);
+        this.mecha.headPivot.rotation.x = -0.22 * (1 - smooth);
       } else {
-        // 4.2..4.8s: Heroic giant stride off the silo deck down onto the NW crossroad!
-        const u = Math.min(1, (t - 4.2) / 0.6);
+        // 5.75..6.5s: Heavy top-deck lock-in + giant weighted step onto the Chengdu crossroad!
+        const u = Math.min(1, (t - 5.75) / 0.75);
         this.mx = SILO_X + (LAUNCH_STEP_X - SILO_X) * u;
         this.mz = SILO_Z + (LAUNCH_STEP_Z - SILO_Z) * u;
-        this.my = DECK_TOP_Y * (1 - u) + GROUND_Y * u + Math.sin(u * Math.PI) * 1.4;
-        this.walkCycle += dt * 7;
+        this.my = DECK_TOP_Y * (1 - u) + GROUND_Y * u + Math.sin(u * Math.PI) * 1.3;
+        this.walkCycle += dt * 6.2;
         this.moving = true;
+        this.shakeTrauma = Math.max(0.32, this.shakeTrauma - dt * 0.8);
+        this.steamVeil = Math.max(0, (1 - u) * 0.2);
       }
 
       this.applyMechaPose(elapsed);
-      this.updateRiseCamera(t);
+      this.mecha.headPivot.visible = this.cameraMode === 'third';
+      this.updateRiseCamera(t, elapsed);
 
       if (t >= RISE_TOTAL_SEC) {
         this.mx = LAUNCH_STEP_X;
         this.my = GROUND_Y;
         this.mz = LAUNCH_STEP_Z;
         this.moving = false;
+        this.steamVeil = 0;
         this.phase = 'fighting';
-        this.shakeTrauma = 0.8;
+        this.shakeTrauma = 0.92;
         this.sound.playStomp();
         this.emitShockwave(this.mx, this.mz, 18, 1.4, 'stomp');
         this.beginWave(1);
       }
     } else if (this.phase === 'fighting') {
       this.durationSec += dt;
+      this.steamVeil = Math.max(0, this.steamVeil - dt * 1.2);
       this.updatePilotControls(simDt, elapsed);
       this.updatePilotAim();
       this.updatePilotCombat(dt, simDt, elapsed);
       this.applyMechaPose(elapsed);
-      this.updateCombatCamera(dt);
+      this.mecha.headPivot.visible = this.cameraMode === 'third';
+      this.updateCombatCamera(dt, elapsed);
     } else if (this.phase === 'victory' || this.phase === 'defeat') {
       // Hold heroic view over the community while settlement modal displays
       this.moving = false;
       this.fireActiveSec = 0;
+      this.steamVeil = 0;
       this.applyMechaPose(elapsed);
-      this.updateCombatCamera(dt);
+      this.mecha.headPivot.visible = this.cameraMode === 'third';
+      this.updateCombatCamera(dt, elapsed);
     }
 
     // Popups & callouts
@@ -769,42 +838,86 @@ export class MechaWorldController {
   }
 
   /**
-   * Low-angle awe-inspiring rising camera:
-   * Starts looking UP from ground collar so the player truly feels the 13m giant
-   * rising out of the earth -> past streetlamps -> towering over Chengdu rooftops!
+   * 6.5s Slow Mechanical-Punk Launch Camera:
+   * - First-Person (Default): Inside the Jaeger Conn-Pod looking through the porthole
+   *   as the heavy blast doors grind open overhead, steam whooshes past the glass,
+   *   hydraulic pistons vibrate, and you slowly rise above streetlamps & Chengdu rooftops!
+   * - Third-Person (V toggle): Low-angle outside hero camera orbiting the rising giant.
    */
-  private updateRiseCamera(t: number): void {
+  private updateRiseCamera(t: number, elapsed: number): void {
+    const vibX = (Math.sin(elapsed * 43) * 0.6 + Math.cos(elapsed * 71) * 0.4) * this.shakeTrauma;
+    const vibY = (Math.cos(elapsed * 51) * 0.65 + Math.sin(elapsed * 83) * 0.35) * this.shakeTrauma;
+    this.cockpitShakeX = vibX * 14;
+    this.cockpitShakeY = vibY * 14;
+
+    if (this.cameraMode === 'first') {
+      const eye = this.mecha.getCockpitWorldPos(this.tmpV1);
+      this.camera.position.set(eye.x + vibX * 0.22, eye.y + vibY * 0.22, eye.z);
+      // Start looking UP toward the opening blast doors (+18°), smoothly leveling down onto Chengdu skyline!
+      const riseU = Math.max(0, Math.min(1, (t - 0.8) / 4.8));
+      const pitch = 0.34 * (1 - riseU) - 0.08 * riseU;
+      const dist = 42;
+      this.camera.lookAt(
+        eye.x + Math.sin(this.aimYaw) * dist,
+        eye.y + Math.sin(pitch) * dist + vibY * 0.5,
+        eye.z + Math.cos(this.aimYaw) * dist,
+      );
+      return;
+    }
+
     const headY = Math.max(GROUND_Y + 1.5, this.my + 11.4);
     const orbitAng = Math.PI * 0.25 + (t / RISE_TOTAL_SEC) * 0.65;
     const dist = 19 + Math.min(1, t / RISE_TOTAL_SEC) * 11;
     const camY =
-      t < 1.4
+      t < 1.6
         ? SIDEWALK_Y + 3.2
-        : SIDEWALK_Y + 3.2 + Math.min(1, (t - 1.4) / 3.4) * 12.8;
+        : SIDEWALK_Y + 3.2 + Math.min(1, (t - 1.6) / 4.2) * 12.8;
 
-    const shake = this.shakeTrauma * this.shakeTrauma * 0.35;
     this.camera.position.set(
-      this.mx + Math.sin(orbitAng) * dist + (Math.random() - 0.5) * shake,
-      camY + (Math.random() - 0.5) * shake,
+      this.mx + Math.sin(orbitAng) * dist + vibX * 0.3,
+      camY + vibY * 0.3,
       this.mz + Math.cos(orbitAng) * dist,
     );
     this.camera.lookAt(this.mx, headY - 1.2, this.mz);
   }
 
-  private updateCombatCamera(dt: number): void {
+  private updateCombatCamera(dt: number, elapsed: number): void {
     this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.5);
     const shake = this.shakeTrauma * this.shakeTrauma;
-    const t = performance.now() * 0.03;
+    const vibX = Math.sin(elapsed * 47) * shake;
+    const vibY = Math.cos(elapsed * 59) * shake;
+    const stepBob = this.moving && !this.dashing ? Math.sin(this.walkCycle * 2) * 0.18 : 0;
+    this.cockpitShakeX = vibX * 16 + (this.punchTimer > 0 ? Math.sin((this.punchTimer / 0.45) * Math.PI) * -10 : 0);
+    this.cockpitShakeY = vibY * 16 + stepBob * 22;
 
-    // Over-the-shoulder towering giant camera looking across the real 300×300m Chengdu skyline
+    if (this.cameraMode === 'first') {
+      // True First-Person Jaeger Conn-Pod Bridge View (inside the 13m mecha's head looking out the porthole!)
+      const eye = this.mecha.getCockpitWorldPos(this.tmpV1);
+      const punchLunge = this.punchTimer > 0 ? Math.sin((this.punchTimer / 0.45) * Math.PI) * 0.45 : 0;
+      this.camera.position.set(
+        eye.x + Math.sin(this.aimYaw) * punchLunge + vibX * 0.28,
+        eye.y + stepBob + vibY * 0.25,
+        eye.z + Math.cos(this.aimYaw) * punchLunge,
+      );
+      const lookAhead = 56;
+      const pitchRad = Math.max(-0.34, Math.min(0.56, this.pointerNdc.y * 0.52 - 0.06));
+      this.camera.lookAt(
+        eye.x + Math.sin(this.aimYaw) * lookAhead * Math.cos(pitchRad),
+        eye.y + Math.sin(pitchRad) * lookAhead + vibY * 0.8,
+        eye.z + Math.cos(this.aimYaw) * lookAhead * Math.cos(pitchRad),
+      );
+      return;
+    }
+
+    // Third-Person Over-the-Shoulder Towering Giant View
     const backDist = 27.5;
     const desiredX = this.mx - Math.sin(this.aimYaw) * backDist + Math.cos(this.aimYaw) * 3.8;
     const desiredZ = this.mz - Math.cos(this.aimYaw) * backDist - Math.sin(this.aimYaw) * 3.8;
     const desiredY = this.my + 15.8;
 
     const k = Math.min(1, dt * 7.5);
-    this.camera.position.x += (desiredX - this.camera.position.x) * k + Math.sin(t * 2.1) * 0.65 * shake;
-    this.camera.position.y += (desiredY - this.camera.position.y) * k + Math.cos(t * 2.7) * 0.55 * shake;
+    this.camera.position.x += (desiredX - this.camera.position.x) * k + vibX * 0.65;
+    this.camera.position.y += (desiredY - this.camera.position.y) * k + vibY * 0.55;
     this.camera.position.z += (desiredZ - this.camera.position.z) * k;
 
     const lookAhead = 38;
@@ -1142,7 +1255,7 @@ export class MechaWorldController {
             const perpSq = beamRay.distanceSqToPoint(p);
             const r = ent.rig.hitRadius + 4.4;
             if (perpSq <= r * r) {
-              this.damageEnemy(ent, 62, 'fire', '川剧吐火');
+              this.damageEnemy(ent, 62, 'fire', '核能热浪');
             }
           }
         }
@@ -1304,7 +1417,7 @@ export class MechaWorldController {
       this.phase = 'defeat';
       this.mouseLeftDown = false;
       this.pushCallout(
-        this.cityIntegrity <= 0 ? '💔 社区受损过重，川剧机甲紧急回井整修！' : '💔 机甲护甲耗尽，紧急撤回地下整备井！',
+        this.cityIntegrity <= 0 ? '💔 社区受损过重，猎人机甲紧急回井整修！' : '💔 机甲护甲耗尽，紧急撤回地下整备井！',
         'danger',
         4.0,
       );
@@ -1648,15 +1761,16 @@ export class MechaWorldController {
         bossMaxHp = ent.maxHp;
       }
     }
-    const headAlt = Math.max(0, Math.round((this.my + 13.0) * 10) / 10);
+    const headAlt = Math.max(0, Math.round((this.my + 12.2) * 10) / 10);
+    const headingDeg = ((Math.round((this.aimYaw * 180) / Math.PI) % 360) + 360) % 360;
     const altitudeLabel =
-      this.riseTimer < 1.1
-        ? '重型钢铁井盖正在液压开启…'
-        : headAlt < 6
-          ? `海拔 +${headAlt.toFixed(1)}m · 破井而出！`
-          : headAlt < 11
-            ? `海拔 +${headAlt.toFixed(1)}m · 越过路灯与临街商铺！`
-            : `海拔 +${headAlt.toFixed(1)}m · 傲立全城俯瞰楼群！`;
+      this.riseTimer < 1.4
+        ? '重型钢铁井盖液压解锁开启中 · 泄压蒸汽狂喷…'
+        : headAlt < 5.5
+          ? `驾驶舱海拔 +${headAlt.toFixed(1)}m · 液压棘轮推进 · 正在破井而出…`
+          : headAlt < 10.5
+            ? `驾驶舱海拔 +${headAlt.toFixed(1)}m · 缓缓越过路灯与临街商铺屋顶…`
+            : `驾驶舱海拔 +${headAlt.toFixed(1)}m · 俯瞰全城楼群 · 准备跨步出击！`;
 
     const lockedTargetName = this.lockedEnemy
       ? this.lockedEnemy.kind === 'boss'
@@ -1670,7 +1784,13 @@ export class MechaWorldController {
 
     this.onHudUpdate({
       phase: this.phase,
+      cameraMode: this.cameraMode,
       riseProgress: Math.max(0, Math.min(1, this.riseTimer / RISE_TOTAL_SEC)),
+      altitudeM: headAlt,
+      headingDeg,
+      cockpitShakeX: Math.round(this.cockpitShakeX * 10) / 10,
+      cockpitShakeY: Math.round(this.cockpitShakeY * 10) / 10,
+      steamVeil: Math.round(this.steamVeil * 100) / 100,
       altitudeLabel,
       wave: this.wave,
       remainingInWave: this.enemies.size + this.waveQueue.length,

@@ -46,8 +46,8 @@ export const arcadeMethods = {
             ]
           : venueId === 'mecha'
             ? [
-                `我滴个神！${playerName}把川电04号地下那台川剧红脸巨型机甲开出来咯！`,
-                `快抬头看！${playerName}驾着十三米高的红脸机甲越过楼顶去打玄铁炎龙了！`,
+                `我滴个神！${playerName}把川电04号地下那台13米巨型机甲开出来咯！`,
+                `快抬头看！${playerName}驾着重装猎人机甲越过楼顶去打玄铁炎龙了！`,
               ]
             : [
               `哇，${playerName}在${venue.shortName}开整了，过去看个热闹！`,

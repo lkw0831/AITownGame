@@ -385,7 +385,7 @@ export function App() {
                 setLiveMechaWorld(res.snapshot.phase === 'idle' ? null : res.snapshot);
               }
               if (!res?.ok) {
-                showToast(res?.error ?? '当前川剧机甲正在出击中，请先在街上围观！');
+                showToast(res?.error ?? '当前巨型机甲正在出击中，请先在街上围观！');
                 return;
               }
               setActiveArcadeVenue('mecha');
@@ -1338,7 +1338,7 @@ export function App() {
         !activeArcadeVenue && (
           <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-full bg-red-950/90 backdrop-blur-md border border-amber-400/75 px-4 py-1.5 shadow-2xl text-xs text-amber-100">
             <span className="font-black text-amber-300">
-              🤖 {liveMechaWorld.pilotName ?? '街坊'} 正驾驶 13 米川剧红脸机甲
+              🤖 {liveMechaWorld.pilotName ?? '街坊'} 正驾驶 13 米猎人机甲
               {liveMechaWorld.phase === 'rising'
                 ? '缓缓升井出击！'
                 : `激战第 ${liveMechaWorld.wave} 波 · 建筑完整 ${liveMechaWorld.cityIntegrity}%`}
@@ -1402,7 +1402,7 @@ export function App() {
             <span className="text-[11px] font-bold text-amber-300 mr-1">🤖 整备井自检</span>
             {(
               [
-                ['glow', '🎭 试亮红脸'],
+                ['glow', '⚡ 试亮舷窗'],
                 ['steam', '💨 排放蒸汽'],
                 ['siren', '🚨 试鸣警报'],
               ] as const

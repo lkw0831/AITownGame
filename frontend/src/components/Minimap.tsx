@@ -32,7 +32,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
   const droneVenue = ARCADE_VENUES.find((v) => v.id === 'drone');
   const dronePos = droneVenue ? getArcadeVenueMapPos(droneVenue) : null;
   const quickSpots = [
-    mechaPos ? { label: '川剧机甲', x: mechaPos.x, y: mechaPos.y, floor: 1 } : null,
+    mechaPos ? { label: '巨型机甲', x: mechaPos.x, y: mechaPos.y, floor: 1 } : null,
     zombiePos ? { label: '丧尸园', x: zombiePos.x, y: zombiePos.y, floor: 1 } : null,
     kartPos ? { label: '卡丁车', x: kartPos.x, y: kartPos.y, floor: 1 } : null,
     dronePos ? { label: '穿越机', x: dronePos.x, y: dronePos.y, floor: 1 } : null,
@@ -171,7 +171,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
           <div className="grid grid-cols-3 gap-1">
             {quickSpots.map((spot) => {
               const spotVenueMap: Record<string, string> = {
-                川剧机甲: 'mecha',
+                巨型机甲: 'mecha',
                 丧尸园: 'zombie',
                 卡丁车: 'kart',
                 穿越机: 'drone',

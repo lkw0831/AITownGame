@@ -106,7 +106,7 @@ export class MechaEventManager {
         if (this.state.pilotAccountId && this.state.pilotAccountId !== accountId) {
           ack?.({
             ok: false,
-            error: `当前由「${this.state.pilotName ?? '街坊'}」正在驾驶川剧机甲，请先在街上围观！`,
+            error: `当前由「${this.state.pilotName ?? '街坊'}」正在驾驶猎人机甲，请先在街上围观！`,
             snapshot: this.getSnapshot(),
           });
           return;

@@ -913,6 +913,10 @@ export class BoutiqueDioramaStage {
     this.mechaWorld.setMuted(muted);
   }
 
+  toggleMechaCameraMode(): void {
+    this.mechaWorld.toggleCameraMode();
+  }
+
   triggerMechaTease(kind: MechaTeaseKind, silentAudio = false): string {
     return this.mechaWorld.triggerTease(kind, silentAudio);
   }
@@ -955,7 +959,7 @@ export class BoutiqueDioramaStage {
         this.waypoints = [];
         if (now - this.lastSelfKnockToastAt > 4500) {
           this.lastSelfKnockToastAt = now;
-          this.callbacks.onToast('💥 川剧机甲气浪把你掀翻打了个滚，灰头土脸爬起来继续仰望看戏！');
+          this.callbacks.onToast('💥 巨型机甲气浪把你掀翻打了个滚，灰头土脸爬起来继续仰望看戏！');
         }
       }
     }

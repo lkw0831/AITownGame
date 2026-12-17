@@ -158,7 +158,7 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
           : Math.min(85, Math.max(8, Math.round(score / 120) + Math.min(24, streak * 3)));
     } else if (venue.gameId === 'mecha') {
       if (modeKey !== 'crimson_defense') {
-        res.status(400).json({ ok: false, error: '不支持的川剧机甲结算模式' });
+        res.status(400).json({ ok: false, error: '不支持的巨型机甲结算模式' });
         return;
       }
       score = Math.min(500_000, score);
