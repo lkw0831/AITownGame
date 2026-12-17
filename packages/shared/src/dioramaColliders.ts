@@ -276,8 +276,8 @@ export const DIORAMA_ZOMBIE_PARK = {
   maxZ: -63.5,
   gateX: 23,
   gateZ: -63.5,
-  towerX: 34.8,
-  towerZ: -62.2,
+  towerX: 6.3,
+  towerZ: -73,
 } as const;
 const POND_RIM_M = 0.36;
 
@@ -495,7 +495,7 @@ function build(): DioramaCollider[] {
 
   // 远古丧尸园封闭围合区 + 守园瞭望台底座（彻底封死寻路网格，路人与玩家绝不误入、丧尸绝不越界）
   add('zombiePark', DIORAMA_ZOMBIE_PARK.cx, DIORAMA_ZOMBIE_PARK.cz, DIORAMA_ZOMBIE_PARK.w, DIORAMA_ZOMBIE_PARK.d, 4.4, 0, true);
-  add('zombiePark', DIORAMA_ZOMBIE_PARK.towerX, DIORAMA_ZOMBIE_PARK.towerZ, 3.0, 2.6, 5.4, 0, true);
+  add('zombiePark', DIORAMA_ZOMBIE_PARK.towerX, DIORAMA_ZOMBIE_PARK.towerZ, 2.6, 3.0, 5.4, 0, true);
 
   // variant 统一重排为 kind 内序号（树除外，树按 group 编号）
   const counters = new Map<string, number>();

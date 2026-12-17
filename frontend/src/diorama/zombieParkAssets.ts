@@ -737,11 +737,11 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
   const { grp: lanternL, light: ghostLightL } = buildGhostLantern(gateX - gateHalfW - 0.55, GY + 4.75, gateZ + 0.5);
   const { grp: lanternR, light: ghostLightR } = buildGhostLantern(gateX + gateHalfW + 0.55, GY + 4.75, gateZ + 0.5);
 
-  // --- D. Wooden Guard Watchtower (SE Corner Outside Gate: towerX=34.8, towerZ=-62.2) ---
+  // --- D. Wooden Guard Watchtower (West Plaza Mid-Edge Outside Fence: towerX=6.3, towerZ=-73, facing East across the entire pit!) ---
   // Open-top sandbagged parapet deck so remote view and first-person deck view share 100% identical geometry with zero post occlusion.
   const deckY = GY + 4.8;
-  const tw = 2.8;
-  const td = 2.4;
+  const tw = 2.4;
+  const td = 2.8;
   const postTopH = 5.88; // Stops cleanly at waist-high parapet railing (deckY + 1.08)
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
@@ -765,30 +765,30 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
   addBox(tw + 0.24, 0.12, 0.14, towerX, deckY + 1.05, towerZ + td / 2, matTimber);
   addBox(0.14, 0.12, td + 0.24, towerX - tw / 2, deckY + 1.05, towerZ, matTimber);
   addBox(0.14, 0.12, td + 0.24, towerX + tw / 2, deckY + 1.05, towerZ, matTimber);
-  // Sandbag battlements along North & West firing edges facing the zombie pit
+  // Sandbag battlements along East (facing full pit) & South (covering South Gate) firing edges
   for (let i = -2; i <= 2; i++) {
-    addBox(0.56, 0.3, 0.36, towerX + i * 0.52, deckY + 0.26, towerZ - td / 2 + 0.16, matSandbag, (i % 2) * 0.08);
-    addBox(0.52, 0.28, 0.34, towerX + i * 0.5, deckY + 0.54, towerZ - td / 2 + 0.16, matSandbag, -(i % 2) * 0.06);
+    addBox(0.36, 0.3, 0.56, towerX + tw / 2 - 0.16, deckY + 0.26, towerZ + i * 0.52, matSandbag, (i % 2) * 0.08);
+    addBox(0.34, 0.28, 0.52, towerX + tw / 2 - 0.16, deckY + 0.54, towerZ + i * 0.5, matSandbag, -(i % 2) * 0.06);
   }
   for (let i = -1; i <= 1; i++) {
-    addBox(0.36, 0.3, 0.56, towerX - tw / 2 + 0.16, deckY + 0.26, towerZ + i * 0.62, matSandbag, (i % 2) * 0.06);
-    addBox(0.34, 0.28, 0.52, towerX - tw / 2 + 0.16, deckY + 0.54, towerZ + i * 0.6, matSandbag, -(i % 2) * 0.05);
+    addBox(0.56, 0.3, 0.36, towerX + i * 0.62, deckY + 0.26, towerZ + td / 2 - 0.16, matSandbag, (i % 2) * 0.06);
+    addBox(0.52, 0.28, 0.34, towerX + i * 0.6, deckY + 0.54, towerZ + td / 2 - 0.16, matSandbag, -(i % 2) * 0.05);
   }
-  // Wooden ladder on South face climbing cleanly to deckY
-  for (const lx of [-0.36, 0.36]) {
-    addBox(0.08, 4.9, 0.08, towerX + lx, GY + 2.45, towerZ + td / 2 + 0.18, matTimber);
+  // Wooden ladder on West face climbing cleanly from the open paved plaza to deckY
+  for (const lz of [-0.36, 0.36]) {
+    addBox(0.08, 4.9, 0.08, towerX - tw / 2 - 0.18, GY + 2.45, towerZ + lz, matTimber);
   }
   for (let ry = 0.5; ry <= 4.6; ry += 0.48) {
-    addBox(0.76, 0.06, 0.07, towerX, GY + ry, towerZ + td / 2 + 0.18, matTimber);
+    addBox(0.07, 0.06, 0.76, towerX - tw / 2 - 0.18, GY + ry, towerZ, matTimber);
   }
-  // Watchtower sign board & NE parapet searchlight (mounted behind-right of shooter)
-  addBox(2.2, 0.96, 0.08, towerX, GY + 4.1, towerZ + td / 2 + 0.22, matTowerSign);
+  // Watchtower sign board (West face) & NW parapet searchlight pointing East-Southeast across the pit
+  addBox(0.08, 0.96, 2.2, towerX - tw / 2 - 0.22, GY + 4.1, towerZ, matTowerSign);
   const lampHead = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.34, 8), matDarkIron);
-  lampHead.position.set(towerX + 1.15, deckY + 1.25, towerZ - 1.05);
-  lampHead.rotation.set(0.45, -0.6, 0);
+  lampHead.position.set(towerX - 0.85, deckY + 1.25, towerZ - 1.15);
+  lampHead.rotation.set(0.35, 0, -1.05);
   staticRaw.add(lampHead);
   const towerSpot = new THREE.PointLight('#fb923c', 0, 28, 1.4);
-  towerSpot.position.set(towerX + 0.85, deckY + 1.35, towerZ - 1.35);
+  towerSpot.position.set(towerX + 1.1, deckY + 1.35, towerZ - 0.65);
   towerSpot.visible = false;
   root.add(towerSpot);
 

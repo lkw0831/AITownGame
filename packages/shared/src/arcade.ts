@@ -174,12 +174,12 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     accentHex: '#84cc16',
     actionLabel: '登上瞭望台 · 3D 实景守门打丧尸',
     statusText: '正在丧尸园瞭望台死守古尸潮',
-    wx: 34.5,
-    wz: -60.5,
+    wx: 4.0,
+    wz: -73.0,
     triggerRadiusM: 7.5,
     landmarkId: 'lm_zombie_park',
     available: true,
-    npcBrief: '位于 B2 太平洋 IMAX 影城正南、甜心法式蛋糕坊正东的封闭古墓园，高墙铁网内关着 30 只跑不出来的远古丧尸；路过可隔栏敲铁门/扔生肉/火锅底料/鞭炮逗尸，也可登上东南角木质瞭望台用弹弓、朝天椒迫击炮、糯米符连弩、火油罐守门打丧尸。',
+    npcBrief: '位于 B2 太平洋 IMAX 影城正南、甜心法式蛋糕坊正东的封闭古墓园，高墙铁网内关着 30 只跑不出来的远古丧尸；路过可隔栏敲铁门/扔生肉/火锅底料/鞭炮逗尸，也可登上西侧广场木质瞭望台用弹弓、朝天椒迫击炮、糯米符连弩、火油罐守门打丧尸。',
   },
 ] as const;
 

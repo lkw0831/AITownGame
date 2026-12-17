@@ -159,11 +159,11 @@ const ALTAR_X = DIORAMA_ZOMBIE_PARK.cx;
 const ALTAR_Z = DIORAMA_ZOMBIE_PARK.cz - 1.2;
 const GATE_X = DIORAMA_ZOMBIE_PARK.gateX;
 const GATE_Z = DIORAMA_ZOMBIE_PARK.gateZ;
-// Standing human eye height (1.68m) strictly inside the real 2.8x2.4m wooden watchtower deck (deckY = SIDEWALK_Y + 4.8)
+// Standing human eye height (1.68m) strictly inside the West-edge wooden watchtower deck (deckY = SIDEWALK_Y + 4.8) facing East across the full pit!
 const TOWER_CAM_BASE = new THREE.Vector3(
-  DIORAMA_ZOMBIE_PARK.towerX - 0.35,
+  DIORAMA_ZOMBIE_PARK.towerX + 0.35,
   SIDEWALK_Y + 6.48,
-  DIORAMA_ZOMBIE_PARK.towerZ - 0.25,
+  DIORAMA_ZOMBIE_PARK.towerZ,
 );
 const GATE_MAX_HP = 1000;
 
@@ -863,9 +863,9 @@ export class ZombieParkController {
     else this.aimRingMat.color.set('#a3e635');
 
     // Draw trajectory arc from watchtower muzzle to target
-    const muzzleX = TOWER_CAM_BASE.x - 0.35;
+    const muzzleX = TOWER_CAM_BASE.x + 0.45;
     const muzzleY = TOWER_CAM_BASE.y - 0.45;
-    const muzzleZ = TOWER_CAM_BASE.z - 0.35;
+    const muzzleZ = TOWER_CAM_BASE.z + 0.25;
     const arcLift = isLob ? 4.4 : 0.35;
     for (let i = 0; i < 18; i++) {
       const t = i / 17;
@@ -925,9 +925,9 @@ export class ZombieParkController {
     armorMul: number,
     headMul: number,
   ): void {
-    const sx = TOWER_CAM_BASE.x - 0.35;
+    const sx = TOWER_CAM_BASE.x + 0.45;
     const sy = TOWER_CAM_BASE.y - 0.4;
-    const sz = TOWER_CAM_BASE.z - 0.35;
+    const sz = TOWER_CAM_BASE.z + 0.25;
     const dx = tx - sx;
     const dy = ty - sy;
     const dz = tz - sz;
@@ -965,9 +965,9 @@ export class ZombieParkController {
     damage: number,
     blastRadius: number,
   ): void {
-    const sx = TOWER_CAM_BASE.x - 0.35;
+    const sx = TOWER_CAM_BASE.x + 0.45;
     const sy = TOWER_CAM_BASE.y - 0.3;
-    const sz = TOWER_CAM_BASE.z - 0.35;
+    const sz = TOWER_CAM_BASE.z + 0.25;
     const vx = (tx - sx) / flightT;
     const vz = (tz - sz) / flightT;
     const vy = (SIDEWALK_Y + 0.15 - sy + 0.5 * gravity * flightT * flightT) / flightT;
@@ -1548,10 +1548,10 @@ export class ZombieParkController {
 
     this.camera.position.set(TOWER_CAM_BASE.x + sx, TOWER_CAM_BASE.y + sy, TOWER_CAM_BASE.z + sz);
 
-    // Gently pan focus across the graveyard pit following pointer without losing spatial anchor
-    const lookX = DIORAMA_ZOMBIE_PARK.cx - 1.5 + this.pointerNdc.x * 2.6;
-    const lookY = SIDEWALK_Y + 0.8 + this.pointerNdc.y * 1.4 + this.recoilKick * 0.45;
-    const lookZ = DIORAMA_ZOMBIE_PARK.cz + 1.2 - this.pointerNdc.y * 1.8;
+    // Looking East (+X) from the West watchtower across the full 30m pit + unobstructed side-view of the South Gate!
+    const lookX = DIORAMA_ZOMBIE_PARK.cx + 0.5 + this.pointerNdc.y * 2.8;
+    const lookY = SIDEWALK_Y + 0.9 + this.pointerNdc.y * 1.4 + this.recoilKick * 0.45;
+    const lookZ = DIORAMA_ZOMBIE_PARK.cz + 1.6 + this.pointerNdc.x * 3.6;
     this.tmpLook.set(lookX, lookY, lookZ);
     this.camera.lookAt(this.tmpLook);
   }

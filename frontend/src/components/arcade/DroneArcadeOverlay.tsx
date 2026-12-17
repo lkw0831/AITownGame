@@ -592,7 +592,7 @@ export function DroneArcadeOverlay({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 text-[11px] font-bold">
-                <Sparkles className="w-3 h-3" /> 100% 实景活态社区 · 0–90m 立体高空穿越
+                <Sparkles className="w-3 h-3" /> 100% 实景活态社区 · 0–320m 立体高空俯瞰地球
               </div>
               <h2 className="text-lg font-black text-white">🛸 蓉城穿越机 · 云端疾飞</h2>
             </div>

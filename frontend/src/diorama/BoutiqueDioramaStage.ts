@@ -41,6 +41,7 @@ import {
   getDioramaGroundY,
   type InfrastructureHandle,
 } from './dioramaInfrastructure';
+import { buildEarthGlobe, type EarthGlobeHandle } from './dioramaEarth';
 import { buildAllCityBlocks, type BlocksHandle } from './dioramaBlockBuilders';
 import { buildStreetFurniture, type StreetFurnitureHandle } from './dioramaStreetFurniture';
 import { buildStaticColliderDebug } from './dioramaColliderDebug';
@@ -77,9 +78,9 @@ const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
 const DEFAULT_DIST = 64;
 const MIN_DIST = 18;
-const MAX_DIST = 265;
-const MIN_PITCH = 0.28;
-const MAX_PITCH = 1.24;
+const MAX_DIST = 960;
+const MIN_PITCH = 0.26;
+const MAX_PITCH = 1.44;
 const MOVE_SYNC_INTERVAL_MS = 110;
 const SEAT_NEAR_RADIUS_M = 2.6;
 /** 动态分辨率档位：帧时间持续超标就降一档，富余时再升回来 */
@@ -145,6 +146,7 @@ export class BoutiqueDioramaStage {
   private pmrem: THREE.PMREMGenerator;
   private envRT: THREE.WebGLRenderTarget | null = null;
   private textures: DioramaTextureSet;
+  private earth: EarthGlobeHandle;
   private infra: InfrastructureHandle;
   private blocks: BlocksHandle;
   private furniture: StreetFurnitureHandle;
@@ -221,6 +223,11 @@ export class BoutiqueDioramaStage {
   private lightingLock: 'auto' | 'day' | 'night' = 'auto';
   private activeTime: DioramaTimeOfDay = getAutoTimeOfDay();
   private activeWeather: DioramaWeather = 'clear';
+  private baseBgColor = new THREE.Color(LIGHTING_PRESETS.day.bgTop);
+  private readonly spaceBgColor = new THREE.Color('#040916');
+  private readonly liveBgColor = new THREE.Color(LIGHTING_PRESETS.day.bgTop);
+  private baseFogNear = LIGHTING_PRESETS.day.fogNear;
+  private baseFogFar = LIGHTING_PRESETS.day.fogFar;
   private lastShadowTarget = new THREE.Vector3();
   private shadowDirty = true;
   private frameAvgMs = 16.7;
@@ -275,7 +282,7 @@ export class BoutiqueDioramaStage {
       LIGHTING_PRESETS.day.fogFar,
     );
 
-    this.camera = new THREE.PerspectiveCamera(34, w / h, 1.5, 920);
+    this.camera = new THREE.PerspectiveCamera(34, w / h, 1.5, 6000);
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.pmrem.compileEquirectangularShader();
 
@@ -300,8 +307,9 @@ export class BoutiqueDioramaStage {
     this.fillLight.position.set(-130, 75, -110);
     this.scene.add(this.fillLight);
 
-    // Mount all 300m handcrafted Diorama modules
+    // Mount curved Earth planet + all 300m handcrafted Diorama modules
     this.textures = createDioramaTextures();
+    this.earth = buildEarthGlobe();
     this.infra = buildCityInfrastructure(this.textures);
     this.blocks = buildAllCityBlocks(this.textures);
     this.furniture = buildStreetFurniture(this.textures);
@@ -310,7 +318,7 @@ export class BoutiqueDioramaStage {
       this.infra.puddleSpots,
       this.infra.courtLampPositions,
     );
-    this.scene.add(this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
+    this.scene.add(this.earth.group, this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
     this.zombiePark = new ZombieParkController({
       scene: this.scene,
       camera: this.camera,
@@ -435,12 +443,11 @@ export class BoutiqueDioramaStage {
 
     const bgHex = isRain ? (time === 'night' ? '#0d1522' : '#7b8a9c') : base.bgTop;
     const fogHex = isRain ? (time === 'night' ? '#101928' : '#8593a3') : base.fogColor;
-    this.scene.background = new THREE.Color(bgHex);
-    this.scene.fog = new THREE.Fog(
-      fogHex,
-      isRain ? base.fogNear * 0.72 : base.fogNear,
-      isRain ? base.fogFar * 0.78 : base.fogFar,
-    );
+    this.baseBgColor.set(bgHex);
+    this.baseFogNear = isRain ? base.fogNear * 0.72 : base.fogNear;
+    this.baseFogFar = isRain ? base.fogFar * 0.78 : base.fogFar;
+    this.scene.background = this.liveBgColor.copy(this.baseBgColor);
+    this.scene.fog = new THREE.Fog(fogHex, this.baseFogNear, this.baseFogFar);
     this.renderer.toneMappingExposure = isRain ? base.exposure * 0.94 : base.exposure;
 
     this.sunLight.color.set(base.sunColor);
@@ -982,7 +989,7 @@ export class BoutiqueDioramaStage {
     if (!active) {
       this.camera.fov = 34;
       this.camera.near = 1.5;
-      this.camera.far = 920;
+      this.camera.far = 6000;
       this.camera.up.set(0, 1, 0);
       this.camera.updateProjectionMatrix();
       const wp = this.mapToWorld(this.playerX, this.playerY);
@@ -1498,6 +1505,14 @@ export class BoutiqueDioramaStage {
     this.pitch += (this.desiredPitch - this.pitch) * alpha;
     this.dist += (this.desiredDist - this.dist) * alpha;
 
+    // Smoothly widen God-view FOV from 34° (street miniature) to 50° (high orbital Earth view) above dist=220m
+    const zoomT = THREE.MathUtils.clamp((this.dist - 220) / (MAX_DIST - 220), 0, 1);
+    const targetFov = 34 + zoomT * 16;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
+
     const cp = Math.cos(this.pitch);
     const sp = Math.sin(this.pitch);
     this.camera.position.set(
@@ -1506,6 +1521,18 @@ export class BoutiqueDioramaStage {
       this.target.z + this.dist * cp * Math.cos(this.yaw),
     );
     this.camera.lookAt(this.target);
+  }
+
+  private updateAltitudeAtmosphere(elapsed: number): void {
+    const camY = Math.max(0, this.camera.position.y);
+    const altT = THREE.MathUtils.clamp((camY - 95) / 215, 0, 1);
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.near = this.baseFogNear + altT * 1100;
+      this.scene.fog.far = this.baseFogFar + altT * 2600;
+    }
+    this.liveBgColor.copy(this.baseBgColor).lerp(this.spaceBgColor, altT);
+    this.scene.background = this.liveBgColor;
+    this.earth.update(elapsed, camY, this.activeTime, this.activeWeather === 'rain');
   }
 
   private updatePlayer(dt: number, nowMs: number): void {
@@ -1732,6 +1759,7 @@ export class BoutiqueDioramaStage {
         this.renderer.shadowMap.needsUpdate = true;
       }
 
+      this.updateAltitudeAtmosphere(elapsed);
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -1859,6 +1887,7 @@ export class BoutiqueDioramaStage {
     this.zombiePark.update(dt, elapsed, this.zombieSpectatorBuf, nightFactor);
 
     this.syncCamera(Math.min(1, dt * 10));
+    this.updateAltitudeAtmosphere(elapsed);
 
     // 阴影贴图按需刷新：只有阴影视锥真的移动/变化时才重渲染（动态角色改用脚下接触阴影）
     const preset = LIGHTING_PRESETS[this.activeTime];
@@ -1920,6 +1949,7 @@ export class BoutiqueDioramaStage {
       b.sprite.material.map?.dispose();
       b.sprite.material.dispose();
     }
+    this.earth.dispose();
     this.infra.dispose();
     this.blocks.dispose();
     this.furniture.dispose();

@@ -1181,8 +1181,11 @@ export class DroneController {
 
   update(rawDt: number, elapsed: number): void {
     const dt = Math.min(0.05, rawDt);
+    const camY = Math.max(0, this.hooks.camera.position.y);
     this.assets.skyDome.mesh.position.set(this.hooks.camera.position.x, 0, this.hooks.camera.position.z);
     this.assets.skyDome.mesh.rotation.y = elapsed * 0.006;
+    // Fade daytime cloud dome smoothly above 105m -> 240m so the deep-space starfield & curved Earth shine clearly
+    this.assets.skyDome.setOpacity(1 - THREE.MathUtils.clamp((camY - 105) / 135, 0, 1));
 
     const rotorSpin = this.phase === 'running' ? 38 + this.vel.length() * 1.1 : 22;
     for (let i = 0; i < this.drone.rotors.length; i++) {
@@ -1261,7 +1264,7 @@ export class DroneController {
       (this.keys.has(' ') || this.keys.has('e') ? 1 : 0) -
       (this.keys.has('q') || this.keys.has('c') || this.keys.has('control') ? 1 : 0);
 
-    const wantBoost = this.keys.has('shift') && this.turbo > 4 && (fwdInput > 0 || steerInput !== 0);
+    const wantBoost = this.keys.has('shift') && this.turbo > 4 && (fwdInput > 0 || steerInput !== 0 || vertInput !== 0);
     if (wantBoost) this.turbo = Math.max(0, this.turbo - dt * 36);
     else this.turbo = Math.min(100, this.turbo + dt * 15);
 
@@ -1274,10 +1277,11 @@ export class DroneController {
     const fwd = this.getAimForward();
     const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
 
+    const vertSpeed = (16.5 + Math.min(18, this.pos.y * 0.085)) * (wantBoost ? 1.45 : 1.0);
     const desiredVel = new THREE.Vector3();
     desiredVel.addScaledVector(fwd, fwdInput * maxSpeed);
     desiredVel.addScaledVector(right, strafeInput * baseCruise * 0.65);
-    desiredVel.y += vertInput * 15.5;
+    desiredVel.y += vertInput * vertSpeed;
 
     if (fwdInput > 0 && Math.sin(this.pitch) < -0.22) {
       desiredVel.addScaledVector(fwd, -Math.sin(this.pitch) * 7.5);
@@ -1287,8 +1291,9 @@ export class DroneController {
     this.vel.lerp(desiredVel, Math.min(1, dt * accelRate));
     this.pos.addScaledVector(this.vel, dt);
 
-    const maxHoriz = 172;
-    const maxAlt = 92;
+    // High-altitude flight envelope: up to 320m ceiling, gently widening horizontal vista as you climb
+    const maxHoriz = 178 + Math.min(110, this.pos.y * 0.36);
+    const maxAlt = 320;
     let out = false;
     if (Math.abs(this.pos.x) > maxHoriz || Math.abs(this.pos.z) > maxHoriz) {
       out = true;
@@ -1296,8 +1301,8 @@ export class DroneController {
       const pullZ = -Math.sign(this.pos.z) * Math.max(0, Math.abs(this.pos.z) - maxHoriz);
       this.vel.x += pullX * dt * 14;
       this.vel.z += pullZ * dt * 14;
-      this.pos.x = THREE.MathUtils.clamp(this.pos.x, -182, 182);
-      this.pos.z = THREE.MathUtils.clamp(this.pos.z, -182, 182);
+      this.pos.x = THREE.MathUtils.clamp(this.pos.x, -(maxHoriz + 12), maxHoriz + 12);
+      this.pos.z = THREE.MathUtils.clamp(this.pos.z, -(maxHoriz + 12), maxHoriz + 12);
     }
     if (this.pos.y > maxAlt) {
       out = true;
@@ -1636,7 +1641,7 @@ export class DroneController {
   private snapCamera(): void {
     this.hooks.camera.fov = this.cameraView === 'fpv' ? 74 : 58;
     this.hooks.camera.near = 0.2;
-    this.hooks.camera.far = 1100;
+    this.hooks.camera.far = 6000;
     this.hooks.camera.updateProjectionMatrix();
     const back = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     this.camPos.set(this.pos.x - back.x * 4.6, this.pos.y + 1.7, this.pos.z - back.z * 4.6);

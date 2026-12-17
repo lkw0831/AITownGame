@@ -22,6 +22,7 @@ function makeCanvasTex(
 export interface VividSkyDomeHandle {
   mesh: THREE.Mesh;
   setTime: (time: DioramaTimeOfDay) => void;
+  setOpacity: (opacity: number) => void;
   dispose: () => void;
 }
 
@@ -127,6 +128,8 @@ export function createVividSkyDome(radius = 440): VividSkyDomeHandle {
   const mat = new THREE.MeshBasicMaterial({
     map: texMap.day,
     side: THREE.BackSide,
+    transparent: true,
+    opacity: 1,
     depthWrite: false,
     fog: false,
   });
@@ -137,6 +140,11 @@ export function createVividSkyDome(radius = 440): VividSkyDomeHandle {
     setTime: (time) => {
       mat.map = texMap[time] ?? texMap.day;
       mat.needsUpdate = true;
+    },
+    setOpacity: (opacity) => {
+      const clamped = THREE.MathUtils.clamp(opacity, 0, 1);
+      mat.opacity = clamped;
+      mesh.visible = clamped > 0.01;
     },
     dispose: () => {
       geo.dispose();

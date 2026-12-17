@@ -165,7 +165,8 @@ export class DroneAssets {
       return mat;
     };
 
-    this.skyDome = createVividSkyDome(460);
+    // Giant sky dome (R=2800) so it never clips or intersects the R=950 curved Earth sphere beneath
+    this.skyDome = createVividSkyDome(2800);
 
     this.sparkGeo = g(new THREE.SphereGeometry(0.18, 8, 8));
     this.ringPulseGeo = g(new THREE.RingGeometry(0.45, 0.78, 24));
