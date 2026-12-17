@@ -1577,28 +1577,32 @@ export class ZombieParkController {
     const limp = Math.sin(t);
     const limp2 = Math.cos(t);
 
-    // Stagger recoil leans torso backward
-    const staggerLean = u.staggerTimer > 0 ? -0.38 * Math.min(1, u.staggerTimer * 3.5) : 0;
-    r.bodyPivot.rotation.x = (u.archetype === 'priest' ? 0.16 : 0.26) + staggerLean + Math.abs(limp) * 0.06;
-    r.bodyPivot.rotation.z = limp * 0.11;
+    // Upright rigid corpse spine (no forward slouch); staggers backward cleanly when hit
+    const staggerLean = u.staggerTimer > 0 ? -0.34 * Math.min(1, u.staggerTimer * 3.5) : 0;
+    r.bodyPivot.rotation.x = 0.03 + staggerLean + Math.abs(limp) * 0.025;
+    r.bodyPivot.rotation.z = limp * 0.085;
 
-    // Creepy twitching head that snaps back smoothly after headshot
-    const twitch = Math.sin(elapsed * 13 + u.phase * 3) > 0.94 ? 0.24 : 0;
-    r.headPivot.rotation.x += (0.05 - r.headPivot.rotation.x) * Math.min(1, dt * 10);
-    r.headPivot.rotation.z = Math.sin(t * 0.7) * 0.16 + twitch;
+    // Creepy twitching head & gaping chattering mandible jaw
+    const twitch = Math.sin(elapsed * 13 + u.phase * 3) > 0.94 ? 0.22 : 0;
+    r.headPivot.rotation.x += (0.02 - r.headPivot.rotation.x) * Math.min(1, dt * 10);
+    r.headPivot.rotation.z = Math.sin(t * 0.65) * 0.14 + twitch;
+    const jawGape = clawingGate
+      ? 0.42 + Math.abs(Math.sin(elapsed * 11 + u.phase)) * 0.28
+      : 0.12 + Math.max(0, Math.sin(elapsed * 4.5 + u.phase * 2)) * 0.24;
+    r.jawPivot.rotation.x = jawGape;
 
-    // Clawing/slamming iron gate vs forward shambling reach
+    // Clawing/slamming iron gate vs stiff upright stalking reach
     if (clawingGate) {
       const slam = Math.sin(elapsed * 9.5 + u.phase);
-      r.leftArmPivot.rotation.x = -1.75 + slam * 0.55;
-      r.rightArmPivot.rotation.x = -1.75 - slam * 0.55;
-      r.leftLegPivot.rotation.x = 0.1;
-      r.rightLegPivot.rotation.x = -0.1;
+      r.leftArmPivot.rotation.x = -1.68 + slam * 0.48;
+      r.rightArmPivot.rotation.x = -1.68 - slam * 0.48;
+      r.leftLegPivot.rotation.x = 0.08;
+      r.rightLegPivot.rotation.x = -0.08;
     } else {
-      r.leftArmPivot.rotation.x = -1.22 + limp * 0.24;
-      r.rightArmPivot.rotation.x = -1.16 - limp * 0.22;
-      r.leftLegPivot.rotation.x = limp * 0.52;
-      r.rightLegPivot.rotation.x = -limp2 * 0.44;
+      r.leftArmPivot.rotation.x = -1.36 + limp * 0.18;
+      r.rightArmPivot.rotation.x = -1.30 - limp * 0.16;
+      r.leftLegPivot.rotation.x = limp * 0.46;
+      r.rightLegPivot.rotation.x = -limp2 * 0.38;
     }
   }
 

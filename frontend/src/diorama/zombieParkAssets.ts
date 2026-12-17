@@ -26,6 +26,7 @@ export interface AncientZombieRig {
   root: THREE.Group;
   bodyPivot: THREE.Group;
   headPivot: THREE.Group;
+  jawPivot: THREE.Group;
   leftArmPivot: THREE.Group;
   rightArmPivot: THREE.Group;
   leftLegPivot: THREE.Group;
@@ -412,6 +413,38 @@ function createBurialShroudTexture(baseHex: string, accentHex: string): THREE.Ca
     ctx.ellipse(rand() * 256, rand() * 256, 8 + rand() * 24, 5 + rand() * 14, rand() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createTalismanTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#c8a84b';
+  ctx.fillRect(0, 0, 64, 192);
+  ctx.fillStyle = 'rgba(42, 30, 18, 0.35)';
+  ctx.fillRect(0, 0, 64, 18);
+  ctx.fillRect(0, 168, 64, 24);
+  ctx.strokeStyle = '#991b1b';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(6, 8, 52, 176);
+  // Distressed blood-ink talisman seal strokes
+  ctx.strokeStyle = '#8f1616';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(32, 22);
+  ctx.lineTo(32, 162);
+  for (const y of [40, 66, 94, 124, 146]) {
+    ctx.moveTo(14, y);
+    ctx.lineTo(50, y + (y % 4 === 0 ? 6 : -6));
+  }
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(32, 80, 14, 0, Math.PI * 2);
+  ctx.stroke();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -961,47 +994,83 @@ export function createZombieSharedResources(): ZombieSharedResources {
 
   const skullTex = trackTex(createHorrorSkullTexture());
   const bronzeMaskTex = trackTex(createBronzeMaskTexture());
-  const shroudGhoulTex = trackTex(createBurialShroudTexture('#585447', 'rgba(84, 24, 20, 0.45)'));
-  const shroudPriestTex = trackTex(createBurialShroudTexture('#1e1d22', 'rgba(122, 22, 22, 0.55)'));
-  const armorBronzeTex = trackTex(createBurialShroudTexture('#354f45', 'rgba(72, 46, 26, 0.58)'));
-  const armorGeneralTex = trackTex(createBurialShroudTexture('#2a2422', 'rgba(130, 34, 22, 0.52)'));
+  const talismanTex = trackTex(createTalismanTexture());
+  const shroudGhoulTex = trackTex(createBurialShroudTexture('#585447', 'rgba(94, 22, 18, 0.55)'));
+  const shroudPriestTex = trackTex(createBurialShroudTexture('#19181e', 'rgba(132, 18, 18, 0.62)'));
+  const armorBronzeTex = trackTex(createBurialShroudTexture('#324d43', 'rgba(72, 42, 22, 0.62)'));
+  const armorGeneralTex = trackTex(createBurialShroudTexture('#261f1d', 'rgba(142, 28, 18, 0.58)'));
 
-  // Shared sculpted primitives (rounded/tapered — zero Minecraft cubes!)
-  const skullGeo = trackGeo(new THREE.SphereGeometry(0.185, 10, 9));
-  skullGeo.scale(0.92, 1.12, 1.02);
-  const jawGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.085, 0.12, 7));
-  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.028, 6, 6));
-  const torsoGeo = trackGeo(new THREE.CylinderGeometry(0.21, 0.145, 0.62, 8));
-  torsoGeo.scale(1.12, 1.0, 0.72);
-  const ribGeo = trackGeo(new THREE.TorusGeometry(0.16, 0.022, 5, 10, Math.PI * 1.15));
-  const robeSkirtGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.30, 0.68, 8, 1, true));
-  const tatteredStripGeo = trackGeo(new THREE.PlaneGeometry(0.12, 0.46));
-  const armUpperGeo = trackGeo(new THREE.CylinderGeometry(0.056, 0.044, 0.42, 6));
-  const armLowerGeo = trackGeo(new THREE.CylinderGeometry(0.042, 0.032, 0.40, 6));
-  const clawGeo = trackGeo(new THREE.ConeGeometry(0.018, 0.14, 4));
-  const legUpperGeo = trackGeo(new THREE.CylinderGeometry(0.072, 0.055, 0.44, 6));
-  const legLowerGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.04, 0.42, 6));
-  const pauldronGeo = trackGeo(new THREE.SphereGeometry(0.14, 7, 6, 0, Math.PI * 2, 0, Math.PI * 0.65));
-  const maskPlateGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.34, 0.08));
-  const maskEarGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.22, 0.04));
-  const maskEyeTubeGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.045, 0.18, 7));
+  // Shared anatomical sculpted horror geometries (upright skeletal silhouette + 3D skull, jaw, teeth, ribs, hair, armor)
+  const craniumGeo = trackGeo(new THREE.SphereGeometry(0.175, 11, 10));
+  craniumGeo.scale(0.88, 1.06, 1.04);
+  const browGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.055, 0.11));
+  const cheekGeo = trackGeo(new THREE.BoxGeometry(0.085, 0.09, 0.11));
+  const socketGeo = trackGeo(new THREE.CylinderGeometry(0.048, 0.036, 0.06, 8));
+  socketGeo.rotateX(Math.PI / 2);
+  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.025, 6, 6));
+  const noseHoleGeo = trackGeo(new THREE.ConeGeometry(0.028, 0.065, 3));
+  const mandibleGeo = trackGeo(new THREE.BoxGeometry(0.165, 0.075, 0.145));
+  const toothGeo = trackGeo(new THREE.ConeGeometry(0.013, 0.042, 4));
+  const neckGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.068, 0.16, 7));
+  const hairLockGeo = trackGeo(new THREE.ConeGeometry(0.036, 0.42, 5));
+  hairLockGeo.rotateX(Math.PI);
+
+  const upperChestGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.14, 0.36, 9));
+  upperChestGeo.scale(1.14, 1.0, 0.68);
+  const waistGeo = trackGeo(new THREE.CylinderGeometry(0.12, 0.105, 0.24, 8));
+  waistGeo.scale(1.05, 1.0, 0.62);
+  const pelvisGeo = trackGeo(new THREE.CylinderGeometry(0.155, 0.14, 0.18, 8));
+  pelvisGeo.scale(1.12, 1.0, 0.72);
+  const clavicleGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.018, 0.24, 5));
+  clavicleGeo.rotateZ(Math.PI / 2);
+  const spineBumpGeo = trackGeo(new THREE.DodecahedronGeometry(0.036, 0));
+  const ribGeo = trackGeo(new THREE.TorusGeometry(0.155, 0.02, 5, 11, Math.PI * 1.18));
+  const chestCavityGeo = trackGeo(new THREE.SphereGeometry(0.105, 8, 7));
+  const robeSkirtGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.33, 0.76, 9, 1, true));
+  const tatteredStripGeo = trackGeo(new THREE.PlaneGeometry(0.13, 0.54));
+  const capeGeo = trackGeo(new THREE.PlaneGeometry(0.58, 1.12));
+  const bandageGeo = trackGeo(new THREE.TorusGeometry(0.062, 0.016, 4, 8));
+
+  const jointKnobGeo = trackGeo(new THREE.SphereGeometry(0.055, 6, 6));
+  const armUpperGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.038, 0.40, 7));
+  const armLowerGeo = trackGeo(new THREE.CylinderGeometry(0.038, 0.026, 0.42, 7));
+  const handPalmGeo = trackGeo(new THREE.BoxGeometry(0.075, 0.085, 0.035));
+  const clawGeo = trackGeo(new THREE.ConeGeometry(0.014, 0.16, 4));
+  const legUpperGeo = trackGeo(new THREE.CylinderGeometry(0.068, 0.048, 0.46, 7));
+  const legLowerGeo = trackGeo(new THREE.CylinderGeometry(0.046, 0.034, 0.44, 7));
+  const footGeo = trackGeo(new THREE.BoxGeometry(0.095, 0.06, 0.22));
+
+  const pauldronGeo = trackGeo(new THREE.SphereGeometry(0.15, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.65));
+  const tassetGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.32, 0.04));
+  const maskPlateGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.36, 0.08));
+  const maskEarGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.25, 0.045));
+  const maskEyeTubeGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.048, 0.22, 8));
   maskEyeTubeGeo.rotateX(Math.PI / 2);
-  const crownGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.12, 0.22, 6, 1, true));
-  const hornGeo = trackGeo(new THREE.ConeGeometry(0.032, 0.24, 5));
-  const spearShaftGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.026, 1.55, 5));
-  const spearBladeGeo = trackGeo(new THREE.ConeGeometry(0.075, 0.42, 4));
-  const swordBladeGeo = trackGeo(new THREE.BoxGeometry(0.09, 1.35, 0.035));
-  const auraRingGeo = trackGeo(new THREE.RingGeometry(0.75, 1.08, 20));
+  const helmDomeGeo = trackGeo(new THREE.SphereGeometry(0.22, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.58));
+  const plumeGeo = trackGeo(new THREE.ConeGeometry(0.07, 0.46, 6));
+  const crownGeo = trackGeo(new THREE.CylinderGeometry(0.165, 0.12, 0.24, 6, 1, true));
+  const hornGeo = trackGeo(new THREE.ConeGeometry(0.03, 0.28, 5));
+  const spearShaftGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.026, 1.72, 6));
+  const halberdHookGeo = trackGeo(new THREE.BoxGeometry(0.34, 0.08, 0.03));
+  const spearBladeGeo = trackGeo(new THREE.ConeGeometry(0.07, 0.44, 4));
+  const swordBladeGeo = trackGeo(new THREE.BoxGeometry(0.11, 1.48, 0.038));
+  const staffOrbGeo = trackGeo(new THREE.DodecahedronGeometry(0.11, 0));
+  const auraRingGeo = trackGeo(new THREE.RingGeometry(0.75, 1.12, 22));
   auraRingGeo.rotateX(-Math.PI / 2);
 
-  const matBone = trackMat(new THREE.MeshStandardMaterial({ color: '#c4bca2', roughness: 0.85 }));
-  const matTalismanRed = trackMat(new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.85, side: THREE.DoubleSide }));
-  const matWeaponRust = trackMat(new THREE.MeshStandardMaterial({ color: '#47362b', roughness: 0.6, metalness: 0.72 }));
+  const matBone = trackMat(new THREE.MeshStandardMaterial({ color: '#cfc7ad', roughness: 0.82 }));
+  const matDarkHollow = trackMat(new THREE.MeshStandardMaterial({ color: '#070506', roughness: 0.98 }));
+  const matRottedCore = trackMat(new THREE.MeshStandardMaterial({ color: '#581212', emissive: '#7f1d1d', emissiveIntensity: 0.55, roughness: 0.7 }));
+  const matDeadHair = trackMat(new THREE.MeshStandardMaterial({ color: '#1b1c1e', roughness: 0.96 }));
+  const matBandage = trackMat(new THREE.MeshStandardMaterial({ color: '#8f8772', roughness: 0.92 }));
+  const matTalismanPaper = trackMat(new THREE.MeshStandardMaterial({ map: talismanTex, roughness: 0.82, side: THREE.DoubleSide }));
+  const matTalismanRed = trackMat(new THREE.MeshStandardMaterial({ color: '#7f1414', roughness: 0.88, side: THREE.DoubleSide }));
+  const matWeaponRust = trackMat(new THREE.MeshStandardMaterial({ color: '#453429', roughness: 0.55, metalness: 0.74 }));
   const matBossAura = trackMat(
     new THREE.MeshBasicMaterial({
       color: '#ef4444',
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.58,
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
@@ -1011,23 +1080,23 @@ export function createZombieSharedResources(): ZombieSharedResources {
     const r = makeRand(seed * 7919 + 17);
     const scale =
       archetype === 'boss'
-        ? 1.58
+        ? 1.62
         : archetype === 'general'
-          ? 1.24 + r() * 0.08
+          ? 1.28 + r() * 0.08
           : archetype === 'priest'
-            ? 1.06 + r() * 0.08
+            ? 1.10 + r() * 0.08
             : archetype === 'bronze'
-              ? 1.02 + r() * 0.08
-              : 0.92 + r() * 0.14;
+              ? 1.04 + r() * 0.08
+              : 0.95 + r() * 0.14;
 
     const root = new THREE.Group();
     root.scale.setScalar(scale);
 
-    // Individual materials per zombie so hit-flash / burn-tint isolates cleanly to the struck zombie!
+    // Individual materials per zombie so hit-flash / burn-tint isolates cleanly to the struck zombie
     const skullMat = new THREE.MeshStandardMaterial({
       map: skullTex,
-      color: archetype === 'priest' ? '#9fa399' : '#b2b7a6',
-      roughness: 0.86,
+      color: archetype === 'priest' ? '#9ba196' : '#b7bca9',
+      roughness: 0.84,
     });
     const bodyTex =
       archetype === 'priest'
@@ -1039,106 +1108,223 @@ export function createZombieSharedResources(): ZombieSharedResources {
             : shroudGhoulTex;
     const bodyMat = new THREE.MeshStandardMaterial({
       map: bodyTex,
-      roughness: archetype === 'bronze' || archetype === 'general' || archetype === 'boss' ? 0.62 : 0.94,
-      metalness: archetype === 'bronze' || archetype === 'general' || archetype === 'boss' ? 0.42 : 0.04,
+      roughness: archetype === 'bronze' || archetype === 'general' || archetype === 'boss' ? 0.58 : 0.94,
+      metalness: archetype === 'bronze' || archetype === 'general' || archetype === 'boss' ? 0.45 : 0.04,
       side: THREE.DoubleSide,
     });
-    const eyeHex = archetype === 'general' || archetype === 'boss' || archetype === 'bronze' ? '#ff2a1f' : '#84ff3b';
+    const eyeHex = archetype === 'general' || archetype === 'boss' || archetype === 'bronze' ? '#ff241a' : '#8cff38';
     const eyeMat = new THREE.MeshStandardMaterial({
       color: eyeHex,
       emissive: eyeHex,
-      emissiveIntensity: archetype === 'boss' ? 3.8 : 2.6,
-      roughness: 0.15,
+      emissiveIntensity: archetype === 'boss' ? 4.2 : 2.9,
+      roughness: 0.12,
     });
     const hitMats: THREE.MeshStandardMaterial[] = [skullMat, bodyMat];
     const baseEmissiveColors: number[] = [0x000000, 0x000000];
     materials.push(skullMat, bodyMat, eyeMat);
 
+    // Upright stiff skeletal spine (no awkward forward hunch!)
     const bodyPivot = new THREE.Group();
-    bodyPivot.position.set(0, 0.82, 0);
-    // Creepy forward hunch
-    bodyPivot.rotation.x = archetype === 'priest' ? 0.16 : 0.24;
+    bodyPivot.position.set(0, 0.86, 0);
+    bodyPivot.rotation.x = 0.03;
     root.add(bodyPivot);
 
-    // Torso
-    const torso = new THREE.Mesh(torsoGeo, bodyMat);
-    torso.position.set(0, 0.30, 0);
-    torso.castShadow = true;
-    bodyPivot.add(torso);
+    // Anatomical Pelvis -> Sunken Waist -> Sculpted Upper Ribcage Chest
+    const pelvis = new THREE.Mesh(pelvisGeo, bodyMat);
+    pelvis.position.set(0, 0.04, 0);
+    bodyPivot.add(pelvis);
 
-    // Exposed ancient ribs on ghouls
+    const waist = new THREE.Mesh(waistGeo, archetype === 'ghoul' ? matDarkHollow : bodyMat);
+    waist.position.set(0, 0.22, 0);
+    bodyPivot.add(waist);
+
+    const chest = new THREE.Mesh(upperChestGeo, bodyMat);
+    chest.position.set(0, 0.46, 0);
+    chest.castShadow = true;
+    bodyPivot.add(chest);
+
+    // Protruding skeletal collarbones & spine vertebrae down the back
+    for (const sx of [-1, 1]) {
+      const clav = new THREE.Mesh(clavicleGeo, matBone);
+      clav.position.set(sx * 0.12, 0.62, 0.08);
+      clav.rotation.y = -sx * 0.25;
+      bodyPivot.add(clav);
+    }
+    for (let vi = 0; vi < 5; vi++) {
+      const vert = new THREE.Mesh(spineBumpGeo, matBone);
+      vert.position.set(0, 0.16 + vi * 0.11, -0.145);
+      bodyPivot.add(vert);
+    }
+
+    // Ghoul: exposed curved 3D skeletal ribcage + dark rotted chest cavity + burial bandages
     if (archetype === 'ghoul') {
-      for (const ry of [0.18, 0.29, 0.40]) {
+      const cavity = new THREE.Mesh(chestCavityGeo, matRottedCore);
+      cavity.position.set(0, 0.44, 0.06);
+      bodyPivot.add(cavity);
+      for (let ri = 0; ri < 5; ri++) {
         const rib = new THREE.Mesh(ribGeo, matBone);
-        rib.position.set(0, ry, 0.03);
+        rib.scale.setScalar(1.06 - ri * 0.07);
+        rib.position.set(0, 0.56 - ri * 0.075, 0.03);
         rib.rotation.x = Math.PI / 2;
         bodyPivot.add(rib);
       }
+      for (const by of [0.16, 0.26]) {
+        const band = new THREE.Mesh(bandageGeo, matBandage);
+        band.scale.set(2.2, 1.6, 1.0);
+        band.position.set(0, by, 0);
+        band.rotation.x = Math.PI / 2 + 0.18;
+        bodyPivot.add(band);
+      }
     }
 
-    // Ragged tattered funerary strips hanging around waist
-    for (let i = 0; i < 5; i++) {
-      const ang = (i / 5) * Math.PI * 2 + r() * 0.4;
-      const strip = new THREE.Mesh(tatteredStripGeo, i === 0 && archetype === 'priest' ? matTalismanRed : bodyMat);
-      strip.position.set(Math.sin(ang) * 0.18, -0.14, Math.cos(ang) * 0.14);
+    // Layered ragged tattered funerary strips hanging from waist
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + r() * 0.3;
+      const strip = new THREE.Mesh(tatteredStripGeo, i % 3 === 0 && archetype === 'priest' ? matTalismanRed : bodyMat);
+      strip.position.set(Math.sin(ang) * 0.19, -0.18, Math.cos(ang) * 0.15);
       strip.rotation.y = ang;
-      strip.rotation.x = 0.12;
+      strip.rotation.x = 0.08;
       bodyPivot.add(strip);
     }
 
     if (archetype === 'priest') {
       const skirt = new THREE.Mesh(robeSkirtGeo, bodyMat);
-      skirt.position.set(0, -0.22, 0);
+      skirt.position.set(0, -0.24, 0);
       bodyPivot.add(skirt);
     }
 
-    // Armored shoulder pauldrons & spikes for Bronze Sentinels / Generals / Boss
+    // Corroded Bronze Lamellar Armor, Pauldrons, Tassets & Tattered War Cape for Armored Archetypes
     if (archetype === 'bronze' || archetype === 'general' || archetype === 'boss') {
       const armorMat = new THREE.MeshStandardMaterial({
         map: bronzeMaskTex,
-        color: archetype === 'boss' ? '#7a2520' : '#4a7060',
-        roughness: 0.52,
-        metalness: 0.62,
+        color: archetype === 'boss' ? '#7a2520' : archetype === 'general' ? '#3d332c' : '#466c5c',
+        emissive: archetype === 'boss' ? '#5c0e0e' : '#000000',
+        emissiveIntensity: archetype === 'boss' ? 0.5 : 0,
+        roughness: 0.48,
+        metalness: 0.68,
       });
       materials.push(armorMat);
       hitMats.push(armorMat);
-      baseEmissiveColors.push(archetype === 'boss' ? 0x3b0a0a : 0x000000);
+      baseEmissiveColors.push(archetype === 'boss' ? 0x5c0e0e : 0x000000);
+
       for (const side of [-1, 1]) {
         const p = new THREE.Mesh(pauldronGeo, armorMat);
-        p.position.set(side * 0.27, 0.56, 0);
-        p.rotation.z = -side * 0.35;
+        p.position.set(side * 0.28, 0.58, 0);
+        p.rotation.z = -side * 0.32;
         bodyPivot.add(p);
+        const tas = new THREE.Mesh(tassetGeo, armorMat);
+        tas.position.set(side * 0.14, -0.08, 0.13);
+        tas.rotation.z = -side * 0.1;
+        bodyPivot.add(tas);
         if (archetype === 'general' || archetype === 'boss') {
           const spike = new THREE.Mesh(hornGeo, matWeaponRust);
-          spike.position.set(side * 0.34, 0.68, 0);
-          spike.rotation.z = -side * 0.45;
+          spike.position.set(side * 0.36, 0.72, 0);
+          spike.rotation.z = -side * 0.48;
           bodyPivot.add(spike);
         }
       }
+      if (archetype === 'general' || archetype === 'boss') {
+        const cape = new THREE.Mesh(capeGeo, matTalismanRed);
+        cape.position.set(0, 0.12, -0.22);
+        cape.rotation.x = 0.14;
+        bodyPivot.add(cape);
+      }
     }
 
-    // Crooked Twitching Skull Head
+    // Exposed Skeletal Neck -> Upright Twisted 3D Sculpted Horror Skull
+    const neck = new THREE.Mesh(neckGeo, skullMat);
+    neck.position.set(0, 0.69, 0.01);
+    bodyPivot.add(neck);
+
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.68, 0.08);
-    headPivot.rotation.z = (r() - 0.5) * 0.28;
+    headPivot.position.set(0, 0.76, 0.02);
+    headPivot.rotation.z = (r() - 0.5) * 0.22;
     bodyPivot.add(headPivot);
 
-    const skullMesh = new THREE.Mesh(skullGeo, skullMat);
-    skullMesh.position.set(0, 0.12, 0);
-    // Rotate skull so front face texture (U=0.5) looks along +Z
+    const skullMesh = new THREE.Mesh(craniumGeo, skullMat);
+    skullMesh.position.set(0, 0.14, 0);
     skullMesh.rotation.y = -Math.PI / 2;
     skullMesh.castShadow = true;
     headPivot.add(skullMesh);
 
-    const jaw = new THREE.Mesh(jawGeo, skullMat);
-    jaw.position.set(0, -0.02, 0.05);
-    headPivot.add(jaw);
+    // Sculpted overhanging brow ridge + hollow dark eye sockets + glowing pinpoint eyes + prominent gaunt cheekbones
+    const brow = new THREE.Mesh(browGeo, skullMat);
+    brow.position.set(0, 0.20, 0.135);
+    brow.rotation.x = 0.18;
+    headPivot.add(brow);
 
-    // Recessed glowing eerie pinpoint eyes inside the dark hollow eye sockets
     for (const ex of [-0.062, 0.062]) {
+      const socket = new THREE.Mesh(socketGeo, matDarkHollow);
+      socket.position.set(ex, 0.145, 0.145);
+      headPivot.add(socket);
+
       const eye = new THREE.Mesh(eyeGeo, eyeMat);
       eye.position.set(ex, 0.145, 0.165);
       headPivot.add(eye);
+
+      const cheek = new THREE.Mesh(cheekGeo, skullMat);
+      cheek.position.set(ex * 1.45, 0.075, 0.115);
+      headPivot.add(cheek);
+    }
+
+    // Dark hollow nasal cavity + upper row of 3D jagged fangs
+    const nose = new THREE.Mesh(noseHoleGeo, matDarkHollow);
+    nose.position.set(0, 0.095, 0.168);
+    headPivot.add(nose);
+
+    const mouthVoid = new THREE.Mesh(mandibleGeo, matDarkHollow);
+    mouthVoid.scale.set(0.88, 0.72, 0.75);
+    mouthVoid.position.set(0, 0.03, 0.095);
+    headPivot.add(mouthVoid);
+
+    for (let ti = -2; ti <= 2; ti++) {
+      const upperTooth = new THREE.Mesh(toothGeo, matBone);
+      upperTooth.position.set(ti * 0.028, 0.042, 0.155 - Math.abs(ti) * 0.008);
+      upperTooth.rotation.x = Math.PI;
+      headPivot.add(upperTooth);
+    }
+
+    // Separate Hinged Gaping Lower Mandible with 3D jagged teeth (chatters & roars!)
+    const jawPivot = new THREE.Group();
+    jawPivot.position.set(0, 0.035, 0.05);
+    const mandible = new THREE.Mesh(mandibleGeo, skullMat);
+    mandible.position.set(0, -0.05, 0.065);
+    jawPivot.add(mandible);
+    for (let ti = -2; ti <= 2; ti++) {
+      const lowerTooth = new THREE.Mesh(toothGeo, matBone);
+      lowerTooth.position.set(ti * 0.027, -0.006, 0.115 - Math.abs(ti) * 0.008);
+      jawPivot.add(lowerTooth);
+    }
+    headPivot.add(jawPivot);
+
+    // Matted stringy dead hair wisps draping over forehead & nape on Ghouls and Priests
+    if (archetype === 'ghoul' || archetype === 'priest') {
+      for (let hi = 0; hi < 6; hi++) {
+        const ha = (hi / 6) * Math.PI * 2 + 0.35;
+        const lock = new THREE.Mesh(hairLockGeo, matDeadHair);
+        lock.position.set(Math.sin(ha) * 0.135, 0.08, Math.cos(ha) * 0.125 - 0.02);
+        lock.rotation.z = -Math.sin(ha) * 0.18;
+        lock.rotation.x = Math.cos(ha) * 0.12;
+        headPivot.add(lock);
+      }
+    }
+
+    // Spiked Ancient Bronze War Helm + Crimson Horsehair Plume on Generals & Boss
+    if (archetype === 'general' || archetype === 'boss') {
+      const helmMat = hitMats[2] ?? bodyMat;
+      const helm = new THREE.Mesh(helmDomeGeo, helmMat);
+      helm.position.set(0, 0.18, -0.01);
+      headPivot.add(helm);
+      const plume = new THREE.Mesh(plumeGeo, matTalismanRed);
+      plume.position.set(0, 0.44, -0.14);
+      plume.rotation.x = -0.68;
+      headPivot.add(plume);
+      for (const sx of [-1, 1]) {
+        const h = new THREE.Mesh(hornGeo, matWeaponRust);
+        h.position.set(sx * 0.16, 0.34, 0.04);
+        h.rotation.z = -sx * 0.52;
+        headPivot.add(h);
+      }
     }
 
     // Detachable Sanxingdui-style Protruding-Eye Bronze Mask (Bronze Sentinel & Boss!)
@@ -1149,8 +1335,8 @@ export function createZombieSharedResources(): ZombieSharedResources {
         color: archetype === 'boss' ? '#6b947f' : '#5b8270',
         emissive: archetype === 'boss' ? '#7f1d1d' : '#000000',
         emissiveIntensity: archetype === 'boss' ? 0.55 : 0,
-        roughness: 0.45,
-        metalness: 0.68,
+        roughness: 0.42,
+        metalness: 0.72,
       });
       materials.push(maskMat);
       hitMats.push(maskMat);
@@ -1160,111 +1346,139 @@ export function createZombieSharedResources(): ZombieSharedResources {
       maskMesh.position.set(0, 0.13, 0.185);
       const plate = new THREE.Mesh(maskPlateGeo, maskMat);
       maskMesh.add(plate);
-      // Iconic flared wing-ears
       for (const sx of [-1, 1]) {
         const ear = new THREE.Mesh(maskEarGeo, maskMat);
-        ear.position.set(sx * 0.24, 0.02, -0.03);
+        ear.position.set(sx * 0.25, 0.02, -0.03);
         ear.rotation.z = -sx * 0.35;
         maskMesh.add(ear);
-        // Protruding cylindrical bronze eyes (纵目!)
         const tube = new THREE.Mesh(maskEyeTubeGeo, maskMat);
-        tube.position.set(sx * 0.085, 0.04, 0.075);
+        tube.position.set(sx * 0.085, 0.04, 0.09);
         maskMesh.add(tube);
         const mEye = new THREE.Mesh(eyeGeo, eyeMat);
-        mEye.position.set(sx * 0.085, 0.04, 0.165);
+        mEye.position.set(sx * 0.085, 0.04, 0.205);
         maskMesh.add(mEye);
       }
       if (archetype === 'boss') {
-        const hornL = new THREE.Mesh(hornGeo, maskMat);
-        hornL.position.set(-0.14, 0.24, 0);
-        hornL.rotation.z = 0.35;
-        const hornR = new THREE.Mesh(hornGeo, maskMat);
-        hornR.position.set(0.14, 0.24, 0);
-        hornR.rotation.z = -0.35;
-        maskMesh.add(hornL, hornR);
+        for (const sx of [-1, 1]) {
+          const horn = new THREE.Mesh(hornGeo, maskMat);
+          horn.position.set(sx * 0.15, 0.26, 0);
+          horn.rotation.z = -sx * 0.36;
+          maskMesh.add(horn);
+        }
       }
       headPivot.add(maskMesh);
     }
 
-    // Ancient Ritual Bone Crown & Crimson Talisman on Priests
+    // Ancient Ritual Bone Crown & Blood-Inked Yellow Paper Talisman on Priests
     if (archetype === 'priest') {
       const crown = new THREE.Mesh(crownGeo, matBone);
-      crown.position.set(0, 0.30, 0);
+      crown.position.set(0, 0.32, 0);
       headPivot.add(crown);
       for (const sx of [-1, 1]) {
         const h = new THREE.Mesh(hornGeo, matBone);
-        h.position.set(sx * 0.13, 0.38, 0.02);
-        h.rotation.z = -sx * 0.35;
+        h.position.set(sx * 0.14, 0.42, 0.02);
+        h.rotation.z = -sx * 0.38;
         headPivot.add(h);
       }
-      const talisman = new THREE.Mesh(tatteredStripGeo, matTalismanRed);
-      talisman.scale.set(0.55, 0.65, 1);
-      talisman.position.set(0.08, 0.08, 0.21);
-      talisman.rotation.z = -0.14;
+      const talisman = new THREE.Mesh(tatteredStripGeo, matTalismanPaper);
+      talisman.scale.set(0.75, 0.65, 1);
+      talisman.position.set(0.065, 0.07, 0.215);
+      talisman.rotation.z = -0.12;
       headPivot.add(talisman);
     }
 
-    // Elongated Gaunt Forward-Reaching Clawed Arms
+    // Jointed Skeletal Forward-Reaching Clawed Arms (4 articulated bone claws + weapons)
     const buildArm = (side: -1 | 1): THREE.Group => {
       const pivot = new THREE.Group();
-      pivot.position.set(side * 0.26, 0.52, 0.02);
+      pivot.position.set(side * 0.27, 0.56, 0.01);
+      const shoulder = new THREE.Mesh(jointKnobGeo, bodyMat);
+      pivot.add(shoulder);
       const upper = new THREE.Mesh(armUpperGeo, bodyMat);
       upper.position.set(0, -0.20, 0);
       upper.castShadow = true;
       pivot.add(upper);
+      const elbow = new THREE.Mesh(jointKnobGeo, skullMat);
+      elbow.scale.setScalar(0.8);
+      elbow.position.set(0, -0.40, 0);
+      pivot.add(elbow);
       const lower = new THREE.Mesh(armLowerGeo, skullMat);
-      lower.position.set(0, -0.56, 0.06);
-      lower.rotation.x = -0.35;
+      lower.position.set(0, -0.60, 0.05);
+      lower.rotation.x = -0.24;
       pivot.add(lower);
-      // 3 Splayed skeletal claws
-      for (const ci of [-1, 0, 1]) {
+      if (archetype === 'ghoul') {
+        const wrap = new THREE.Mesh(bandageGeo, matBandage);
+        wrap.position.set(0, -0.58, 0.04);
+        wrap.rotation.x = Math.PI / 2;
+        pivot.add(wrap);
+      }
+      const palm = new THREE.Mesh(handPalmGeo, skullMat);
+      palm.position.set(0, -0.82, 0.11);
+      pivot.add(palm);
+      // 4 Long crooked skeletal bone claws
+      for (const ci of [-1.5, -0.5, 0.5, 1.5]) {
         const claw = new THREE.Mesh(clawGeo, matBone);
-        claw.position.set(ci * 0.032, -0.78, 0.15);
-        claw.rotation.x = Math.PI + 0.35;
+        claw.position.set(ci * 0.024, -0.92, 0.14);
+        claw.rotation.x = Math.PI + 0.42;
         pivot.add(claw);
       }
-      // Ancient corroded weapon in right hand for armed archetypes
+      // Ancient Weapons
       if (side === 1 && archetype === 'bronze') {
         const shaft = new THREE.Mesh(spearShaftGeo, matWeaponRust);
-        shaft.position.set(0.04, -0.68, 0.32);
-        shaft.rotation.x = Math.PI * 0.42;
+        shaft.position.set(0.05, -0.74, 0.34);
+        shaft.rotation.x = Math.PI * 0.44;
         pivot.add(shaft);
+        const hook = new THREE.Mesh(halberdHookGeo, matWeaponRust);
+        hook.position.set(0.14, -0.54, 1.02);
+        pivot.add(hook);
         const blade = new THREE.Mesh(spearBladeGeo, matWeaponRust);
-        blade.position.set(0.04, -0.42, 1.15);
-        blade.rotation.x = Math.PI * 0.42;
+        blade.position.set(0.05, -0.46, 1.24);
+        blade.rotation.x = Math.PI * 0.44;
         pivot.add(blade);
+      } else if (side === 1 && archetype === 'priest') {
+        const shaft = new THREE.Mesh(spearShaftGeo, matDeadHair);
+        shaft.position.set(0.04, -0.74, 0.28);
+        shaft.rotation.x = Math.PI * 0.44;
+        pivot.add(shaft);
+        const orb = new THREE.Mesh(staffOrbGeo, eyeMat);
+        orb.position.set(0.04, -0.48, 1.12);
+        pivot.add(orb);
       } else if (side === 1 && (archetype === 'general' || archetype === 'boss')) {
         const sword = new THREE.Mesh(swordBladeGeo, matWeaponRust);
-        sword.position.set(0.05, -0.72, 0.56);
+        sword.position.set(0.05, -0.76, 0.62);
         sword.rotation.x = Math.PI * 0.46;
         pivot.add(sword);
       }
-      // Reach zombie arms forward ominously
-      pivot.rotation.x = -1.18 + (r() - 0.5) * 0.25;
+      pivot.rotation.x = -1.36 + (r() - 0.5) * 0.18;
       bodyPivot.add(pivot);
       return pivot;
     };
     const leftArmPivot = buildArm(-1);
     const rightArmPivot = buildArm(1);
 
-    // Shambling Legs
+    // Jointed Upright Stalking Legs with Bony Knees & Feet
     const buildLeg = (side: -1 | 1): THREE.Group => {
       const pivot = new THREE.Group();
-      pivot.position.set(side * 0.11, 0.82, 0);
+      pivot.position.set(side * 0.115, 0.86, 0);
       const upper = new THREE.Mesh(legUpperGeo, bodyMat);
-      upper.position.set(0, -0.22, 0);
+      upper.position.set(0, -0.23, 0);
       upper.castShadow = true;
       pivot.add(upper);
+      const knee = new THREE.Mesh(jointKnobGeo, skullMat);
+      knee.scale.setScalar(0.85);
+      knee.position.set(0, -0.46, 0.02);
+      pivot.add(knee);
       const lower = new THREE.Mesh(legLowerGeo, skullMat);
-      lower.position.set(0, -0.62, -0.02);
+      lower.position.set(0, -0.66, -0.01);
       pivot.add(lower);
+      const foot = new THREE.Mesh(footGeo, bodyMat);
+      foot.position.set(0, -0.84, 0.05);
+      pivot.add(foot);
       root.add(pivot);
       return pivot;
     };
     const leftLegPivot = buildLeg(-1);
     const rightLegPivot = buildLeg(1);
 
-    // Boss crimson ground threat ring
     if (archetype === 'boss') {
       const aura = new THREE.Mesh(auraRingGeo, matBossAura);
       aura.position.y = 0.06;
@@ -1276,6 +1490,7 @@ export function createZombieSharedResources(): ZombieSharedResources {
       root,
       bodyPivot,
       headPivot,
+      jawPivot,
       leftArmPivot,
       rightArmPivot,
       leftLegPivot,
@@ -1285,8 +1500,8 @@ export function createZombieSharedResources(): ZombieSharedResources {
       eyeMat,
       hitMats,
       baseEmissiveColors,
-      headHeight: 1.62 * scale,
-      bodyRadius: (archetype === 'boss' ? 0.62 : archetype === 'general' ? 0.48 : 0.38) * scale,
+      headHeight: 1.76 * scale,
+      bodyRadius: (archetype === 'boss' ? 0.64 : archetype === 'general' ? 0.50 : 0.40) * scale,
       scale,
     };
   };

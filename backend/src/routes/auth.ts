@@ -1,11 +1,11 @@
 /** HTTP routes — Auth: register, login, session and profile. */
 import type { Express } from 'express';
-import { loadOrSeedMap } from '../mapStore.js';
+import { createDioramaTownMap } from '@aitown/shared';
 import { extractBearerToken } from './context.js';
 import type { RouteContext } from './context.js';
 
 export function registerAuthRoutes(app: Express, ctx: RouteContext): void {
-  const { options, db, mapFilePath } = ctx;
+  const { options, db } = ctx;
 
   // === Auth API (Node 24 native SQLite) ===
 
@@ -27,7 +27,7 @@ export function registerAuthRoutes(app: Express, ctx: RouteContext): void {
         res.status(403).json({ ok: false, error: '邀请码不正确' });
         return;
       }
-      const map = await loadOrSeedMap(mapFilePath);
+      const map = createDioramaTownMap();
       const spawn = map.landmarks.find((l) => l.id === 'lm_plaza_center') ?? {
         x: 1998,
         y: 1649,

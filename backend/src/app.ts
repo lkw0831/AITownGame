@@ -6,7 +6,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { CinemaNowShowingService } from './cinemaBoard.js';
 import { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
-import { loadOrSeedMap } from './mapStore.js';
+import { createDioramaTownMap } from '@aitown/shared';
 import type { StreetNotesService } from './notesService.js';
 import { OpenListCinemaService } from './openlistCinema.js';
 import { TownRealtime, type PhoneNotifier } from './realtime.js';
@@ -73,7 +73,6 @@ export interface AppOptions {
 
 function createApp(options: AppOptions) {
   const app = express();
-  const mapFilePath = path.join(options.dataDir, 'town_map.json');
   const writeGuard = createWriteGuard(options.editorToken);
   const db = options.db ?? new TownDatabase(options.dataDir, { authSecret: options.authSecret });
 
@@ -90,7 +89,7 @@ function createApp(options: AppOptions) {
   });
 
   const requireAuthAccountId = createRequireAuth(db);
-  const ctx: RouteContext = { options, db, mapFilePath, writeGuard, requireAuthAccountId, repoPublicAssets };
+  const ctx: RouteContext = { options, db, writeGuard, requireAuthAccountId, repoPublicAssets };
   registerAuthRoutes(app, ctx);
   registerPhoneRoutes(app, ctx);
   registerNotesRoutes(app, ctx);
@@ -128,7 +127,7 @@ export async function createTownServer(options: AppOptions): Promise<{
   close: () => Promise<void>;
 }> {
   const db = options.db ?? new TownDatabase(options.dataDir, { authSecret: options.authSecret });
-  const initialMap = await loadOrSeedMap(path.join(options.dataDir, 'town_map.json'));
+  const initialMap = createDioramaTownMap();
   const savedLlm = db.loadLlmConfig();
   const initialLlmConfig =
     options.llmConfig ??

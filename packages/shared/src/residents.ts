@@ -1,4 +1,5 @@
 import type { Gender } from './multiplayer.js';
+import { ARCADE_VENUES } from './arcade.js';
 import { DIORAMA_NEIGHBORHOOD_GUIDE } from './dioramaWorld.js';
 import type { Landmark, TownMap } from './schema.js';
 
@@ -356,6 +357,16 @@ export function formatTownLocationDirectory(map: TownMap): string {
     lines.push(`- ${b.name}（${floorText}）${insideText}`);
   }
 
+  const openVenues = ARCADE_VENUES.filter((v) => v.available);
+  if (openVenues.length > 0) {
+    lines.push(
+      '【本社区全部公开娱乐项目与游乐场馆（全员皆知常识：你可以不爱玩、没试过或觉得吓人，但你作为本社区街坊清楚它们都真实存在，聊起时绝不要否认它们存在或用 phone_search 乱搜）】：',
+    );
+    for (const v of openVenues) {
+      lines.push(`- ${v.name}（${v.shortName}）：${v.npcBrief ?? v.actionLabel}`);
+    }
+  }
+
   return lines.join('\n');
 }
 
@@ -370,6 +381,7 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
     [/茶馆|茶社|竹韵|麻将/, 'lm_teahouse_mj1'],
     [/惠民.*超市|生鲜超市|大型超市|永辉|超市|鸡蛋/, 'lm_mall_1f_supermarket'],
     [/万象汇|商场|逛街|买衣服/, 'lm_mixc_mall'],
+    [/丧尸园|古尸|古园|瞭望台|逗尸|尸王/, 'lm_zombie_park'],
     [/电影|太平洋|IMAX/i, 'lm_mall_2f_cinema'],
     [/蛋糕|甜品|烘焙|甜心/, 'lm_bakery_shop'],
     [/音乐厅|交响|听歌|民谣|小酒馆|酒吧/, 'lm_concert_tavern_bar'],
@@ -387,8 +399,8 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
     [/宠物|萌宠|猫粮|狗粮/, 'lm_pet_shop'],
     [/干洗|洗衣/, 'lm_laundry_shop'],
     [/快递|驿站|取件/, 'lm_express_station'],
-    [/滨水|慢跑|跑步|湖边|体育馆/, 'lm_waterfront_park'],
-    [/口袋公园|成都迪士尼|健身小广场|健身广场|广场|坝坝舞/, 'lm_plaza_center'],
+    [/滨水|慢跑|跑步|湖边|体育馆|钓鱼|垂钓|栈道/, 'lm_waterfront_park'],
+    [/口袋公园|成都迪士尼|健身小广场|健身广场|广场|坝坝舞|卡丁车|飙车|跑酷|穿越机|无人机/, 'lm_plaza_center'],
     [/冰粉|锅盔|串串|小吃|夜宵/, 'lm_bingfen_stall'],
     [/综合市场|农贸|菜市场|菜市|卤菜|买菜/, 'lm_wet_market_hall'],
     [/天府科创|文创办公楼|写字楼|办公楼|工位|加班/, 'lm_office_2f_desk'],

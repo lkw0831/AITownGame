@@ -18,7 +18,7 @@ export const DIORAMA_PX_PER_METER = 40;
 const DIORAMA_CELL_SIZE_M = 1.0;
 const DIORAMA_SIZE_M = 300;
 export const DIORAMA_HALF_M = 150;
-export const DIORAMA_MAP_VERSION = 'diorama-0.1.0';
+export const DIORAMA_MAP_VERSION = 'diorama-0.2.0';
 
 export function decodeWalkableBitset(base64: string, totalCells: number): Uint8Array {
   let bytes: Uint8Array;
@@ -354,8 +354,8 @@ const DIORAMA_BENCH_SEATS: Array<{ id: string; label: string; x: number; z: numb
  */
 export const DIORAMA_NEIGHBORHOOD_GUIDE = [
   '【成都烟火九宫格社区实景风貌（东西南北 300m×300m，由两条横向大道和两条纵向大道围成九大街区，过马路走斑马线）】：',
-  '- 正中核心（B5 街角活力区）：西侧是露天街角篮球场和绿树成荫的口袋公园，东侧是云朵咖啡烘焙与 24H 邻里便利店。',
-  '- 正北商圈（B2 万象影城商圈）：锦城万象汇商场、太平洋 IMAX 影城和甜心法式蛋糕坊。',
+  '- 正中核心（B5 街角活力区）：西侧是露天街角篮球场和绿树成荫的口袋公园（夜市坝坝舞、高空穿越机起降坪），北沿北大街设有街区跑酷起点与蓉城卡丁车发车区，东侧是云朵咖啡烘焙与 24H 邻里便利店。',
+  '- 正北商圈（B2 万象影城商圈）：锦城万象汇商场、太平洋 IMAX 影城（免费放映大片）、甜心法式蛋糕坊；紧贴影城南侧与蛋糕坊东侧还圈建着社区猎奇地标「远古丧尸园」（30×19m 双层高墙倒刺铁网封闭区，里头关着 30 只跑不出来的古蜀远古丧尸，门口可隔栏敲门/扔生肉/火锅底料/鞭炮逗尸，东南角建有 4.8 米开放式木质守园瞭望台供街坊登台 3D 实景打丧尸守铁门）。',
   '- 西北办公（B1 科创办公区）：12 层天府科创中心写字楼（1 楼含金融网点）、极速图文打印、轻食小吃与雕塑水景广场。',
   '- 东北文艺（B3 音乐人文广场）：蓉城现代音乐厅、竹韵茶社、知行独立书店和四季阳光花店。',
   '- 正西便民（B4 农贸便民街）：拱顶成都综合农贸市场，以及老街理发店、暖心母婴生活馆、老张五金建材、中国福利彩票店、聚宝斋典当行。',

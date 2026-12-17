@@ -6,7 +6,6 @@ import type { TownDatabase } from '../db.js';
 export interface RouteContext {
   options: AppOptions;
   db: TownDatabase;
-  mapFilePath: string;
   writeGuard: RequestHandler;
   requireAuthAccountId: (req: Request, res: Response) => string | null;
   repoPublicAssets: string;

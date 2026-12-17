@@ -32,6 +32,8 @@ export interface ArcadeVenueSpec {
   landmarkId: string;
   /** True once this venue's standalone Dual-Layer Arcade Stage is implemented. */
   available: boolean;
+  /** Concise factual summary injected into every NPC's shared community knowledge prefix. */
+  npcBrief?: string;
 }
 
 export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
@@ -49,6 +51,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     triggerRadiusM: 11,
     landmarkId: 'lm_basketball_court',
     available: true,
+    npcBrief: '位于 B5 中心西侧露天篮球场，可打 60 秒投篮赛或街球斗牛挣零花钱。',
   },
   {
     id: 'fishing',
@@ -64,6 +67,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     triggerRadiusM: 7,
     landmarkId: 'lm_waterfront_park',
     available: true,
+    npcBrief: '位于 B9 东南滨水公园木栈桥，可甩竿钓各色鱼类称重冲榜。',
   },
   {
     id: 'rhythm_plaza',
@@ -79,6 +83,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     triggerRadiusM: 7.5,
     landmarkId: 'lm_plaza_center',
     available: true,
+    npcBrief: '位于 B5 中心口袋公园喷泉旁，傍晚和夜晚常有人跳节拍坝坝舞。',
   },
   {
     id: 'rhythm_concert',
@@ -94,6 +99,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     triggerRadiusM: 7.5,
     landmarkId: 'lm_concert_tavern_bar',
     available: true,
+    npcBrief: '位于 B3 蓉城现代音乐厅门前广场，可玩民谣节奏音游演出。',
   },
   {
     id: 'cinema',
@@ -109,6 +115,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     triggerRadiusM: 8,
     landmarkId: 'lm_mall_2f_cinema',
     available: true,
+    npcBrief: '位于 B2 万象汇东侧，零票价免费放映精选高清电影和剧集。',
   },
   {
     id: 'parkour',
@@ -124,6 +131,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     triggerRadiusM: 8.5,
     landmarkId: 'lm_plaza_center',
     available: true,
+    npcBrief: '位于 B5 北大街入口，可在全社区真实街道和外环道上 3D 实景跑酷吃金币翻越障碍。',
   },
   {
     id: 'drone',
@@ -139,6 +147,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     triggerRadiusM: 8.5,
     landmarkId: 'lm_plaza_center',
     available: true,
+    npcBrief: '位于 B5 口袋公园起降坪，可操控 FPV 穿越机在社区楼宇高空穿环竞速或云端狗斗。',
   },
   {
     id: 'kart',
@@ -154,6 +163,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     triggerRadiusM: 8.5,
     landmarkId: 'lm_plaza_center',
     available: true,
+    npcBrief: '位于 B5 北大街发车区，可在社区全城街道漂移氮气飙卡丁车，还支持 2~3 人联机约战。',
   },
   {
     id: 'zombie',
@@ -169,6 +179,7 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     triggerRadiusM: 7.5,
     landmarkId: 'lm_zombie_park',
     available: true,
+    npcBrief: '位于 B2 太平洋 IMAX 影城正南、甜心法式蛋糕坊正东的封闭古墓园，高墙铁网内关着 30 只跑不出来的远古丧尸；路过可隔栏敲铁门/扔生肉/火锅底料/鞭炮逗尸，也可登上东南角木质瞭望台用弹弓、朝天椒迫击炮、糯米符连弩、火油罐守门打丧尸。',
   },
 ] as const;
 

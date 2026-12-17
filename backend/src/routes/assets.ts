@@ -2,21 +2,16 @@
 import type { Express } from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { loadOrSeedMap } from '../mapStore.js';
+import { createDioramaTownMap } from '@aitown/shared';
 import type { RouteContext } from './context.js';
 
 export function registerAssetsRoutes(app: Express, ctx: RouteContext): void {
-  const { options, mapFilePath, repoPublicAssets } = ctx;
+  const { options, repoPublicAssets } = ctx;
 
   // === Map & Asset Manifests ===
 
-  app.get('/api/map', async (_req, res, next) => {
-    try {
-      const map = await loadOrSeedMap(mapFilePath);
-      res.json(map);
-    } catch (err) {
-      next(err);
-    }
+  app.get('/api/map', (_req, res) => {
+    res.json(createDioramaTownMap());
   });
 
   const scanAssetDir = async (subDir: string, exts: string[]): Promise<string[]> => {

@@ -1,6 +1,7 @@
 /** ResidentLlmClient — prompt assembly (town/resident static prefixes, dialogue prompts, fallbacks). */
 import type { ResidentLlmClient } from '../llmClient.js';
 import {
+  ARCADE_VENUES,
   formatTownDateYMD,
   formatTownLocationDirectory,
   speaksSichuanDialect,
@@ -33,8 +34,9 @@ export const promptsMethods = {
    */
   getTownStaticPrefix(this: ResidentLlmClient): string {
     const map = this.getTownMap?.();
+    const openVenuesCount = ARCADE_VENUES.filter((v) => v.available).length;
     const mapKey = map
-      ? `${map.meta.townName}|diorama|${map.landmarks.length}|${map.buildings.length}`
+      ? `${map.meta.townName}|${map.meta.version}|${map.landmarks.length}|${map.buildings.length}|${openVenuesCount}`
       : 'no-map';
     if (this.cachedTownPrefixKey === mapKey && this.cachedTownPrefix) {
       return this.cachedTownPrefix;
