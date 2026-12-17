@@ -1,4 +1,5 @@
 import type { RhythmTrackSpec } from './rhythmCharts.js';
+import { createAudioContext, createNoiseBuffer } from './arcadeAudioBase';
 
 function midiToHz(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -21,19 +22,13 @@ export class RhythmAudioEngine {
 
   private ensure(): AudioContext | null {
     if (!this.ctx) {
-      const Ctx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return null;
-      this.ctx = new Ctx();
+      this.ctx = createAudioContext();
+      if (!this.ctx) return null;
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : 0.72;
       this.masterGain.connect(this.ctx.destination);
       // Reusable 0.4s white noise buffer for drums
-      const len = Math.floor(this.ctx.sampleRate * 0.4);
-      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-      const data = this.noiseBuf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this.noiseBuf = createNoiseBuffer(this.ctx, 0.4);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => undefined);

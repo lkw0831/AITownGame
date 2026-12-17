@@ -1,4 +1,3 @@
-import { DIORAMA_PX_PER_METER } from './dioramaWorld.js';
 import type { PlayerArcadeActivity } from './arcade.js';
 import type { InteractionType, TownMap } from './schema.js';
 
@@ -12,11 +11,6 @@ export const OUTFIT_COLORS = [
 ] as const;
 
 export type OutfitColorId = (typeof OUTFIT_COLORS)[number]['id'];
-
-export function getOutfitHex(id: string): number {
-  const found = OUTFIT_COLORS.find((c) => c.id === id) ?? OUTFIT_COLORS[0];
-  return parseInt(found.hex.slice(1), 16);
-}
 
 export function isValidOutfitColor(id: string): id is OutfitColorId {
   return OUTFIT_COLORS.some((c) => c.id === id);
@@ -97,39 +91,6 @@ export const CHAT_APPROACH_MAX_METERS = 1.0;
 export const CHAT_APPROACH_STOP_METERS = 0.85;
 export const INTERACT_RADIUS_PX = 76;
 export const MAX_MOVE_SPEED_PX_S = 320;
-
-export interface ApproachResult {
-  point: { x: number; y: number };
-  distMeters: number;
-}
-
-/**
- * Compute a natural face-to-face standing point within 1 meter of a target person
- * (default 0.85m along the line toward the speaker so avatars stand close without overlapping).
- */
-export function computeApproachPoint(
-  from: { x: number; y: number },
-  target: { x: number; y: number },
-  stopMeters = CHAT_APPROACH_STOP_METERS,
-): ApproachResult {
-  const dx = from.x - target.x;
-  const dy = from.y - target.y;
-  const distPx = Math.hypot(dx, dy);
-  const distMeters = distPx / DIORAMA_PX_PER_METER;
-  if (distMeters <= CHAT_APPROACH_MAX_METERS) {
-    return { point: { x: from.x, y: from.y }, distMeters };
-  }
-  const dirX = distPx > 1e-4 ? dx / distPx : 0;
-  const dirY = distPx > 1e-4 ? dy / distPx : 1;
-  const stopPx = stopMeters * DIORAMA_PX_PER_METER;
-  return {
-    point: {
-      x: Math.round(target.x + dirX * stopPx),
-      y: Math.round(target.y + dirY * stopPx),
-    },
-    distMeters,
-  };
-}
 
 /**
  * Derive sit/interact slots for the diorama: only real physical benches so avatars never sit in mid-air.

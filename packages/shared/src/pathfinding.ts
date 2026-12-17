@@ -12,7 +12,7 @@ export type RouteStep =
       toY: number;
     };
 
-export interface FloorPathResult {
+interface FloorPathResult {
   waypoints: Point[];
   snapped: boolean;
 }
@@ -68,7 +68,7 @@ const DIRS: ReadonlyArray<[number, number, number]> = [
   [-1, -1, Math.SQRT2],
 ];
 
-export class FloorNavGrid {
+class FloorNavGrid {
   readonly floor: number;
   readonly cellSize: number;
   readonly cols: number;

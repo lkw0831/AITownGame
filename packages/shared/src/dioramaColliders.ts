@@ -5,7 +5,7 @@
  * 颜色、材质、造型等视觉参数留在 frontend，按 `kind` + `group` + `variant` 取。
  */
 
-export type DioramaColliderKind =
+type DioramaColliderKind =
   | 'building'
   | 'doorway'
   | 'tree'
@@ -130,7 +130,7 @@ const HOLLOW_SHOPS: Array<[number, number, number, number, 'N' | 'S' | 'E' | 'W'
   [32, 130, 19, 18, 'S'],
 ];
 
-export const DIORAMA_DOOR_WIDTH_M = 2.4;
+const DIORAMA_DOOR_WIDTH_M = 2.4;
 const DOOR_DEPTH_IN_M = 5.2;
 const DOOR_DEPTH_OUT_M = 3.0;
 

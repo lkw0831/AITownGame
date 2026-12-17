@@ -8,11 +8,11 @@ import {
 } from './droneAssets.js';
 
 export type DroneMode = 'ring_rush' | 'airdrop';
-export type DronePhase = 'ready' | 'running' | 'paused' | 'gameover';
+type DronePhase = 'ready' | 'running' | 'paused' | 'gameover';
 export type DroneSkyPreset = 'day' | 'dusk' | 'night' | 'rain';
-export type DroneCameraView = 'third' | 'fpv';
+type DroneCameraView = 'third' | 'fpv';
 
-export interface DroneCallout {
+interface DroneCallout {
   id: number;
   text: string;
   tone: 'cyan' | 'gold' | 'emerald' | 'rose';
@@ -157,7 +157,7 @@ interface DroneParticle {
 // 2. MAIN 3D FPV CINEWHOOP CONTROLLER
 // =============================================================================
 
-export interface DroneControllerHooks {
+interface DroneControllerHooks {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   domElement: HTMLElement;

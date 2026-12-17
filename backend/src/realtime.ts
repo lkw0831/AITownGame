@@ -15,6 +15,7 @@ import {
   type PhoneMessage,
   type PlayerArcadeActivity,
   type PlayerSnapshot,
+  type ResidentSnapshot,
   type TownMap,
 } from '@aitown/shared';
 import type { TownDatabase } from './db.js';
@@ -29,7 +30,7 @@ interface OnlinePlayer extends PlayerSnapshot {
   lastMoveAt: number;
 }
 
-export interface PhoneThreadRemovedPayload {
+interface PhoneThreadRemovedPayload {
   threadId: string;
   title: string;
   reason: 'kicked' | 'disbanded' | 'left';
@@ -54,6 +55,10 @@ export class TownRealtime {
   private players = new Map<string, OnlinePlayer>(); // accountId -> OnlinePlayer
   private getCinemaMarquee?: () => CinemaMarqueeState;
   private dirty = false;
+  /** Last broadcast JSON per entity, so the 20Hz tick only sends what changed (see emitWorldDelta). */
+  private sentPlayerJson = new Map<string, string>();
+  private sentResidentJson = new Map<string, string>();
+  private sentSlotsJson = '';
   private tickTimer: ReturnType<typeof setInterval>;
 
   /** Viewer-aware thread push: each recipient gets their own title / unread count. */
@@ -271,12 +276,62 @@ export class TownRealtime {
     this.tickTimer = setInterval(() => {
       if (!this.dirty || this.players.size === 0) return;
       this.dirty = false;
-      this.io.emit('world:snapshot', {
-        players: this.getSnapshots(),
-        residents: this.residents.getSnapshots(),
-        occupiedSlots: Object.fromEntries(this.slotOccupants),
-      });
+      this.emitWorldDelta();
     }, 50);
+  }
+
+  /**
+   * Diff current world state against the last broadcast and return only changed entities.
+   * Players that left are dropped from the baseline (clients learn about them via `player:left`).
+   */
+  private collectWorldChanges(): {
+    players: PlayerSnapshot[];
+    residents: ResidentSnapshot[];
+    occupiedSlots?: Record<string, string>;
+  } {
+    const players: PlayerSnapshot[] = [];
+    const seenPlayers = new Set<string>();
+    for (const snap of this.getSnapshots()) {
+      seenPlayers.add(snap.accountId);
+      const json = JSON.stringify(snap);
+      if (this.sentPlayerJson.get(snap.accountId) !== json) {
+        this.sentPlayerJson.set(snap.accountId, json);
+        players.push(snap);
+      }
+    }
+    for (const id of this.sentPlayerJson.keys()) {
+      if (!seenPlayers.has(id)) this.sentPlayerJson.delete(id);
+    }
+    const residents: ResidentSnapshot[] = [];
+    for (const snap of this.residents.getSnapshots()) {
+      const json = JSON.stringify(snap);
+      if (this.sentResidentJson.get(snap.residentId) !== json) {
+        this.sentResidentJson.set(snap.residentId, json);
+        residents.push(snap);
+      }
+    }
+    const slots = Object.fromEntries(this.slotOccupants);
+    const slotsJson = JSON.stringify(slots);
+    const slotsChanged = slotsJson !== this.sentSlotsJson;
+    this.sentSlotsJson = slotsJson;
+    return { players, residents, occupiedSlots: slotsChanged ? slots : undefined };
+  }
+
+  /** 20Hz tick: broadcast only entities whose snapshot changed since the last broadcast. */
+  private emitWorldDelta(): void {
+    const delta = this.collectWorldChanges();
+    if (delta.players.length === 0 && delta.residents.length === 0 && !delta.occupiedSlots) return;
+    this.io.emit('world:delta', delta);
+  }
+
+  /** Immediate full-state broadcast (seat/arcade changes); also refreshes the delta baseline. */
+  private emitWorldSnapshot(): void {
+    this.collectWorldChanges();
+    this.io.emit('world:snapshot', {
+      players: this.getSnapshots(),
+      residents: this.residents.getSnapshots(),
+      occupiedSlots: Object.fromEntries(this.slotOccupants),
+    });
   }
 
   broadcastCinemaMarquee(state: CinemaMarqueeState): void {
@@ -404,6 +459,24 @@ export class TownRealtime {
       player: this.getSnapshots().find((p) => p.accountId === accountId),
     });
 
+    this.bindMovementHandlers(socket, accountId);
+    this.bindConversationHandlers(socket, accountId);
+    this.bindPhoneHandlers(socket, accountId);
+    this.bindProfileAndArcadeHandlers(socket, accountId);
+
+    socket.on('disconnect', () => {
+      const cur = this.players.get(accountId);
+      if (!cur || cur.socketId !== socket.id) return;
+      this.db.saveAccountPosition(accountId, cur.x, cur.y, cur.floor);
+      this.releaseSeat(cur);
+      this.players.delete(accountId);
+      this.syncOnlinePlayersToResidents();
+      this.io.emit('player:left', { accountId });
+    });
+  }
+
+  /** Movement, portals and bench seats. */
+  private bindMovementHandlers(socket: Socket, accountId: string): void {
     socket.on(
       'player:move',
       (payload: {
@@ -534,11 +607,7 @@ export class TownRealtime {
         cur.sprinting = false;
         this.dirty = true;
         ack?.({ ok: true, slot });
-        this.io.emit('world:snapshot', {
-          players: this.getSnapshots(),
-          residents: this.residents.getSnapshots(),
-          occupiedSlots: Object.fromEntries(this.slotOccupants),
-        });
+        this.emitWorldSnapshot();
       },
     );
 
@@ -549,7 +618,10 @@ export class TownRealtime {
       this.releaseSeat(cur);
       ack?.({ ok: true });
     });
+  }
 
+  /** Talking to residents and public/nearby chat. */
+  private bindConversationHandlers(socket: Socket, accountId: string): void {
     socket.on(
       'resident:talk',
       async (
@@ -699,7 +771,10 @@ export class TownRealtime {
         ack?.({ ok: true });
       },
     );
+  }
 
+  /** Town phone messages and read receipts. */
+  private bindPhoneHandlers(socket: Socket, accountId: string): void {
     socket.on(
       'phone:send',
       (
@@ -739,7 +814,10 @@ export class TownRealtime {
         );
       },
     );
+  }
 
+  /** Profile sync and arcade venue presence. */
+  private bindProfileAndArcadeHandlers(socket: Socket, accountId: string): void {
     socket.on('profile:sync', (payload: { displayName?: string; outfitColor?: OutfitColorId }) => {
       const cur = this.players.get(accountId);
       if (!cur || cur.socketId !== socket.id) return;
@@ -760,11 +838,7 @@ export class TownRealtime {
       cur.arcade = { venueId: venue.id as ArcadeVenueId, label: venue.statusText };
       this.dirty = true;
       this.residents.attractArcadeSpectators(venue.id, cur.displayName);
-      this.io.emit('world:snapshot', {
-        players: this.getSnapshots(),
-        residents: this.residents.getSnapshots(),
-        occupiedSlots: Object.fromEntries(this.slotOccupants),
-      });
+      this.emitWorldSnapshot();
     });
 
     socket.on('arcade:update', (payload: { label?: unknown; streak?: unknown }) => {
@@ -786,16 +860,6 @@ export class TownRealtime {
       if (!cur || cur.socketId !== socket.id || !cur.arcade) return;
       cur.arcade = null;
       this.dirty = true;
-    });
-
-    socket.on('disconnect', () => {
-      const cur = this.players.get(accountId);
-      if (!cur || cur.socketId !== socket.id) return;
-      this.db.saveAccountPosition(accountId, cur.x, cur.y, cur.floor);
-      this.releaseSeat(cur);
-      this.players.delete(accountId);
-      this.syncOnlinePlayersToResidents();
-      this.io.emit('player:left', { accountId });
     });
   }
 

@@ -15,8 +15,8 @@ import type {
 import { DIORAMA_COLLIDERS, dioramaColliderAabb } from './dioramaColliders.js';
 
 export const DIORAMA_PX_PER_METER = 40;
-export const DIORAMA_CELL_SIZE_M = 1.0;
-export const DIORAMA_SIZE_M = 300;
+const DIORAMA_CELL_SIZE_M = 1.0;
+const DIORAMA_SIZE_M = 300;
 export const DIORAMA_HALF_M = 150;
 export const DIORAMA_MAP_VERSION = 'diorama-0.1.0';
 
@@ -333,7 +333,7 @@ const DIORAMA_BUILDINGS: DioramaBuildingSpec[] = [
   { id: 'bldg_express', name: '幸福快递驿站', preset: 'street_shops', category: 'commercial_complex', minX: 22.5, maxX: 41.5, minZ: 121, maxZ: 139, height: 8, facing: 'down', doorX: 32, doorZ: 142.5 },
 ];
 
-export const DIORAMA_BENCH_SEATS: Array<{ id: string; label: string; x: number; z: number; rotDeg: number }> = [
+const DIORAMA_BENCH_SEATS: Array<{ id: string; label: string; x: number; z: number; rotDeg: number }> = [
   { id: 'seat_park_w', label: '口袋公园木长椅', x: -26, z: 21.4, rotDeg: 0 },
   { id: 'seat_park_e', label: '口袋公园东侧长椅', x: 6, z: 22, rotDeg: 180 },
   { id: 'seat_court_s', label: '街角篮球场观赛长椅', x: -20, z: -2.5, rotDeg: 180 },

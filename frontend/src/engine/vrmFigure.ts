@@ -90,7 +90,7 @@ export interface VrmParkourPose {
   yawRad: number;
 }
 
-export interface VrmPoseState {
+interface VrmPoseState {
   moving: boolean;
   sprinting: boolean;
   seated: boolean;
@@ -102,7 +102,7 @@ export interface VrmPoseState {
 }
 
 /** full：弹簧骨（头发裙摆）+ 表情；lite：只驱动骨骼，远处用 */
-export type VrmDetail = 'full' | 'lite';
+type VrmDetail = 'full' | 'lite';
 
 interface VrmAsset {
   /** 模板实例：只用来克隆，不进场景 */

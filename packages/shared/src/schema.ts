@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const BuildingPresetSchema = z.enum([
+const BuildingPresetSchema = z.enum([
   'apt_old_3',
   'apt_highrise',
   'apt_guihua',
@@ -18,7 +18,7 @@ export const BuildingPresetSchema = z.enum([
 ]);
 export type BuildingPreset = z.infer<typeof BuildingPresetSchema>;
 
-export const BuildingCategorySchema = z.enum([
+const BuildingCategorySchema = z.enum([
   'low_rise_residential',
   'high_rise_residential',
   'office_building',
@@ -27,7 +27,7 @@ export const BuildingCategorySchema = z.enum([
 ]);
 export type BuildingCategory = z.infer<typeof BuildingCategorySchema>;
 
-export const PropPresetSchema = z.enum([
+const PropPresetSchema = z.enum([
   // Trees & Chengdu plants (5 distinct species)
   'plane_tree',
   'ginkgo_tree',
@@ -71,9 +71,8 @@ export const PropPresetSchema = z.enum([
   'rooftop_ac_units',
   'custom',
 ]);
-export type PropPreset = z.infer<typeof PropPresetSchema>;
 
-export const ZoneKindSchema = z.enum([
+const ZoneKindSchema = z.enum([
   'road',
   'lane',
   'plaza',
@@ -86,10 +85,10 @@ export const ZoneKindSchema = z.enum([
 ]);
 export type ZoneKind = z.infer<typeof ZoneKindSchema>;
 
-export const FacingSchema = z.enum(['up', 'down', 'left', 'right']);
+const FacingSchema = z.enum(['up', 'down', 'left', 'right']);
 export type Facing = z.infer<typeof FacingSchema>;
 
-export const InteractionTypeSchema = z.enum([
+const InteractionTypeSchema = z.enum([
   'walk',
   'seat',
   'counter',
@@ -98,13 +97,13 @@ export const InteractionTypeSchema = z.enum([
 ]);
 export type InteractionType = z.infer<typeof InteractionTypeSchema>;
 
-export const PointSchema = z.object({
+const PointSchema = z.object({
   x: z.number().finite(),
   y: z.number().finite(),
 });
 export type Point = z.infer<typeof PointSchema>;
 
-export const RelativeRectSchema = z.object({
+const RelativeRectSchema = z.object({
   offsetX: z.number().finite(),
   offsetY: z.number().finite(),
   w: z.number().positive(),
@@ -112,7 +111,7 @@ export const RelativeRectSchema = z.object({
 });
 export type RelativeRect = z.infer<typeof RelativeRectSchema>;
 
-export const ZoneSchema = z.object({
+const ZoneSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   kind: ZoneKindSchema,
@@ -124,14 +123,13 @@ export const ZoneSchema = z.object({
 });
 export type Zone = z.infer<typeof ZoneSchema>;
 
-export const BuildingTexturesSchema = z.object({
+const BuildingTexturesSchema = z.object({
   exterior: z.string().nullable(),
   interior: z.string().nullable(),
   nightGlow: z.string().nullable(),
 });
-export type BuildingTextures = z.infer<typeof BuildingTexturesSchema>;
 
-export const BuildingSchema = z.object({
+const BuildingSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   preset: BuildingPresetSchema,
@@ -153,7 +151,7 @@ export const BuildingSchema = z.object({
 });
 export type Building = z.infer<typeof BuildingSchema>;
 
-export const PropSchema = z.object({
+const PropSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   preset: PropPresetSchema,
@@ -177,16 +175,15 @@ export const PropSchema = z.object({
 });
 export type Prop = z.infer<typeof PropSchema>;
 
-export const CollisionPolygonSchema = z.object({
+const CollisionPolygonSchema = z.object({
   id: z.string().min(1),
   name: z.string().optional(),
   buildingId: z.string().nullable(),
   floor: z.number().int().min(1).max(3),
   points: z.array(PointSchema).min(3),
 });
-export type CollisionPolygon = z.infer<typeof CollisionPolygonSchema>;
 
-export const LandmarkSchema = z.object({
+const LandmarkSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   buildingId: z.string().nullable(),
@@ -199,7 +196,7 @@ export const LandmarkSchema = z.object({
 });
 export type Landmark = z.infer<typeof LandmarkSchema>;
 
-export const PortalSchema = z.object({
+const PortalSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   buildingId: z.string().min(1),
@@ -211,7 +208,7 @@ export const PortalSchema = z.object({
 });
 export type Portal = z.infer<typeof PortalSchema>;
 
-export const GlbLightboxSchema = z.object({
+const GlbLightboxSchema = z.object({
   id: z.string().min(1),
   nodeName: z.string().min(1),
   centerX: z.number().finite(),
@@ -224,9 +221,8 @@ export const GlbLightboxSchema = z.object({
   boundShopName: z.string().min(1),
   boundBuildingId: z.string().nullable(),
 });
-export type GlbLightbox = z.infer<typeof GlbLightboxSchema>;
 
-export const GlbSceneMetaSchema = z.object({
+const GlbSceneMetaSchema = z.object({
   slug: z.string().min(1),
   modelUrl: z.string().min(1),
   pxPerMeter: z.number().positive(),
@@ -244,7 +240,7 @@ export const GlbSceneMetaSchema = z.object({
 });
 export type GlbSceneMeta = z.infer<typeof GlbSceneMetaSchema>;
 
-export const TownMapMetaSchema = z.object({
+const TownMapMetaSchema = z.object({
   townName: z.string().min(1),
   version: z.string().min(1),
   canvasWidth: z.number().int().positive(),
@@ -255,7 +251,6 @@ export const TownMapMetaSchema = z.object({
   sceneMode: z.literal('diorama').optional(),
   glbScene: GlbSceneMetaSchema.optional(),
 });
-export type TownMapMeta = z.infer<typeof TownMapMetaSchema>;
 
 export const TownMapSchema = z.object({
   meta: TownMapMetaSchema,

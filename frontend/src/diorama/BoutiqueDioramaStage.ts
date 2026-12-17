@@ -31,6 +31,7 @@ import {
   type DioramaTextureSet,
   type DioramaTimeOfDay,
   type DioramaWeather,
+  chengduHour,
 } from './dioramaPalette';
 import {
   SIDEWALK_Y,
@@ -89,7 +90,7 @@ interface RemotePlayerEntity {
 }
 
 function getAutoTimeOfDay(): DioramaTimeOfDay {
-  const cdtHour = (new Date().getUTCHours() + 8) % 24;
+  const cdtHour = chengduHour();
   if (cdtHour >= 6 && cdtHour < 10) return 'dawn';
   if (cdtHour >= 10 && cdtHour < 17) return 'day';
   if (cdtHour >= 17 && cdtHour < 20) return 'dusk';

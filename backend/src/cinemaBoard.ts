@@ -16,7 +16,7 @@ interface PosterCacheEntry {
   contentType: string;
 }
 
-export interface CinemaBoardOptions {
+interface CinemaBoardOptions {
   /** Max movies shown on the entrance marquee carousel (default 3). */
   limit?: number;
   /** Refresh interval in ms (default 30 min). */
@@ -34,14 +34,14 @@ const MOBILE_HEADERS = {
   'accept-language': 'zh-CN,zh;q=0.9',
 };
 
-export function normalizeMaoyanPosterUrl(rawImg: string | undefined): string {
+function normalizeMaoyanPosterUrl(rawImg: string | undefined): string {
   if (!rawImg || typeof rawImg !== 'string') return '';
   const trimmed = rawImg.trim().replace(/^http:\/\//i, 'https://');
   if (!/^https:\/\//i.test(trimmed)) return '';
   return trimmed.replace('/w.h/', '/320.450/');
 }
 
-export function parseMaoyanNowShowing(
+function parseMaoyanNowShowing(
   payload: unknown,
   limit = 3,
 ): Array<{ movie: NowShowingMovie; sourcePosterUrl: string }> {

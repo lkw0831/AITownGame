@@ -35,7 +35,7 @@ export async function loadOrSeedMap(mapFilePath: string): Promise<TownMap> {
 /**
  * Validate with Zod, keep a .bak copy of the previous file, and atomically rename.
  */
-export async function saveMapAtomically(
+async function saveMapAtomically(
   mapFilePath: string,
   payload: unknown,
 ): Promise<TownMap> {

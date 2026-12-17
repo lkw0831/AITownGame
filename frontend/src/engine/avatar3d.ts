@@ -107,7 +107,7 @@ function drawChatBubble(text: string): { tex: THREE.CanvasTexture; aspect: numbe
   return { tex, aspect: c.width / c.height };
 }
 
-export interface ParkourAvatarPose {
+interface ParkourAvatarPose {
   mode: 'idle' | 'run' | 'jump' | 'fall' | 'flip' | 'slide' | 'surf' | 'stumble';
   /** Normalized ground speed factor (1.0 ≈ 15 m/s). */
   speedRatio: number;

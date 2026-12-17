@@ -1,4 +1,4 @@
-export interface WebSearchResult {
+interface WebSearchResult {
   title: string;
   snippet: string;
 }
@@ -26,7 +26,7 @@ function decodeHtmlText(raw: string): string {
     .trim();
 }
 
-export function parseBingHtml(html: string, limit: number): WebSearchResult[] {
+function parseBingHtml(html: string, limit: number): WebSearchResult[] {
   const results: WebSearchResult[] = [];
   const blocks = html.matchAll(/<li class="b_algo"[\s\S]*?<\/li>/g);
   for (const match of blocks) {
@@ -46,7 +46,7 @@ export function parseBingHtml(html: string, limit: number): WebSearchResult[] {
   return results;
 }
 
-export function parseDuckDuckGoHtml(html: string, limit: number): WebSearchResult[] {
+function parseDuckDuckGoHtml(html: string, limit: number): WebSearchResult[] {
   const titles = [...html.matchAll(/class="result__a"[^>]*>([\s\S]*?)<\/a>/g)].map((m) =>
     decodeHtmlText(m[1]),
   );

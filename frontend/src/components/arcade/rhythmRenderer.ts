@@ -6,11 +6,11 @@ export const STAGE_H = 560;
 export const HIGHWAY_W = 432;
 export const HIGHWAY_X = (STAGE_W - HIGHWAY_W) / 2;
 export const LANE_W = HIGHWAY_W / 4;
-export const JUDGE_Y = 468;
-export const APPROACH_SEC = 1.45; // time for a note to travel from top to judgment bar
+const JUDGE_Y = 468;
+const APPROACH_SEC = 1.45; // time for a note to travel from top to judgment bar
 
 export const LANE_COLORS = ['#fb7185', '#fbbf24', '#38bdf8', '#c084fc'] as const;
-export const LANE_KEYS = ['D', 'F', 'J', 'K'] as const;
+const LANE_KEYS = ['D', 'F', 'J', 'K'] as const;
 
 export interface RhythmBurst {
   lane: number;
@@ -19,7 +19,7 @@ export interface RhythmBurst {
   color: string;
 }
 
-export interface RhythmSceneState {
+interface RhythmSceneState {
   theme: RhythmTheme;
   timeOfDay: DioramaTimeOfDay;
   weather: DioramaWeather;

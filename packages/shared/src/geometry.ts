@@ -1,14 +1,14 @@
 import { decodeWalkableBitset } from './dioramaWorld.js';
 import type { Building, Point, RelativeRect, TownMap } from './schema.js';
 
-export interface WorldRect {
+interface WorldRect {
   x: number;
   y: number;
   w: number;
   h: number;
 }
 
-export function resolveRelativeRect(
+function resolveRelativeRect(
   anchorX: number,
   anchorY: number,
   scale: number,
@@ -22,7 +22,7 @@ export function resolveRelativeRect(
   };
 }
 
-export function pointInRect(px: number, py: number, rect: WorldRect): boolean {
+function pointInRect(px: number, py: number, rect: WorldRect): boolean {
   return (
     px >= rect.x &&
     px <= rect.x + rect.w &&
@@ -31,7 +31,7 @@ export function pointInRect(px: number, py: number, rect: WorldRect): boolean {
   );
 }
 
-export function getBuildingFloorRect(
+function getBuildingFloorRect(
   building: Building,
   floor: number,
 ): WorldRect | null {

@@ -2,9 +2,8 @@ import type { DioramaTimeOfDay, DioramaWeather } from '../../diorama/dioramaPale
 
 export const LAKE_W = 960;
 export const LAKE_H = 560;
-export const HORIZON_Y = 205;
-export const WATER_TOP_Y = 212;
-export const PIER_EDGE_X = 210;
+const WATER_TOP_Y = 212;
+const PIER_EDGE_X = 210;
 
 export type FishingPhase = 'idle' | 'charging' | 'casting' | 'waiting' | 'nibble' | 'bite' | 'fighting' | 'caught' | 'missed';
 export type FishBehavior = 'calm' | 'sprint' | 'jump';
@@ -40,7 +39,7 @@ export interface SplashDrop {
   color: string;
 }
 
-export interface FishingSceneState {
+interface FishingSceneState {
   timeOfDay: DioramaTimeOfDay;
   weather: DioramaWeather;
   elapsed: number;

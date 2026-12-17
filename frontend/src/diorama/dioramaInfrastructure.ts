@@ -19,13 +19,11 @@ export interface InfrastructureHandle {
   dispose: () => void;
 }
 
-export const PLINTH_SIZE = 300; // [-150 .. +150]
-export const HALF = PLINTH_SIZE / 2;
+const PLINTH_SIZE = 300; // [-150 .. +150]
 export const SIDEWALK_Y = 0.16;
 
 // Main 2x2 cross-avenue centerlines: x = -52, +52 and z = -52, +52 (width = 12m, asphalt spans ±6m)
 export const ROAD_CENTERS = [-52, 52] as const;
-export const ROAD_HALF_W = 6.0;
 
 const BLOCK_RANGES: ReadonlyArray<readonly [number, number]> = [
   [-149.5, -58.2],

@@ -14,6 +14,7 @@ import {
   type DioramaWeather,
   disposeThreeGroup,
   mergeGroupByMaterial,
+  chengduHour,
 } from './dioramaPalette';
 import { ROAD_CENTERS, SIDEWALK_Y, getDioramaGroundY } from './dioramaInfrastructure';
 import { buildHumanFigure, specForPasserby, type HumanFigure } from '../engine/humanFigure';
@@ -963,7 +964,7 @@ export function buildVehiclesAndPeople(
   let crowdWaveCurrent = 0.72;
   let crowdWaveTimer = 18;
   const computeDesiredPasserbyCount = (): number => {
-    const cdtHour = (new Date().getUTCHours() + 8) % 24;
+    const cdtHour = chengduHour();
     const hourFactor =
       cdtHour >= 7 && cdtHour < 10
         ? 0.85

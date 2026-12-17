@@ -21,7 +21,7 @@ export type NearAction =
   | { kind: 'stand'; label: string }
   | null;
 
-export interface LocalMoveEvent {
+interface LocalMoveEvent {
   x: number;
   y: number;
   floor: number;

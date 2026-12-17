@@ -7,13 +7,13 @@ export const PLAYER_FOCUS_LOD_M = 42;
 /** Restrained sighting radius (meters): notice approaching humans within normal street gaze range. */
 export const SALIENCE_SIGHTING_RANGE_M = 14;
 /** Cooldown per (resident, player) sighting reaction so NPCs react once and stay naturally calm (Q6). */
-export const SIGHTING_REACTION_COOLDOWN_MS = 4 * 60_000;
+const SIGHTING_REACTION_COOLDOWN_MS = 4 * 60_000;
 /** Minimum gap between two autonomous idle/salience calls for the same resident. */
-export const AUTONOMOUS_RESIDENT_MIN_GAP_MS = 75_000;
+const AUTONOMOUS_RESIDENT_MIN_GAP_MS = 75_000;
 
 /** Sliding-window autonomous LLM budgets (NEVER block human direct talk / mention / DM / <3m facing talk). */
-export const AUTONOMOUS_HOURLY_LIMIT_PER_RESIDENT = 6;
-export const AUTONOMOUS_GLOBAL_PER_MINUTE_LIMIT = 4;
+const AUTONOMOUS_HOURLY_LIMIT_PER_RESIDENT = 6;
+const AUTONOMOUS_GLOBAL_PER_MINUTE_LIMIT = 4;
 
 export interface PerceptionFrame {
   clockText: string;

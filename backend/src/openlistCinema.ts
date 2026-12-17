@@ -65,7 +65,7 @@ function detectFfmpegBinary(): boolean {
 }
 
 /** Clean real-world Quark / BT folder & file names into a crisp searchable title + year. */
-export function parseTitleAndYear(rawName: string): { title: string; year: string } {
+function parseTitleAndYear(rawName: string): { title: string; year: string } {
   const noExt = rawName.replace(/\.(?:mp4|mkv|webm|mov|m4v|avi|ts|flv|nfo)$/i, '');
   const yearMatch = noExt.match(/(?:^|[\s._([（【-])((?:19|20)\d{2})(?:$|[\s._)\]）】-])/);
   const year = yearMatch ? yearMatch[1] : '';
@@ -121,7 +121,7 @@ export function parseTitleAndYear(rawName: string): { title: string; year: strin
 }
 
 /** Extract season & episode numbers from a video filename. */
-export function parseEpisodeNumbers(fileName: string): { season: number; episode: number; matched: boolean } {
+function parseEpisodeNumbers(fileName: string): { season: number; episode: number; matched: boolean } {
   const stem = fileName.replace(/\.[a-zA-Z0-9]{2,4}$/, '');
   const se = stem.match(/S(\d{1,2})[\s._-]*E(\d{1,3})/i);
   if (se) return { season: Number(se[1]), episode: Number(se[2]), matched: true };
@@ -142,7 +142,7 @@ export function parseEpisodeNumbers(fileName: string): { season: number; episode
 }
 
 /** Convert standard .srt or .ass subtitle text to browser-native WebVTT. */
-export function subtitleToWebVtt(raw: string, ext: string): string {
+function subtitleToWebVtt(raw: string, ext: string): string {
   const cleaned = raw.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   if (/^WEBVTT/i.test(cleaned.trimStart())) return cleaned;
 

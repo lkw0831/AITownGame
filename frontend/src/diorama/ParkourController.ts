@@ -9,11 +9,11 @@ import {
 import type { DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
 import { ParkourAssets, type ParkourPowerupKind } from './parkourAssets.js';
 
-export type ParkourPhase = 'ready' | 'running' | 'paused' | 'gameover';
+type ParkourPhase = 'ready' | 'running' | 'paused' | 'gameover';
 export type ParkourSkyMode = 'community' | 'cycle' | 'night' | 'dawn';
 export type { ParkourPowerupKind, VrmParkourRunnerId };
 
-export interface ParkourCallout {
+interface ParkourCallout {
   id: number;
   text: string;
   tone: 'gold' | 'cyan' | 'emerald' | 'rose';
@@ -169,7 +169,7 @@ function buildFilletedCircuit(waypoints: readonly RouteWaypoint[], radius: numbe
 }
 
 const CIRCUIT = buildFilletedCircuit(PINWHEEL_WAYPOINTS, CORNER_R);
-export const PARKOUR_LAP_LENGTH_M = CIRCUIT.totalLength; // ~2,046.52m!
+const PARKOUR_LAP_LENGTH_M = CIRCUIT.totalLength; // ~2,046.52m!
 // Start on North Avenue west straight (x = -126, z = -52) staring down 280m+ of straight Chengdu street!
 const START_S_OFFSET = 24;
 
@@ -315,7 +315,7 @@ interface ParkourParticle {
 // 3. MAIN 3D REAL-SCENE PARKOUR CONTROLLER (VRM HERO + 2046m CIRCUIT + SKY DOME)
 // =============================================================================
 
-export interface ParkourControllerHooks {
+interface ParkourControllerHooks {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   selfAvatar: Avatar3D;

@@ -25,7 +25,7 @@ const FETCH_TIMEOUT_MS = 10_000;
 const MAX_EXCERPT_CHARS = 4200;
 
 /** Block private, loopback, link-local, carrier-grade NAT, and reserved IPs (SSRF protection). */
-export function isBlockedIpAddress(ip: string): boolean {
+function isBlockedIpAddress(ip: string): boolean {
   const cleaned = ip.trim().toLowerCase();
   if (!cleaned) return true;
 
@@ -126,7 +126,7 @@ function decodeHtmlEntities(text: string): string {
 }
 
 /** Extract clean readable title and body text from raw HTML (zero external DOM dependencies). */
-export function extractReadableTextFromHtml(html: string): { title: string; excerpt: string } {
+function extractReadableTextFromHtml(html: string): { title: string; excerpt: string } {
   const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const ogTitleMatch = html.match(
     /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i,

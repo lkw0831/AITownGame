@@ -14,9 +14,9 @@ export const NOTE_MAX_GAP_MS = 45 * 60_000;
 export const NOTE_EVENT_MIN_GAP_MS = 5 * 60_000;
 export const MAX_NOTES_PER_DAY = 12;
 
-export type NotePersonaRole = '专业博主' | '网红博主' | '街坊日常';
+type NotePersonaRole = '专业博主' | '网红博主' | '街坊日常';
 
-export interface NotePersona {
+interface NotePersona {
   role: NotePersonaRole;
   topics: string[];
 }
