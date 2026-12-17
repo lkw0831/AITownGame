@@ -1,4 +1,5 @@
 /** Shared types, constants and pure helpers for ResidentLlmClient and its modules. */
+import fsSync from 'node:fs';
 import {
   BODY_CONDITION_LABELS,
   MOOD_LABELS,
@@ -33,6 +34,53 @@ export interface LlmConfig {
   /** Human-interaction lane max concurrency (default 2). */
   maxChatConcurrent?: number;
   timeoutMs?: number;
+}
+
+/** 去除 YAML 行内 `# 注释`，并剥掉成对引号。 */
+function stripYamlInlineComment(raw: string): string {
+  const s = raw.trim();
+  if (!s) return '';
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1).trim();
+  }
+  const commentIdx = s.search(/\s+#/);
+  return (commentIdx >= 0 ? s.slice(0, commentIdx) : s).trim();
+}
+
+/**
+ * 读取扁平 `key: value` 格式的 LLM 配置文件（backend/llm.yml）。
+ * 文件不存在或无任何有效配置时返回 undefined，此时回退到环境变量配置。
+ */
+export function loadLlmYamlConfig(filePath: string): LlmConfig | undefined {
+  if (!fsSync.existsSync(filePath)) return undefined;
+  const raw = fsSync.readFileSync(filePath, 'utf8');
+  const map: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const colon = trimmed.indexOf(':');
+    if (colon <= 0) continue;
+    const key = trimmed.slice(0, colon).trim();
+    const val = stripYamlInlineComment(trimmed.slice(colon + 1));
+    if (val) map[key] = val;
+  }
+  const toPosInt = (v?: string): number | undefined => {
+    if (!v) return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
+  };
+  const cfg: LlmConfig = {
+    baseUrl: map.baseUrl,
+    apiKey: map.apiKey,
+    model: map.routineModel ?? map.model,
+    chatBaseUrl: map.chatBaseUrl,
+    chatApiKey: map.chatApiKey,
+    chatModel: map.chatModel,
+    maxConcurrent: toPosInt(map.maxConcurrent),
+    maxChatConcurrent: toPosInt(map.maxChatConcurrent),
+    timeoutMs: toPosInt(map.timeoutMs),
+  };
+  return Object.values(cfg).some((v) => v !== undefined) ? cfg : undefined;
 }
 
 export interface ResolvedLlmConfig {

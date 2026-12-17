@@ -33,7 +33,6 @@ import {
   deletePhoneGroup,
   fetchCinemaNowShowing,
   fetchCurrentAccount,
-  fetchLlmConfig,
   fetchPhoneMessages,
   fetchTownMap,
   knockResidentApi,
@@ -54,7 +53,6 @@ import { ParkourArcadeOverlay } from './components/arcade/ParkourArcadeOverlay.j
 import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
-import { LlmSettingsModal } from './components/LlmSettingsModal.js';
 import { ResidentDebugDrawer } from './components/ResidentDebugDrawer.js';
 import { Minimap } from './components/Minimap.js';
 import { ResidentDirectory, isResidentEventActive } from './components/ResidentDirectory.js';
@@ -132,7 +130,6 @@ export function App() {
   const [familiarity, setFamiliarity] = useState<Record<string, FamiliarityLabel>>({});
   const [romance, setRomance] = useState<Record<string, RomanceLabel>>({});
   const [showResidents, setShowResidents] = useState(false);
-  const [showLlmSettings, setShowLlmSettings] = useState(false);
   const [showDebugDrawer, setShowDebugDrawer] = useState(false);
   const [showBulletinBoard, setShowBulletinBoard] = useState(false);
   const [activeArcadeVenue, setActiveArcadeVenue] = useState<ArcadeVenueId | null>(null);
@@ -171,7 +168,6 @@ export function App() {
   const phoneAppRef = useRef<PhoneAppId | 'home'>('wechat');
   const activePhoneThreadRef = useRef<string | null>(null);
   const loadedPhoneThreadsRef = useRef<Set<string>>(new Set());
-  const [llmEnabled, setLlmEnabled] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget>({ kind: 'nearby' });
   const [chatFocusSignal, setChatFocusSignal] = useState(0);
   const [sendingTalk, setSendingTalk] = useState(false);
@@ -291,14 +287,9 @@ export function App() {
     [phoneUnreadByThread],
   );
 
-  // Load persisted town_map.json & initial LLM status on boot
+  // Load persisted town_map.json on boot
   useEffect(() => {
     let active = true;
-    fetchLlmConfig()
-      .then((cfg) => {
-        if (active) setLlmEnabled(cfg.enabled);
-      })
-      .catch(() => {});
     fetchCinemaNowShowing()
       .then((st) => {
         if (!active || st.movies.length === 0) return;
@@ -816,7 +807,6 @@ export function App() {
     setActiveArcadeVenue(null);
     setShowPhone(false);
     setShowResidents(false);
-    setShowLlmSettings(false);
     setShowDebugDrawer(false);
     setChatTarget({ kind: 'nearby' });
   };
@@ -1128,7 +1118,6 @@ export function App() {
         activeEventCount={activeEventCount}
         showPhone={showPhone}
         phoneUnreadCount={phoneUnreadCount + (phoneHasPublicUnread ? 1 : 0) + deliveryUnreadCount}
-        llmEnabled={llmEnabled}
         runMode={runMode}
         avatar={avatar}
         account={account}
@@ -1149,7 +1138,6 @@ export function App() {
             return next;
           })
         }
-        onOpenLlmSettings={() => setShowLlmSettings(true)}
         onToggleRunMode={() =>
           setRunMode((prev) => {
             const next = !prev;
@@ -1357,23 +1345,6 @@ export function App() {
         onJump={(x, y, fl) => stageRef.current?.jumpTo(x, y, fl ?? 1)}
       />
         </>
-      )}
-
-      {showLlmSettings && (
-        <LlmSettingsModal
-          onClose={() => setShowLlmSettings(false)}
-          onLlmSaved={(cfg) => {
-            setLlmEnabled(cfg.enabled);
-            const chatLabel = cfg.chatConfigured
-              ? `对话模型：${cfg.effectiveChatModel}`
-              : `对话复用：${cfg.model}`;
-            showToast(
-              cfg.enabled
-                ? `模型已热生效（行为驱动：${cfg.model} ｜ ${chatLabel}）`
-                : '已保存配置（当前未完整配置，使用本地川渝兜底台词）',
-            );
-          }}
-        />
       )}
 
       {showDebugDrawer && (

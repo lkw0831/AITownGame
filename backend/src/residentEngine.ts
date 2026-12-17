@@ -19,6 +19,7 @@ import {
   getSystemTownClock,
   isRomanceEligible,
   mapToGlbMeters,
+  type AgeGroup,
   type FamiliarityLabel,
   type ResidentActionPose,
   type ResidentSnapshot,
@@ -498,7 +499,7 @@ export class ResidentEngine {
     return out;
   }
 
-  getResidentDebug(residentId: string, nowMs = Date.now()): { residentId: string; retentionDays: number; lifeState: ResidentLifeState; lifeSummary: LifeSummaryRecord | null; memoryCount: number; decisionLogs: DecisionLogEntry[]; memories: { id: number; kind: string; partnerName: string | null; summary: string; privateNote: string | null; importance: number; timeAgo: string; }[]; relationships: { targetId: string; targetName: string; affinity: number; face: number; familiarity: FamiliarityLabel; romance: number; romanceCommitted: boolean; romanceLabel: RomanceLabel | null; jealousyStrikes: number; romanceNote: string | null; favors: any; }[]; profile: { id: string; name: string; nickname: string; age: number; ageGroup: import("/home/user/repo/packages/shared/src/residents").AgeGroup; occupation: string; }; clock: TownClockState; pendingCommitment: PendingCommitment | null; activeState: { areaName: string; activityLabel: string; moving: boolean; seatSlotId: string | null; actionPose: ResidentActionPose; actionSlot: ActionSlotKind | null; talkingWithName: string | null; followingPlayerName: string | null; lastActions: string[]; }; perceptionPreview: string; budget: { autonomousHourCalls: number; autonomousHourLimit: number; globalAutonomousMinuteCalls: number; globalAutonomousMinuteLimit: number; }; cacheStats: LlmCacheStatsSnapshot; } | null {
+  getResidentDebug(residentId: string, nowMs = Date.now()): { residentId: string; retentionDays: number; lifeState: ResidentLifeState; lifeSummary: LifeSummaryRecord | null; memoryCount: number; decisionLogs: DecisionLogEntry[]; memories: { id: number; kind: string; partnerName: string | null; summary: string; privateNote: string | null; importance: number; timeAgo: string; }[]; relationships: { targetId: string; targetName: string; affinity: number; face: number; familiarity: FamiliarityLabel; romance: number; romanceCommitted: boolean; romanceLabel: RomanceLabel | null; jealousyStrikes: number; romanceNote: string | null; favors: any; }[]; profile: { id: string; name: string; nickname: string; age: number; ageGroup: AgeGroup; occupation: string; }; clock: TownClockState; pendingCommitment: PendingCommitment | null; activeState: { areaName: string; activityLabel: string; moving: boolean; seatSlotId: string | null; actionPose: ResidentActionPose; actionSlot: ActionSlotKind | null; talkingWithName: string | null; followingPlayerName: string | null; lastActions: string[]; }; perceptionPreview: string; budget: { autonomousHourCalls: number; autonomousHourLimit: number; globalAutonomousMinuteCalls: number; globalAutonomousMinuteLimit: number; }; cacheStats: LlmCacheStatsSnapshot; } | null {
     const r = this.residents.get(residentId);
     if (!r) return null;
     const perception = this.buildPerceptionFrame(r, {

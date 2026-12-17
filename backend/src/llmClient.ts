@@ -19,7 +19,7 @@ import { applyMixins } from './mixins.js';
 import { promptsMethods } from './llm/prompts.js';
 import { agentStepMethods } from './llm/agentStep.js';
 import { generationMethods } from './llm/generation.js';
-export { isAbortError, extractSpeechDelayMinutes, type LlmConfig, type LlmCacheStatsSnapshot, type RomancePromptContext, type ResidentMicroAction, type DialogueDecision, type ChatTurnMessage } from './llm/helpers.js';
+export { isAbortError, extractSpeechDelayMinutes, loadLlmYamlConfig, type LlmConfig, type LlmCacheStatsSnapshot, type RomancePromptContext, type ResidentMicroAction, type DialogueDecision, type ChatTurnMessage } from './llm/helpers.js';
 
 type ResidentLlmClientModules = typeof promptsMethods &
   typeof agentStepMethods &
