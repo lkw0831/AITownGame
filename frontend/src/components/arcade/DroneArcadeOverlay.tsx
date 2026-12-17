@@ -5,7 +5,6 @@ import {
   Eye,
   Heart,
   MousePointerClick,
-  Package,
   Pause,
   Play,
   RotateCcw,
@@ -18,6 +17,7 @@ import {
 import type { ArcadeLeaderboardEntry } from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
 import type {
+  DroneCourseId,
   DroneHudSnapshot,
   DroneMode,
   DroneSkyPreset,
@@ -28,6 +28,7 @@ interface DroneStageApi {
   startDroneMode: (onHud: (hud: DroneHudSnapshot) => void) => void;
   stopDroneMode: () => void;
   setDroneMode: (mode: DroneMode) => void;
+  setDroneCourse: (course: DroneCourseId) => void;
   startDroneRun: (mode: DroneMode) => void;
   toggleDronePause: () => void;
   setDroneSkyPreset: (preset: DroneSkyPreset) => void;
@@ -53,6 +54,7 @@ const SKY_PRESETS: Array<{ id: DroneSkyPreset; label: string }> = [
 
 const INITIAL_HUD: DroneHudSnapshot = {
   mode: 'ring_rush',
+  course: 'fat8',
   phase: 'ready',
   skyPreset: 'day',
   cameraView: 'third',
@@ -62,7 +64,7 @@ const INITIAL_HUD: DroneHudSnapshot = {
   durationSec: 0,
   speedKmh: 0,
   speedRatio: 0,
-  altitudeM: 10,
+  altitudeM: 22,
   pitchDeg: 0,
   rollDeg: 0,
   turboPct: 100,
@@ -74,14 +76,18 @@ const INITIAL_HUD: DroneHudSnapshot = {
   ringsPassed: 0,
   bullseyeCount: 0,
   ringIndexInLap: 1,
-  totalRingsPerLap: 20,
-  dropsHit: 0,
-  targetName: 'B5 口袋公园起飞门',
-  targetDistM: 15,
+  totalRingsPerLap: 24,
+  targetName: 'B5 中心起飞门',
+  targetDistM: 24,
   targetBearingDeg: 0,
   targetScreen: { x: 0.5, y: 0.45, onScreen: true, edgeAngleDeg: 0, altDeltaM: 0 },
-  dropLocked: false,
-  dropCooldownSec: 0,
+  wave: 1,
+  kills: 0,
+  radarLockPct: 0,
+  radarLocked: false,
+  missileCooldownSec: 0,
+  slipstreamActive: false,
+  enemies: [],
   proximityLabel: '',
   boundaryWarn: false,
   callout: null,
@@ -127,12 +133,12 @@ export function DroneArcadeOverlay({
     const label =
       hud.mode === 'ring_rush'
         ? `正在社区上空飞穿越机 · 穿环第 ${hud.lap} 圈`
-        : `正在社区上空开穿越机空投 · 命中 ${hud.dropsHit} 单`;
+        : `正在社区上空云端狗斗 · 第 ${hud.wave} 波（已击落 ${hud.kills} 架）`;
     if (label !== lastActivityRef.current) {
       lastActivityRef.current = label;
-      onActivityUpdate(label, hud.bullseyeCount);
+      onActivityUpdate(label, hud.mode === 'ring_rush' ? hud.bullseyeCount : hud.kills);
     }
-  }, [hud.phase, hud.mode, hud.lap, hud.dropsHit, hud.bullseyeCount, onActivityUpdate]);
+  }, [hud.phase, hud.mode, hud.lap, hud.wave, hud.kills, hud.bullseyeCount, onActivityUpdate]);
 
   useEffect(() => {
     if (hud.phase !== 'gameover') {
@@ -146,11 +152,11 @@ export function DroneArcadeOverlay({
     const metricLabel =
       hud.mode === 'ring_rush'
         ? `${hud.ringsPassed}环 · 第${hud.lap}圈 · 穿心${hud.bullseyeCount}`
-        : `命中${hud.dropsHit}单 · 红心${hud.bullseyeCount}`;
+        : `击落${hud.kills}架 · 第${hud.wave}波`;
     const highlightSummary =
       hud.mode === 'ring_rush'
         ? `在社区上空开穿越机穿过了 ${hud.ringsPassed} 个能量环（第${hud.lap}圈，${hud.score.toLocaleString()} 分）`
-        : `开穿越机高空空投精准送达 ${hud.dropsHit} 单屋顶补给（${hud.score.toLocaleString()} 分）`;
+        : `在社区上空开穿越机云端狗斗，一口气击落了 ${hud.kills} 架霓虹幽灵机（第${hud.wave}波，${hud.score.toLocaleString()} 分）`;
 
     submitArcadeResult(token, {
       venueId: 'drone',
@@ -158,7 +164,7 @@ export function DroneArcadeOverlay({
       score: hud.score,
       metricLabel,
       durationSec: Math.max(1, hud.durationSec),
-      streak: hud.bullseyeCount,
+      streak: hud.mode === 'ring_rush' ? hud.bullseyeCount : hud.kills,
       highlightSummary,
     })
       .then((res) => {
@@ -183,7 +189,8 @@ export function DroneArcadeOverlay({
     hud.score,
     hud.ringsPassed,
     hud.lap,
-    hud.dropsHit,
+    hud.wave,
+    hud.kills,
     hud.bullseyeCount,
     hud.durationSec,
     token,
@@ -202,18 +209,21 @@ export function DroneArcadeOverlay({
     hud.targetBearingDeg < -25 ? '◀' : hud.targetBearingDeg > 25 ? '▶' : '▲';
   const lowTime = hud.phase === 'running' && hud.timeLeftSec <= 8;
   const speedVignette =
-    hud.phase === 'running' ? Math.max(0, Math.min(0.6, (hud.speedRatio - 0.25) * 0.75)) : 0;
+    hud.phase === 'running'
+      ? Math.max(hud.slipstreamActive ? 0.52 : 0, Math.min(0.62, (hud.speedRatio - 0.25) * 0.75))
+      : 0;
 
   return (
     <div className="fixed inset-0 z-40 pointer-events-none select-none overflow-hidden">
-      {/* Dynamic speed radial edge glow during dive / turbo */}
+      {/* Dynamic speed / slipstream edge glow */}
       {speedVignette > 0.02 && (
         <div
           className="absolute inset-0 transition-opacity duration-150"
           style={{
             opacity: speedVignette,
-            background:
-              'radial-gradient(ellipse at center, transparent 56%, rgba(34, 211, 238, 0.28) 100%)',
+            background: hud.slipstreamActive
+              ? 'radial-gradient(ellipse at center, transparent 52%, rgba(232, 121, 249, 0.34) 100%)'
+              : 'radial-gradient(ellipse at center, transparent 56%, rgba(34, 211, 238, 0.28) 100%)',
           }}
         />
       )}
@@ -225,8 +235,8 @@ export function DroneArcadeOverlay({
         </div>
       )}
 
-      {/* ── ACE-COMBAT 3D SCREEN-SPACE TARGET LOCK-ON RETICLE (IMPOSSIBLE TO LOSE THE RING OR ROOFTOP!) ── */}
-      {(hud.phase === 'running' || hud.phase === 'ready') && (
+      {/* ── MODE 1: 3D SCREEN-SPACE RING LOCK-ON RETICLE ── */}
+      {hud.mode === 'ring_rush' && (hud.phase === 'running' || hud.phase === 'ready') && (
         <div
           className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none transition-[left,top] duration-75"
           style={{
@@ -236,17 +246,11 @@ export function DroneArcadeOverlay({
         >
           {hud.targetScreen.onScreen ? (
             <div className="flex flex-col items-center gap-1">
-              <div
-                className={`w-12 h-12 rounded-xl border-2 rotate-45 flex items-center justify-center shadow-lg ${
-                  hud.mode === 'airdrop'
-                    ? 'border-emerald-300 bg-emerald-400/10 shadow-emerald-400/40'
-                    : 'border-amber-300 bg-cyan-400/10 shadow-cyan-400/50 animate-pulse'
-                }`}
-              >
+              <div className="w-12 h-12 rounded-xl border-2 rotate-45 flex items-center justify-center shadow-lg border-amber-300 bg-cyan-400/10 shadow-cyan-400/50 animate-pulse">
                 <div className="w-2 h-2 rounded-full bg-amber-300" />
               </div>
               <div className="px-2.5 py-0.5 rounded-full bg-slate-950/85 border border-amber-300/70 text-[11px] font-black text-amber-200 whitespace-nowrap shadow-xl">
-                {hud.mode === 'ring_rush' ? '🎯 穿过此环' : '📦 空投靶心'} · {hud.targetDistM}m
+                🎯 穿过此环 · {hud.targetDistM}m
                 {hud.targetScreen.altDeltaM >= 6
                   ? ' · ↑按Space爬升'
                   : hud.targetScreen.altDeltaM <= -6
@@ -263,27 +267,134 @@ export function DroneArcadeOverlay({
                 ▲
               </div>
               <div className="px-2 py-0.5 rounded-full bg-slate-950/90 border border-amber-300 text-[10px] font-black text-amber-200 whitespace-nowrap shadow-lg">
-                转向找目标 · {hud.targetDistM}m
+                转向找光环 · {hud.targetDistM}m
               </div>
             </div>
           )}
         </div>
       )}
 
-      {/* ── AVIATION FPV HUD (Running only: lightweight cyan side tapes & center attitude cue) ── */}
+      {/* ── MODE 2: SKY DOGFIGHT CLEAN HOLLOW CORNER BRACKETS (ZERO CENTER OCCLUSION) ── */}
+      {hud.mode === 'dogfight' &&
+        (hud.phase === 'running' || hud.phase === 'ready') &&
+        hud.enemies.map((e) => {
+          const borderColor = e.locked
+            ? 'border-amber-300'
+            : e.locking
+              ? 'border-fuchsia-400'
+              : 'border-cyan-300/85';
+          return (
+            <div
+              key={e.id}
+              className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none transition-[left,top] duration-75"
+              style={{
+                left: `${(e.screen.x * 100).toFixed(2)}%`,
+                top: `${(e.screen.y * 100).toFixed(2)}%`,
+              }}
+            >
+              {e.screen.onScreen ? (
+                <div className="relative w-12 h-12">
+                  {/* Hollow 4-corner HUD reticle centered directly on the 3D enemy drone */}
+                  <span className={`absolute top-0 left-0 w-3 h-3 border-t-2 border-l-2 ${borderColor}`} />
+                  <span className={`absolute top-0 right-0 w-3 h-3 border-t-2 border-r-2 ${borderColor}`} />
+                  <span className={`absolute bottom-0 left-0 w-3 h-3 border-b-2 border-l-2 ${borderColor}`} />
+                  <span className={`absolute bottom-0 right-0 w-3 h-3 border-b-2 border-r-2 ${borderColor}`} />
+                  {/* Slim HP bar & label anchored below the bracket so it never shifts or covers the plane */}
+                  <div className="absolute left-1/2 top-full mt-1.5 -translate-x-1/2 px-2 py-0.5 rounded-lg bg-slate-950/75 border border-white/15 shadow-lg flex flex-col items-center gap-0.5">
+                    <div className="text-[10px] font-bold text-slate-100 whitespace-nowrap leading-none">
+                      {e.name} · {e.distM}m
+                      {e.screen.altDeltaM >= 8 ? ' ↑' : e.screen.altDeltaM <= -8 ? ' ↓' : ''}
+                    </div>
+                    <div className="w-16 h-1 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-100 ${
+                          e.tier === 'ace'
+                            ? 'bg-gradient-to-r from-rose-500 to-amber-400'
+                            : e.tier === 'interceptor'
+                              ? 'bg-fuchsia-400'
+                              : 'bg-cyan-400'
+                        }`}
+                        style={{ width: `${e.hpPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-1">
+                  <div
+                    className="w-8 h-8 rounded-full bg-fuchsia-500/90 text-white flex items-center justify-center font-black text-sm shadow-xl border-2 border-amber-200"
+                    style={{ transform: `rotate(${e.screen.edgeAngleDeg}deg)` }}
+                  >
+                    ▲
+                  </div>
+                  <div className="px-2 py-0.5 rounded-full bg-slate-950/85 border border-fuchsia-400 text-[10px] font-bold text-fuchsia-200 whitespace-nowrap shadow">
+                    {e.name} · {e.distM}m
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+      {/* ── AVIATION FPV HUD + CENTRAL RADAR LOCK-ON CONE (Running only) ── */}
       {hud.phase === 'running' && (
         <>
-          {/* Center attitude & FPV crosshair */}
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 opacity-65">
-            <div
-              className="relative w-28 h-28 flex items-center justify-center transition-transform duration-75"
-              style={{ transform: `rotate(${-hud.rollDeg * 0.6}deg)` }}
-            >
-              <div className="w-6 h-0.5 bg-cyan-300/80 -translate-x-5" />
-              <div className="w-1.5 h-1.5 rounded-full border border-cyan-300" />
-              <div className="w-6 h-0.5 bg-cyan-300/80 translate-x-5" />
+          {hud.mode === 'dogfight' ? (
+            /* Generous Ace-Combat Radar Lock-On Ring (~24% viewport width) */
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center">
+              <div
+                className={`relative w-52 h-52 sm:w-64 sm:h-64 rounded-full border-2 border-dashed flex items-center justify-center transition-all duration-100 ${
+                  hud.radarLocked
+                    ? 'border-amber-300 bg-amber-400/5 scale-95 shadow-[0_0_24px_rgba(251,191,36,0.45)]'
+                    : hud.radarLockPct > 0
+                      ? 'border-fuchsia-400/80'
+                      : 'border-cyan-300/40'
+                }`}
+              >
+                {/* Center pulse cannon pip */}
+                <div className="w-2.5 h-2.5 rounded-full border border-cyan-300/90" />
+                {/* Dynamic lock-on progress inner shrinking ring */}
+                {hud.radarLockPct > 0 && (
+                  <div
+                    className={`absolute rounded-full border-2 transition-all duration-75 ${
+                      hud.radarLocked ? 'border-amber-300' : 'border-fuchsia-400'
+                    }`}
+                    style={{
+                      width: `${Math.max(24, 100 - hud.radarLockPct * 0.72)}%`,
+                      height: `${Math.max(24, 100 - hud.radarLockPct * 0.72)}%`,
+                    }}
+                  />
+                )}
+              </div>
+              <div className="mt-2">
+                {hud.radarLocked ? (
+                  <div className="px-3.5 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-black tracking-wide shadow-xl animate-pulse">
+                    🎯 LOCKED! 按 左键 / F 发射追踪 EMP 导弹
+                  </div>
+                ) : hud.missileCooldownSec > 0 ? (
+                  <div className="px-3 py-0.5 rounded-full bg-slate-950/80 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold">
+                    导弹装填 {hud.missileCooldownSec.toFixed(1)}s · 左键 / F 脉冲机炮连射
+                  </div>
+                ) : hud.radarLockPct > 0 ? (
+                  <div className="px-3 py-0.5 rounded-full bg-fuchsia-950/85 border border-fuchsia-400/70 text-fuchsia-200 text-[11px] font-black tabular-nums">
+                    雷达锁定中 {hud.radarLockPct}%
+                  </div>
+                ) : null}
+              </div>
             </div>
-          </div>
+          ) : (
+            /* Clean Ring Rush attitude horizon cue */
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 opacity-65">
+              <div
+                className="relative w-28 h-28 flex items-center justify-center transition-transform duration-75"
+                style={{ transform: `rotate(${-hud.rollDeg * 0.6}deg)` }}
+              >
+                <div className="w-6 h-0.5 bg-cyan-300/80 -translate-x-5" />
+                <div className="w-1.5 h-1.5 rounded-full border border-cyan-300" />
+                <div className="w-6 h-0.5 bg-cyan-300/80 translate-x-5" />
+              </div>
+            </div>
+          )}
 
           {/* Left Airspeed Tape */}
           <div className="hidden sm:flex absolute left-4 top-1/2 -translate-y-1/2 flex-col items-start gap-1 px-2.5 py-2 rounded-xl bg-slate-950/55 backdrop-blur-sm border border-cyan-400/30 text-cyan-200 font-mono">
@@ -301,9 +412,8 @@ export function DroneArcadeOverlay({
         </>
       )}
 
-      {/* ── TOP TELEMETRY BAR (Responsive, zero right-edge clipping) ── */}
+      {/* ── TOP TELEMETRY BAR ── */}
       <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
-        {/* Left: Score, Timer, Hull, Turbo */}
         <div className="flex flex-col gap-1.5 min-w-0">
           <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-slate-950/75 backdrop-blur-md border border-cyan-400/25 shadow-xl text-white">
             <div className="shrink-0">
@@ -334,19 +444,18 @@ export function DroneArcadeOverlay({
                 </div>
               ) : (
                 <div>
-                  <div className="text-[9px] text-slate-400">空投命中</div>
-                  <div className="font-bold tabular-nums text-emerald-300">{hud.dropsHit} 单</div>
+                  <div className="text-[9px] text-slate-400">Wave {hud.wave}</div>
+                  <div className="font-bold tabular-nums text-fuchsia-300">击落 {hud.kills} 架</div>
                 </div>
               )}
             </div>
             {hud.combo > 1 && (
-              <div className="px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-cyan-400 text-slate-950 text-xs font-black shrink-0">
+              <div className="px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-fuchsia-400 text-slate-950 text-xs font-black shrink-0">
                 ×{hud.combo}
               </div>
             )}
           </div>
 
-          {/* Hull durability + Turbo bar */}
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-950/70 border border-white/15">
               <Heart className="w-3 h-3 text-rose-400 fill-rose-400" />
@@ -371,7 +480,6 @@ export function DroneArcadeOverlay({
           </div>
         </div>
 
-        {/* Right: View toggle + Pause + Exit (always shrink-0) */}
         <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
           <button
             type="button"
@@ -403,7 +511,7 @@ export function DroneArcadeOverlay({
         </div>
       </div>
 
-      {/* Top-Center Live Target Bearing Beacon + Callout + Proximity */}
+      {/* Top-Center Bearing Beacon + Slipstream + Proximity + Callout */}
       {hud.phase === 'running' && (
         <div className="absolute top-16 sm:top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
           <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-950/78 backdrop-blur-md border border-cyan-400/45 text-xs font-bold text-cyan-100 shadow-xl whitespace-nowrap">
@@ -411,6 +519,12 @@ export function DroneArcadeOverlay({
             <span>{hud.targetName}</span>
             <span className="text-cyan-300 tabular-nums">{hud.targetDistM} m</span>
           </div>
+
+          {hud.slipstreamActive && (
+            <div className="px-3 py-0.5 rounded-full bg-fuchsia-950/90 border border-fuchsia-300/80 text-fuchsia-200 text-[11px] font-black shadow animate-pulse">
+              ⚡ 尾流吸能加速 +25% · 氮气狂充
+            </div>
+          )}
 
           {hud.proximityLabel && (
             <div className="px-3 py-0.5 rounded-full bg-cyan-950/85 border border-cyan-300/60 text-cyan-200 text-[11px] font-black shadow">
@@ -437,25 +551,9 @@ export function DroneArcadeOverlay({
         </div>
       )}
 
-      {/* Bottom Live Control / Pointer-Lock / Airdrop Lock-On Prompt */}
+      {/* Bottom Live Control Prompt */}
       {hud.phase === 'running' && (
         <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2">
-          {hud.mode === 'airdrop' && (
-            <div
-              className={`px-4 py-1.5 rounded-full text-xs font-black border backdrop-blur-md shadow-xl transition ${
-                hud.dropLocked
-                  ? 'bg-amber-500/90 border-amber-200 text-slate-950 animate-pulse'
-                  : 'bg-slate-950/75 border-cyan-400/40 text-cyan-200'
-              }`}
-            >
-              {hud.dropLocked
-                ? '🎯 靶心已锁定！按 左键 或 F 投掷补给箱'
-                : hud.dropCooldownSec > 0
-                  ? `补给箱装填中 ${hud.dropCooldownSec.toFixed(1)}s`
-                  : '把青色地面落点环对准绿色靶心 · 左键 / F 甩投'}
-            </div>
-          )}
-
           {!hud.pointerLocked ? (
             <button
               type="button"
@@ -463,7 +561,9 @@ export function DroneArcadeOverlay({
               className="pointer-events-auto flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-cyan-500/90 hover:bg-cyan-400 text-slate-950 text-xs font-black shadow-xl transition"
             >
               <MousePointerClick className="w-3.5 h-3.5" />
-              W前进 · A/D转向 · Space拉升 · Q下降 · Shift加速（点此可锁鼠标丝滑控俯冲）
+              {hud.mode === 'dogfight'
+                ? '点击锁鼠标瞄准 · 左键/F 导弹与机炮 · WASD 飞行 · Space/Q 升降 · Shift 氮气'
+                : 'W前进 · A/D转向 · Space拉升 · Q下降 · Shift加速（点此可锁鼠标丝滑控俯冲）'}
             </button>
           ) : (
             hud.durationSec <= 8 && (
@@ -476,8 +576,8 @@ export function DroneArcadeOverlay({
                   </>
                 ) : (
                   <>
-                    飞往 <b className="text-emerald-300">绿色光柱屋顶</b>，地面落点环变
-                    <b className="text-amber-300">金色</b> 时按 <b className="text-amber-300">左键 / F</b> 投箱！
+                    咬住 <b className="text-fuchsia-300">霓虹尾迹</b> 吃尾流加速！套进中央雷达圈满锁按{' '}
+                    <b className="text-amber-300">左键 / F</b> 发追踪导弹，未满锁连射机炮！
                   </>
                 )}
               </div>
@@ -507,7 +607,7 @@ export function DroneArcadeOverlay({
             </button>
           </div>
 
-          {/* 2 Core Modes */}
+          {/* 2 Core Modes: Endless Ring Rush & Sky Dogfight */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button
               type="button"
@@ -520,33 +620,61 @@ export function DroneArcadeOverlay({
             >
               <div className="flex items-center gap-1.5 text-sm font-black text-white">
                 <Target className="w-4 h-4 text-cyan-300" />
-                🏁 无尽穿环竞速
+                🏁 无尽穿环竞速（24 环平滑航道）
               </div>
               <p className="text-[11px] text-slate-300 mt-1">
-                20 环串联万象汇峡谷、B1 66m 螺旋俯瞰、双子塔俯冲与 B9 掠水！穿心 +5s 回满氮气，逐圈提速收环。
+                缓坡弧线 + 前方 3 环预视！穿心 +5s 回满氮气，逐圈提速收环。
               </p>
             </button>
 
             <button
               type="button"
-              onClick={() => stage?.setDroneMode('airdrop')}
+              onClick={() => stage?.setDroneMode('dogfight')}
               className={`text-left p-3 rounded-2xl border transition ${
-                hud.mode === 'airdrop'
-                  ? 'bg-emerald-500/20 border-emerald-400 shadow-inner'
+                hud.mode === 'dogfight'
+                  ? 'bg-fuchsia-500/20 border-fuchsia-400 shadow-inner'
                   : 'bg-slate-900/75 border-slate-700/80 hover:border-slate-500'
               }`}
             >
               <div className="flex items-center gap-1.5 text-sm font-black text-white">
-                <Package className="w-4 h-4 text-emerald-300" />
-                📦 90 秒屋顶精准空投
+                <Crosshair className="w-4 h-4 text-fuchsia-300" />
+                ⚡ 云端狗斗 · 追捕霓虹幽灵机
               </div>
               <p className="text-[11px] text-slate-300 mt-1">
-                实时抛物线预测落点环，高空 35m+ 甩投享 2.5× 倍率，正中红心额外 +6 秒续时！
+                咬尾吃尾流加速！雷达满锁发追踪 EMP 导弹 + 机炮连射，清波 +14s 逐波升级双机编队。
               </p>
             </button>
           </div>
 
-          {/* Sky Preset + Controls + Top 1 */}
+          {hud.mode === 'ring_rush' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-[11px] text-slate-400">穿环赛道：</span>
+              <button
+                type="button"
+                onClick={() => stage?.setDroneCourse('fat8')}
+                className={`px-3 py-1 rounded-xl font-bold border transition ${
+                  hud.course === 'fat8'
+                    ? 'bg-amber-400/20 border-amber-300 text-amber-200'
+                    : 'bg-slate-900/75 border-slate-700 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                ∞ 方案 A：胖 8 字双大圆（默认 · 16–46m）
+              </button>
+              <button
+                type="button"
+                onClick={() => stage?.setDroneCourse('grand_circle')}
+                className={`px-3 py-1 rounded-xl font-bold border transition ${
+                  hud.course === 'grand_circle'
+                    ? 'bg-amber-400/20 border-amber-300 text-amber-200'
+                    : 'bg-slate-900/75 border-slate-700 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                ○ 方案 B：全城大圆环（超缓 15° · 14–48m）
+              </button>
+            </div>
+          )}
+
+          {/* Sky Preset + View + Top 1 */}
           <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[11px] text-slate-400">天色：</span>
@@ -626,11 +754,11 @@ export function DroneArcadeOverlay({
                   <span className="text-sm font-semibold text-cyan-300">分</span>
                 </h3>
               </div>
-              <SettlementCashBadge earnedCash={settlement?.earnedCash} />
+              {settlement && <SettlementCashBadge earnedCash={settlement.earnedCash} />}
             </div>
 
             {settlement?.isNewRecord && (
-              <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-cyan-500/20 border border-amber-400/50 text-amber-200 text-xs font-bold">
+              <div className="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500/25 to-fuchsia-500/20 border border-amber-400/50 text-amber-200 text-xs font-bold">
                 🏆 刷新社区穿越机新纪录！街坊们都抬头看见啦！
               </div>
             )}
@@ -646,23 +774,27 @@ export function DroneArcadeOverlay({
                     <div className="text-[10px] text-slate-400">完成圈数</div>
                     <div className="text-sm font-black tabular-nums text-emerald-300">第 {hud.lap} 圈</div>
                   </div>
+                  <div className="rounded-2xl bg-slate-900/90 border border-white/10 p-2.5">
+                    <div className="text-[10px] text-slate-400">完美穿心</div>
+                    <div className="text-sm font-black tabular-nums text-amber-300">🎯 {hud.bullseyeCount}</div>
+                  </div>
                 </>
               ) : (
                 <>
                   <div className="rounded-2xl bg-slate-900/90 border border-white/10 p-2.5">
-                    <div className="text-[10px] text-slate-400">空投命中</div>
-                    <div className="text-sm font-black tabular-nums text-emerald-300">{hud.dropsHit} 单</div>
+                    <div className="text-[10px] text-slate-400">击落幽灵机</div>
+                    <div className="text-sm font-black tabular-nums text-fuchsia-300">{hud.kills} 架</div>
                   </div>
                   <div className="rounded-2xl bg-slate-900/90 border border-white/10 p-2.5">
-                    <div className="text-[10px] text-slate-400">耗时</div>
+                    <div className="text-[10px] text-slate-400">最高波次</div>
+                    <div className="text-sm font-black tabular-nums text-amber-300">Wave {hud.wave}</div>
+                  </div>
+                  <div className="rounded-2xl bg-slate-900/90 border border-white/10 p-2.5">
+                    <div className="text-[10px] text-slate-400">飞行耗时</div>
                     <div className="text-sm font-black tabular-nums text-white">{hud.durationSec}s</div>
                   </div>
                 </>
               )}
-              <div className="rounded-2xl bg-slate-900/90 border border-white/10 p-2.5">
-                <div className="text-[10px] text-slate-400">完美穿心/红心</div>
-                <div className="text-sm font-black tabular-nums text-amber-300">🎯 {hud.bullseyeCount}</div>
-              </div>
               <div className="rounded-2xl bg-slate-900/90 border border-white/10 p-2.5">
                 <div className="text-[10px] text-slate-400">最高连击</div>
                 <div className="text-sm font-black tabular-nums text-sky-300">×{hud.maxCombo}</div>
@@ -673,7 +805,7 @@ export function DroneArcadeOverlay({
               <div className="flex items-center justify-between text-xs font-bold text-amber-300">
                 <span className="flex items-center gap-1.5">
                   <Trophy className="w-3.5 h-3.5" />
-                  {hud.mode === 'ring_rush' ? '无尽穿环竞速榜 Top 10' : '屋顶精准空投榜 Top 10'}
+                  {hud.mode === 'ring_rush' ? '无尽穿环竞速榜 Top 10' : '云端狗斗拦截榜 Top 10'}
                 </span>
                 {submitting && <span className="text-[10px] text-slate-400 font-normal">正在结算…</span>}
               </div>
@@ -724,12 +856,12 @@ export function DroneArcadeOverlay({
               <button
                 type="button"
                 onClick={() =>
-                  handleStart(hud.mode === 'ring_rush' ? 'airdrop' : 'ring_rush')
+                  handleStart(hud.mode === 'ring_rush' ? 'dogfight' : 'ring_rush')
                 }
-                className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-cyan-200 font-bold text-xs transition flex items-center gap-1"
+                className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-fuchsia-200 font-bold text-xs transition flex items-center gap-1"
               >
                 <Crosshair className="w-3.5 h-3.5" />
-                {hud.mode === 'ring_rush' ? '切空投' : '切穿环'}
+                {hud.mode === 'ring_rush' ? '切云端狗斗' : '切穿环竞速'}
               </button>
               <button
                 type="button"

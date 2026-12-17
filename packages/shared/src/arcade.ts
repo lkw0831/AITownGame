@@ -7,8 +7,12 @@ export type ArcadeVenueId =
   | 'rhythm_concert'
   | 'cinema'
   | 'parkour'
-  | 'drone';
-export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour' | 'drone';
+  | 'drone'
+  | 'kart';
+export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour' | 'drone' | 'kart';
+
+/** 10-minute baseline for inverted-time Kart leaderboard scores: score = max(100, BASE - finishTimeMs). */
+export const KART_SCORE_BASE_MS = 600_000;
 
 export interface ArcadeVenueSpec {
   id: ArcadeVenueId;
@@ -127,10 +131,25 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     shortName: '高空穿越机',
     icon: '🛸',
     accentHex: '#06b6d4',
-    actionLabel: '蓉城穿越机 · 立体穿环 / 高空空投',
+    actionLabel: '蓉城穿越机 · 立体穿环 / 云端狗斗',
     statusText: '正在社区上空飞穿越机',
     wx: -4,
     wz: 24,
+    triggerRadiusM: 8.5,
+    landmarkId: 'lm_plaza_center',
+    available: true,
+  },
+  {
+    id: 'kart',
+    gameId: 'kart',
+    name: 'B5 北大街 · 蓉城卡丁车发车区',
+    shortName: '蓉城卡丁车',
+    icon: '🏎️',
+    accentHex: '#f59e0b',
+    actionLabel: '蓉城卡丁车 · 全城大风车极速赛',
+    statusText: '正在社区主干道飙卡丁车',
+    wx: 20,
+    wz: -43.5,
     triggerRadiusM: 8.5,
     landmarkId: 'lm_plaza_center',
     available: true,

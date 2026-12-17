@@ -81,6 +81,15 @@ export const VRM_PARKOUR_RUNNERS = [
 
 export type VrmParkourRunnerId = (typeof VRM_PARKOUR_RUNNERS)[number]['id'];
 
+export type VrmKartDriverId = VrmParkourRunnerId;
+
+export interface VrmKartPose {
+  steer: number; // [-1, 1] 左负右正
+  driftDir: -1 | 0 | 1;
+  boosting: boolean;
+  celebrate: boolean;
+}
+
 export interface VrmParkourPose {
   mode: 'idle' | 'run' | 'jump' | 'fall' | 'flip' | 'slide' | 'surf' | 'stumble';
   speedRatio: number;
@@ -644,6 +653,61 @@ export class VrmFigure {
     }
 
     this.updateFace(dt, pose.mode === 'stumble' ? 'upset' : 'happy');
+    this.vrm.update(dt);
+  }
+
+  /** VRM 卡丁车坐姿驾驶：严禁触碰 vrm.scene.rotation，所有压弯/落座偏移作用于 poseGroup 与归一化骨骼 */
+  updateKart(dt: number, pose: VrmKartPose): void {
+    this.idlePhase += dt;
+    const lerp = Math.min(1, dt * 16);
+    const target = (axis: 'x' | 'y' | 'z', value: number) => (axis === 'y' ? value : value * this.axisSign);
+    const ease = (name: VRMHumanBoneName, axis: 'x' | 'y' | 'z', value: number) => {
+      const node = this.bones.get(name);
+      if (!node) return;
+      const v = target(axis, value);
+      node.rotation[axis] += (v - node.rotation[axis]) * lerp;
+    };
+
+    const steer = Math.max(-1, Math.min(1, pose.steer));
+    const leanInput = pose.driftDir !== 0 ? pose.driftDir * 0.85 + steer * 0.25 : steer * 0.7;
+
+    // 坐姿双腿：大腿前抬、小腿微屈踩踏板
+    ease('leftUpperLeg', 'x', -1.35);
+    ease('rightUpperLeg', 'x', -1.35);
+    ease('leftLowerLeg', 'x', 0.72);
+    ease('rightLowerLeg', 'x', 0.72);
+
+    // 躯干与头部：过弯向弯心压弯、加速前倾贴低风阻、头部微偏看弯道
+    ease('spine', 'x', pose.boosting ? 0.24 : 0.12);
+    ease('spine', 'z', leanInput * 0.16);
+    ease('head', 'x', pose.boosting ? -0.14 : -0.05);
+    ease('head', 'y', -leanInput * 0.28);
+
+    // 双臂：双手握方向盘，冲线夺冠高举右臂欢呼
+    ease('leftUpperArm', 'z', -1.16);
+    ease('leftUpperArm', 'x', -1.08 + steer * 0.14);
+    ease('leftLowerArm', 'y', -0.42);
+    if (pose.celebrate) {
+      ease('rightUpperArm', 'z', 0.45 + Math.sin(this.idlePhase * 12) * 0.2);
+      ease('rightUpperArm', 'x', -2.45);
+      ease('rightLowerArm', 'y', 0.18);
+    } else {
+      ease('rightUpperArm', 'z', 1.16);
+      ease('rightUpperArm', 'x', -1.08 - steer * 0.14);
+      ease('rightLowerArm', 'y', 0.42);
+    }
+
+    // 落座到桶椅座面（poseGroup.position.y 抵消站立髋部高度，脚落在鼻锥踏板区）
+    this.vrm.scene.position.y = this.baseY;
+    this.poseGroup.position.set(0, -(this.hipY - 0.12), 0);
+    // 朝 +Z 时绕 Z 正转朝右侧(-X)压弯
+    const targetRoll = leanInput * 0.14;
+    const targetPitch = pose.boosting ? 0.08 : 0;
+    this.poseGroup.rotation.z += (targetRoll - this.poseGroup.rotation.z) * lerp;
+    this.poseGroup.rotation.x += (targetPitch - this.poseGroup.rotation.x) * lerp;
+    this.poseGroup.rotation.y = 0;
+
+    this.updateFace(dt, pose.celebrate || pose.boosting ? 'happy' : 'neutral');
     this.vrm.update(dt);
   }
 

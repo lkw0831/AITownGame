@@ -5,9 +5,12 @@ import {
   DroneAssets,
   DroneRibbonTrail,
   type CinewhoopDroneHandle,
+  type GhostDroneMeshHandle,
+  type GhostDroneTier,
 } from './droneAssets.js';
 
-export type DroneMode = 'ring_rush' | 'airdrop';
+export type DroneMode = 'ring_rush' | 'dogfight';
+export type DroneCourseId = 'fat8' | 'grand_circle';
 type DronePhase = 'ready' | 'running' | 'paused' | 'gameover';
 export type DroneSkyPreset = 'day' | 'dusk' | 'night' | 'rain';
 type DroneCameraView = 'third' | 'fpv';
@@ -19,18 +22,27 @@ interface DroneCallout {
 }
 
 export interface DroneScreenMarker {
-  /** Normalized screen coordinates 0..1 */
   x: number;
   y: number;
   onScreen: boolean;
-  /** Angle in degrees pointing toward target when off-screen (0 = up, 90 = right) */
   edgeAngleDeg: number;
-  /** Altitude delta (targetY - droneY) in meters so HUD can prompt ↑ Climb or ↓ Dive */
   altDeltaM: number;
+}
+
+export interface DogfightEnemyMarker {
+  id: number;
+  name: string;
+  tier: GhostDroneTier;
+  hpPct: number; // 0..100
+  distM: number;
+  locked: boolean;
+  locking: boolean;
+  screen: DroneScreenMarker;
 }
 
 export interface DroneHudSnapshot {
   mode: DroneMode;
+  course: DroneCourseId;
   phase: DronePhase;
   skyPreset: DroneSkyPreset;
   cameraView: DroneCameraView;
@@ -54,14 +66,18 @@ export interface DroneHudSnapshot {
   bullseyeCount: number;
   ringIndexInLap: number;
   totalRingsPerLap: number;
-  // Mode 2: 90s Rooftop Airdrop
-  dropsHit: number;
   targetName: string;
   targetDistM: number;
-  targetBearingDeg: number; // relative to drone heading (-180..+180)
+  targetBearingDeg: number;
   targetScreen: DroneScreenMarker;
-  dropLocked: boolean;
-  dropCooldownSec: number;
+  // Mode 2: Sky Dogfight
+  wave: number;
+  kills: number;
+  radarLockPct: number; // 0..100
+  radarLocked: boolean;
+  missileCooldownSec: number;
+  slipstreamActive: boolean;
+  enemies: DogfightEnemyMarker[];
   // Live feedback
   proximityLabel: string;
   boundaryWarn: boolean;
@@ -70,7 +86,7 @@ export interface DroneHudSnapshot {
 }
 
 // =============================================================================
-// 1. CURATED 3D CHENGDU LANDMARK COURSES (VERIFIED CLEAR OF ALL 37 BUILDINGS)
+// 1. VERIFIED ZERO-COLLISION 3D CHENGDU AERIAL COURSES
 // =============================================================================
 
 interface RingWaypoint {
@@ -80,55 +96,91 @@ interface RingWaypoint {
   label: string;
 }
 
-/**
- * 20-Ring Seamless Endless 3D Loop weaving every iconic vertical tier of the
- * 332x332m Chengdu 9-block diorama:
- *   B5 Launch -> B2 Mall/IMAX 5m Canyon -> B1 39m Spiral Climb to 66m Skyline Overlook
- *   -> High-Altitude Gravity Dive through B8 Twin Tower Gap -> 4.5m Water Skim over B9 Lake
- *   -> B3 Concert Hall Rooftop -> B5 Finish/Lap Gate!
- */
-const RING_RUSH_COURSE: readonly RingWaypoint[] = [
-  { x: 0, y: 10, z: 10, label: 'B5 口袋公园起飞门' },
-  { x: -22, y: 11, z: -18, label: 'B5 篮球场上空' },
-  { x: -6, y: 12, z: -52, label: '北大街低空冲刺' },
-  { x: 12, y: 13, z: -108, label: '万象汇 · IMAX 峡谷缝' },
-  { x: -32, y: 21, z: -148, label: '北外环花墙拉升' },
-  { x: -72, y: 29, z: -118, label: '逼近 B1 写字楼' },
-  { x: -120, y: 39, z: -82, label: 'B1 摩天楼螺旋爬升' },
-  { x: -146, y: 53, z: -118, label: '云端高空拉升' },
-  { x: -116, y: 66, z: -146, label: '66m 云端全城俯瞰' },
-  { x: -52, y: 54, z: -84, label: '俯冲起跳点' },
-  { x: -52, y: 31, z: 8, label: '西大街高空大俯冲' },
-  { x: -28, y: 20, z: 52, label: '南大街低空拉平' },
-  { x: 1, y: 16, z: 88, label: 'B8 梧桐双子塔楼缝' },
-  { x: 46, y: 10, z: 112, label: '冲向 B9 滨水大湖' },
-  { x: 93, y: 4.5, z: 112, label: 'B9 滨水湖面掠水疾行' },
-  { x: 146, y: 12, z: 72, label: '东外环花坛墙拉升' },
-  { x: 112, y: 22, z: 18, label: 'B6 老火锅屋顶群' },
-  { x: 92, y: 26, z: -74, label: 'B3 现代音乐厅屋顶' },
-  { x: 52, y: 18, z: -32, label: '东大街俯冲回切' },
-  { x: 16, y: 12, z: 18, label: 'B5 中心冲线拱门' },
-];
-
-interface AirdropSite {
-  name: string;
-  x: number;
-  y: number;
-  z: number;
+function buildFat8Course(): RingWaypoint[] {
+  const rings: RingWaypoint[] = [];
+  for (let i = 0; i < 12; i++) {
+    const a = Math.PI / 2 + (i / 12) * Math.PI * 2;
+    const x = +(68 * Math.cos(a)).toFixed(1);
+    const z = +(-68 + 68 * Math.sin(a)).toFixed(1);
+    const y = +(34 - 12 * Math.sin(a)).toFixed(1);
+    const label =
+      i === 0
+        ? 'B5 中心起飞门'
+        : i <= 3
+          ? '北环西翼 · 缓升'
+          : i <= 7
+            ? '北环云端 · 俯瞰全城'
+            : '北环东翼 · 回切中心';
+    rings.push({ x, y, z, label });
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = -Math.PI / 2 - (i / 12) * Math.PI * 2;
+    const x = +(68 * Math.cos(a)).toFixed(1);
+    const z = +(68 + 68 * Math.sin(a)).toFixed(1);
+    const y = +(26 + 8 * Math.sin(a) - 6 * Math.cos(a)).toFixed(1);
+    const label =
+      i === 0
+        ? 'B5 中心切入南环'
+        : i <= 3
+          ? '南环西翼 · B8 双子塔'
+          : i <= 7
+            ? '南环低空 · B9 滨水大湖'
+            : '南环东翼 · 冲刺归位';
+    rings.push({ x, y, z, label });
+  }
+  return rings;
 }
 
-const AIRDROP_SITES: readonly AirdropSite[] = [
-  { name: 'B2 太平洋 IMAX 影城屋顶', x: 28, y: 16.05, z: -114 },
-  { name: 'B2 万象汇空中露台', x: -16, y: 18.05, z: -114 },
-  { name: 'B1 12F 写字楼顶楼停机坪', x: -119, y: 39.05, z: -117 },
-  { name: 'B3 现代音乐厅屋顶', x: 88, y: 18.05, z: -117 },
-  { name: 'B5 街角篮球场中圈', x: -21.5, y: 0.24, z: -22.5 },
-  { name: 'B9 滨水公园木栈桥', x: 94, y: 0.8, z: 110 },
-  { name: 'B8 梧桐双子塔西塔顶', x: -30, y: 24.05, z: 78 },
-  { name: 'B6 老火锅楼天台', x: 81, y: 13.05, z: -23 },
-  { name: 'B4 农贸市场大屋顶', x: -115, y: 13.05, z: -15 },
-  { name: 'B7 教培中心屋顶', x: -126, y: 15.05, z: 82 },
-];
+function buildGrandCircleCourse(): RingWaypoint[] {
+  const rings: RingWaypoint[] = [];
+  for (let i = 0; i < 24; i++) {
+    const a = Math.PI / 2 - (i / 24) * Math.PI * 2;
+    const x = +(126 * Math.cos(a)).toFixed(1);
+    const z = +(126 * Math.sin(a)).toFixed(1);
+    const y = +(31 - 17 * Math.cos(a - Math.PI / 4)).toFixed(1);
+    const label =
+      i < 4
+        ? '东南低空 · B9 滨水大湖'
+        : i < 10
+          ? '东翼缓升 · 火锅街与音乐厅'
+          : i < 16
+            ? '北翼云端 · 48m 全城俯瞰'
+            : '西翼滑降 · B1 写字楼与南巷';
+    rings.push({ x, y, z, label });
+  }
+  return rings;
+}
+
+const DRONE_COURSES: Record<DroneCourseId, readonly RingWaypoint[]> = {
+  fat8: buildFat8Course(),
+  grand_circle: buildGrandCircleCourse(),
+};
+
+/**
+ * Smooth continuous 3D zero-collision skyway paths for Neon Ghost Drones (ADR 0021).
+ * Guaranteed well above/clear of all 37 building AABBs across the 332x332m city!
+ */
+function sampleGhostSkyway(pathKind: number, u: number, out: THREE.Vector3): void {
+  const t = ((u % 1) + 1) % 1;
+  if (pathKind === 0) {
+    // Smooth Grand Circle (R=116m, 22m..48m)
+    const a = t * Math.PI * 2;
+    out.set(116 * Math.cos(a), 35 - 13 * Math.cos(a - Math.PI / 4), 116 * Math.sin(a));
+  } else if (pathKind === 1) {
+    // Smooth Fat-8 Double Circle (R=68m, 22m..48m)
+    if (t < 0.5) {
+      const a = Math.PI / 2 + t * 2 * Math.PI * 2;
+      out.set(68 * Math.cos(a), 36 - 12 * Math.sin(a), -68 + 68 * Math.sin(a));
+    } else {
+      const a = -Math.PI / 2 - (t - 0.5) * 2 * Math.PI * 2;
+      out.set(68 * Math.cos(a), 30 + 8 * Math.sin(a) - 5 * Math.cos(a), 68 + 68 * Math.sin(a));
+    }
+  } else {
+    // High-Skyline Counter-Clockwise Sweep (R=94m, 30m..54m)
+    const a = -t * Math.PI * 2;
+    out.set(94 * Math.cos(a), 42 + 12 * Math.sin(a), 94 * Math.sin(a));
+  }
+}
 
 interface BuildingBox {
   minX: number;
@@ -145,14 +197,49 @@ interface TreeCyl {
   maxY: number;
 }
 
-interface ActiveCrate {
+interface GhostDroneUnit {
+  id: number;
+  name: string;
+  tier: GhostDroneTier;
+  hp: number;
+  maxHp: number;
+  pathKind: number;
+  pathU: number;
+  baseSpeed: number;
+  weaveAmp: number;
+  weavePhase: number;
+  startleTimer: number;
+  startledOnce: boolean;
+  mineCooldown: number;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  mesh: GhostDroneMeshHandle;
+  leftTrail: DroneRibbonTrail;
+  rightTrail: DroneRibbonTrail;
+}
+
+interface ActiveMissile {
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  targetId: number;
+  damage: number;
+  age: number;
+  smokeAccum: number;
+  mesh: THREE.Group;
+}
+
+interface ActivePulseBolt {
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   age: number;
-  dropAltM: number;
-  targetIdx: number;
-  group: THREE.Group;
-  chute: THREE.Group;
+  mesh: THREE.Mesh;
+}
+
+interface ActiveEmpMine {
+  pos: THREE.Vector3;
+  age: number;
+  nearMissAwarded: boolean;
+  handle: ReturnType<DroneAssets['buildEmpMine']>;
 }
 
 interface DroneParticle {
@@ -166,10 +253,10 @@ interface DroneParticle {
 }
 
 // =============================================================================
-// 2. MAIN 3D FPV CINEWHOOP CONTROLLER
+// 2. MAIN 3D FPV CINEWHOOP + SKY DOGFIGHT CONTROLLER
 // =============================================================================
 
-interface DroneControllerHooks {
+export interface DroneControllerHooks {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   domElement: HTMLElement;
@@ -186,33 +273,35 @@ export class DroneController {
   private readonly rightTrail: DroneRibbonTrail;
   private readonly droneLight: THREE.PointLight;
 
-  // Real 3D city collision & proximity tables (directly from @aitown/shared)
   private readonly buildings: BuildingBox[];
   private readonly trees: TreeCyl[];
 
-  // Mode 1 visuals (20 glowing portal rings + 12 volumetric flowing 3D guide beads!)
+  // Mode 1 visuals (24 glowing portal rings + 12 volumetric flowing 3D guide beads)
   private readonly ringMeshes: Array<ReturnType<DroneAssets['buildEnergyRing']>> = [];
   private readonly activeGuideBeads: THREE.Mesh[] = [];
   private readonly nextGuideBeads: THREE.Mesh[] = [];
 
-  // Mode 2 visuals (rooftop helipad + 82m sky pillar + physics-predicted ground reticle)
-  private readonly airdropTarget: ReturnType<DroneAssets['buildAirdropTarget']>;
-  private readonly dropReticle: ReturnType<DroneAssets['buildDropReticle']>;
-  private crates: ActiveCrate[] = [];
+  // Mode 2 dynamic entities (Ghost Drones, Homing EMP Missiles, Twin Pulse Bolts, EMP Mines)
+  private ghostSeq = 0;
+  private ghosts: GhostDroneUnit[] = [];
+  private missiles: ActiveMissile[] = [];
+  private pulseBolts: ActivePulseBolt[] = [];
+  private empMines: ActiveEmpMine[] = [];
   private particles: DroneParticle[] = [];
 
   // Core game state
   private mode: DroneMode = 'ring_rush';
+  private course: DroneCourseId = 'fat8';
   private phase: DronePhase = 'ready';
   private skyPreset: DroneSkyPreset = 'day';
   private cameraView: DroneCameraView = 'third';
   private pointerLocked = false;
 
   // 6-DoF semi-stabilized Cinewhoop kinematics
-  private pos = new THREE.Vector3(-4, 7.5, 24);
+  private pos = new THREE.Vector3(-4, 9.5, 24);
   private vel = new THREE.Vector3();
-  private yaw = Math.PI; // Facing North (-Z) toward B5 plaza & B2 Mall
-  private pitch = 0; // -65°..+65°
+  private yaw = Math.PI;
+  private pitch = 0;
   private visualRoll = 0;
   private visualPitch = 0;
   private turbo = 100;
@@ -235,16 +324,24 @@ export class DroneController {
   private combo = 1;
   private maxCombo = 1;
   private comboDecayTimer = 0;
+
+  // Mode 1 state
   private lap = 1;
   private ringsPassed = 0;
   private bullseyeCount = 0;
   private activeRingIdx = 0;
   private prevRingDistSigned = 1;
-  private dropsHit = 0;
-  private activeSiteIdx = 0;
-  private dropCooldownSec = 0;
-  private dropLocked = false;
-  private predictedDropPos = new THREE.Vector3();
+
+  // Mode 2 state (Sky Dogfight)
+  private wave = 1;
+  private kills = 0;
+  private nextWaveDelay = 0;
+  private lockTargetId: number | null = null;
+  private lockProgress = 0; // 0..1
+  private missileCooldownSec = 0;
+  private pulseCooldownSec = 0;
+  private slipstreamActive = false;
+  private mouseFireHeld = false;
 
   private calloutSeq = 0;
   private callout: DroneCallout | null = null;
@@ -252,7 +349,6 @@ export class DroneController {
   private endReason = '';
   private hudEmitAccum = 0;
 
-  // Input state
   private keys = new Set<string>();
 
   constructor(hooks: DroneControllerHooks) {
@@ -265,14 +361,13 @@ export class DroneController {
     this.drone = this.assets.buildCinewhoopDrone();
     this.root.add(this.drone.root);
 
-    this.leftTrail = new DroneRibbonTrail(28, 0.09, '#22d3ee');
-    this.rightTrail = new DroneRibbonTrail(28, 0.09, '#22d3ee');
+    this.leftTrail = new DroneRibbonTrail(28, 0.09, '#22d3ee', '#fb923c');
+    this.rightTrail = new DroneRibbonTrail(28, 0.09, '#22d3ee', '#fb923c');
     this.root.add(this.leftTrail.mesh, this.rightTrail.mesh);
 
     this.droneLight = new THREE.PointLight('#e0f2fe', 2.0, 22, 1.5);
     this.root.add(this.droneLight);
 
-    // Preload real 3D building & tree colliders from @aitown/shared
     this.buildings = dioramaCollidersOfKind('building').map((c) => {
       const a = dioramaColliderAabb(c);
       return { minX: a.minX, maxX: a.maxX, minZ: a.minZ, maxZ: a.maxZ, maxY: c.h };
@@ -284,18 +379,13 @@ export class DroneController {
       maxY: c.h,
     }));
 
-    // Build all 20 course rings oriented smoothly along their tangent!
-    for (let i = 0; i < RING_RUSH_COURSE.length; i++) {
-      const curr = RING_RUSH_COURSE[i];
-      const next = RING_RUSH_COURSE[(i + 1) % RING_RUSH_COURSE.length];
+    for (let i = 0; i < 24; i++) {
       const ring = this.assets.buildEnergyRing();
-      ring.group.position.set(curr.x, curr.y, curr.z);
-      ring.group.lookAt(next.x, next.y, next.z);
       this.root.add(ring.group);
       this.ringMeshes.push(ring);
     }
+    this.syncCourseRingLayout();
 
-    // Volumetric animated 3D glowing guide beads streaming from Drone -> Active Ring (8 cyan) & Active -> Next Ring (4 gold)!
     for (let i = 0; i < 8; i++) {
       const bead = new THREE.Mesh(this.assets.guideBeadGeo, this.assets.guideBeadActiveMat);
       this.root.add(bead);
@@ -307,23 +397,47 @@ export class DroneController {
       this.nextGuideBeads.push(bead);
     }
 
-    // Build Mode 2 Rooftop Airdrop Target & Dynamic Reticle
-    this.airdropTarget = this.assets.buildAirdropTarget();
-    this.dropReticle = this.assets.buildDropReticle();
-    this.root.add(this.airdropTarget.group, this.dropReticle.group);
-
     this.applySkyPreset(this.skyPreset);
     this.resetToReady(this.mode);
     this.bindEvents();
   }
 
+  private activeCourse(): readonly RingWaypoint[] {
+    return DRONE_COURSES[this.course];
+  }
+
+  private syncCourseRingLayout(): void {
+    const pts = this.activeCourse();
+    const n = pts.length;
+    for (let i = 0; i < this.ringMeshes.length; i++) {
+      const curr = pts[i % n];
+      const prev = pts[(i - 1 + n) % n];
+      const next = pts[(i + 1) % n];
+      const rm = this.ringMeshes[i];
+      rm.group.position.set(curr.x, curr.y, curr.z);
+      rm.group.lookAt(
+        curr.x + (next.x - prev.x),
+        curr.y + (next.y - prev.y),
+        curr.z + (next.z - prev.z),
+      );
+    }
+  }
+
+  setCourse(course: DroneCourseId): void {
+    if (this.course === course) return;
+    this.course = course;
+    this.syncCourseRingLayout();
+    if (this.phase === 'ready') this.resetToReady(this.mode);
+    else this.startRun(this.mode);
+  }
+
   setMode(mode: DroneMode): void {
     this.mode = mode;
-    if (this.phase === 'ready') {
-      this.resetToReady(mode);
-    } else {
-      this.startRun(mode);
-    }
+    // Q6=A: Cyber Night default preview for Dogfight; Vivid Azure Day for Ring Rush!
+    this.skyPreset = mode === 'dogfight' ? 'night' : 'day';
+    this.applySkyPreset(this.skyPreset);
+    if (this.phase === 'ready') this.resetToReady(mode);
+    else this.startRun(mode);
   }
 
   setSkyPreset(preset: DroneSkyPreset): void {
@@ -373,17 +487,39 @@ export class DroneController {
     }
   }
 
+  private getCourseSpawnPose(): { pos: THREE.Vector3; yaw: number; pitch: number } {
+    if (this.mode === 'dogfight') {
+      return { pos: new THREE.Vector3(0, 32, 34), yaw: Math.PI, pitch: 0.04 };
+    }
+    const pts = this.activeCourse();
+    const r0 = pts[0];
+    const r1 = pts[1];
+    const rPrev = pts[pts.length - 1];
+    const dir = new THREE.Vector3(r1.x - rPrev.x, r1.y - rPrev.y, r1.z - rPrev.z).normalize();
+    const spawn = new THREE.Vector3(
+      r0.x - dir.x * 24,
+      Math.max(6, r0.y - dir.y * 24),
+      r0.z - dir.z * 24,
+    );
+    const yaw = Math.atan2(r0.x - spawn.x, r0.z - spawn.z);
+    const horiz = Math.max(1, Math.hypot(r0.x - spawn.x, r0.z - spawn.z));
+    const pitch = THREE.MathUtils.clamp(Math.atan2(r0.y - spawn.y, horiz), -0.35, 0.35);
+    return { pos: spawn, yaw, pitch };
+  }
+
   resetToReady(mode: DroneMode = this.mode): void {
     this.mode = mode;
     this.phase = 'ready';
     this.releasePointerLock();
     this.clearDynamicEntities();
     this.keys.clear();
+    this.mouseFireHeld = false;
 
-    this.pos.set(-4, 9.5, 24);
+    const sp = this.getCourseSpawnPose();
+    this.pos.copy(sp.pos);
     this.vel.set(0, 0, 0);
-    this.yaw = Math.atan2(0 - -4, 10 - 24); // Aim toward Ring #1 / North Plaza
-    this.pitch = -0.06;
+    this.yaw = sp.yaw;
+    this.pitch = sp.pitch;
     this.visualRoll = 0;
     this.visualPitch = 0;
     this.turbo = 100;
@@ -397,11 +533,17 @@ export class DroneController {
     this.ringsPassed = 0;
     this.bullseyeCount = 0;
     this.activeRingIdx = 0;
-    this.dropsHit = 0;
-    this.activeSiteIdx = 0;
-    this.dropCooldownSec = 0;
-    this.dropLocked = false;
-    this.timeLeftSec = mode === 'ring_rush' ? 28 : 90;
+
+    this.wave = 1;
+    this.kills = 0;
+    this.nextWaveDelay = 0;
+    this.lockTargetId = null;
+    this.lockProgress = 0;
+    this.missileCooldownSec = 0;
+    this.pulseCooldownSec = 0;
+    this.slipstreamActive = false;
+
+    this.timeLeftSec = mode === 'ring_rush' ? 28 : 75;
     this.callout = null;
     this.calloutTimer = 0;
     this.endReason = '';
@@ -411,7 +553,10 @@ export class DroneController {
     this.drone.root.visible = this.cameraView === 'third';
     this.syncModeVisualVisibility();
     this.updateRingStates();
-    this.syncAirdropTargetPos();
+    if (mode === 'dogfight') {
+      // Spawn preview Ghost Drone circling dramatically across the neon skyline!
+      this.spawnGhostUnit('scout', '青影侦察机', 100, 1, 0.08, 17, 6);
+    }
     this.leftTrail.reset(this.pos);
     this.rightTrail.reset(this.pos);
     this.snapCamera();
@@ -421,15 +566,25 @@ export class DroneController {
   startRun(mode: DroneMode = this.mode): void {
     this.resetToReady(mode);
     this.phase = 'running';
-    if (mode === 'airdrop') {
-      this.pos.set(-4, 24, 24);
-      this.activeSiteIdx = Math.floor(Math.random() * AIRDROP_SITES.length);
-      this.syncAirdropTargetPos();
-      const tgt = AIRDROP_SITES[this.activeSiteIdx];
-      this.yaw = Math.atan2(tgt.x - this.pos.x, tgt.z - this.pos.z);
+    if (mode === 'dogfight') {
+      this.clearGhosts();
+      this.spawnWave(1);
+      // Aim player directly toward the newly spawned Wave 1 Ghost Drone!
+      const g0 = this.ghosts[0];
+      if (g0) {
+        this.yaw = Math.atan2(g0.pos.x - this.pos.x, g0.pos.z - this.pos.z);
+        this.pitch = THREE.MathUtils.clamp(
+          Math.atan2(g0.pos.y - this.pos.y, Math.max(1, Math.hypot(g0.pos.x - this.pos.x, g0.pos.z - this.pos.z))),
+          -0.4,
+          0.4,
+        );
+      }
+      this.pushCallout('⚡ Wave 1 · 锁定青影侦察机！左键 / F 开火', 'cyan');
     } else {
-      const r0 = RING_RUSH_COURSE[0];
-      this.yaw = Math.atan2(r0.x - this.pos.x, r0.z - this.pos.z);
+      const sp = this.getCourseSpawnPose();
+      this.pos.copy(sp.pos);
+      this.yaw = sp.yaw;
+      this.pitch = sp.pitch;
       this.prevRingDistSigned = this.signedDistToRing(0);
     }
     this.leftTrail.reset(this.pos);
@@ -443,6 +598,7 @@ export class DroneController {
     if (this.phase === 'running') {
       this.phase = 'paused';
       this.keys.clear();
+      this.mouseFireHeld = false;
       this.releasePointerLock();
       this.emitHud();
     } else if (this.phase === 'paused') {
@@ -457,12 +613,9 @@ export class DroneController {
     for (const r of this.ringMeshes) r.group.visible = isRing;
     for (const b of this.activeGuideBeads) b.visible = isRing;
     for (const b of this.nextGuideBeads) b.visible = isRing;
-    this.airdropTarget.group.visible = !isRing;
-    this.dropReticle.group.visible = !isRing;
   }
 
   private currentRingRadius(): number {
-    // Q7=A: Lap 1 generous 5.5m radius (11m dia) -> Lap 2 4.6m -> Lap 3+ 3.9m challenge!
     if (this.lap === 1) return 5.5;
     if (this.lap === 2) return 4.6;
     return 3.9;
@@ -474,20 +627,16 @@ export class DroneController {
     for (let i = 0; i < n; i++) {
       const rm = this.ringMeshes[i];
       rm.group.scale.setScalar(rad);
-      if (i === this.activeRingIdx) rm.setState('active');
-      else if (i === (this.activeRingIdx + 1) % n) rm.setState('next');
+      const ahead = (i - this.activeRingIdx + n) % n;
+      if (ahead === 0) rm.setState('active');
+      else if (ahead >= 1 && ahead <= 3) rm.setState('next');
       else rm.setState('dim');
     }
   }
 
-  private syncAirdropTargetPos(): void {
-    const s = AIRDROP_SITES[this.activeSiteIdx];
-    this.airdropTarget.group.position.set(s.x, s.y, s.z);
-  }
-
   private pushCallout(text: string, tone: DroneCallout['tone']): void {
     this.callout = { id: ++this.calloutSeq, text, tone };
-    this.calloutTimer = 1.45;
+    this.calloutTimer = 1.65;
   }
 
   // ── Input Handlers (Pointer Lock + Full Keyboard Fallback) ──
@@ -513,9 +662,10 @@ export class DroneController {
     }
     if (this.phase !== 'running') return;
 
-    if (k === 'f' && this.mode === 'airdrop') {
+    if (k === 'f' && this.mode === 'dogfight') {
       e.preventDefault();
-      if (!e.repeat) this.triggerDropCrate();
+      this.keys.add('f');
+      this.triggerDogfightFire();
       return;
     }
     if (
@@ -549,7 +699,7 @@ export class DroneController {
     if (this.phase !== 'running' || !this.pointerLocked) return;
     const sens = 0.0023;
     this.yaw -= e.movementX * sens;
-    this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * sens, -1.12, 1.12); // ±64° anti-nausea clamp
+    this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * sens, -1.12, 1.12);
   };
 
   private onMouseDown = (e: MouseEvent): void => {
@@ -558,14 +708,21 @@ export class DroneController {
     if (e.button === 0) {
       if (!this.pointerLocked) {
         this.requestMouseControl();
-      } else if (this.mode === 'airdrop') {
-        this.triggerDropCrate();
+      }
+      if (this.mode === 'dogfight') {
+        this.mouseFireHeld = true;
+        this.triggerDogfightFire();
       }
     }
   };
 
+  private onMouseUp = (e: MouseEvent): void => {
+    if (e.button === 0) this.mouseFireHeld = false;
+  };
+
   private onPointerLockChange = (): void => {
     this.pointerLocked = document.pointerLockElement === this.hooks.domElement;
+    if (!this.pointerLocked) this.mouseFireHeld = false;
     this.emitHud();
   };
 
@@ -574,6 +731,7 @@ export class DroneController {
     window.addEventListener('keyup', this.onKeyUp, { capture: true });
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('mouseup', this.onMouseUp);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
   }
 
@@ -582,62 +740,430 @@ export class DroneController {
     window.removeEventListener('keyup', this.onKeyUp, { capture: true });
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('mouseup', this.onMouseUp);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
   }
 
   // ===========================================================================
-  // 3. PHYSICS-PREDICTED AIRDROP PARABOLA & CRATE LAUNCH
+  // 3. SKY DOGFIGHT: GHOST DRONE WAVES, RADAR LOCK, HOMING MISSILES & PULSE CANNON
   // ===========================================================================
 
-  private computePredictedDropPoint(targetPadY: number, out: THREE.Vector3): void {
-    // Simulates the exact same drag + parachute descent used by ActiveCrate!
-    const px = this.pos.x;
-    const py = this.pos.y - 0.4;
-    const pz = this.pos.z;
-    let vx = this.vel.x * 0.72;
-    let vy = Math.min(0, this.vel.y * 0.5) - 2.0;
-    let vz = this.vel.z * 0.72;
-    let x = px;
-    let y = py;
-    let z = pz;
-    const step = 0.05;
-    for (let i = 0; i < 160; i++) {
-      const t = i * step;
-      const drag = t > 0.35 ? 1.15 : 0.35;
-      vx *= Math.max(0, 1 - drag * step);
-      vz *= Math.max(0, 1 - drag * step);
-      const termVy = t > 0.35 ? -11.5 : -24;
-      vy = Math.max(termVy, vy - 22 * step);
-      x += vx * step;
-      y += vy * step;
-      z += vz * step;
-      if (y <= targetPadY) break;
-    }
-    out.set(x, targetPadY, z);
+  private spawnGhostUnit(
+    tier: GhostDroneTier,
+    name: string,
+    maxHp: number,
+    pathKind: number,
+    startU: number,
+    baseSpeed: number,
+    weaveAmp: number,
+  ): void {
+    const pos = new THREE.Vector3();
+    sampleGhostSkyway(pathKind, startU, pos);
+    const mesh = this.assets.buildGhostDrone(tier);
+    mesh.root.position.copy(pos);
+    this.root.add(mesh.root);
+
+    const trailColor =
+      tier === 'ace'
+        ? '#fb7185'
+        : tier === 'interceptor'
+          ? '#e879f9'
+          : tier === 'wingman'
+            ? '#2dd4bf'
+            : '#38bdf8';
+    const trailBoost = tier === 'ace' ? '#facc15' : '#f43f5e';
+    // 52-point luminous 48m twin phantom ribbon trails visible from anywhere in Chengdu!
+    const leftTrail = new DroneRibbonTrail(52, 0.16, trailColor, trailBoost);
+    const rightTrail = new DroneRibbonTrail(52, 0.16, trailColor, trailBoost);
+    leftTrail.reset(pos);
+    rightTrail.reset(pos);
+    this.root.add(leftTrail.mesh, rightTrail.mesh);
+
+    this.ghosts.push({
+      id: ++this.ghostSeq,
+      name,
+      tier,
+      hp: maxHp,
+      maxHp,
+      pathKind,
+      pathU: startU,
+      baseSpeed,
+      weaveAmp,
+      weavePhase: Math.random() * Math.PI * 2,
+      startleTimer: 0,
+      startledOnce: false,
+      mineCooldown: 3.5,
+      pos,
+      vel: new THREE.Vector3(),
+      mesh,
+      leftTrail,
+      rightTrail,
+    });
   }
 
-  private triggerDropCrate(): void {
-    if (this.mode !== 'airdrop' || this.dropCooldownSec > 0) return;
-    this.dropCooldownSec = 1.0;
-    const { group, chute } = this.assets.buildParachuteCrate();
-    const startPos = this.pos.clone().add(new THREE.Vector3(0, -0.4, 0));
-    group.position.copy(startPos);
-    this.root.add(group);
-    const site = AIRDROP_SITES[this.activeSiteIdx];
-    this.crates.push({
-      pos: startPos,
-      vel: new THREE.Vector3(this.vel.x * 0.72, Math.min(0, this.vel.y * 0.5) - 2.0, this.vel.z * 0.72),
-      age: 0,
-      dropAltM: Math.max(1, this.pos.y - site.y),
-      targetIdx: this.activeSiteIdx,
-      group,
-      chute,
-    });
+  private spawnWave(waveNum: number): void {
+    this.wave = waveNum;
+    const baseU = Math.random();
+    const pathKind = (waveNum - 1) % 3;
+    if (waveNum === 1) {
+      this.spawnGhostUnit('scout', '青影侦察机', 100, 1, 0.05, 18.0, 5.5);
+    } else if (waveNum === 2) {
+      this.spawnGhostUnit('interceptor', '紫电拦截机', 130, 0, baseU, 20.0, 7.5);
+    } else {
+      const aceHp = 150 + (waveNum - 3) * 20;
+      const aceSpd = Math.min(25, 21.0 + (waveNum - 3) * 1.1);
+      this.spawnGhostUnit('ace', `赤金王牌机 Mk.${waveNum - 2}`, aceHp, pathKind, baseU, aceSpd, 8.5);
+      // Q3=A: Wave 3+ pairs the Ace with a nimble Wingman escort!
+      this.spawnGhostUnit('wingman', '青影护航僚机', 50, pathKind, (baseU + 0.05) % 1, aceSpd * 0.96, 6.0);
+    }
+  }
+
+  private triggerDogfightFire(): void {
+    if (this.phase !== 'running' || this.mode !== 'dogfight') return;
+
+    // Q1=A & Q7=A: Single unified fire key -> Homing EMP Missile when locked & ready, else rapid soft-assist Pulse Cannon!
+    if (this.lockProgress >= 0.99 && this.lockTargetId !== null && this.missileCooldownSec <= 0) {
+      const target = this.ghosts.find((g) => g.id === this.lockTargetId);
+      if (target) {
+        const mesh = this.assets.buildHomingMissile();
+        const fwd = this.getAimForward();
+        const start = this.pos.clone().addScaledVector(fwd, 1.4).add(new THREE.Vector3(0, -0.25, 0));
+        mesh.position.copy(start);
+        this.root.add(mesh);
+        const dmg = target.tier === 'wingman' ? target.maxHp + 10 : Math.ceil(target.maxHp * 0.5);
+        this.missiles.push({
+          pos: start,
+          vel: fwd.clone().multiplyScalar(54),
+          targetId: target.id,
+          damage: dmg,
+          age: 0,
+          smokeAccum: 0,
+          mesh,
+        });
+        this.lockProgress = 0;
+        this.missileCooldownSec = 1.8;
+        this.camShake = 0.2;
+        this.pushCallout('🚀 追踪 EMP 导弹发射！', 'gold');
+        this.emitHud();
+        return;
+      }
+    }
+
+    // Secondary fire: Twin rapid Cyan-Gold Pulse Cannon with generous soft aim-assist!
+    if (this.pulseCooldownSec > 0) return;
+    this.pulseCooldownSec = 0.135;
+    const fwd = this.getAimForward();
+    let aimDir = fwd.clone();
+    // Soft aim-assist toward the ghost closest to our reticle within 165m & 18° cone
+    let bestDot = 0.94;
+    for (const g of this.ghosts) {
+      const toG = g.pos.clone().sub(this.pos);
+      const dist = toG.length();
+      if (dist > 165 || dist < 1) continue;
+      toG.divideScalar(dist);
+      const dot = toG.dot(fwd);
+      if (dot > bestDot) {
+        bestDot = dot;
+        // Mild lead prediction for silky hits while weaving
+        const leadPos = g.pos.clone().addScaledVector(g.vel, dist / 120);
+        aimDir = leadPos.sub(this.pos).normalize();
+      }
+    }
+    const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
+    for (const sx of [-0.45, 0.45]) {
+      const mesh = this.assets.buildPulseBolt();
+      const start = this.pos.clone().addScaledVector(fwd, 1.1).addScaledVector(right, sx);
+      mesh.position.copy(start);
+      mesh.lookAt(start.clone().add(aimDir));
+      this.root.add(mesh);
+      this.pulseBolts.push({
+        pos: start,
+        vel: aimDir.clone().multiplyScalar(118),
+        age: 0,
+        mesh,
+      });
+    }
+  }
+
+  private damageGhost(ghost: GhostDroneUnit, amount: number, isMissile: boolean): void {
+    ghost.hp -= amount;
+    // Q4=A: First hit triggers a brief startled evasive sprint!
+    if (!ghost.startledOnce && ghost.hp > 0) {
+      ghost.startledOnce = true;
+      ghost.startleTimer = 1.5;
+    }
+    this.spawnSparkBurst(
+      ghost.pos.x,
+      ghost.pos.y,
+      ghost.pos.z,
+      isMissile ? this.assets.goldSparkMat : this.assets.cyanSparkMat,
+      isMissile ? 16 : 6,
+    );
+    if (isMissile) {
+      this.spawnRingPulse(ghost.pos.x, ghost.pos.y, ghost.pos.z, this.assets.violetSparkMat, 0.8, 5.5);
+    }
+
+    if (ghost.hp <= 0) {
+      this.destroyGhost(ghost);
+    }
+  }
+
+  private destroyGhost(ghost: GhostDroneUnit): void {
+    const idx = this.ghosts.indexOf(ghost);
+    if (idx === -1) return;
+    this.ghosts.splice(idx, 1);
+
+    // Epic purple-gold 3D aerial explosion firework!
+    this.spawnSparkBurst(ghost.pos.x, ghost.pos.y, ghost.pos.z, this.assets.goldSparkMat, 22);
+    this.spawnSparkBurst(ghost.pos.x, ghost.pos.y, ghost.pos.z, this.assets.violetSparkMat, 18);
+    this.spawnRingPulse(ghost.pos.x, ghost.pos.y, ghost.pos.z, this.assets.goldSparkMat, 1.2, 9.5);
+    this.camShake = 0.45;
+
+    this.root.remove(ghost.mesh.root, ghost.leftTrail.mesh, ghost.rightTrail.mesh);
+    ghost.leftTrail.dispose();
+    ghost.rightTrail.dispose();
+
+    this.kills += 1;
+    this.combo = Math.min(5, this.combo + 1);
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.comboDecayTimer = 14;
+    if (this.lockTargetId === ghost.id) {
+      this.lockTargetId = null;
+      this.lockProgress = 0;
+    }
+
+    if (ghost.tier === 'wingman') {
+      const pts = 300 * this.combo;
+      this.score += pts;
+      this.timeLeftSec = Math.min(99, this.timeLeftSec + 5.0);
+      this.pushCallout(`💥 击落护航僚机！+${pts} · +5s`, 'cyan');
+    } else {
+      const pts = 800 * this.combo;
+      this.score += pts;
+      this.pushCallout(`💥 击落 ${ghost.name}！+${pts}`, 'gold');
+    }
+
+    // Q8=A: Wave clears only when ALL enemies (Ace + Wingman) are eliminated -> +14s + full Turbo + +1 Hull!
+    if (this.ghosts.length === 0) {
+      this.timeLeftSec = Math.min(99, this.timeLeftSec + 14.0);
+      this.turbo = 100;
+      this.hull = Math.min(this.maxHull, this.hull + 1);
+      this.nextWaveDelay = 1.45;
+      this.pushCallout(`🔥 第 ${this.wave} 波全歼！+14s · 满氮气 · 修复耐久`, 'emerald');
+    }
     this.emitHud();
   }
 
+  private updateDogfight(dt: number, elapsed: number): void {
+    if (this.missileCooldownSec > 0) this.missileCooldownSec = Math.max(0, this.missileCooldownSec - dt);
+    if (this.pulseCooldownSec > 0) this.pulseCooldownSec = Math.max(0, this.pulseCooldownSec - dt);
+
+    // Continuous fire while holding Left Click or F
+    if (this.mouseFireHeld || this.keys.has('f')) {
+      this.triggerDogfightFire();
+    }
+
+    if (this.nextWaveDelay > 0) {
+      this.nextWaveDelay -= dt;
+      if (this.nextWaveDelay <= 0 && this.ghosts.length === 0) {
+        this.spawnWave(this.wave + 1);
+        this.pushCallout(
+          this.wave >= 3
+            ? `⚠️ Wave ${this.wave} · 赤金王牌编队空降！`
+            : `⚡ Wave ${this.wave} · 紫电拦截机来袭（注意干扰雷球）！`,
+          'rose',
+        );
+      }
+    }
+
+    // 1. Update Neon Ghost Drones (Zero-Collision Parametric Skyway + Elastic Pursuit + Slipstream!)
+    this.slipstreamActive = false;
+    const pBase = new THREE.Vector3();
+    const pAhead = new THREE.Vector3();
+    const ltWorld = new THREE.Vector3();
+    const rtWorld = new THREE.Vector3();
+    const upAxis = new THREE.Vector3(0, 1, 0);
+
+    for (const g of this.ghosts) {
+      const distToPlayer = g.pos.distanceTo(this.pos);
+      if (g.startleTimer > 0) g.startleTimer = Math.max(0, g.startleTimer - dt);
+
+      // Q2=A: Elastic rubber-banding speed keeps the fight thrilling inside the 20..60m sweet spot!
+      let targetSpd = g.baseSpeed;
+      if (distToPlayer > 68) targetSpd = Math.min(targetSpd, 15.0);
+      else if (distToPlayer < 40) targetSpd = g.baseSpeed * 1.08;
+      if (g.startleTimer > 0) targetSpd += 5.0;
+
+      // Approximate skyway length (~740m) to advance smooth normalized pathU
+      const du = (targetSpd * dt) / 740;
+      g.pathU = (g.pathU + du) % 1;
+      sampleGhostSkyway(g.pathKind, g.pathU, pBase);
+      sampleGhostSkyway(g.pathKind, g.pathU + 0.008, pAhead);
+      const tangent = pAhead.clone().sub(pBase).normalize();
+      const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+
+      // Gentle sinusoidal lateral evasive weave (±5.5..8.5m)
+      g.weavePhase += dt * (distToPlayer < 45 ? 1.85 : 1.1);
+      const weaveOffset = Math.sin(g.weavePhase) * g.weaveAmp;
+      const desiredPos = pBase.clone().addScaledVector(side, weaveOffset);
+      desiredPos.y = Math.max(16, desiredPos.y + Math.cos(g.weavePhase * 0.7) * 2.4);
+
+      const prevPos = g.pos.clone();
+      g.pos.lerp(desiredPos, Math.min(1, dt * 6));
+      g.vel.copy(g.pos).sub(prevPos).divideScalar(Math.max(0.001, dt));
+
+      // Orient stealth delta wing cleanly along travel velocity with expressive banking!
+      const lookDir = g.vel.lengthSq() > 0.2 ? g.vel.clone().normalize() : tangent;
+      const gYaw = Math.atan2(lookDir.x, lookDir.z);
+      const gPitch = -Math.asin(THREE.MathUtils.clamp(lookDir.y, -0.7, 0.7));
+      const gRoll = Math.cos(g.weavePhase) * 0.45;
+      g.mesh.root.position.copy(g.pos);
+      g.mesh.root.rotation.order = 'YXZ';
+      g.mesh.root.rotation.set(gPitch, gYaw, gRoll);
+      g.mesh.core.rotation.y = elapsed * 4.2;
+      g.mesh.root.updateMatrixWorld(true);
+
+      g.mesh.leftTip.getWorldPosition(ltWorld);
+      g.mesh.rightTip.getWorldPosition(rtWorld);
+      g.leftTrail.push(ltWorld, upAxis, g.startleTimer > 0);
+      g.rightTrail.push(rtWorld, upAxis, g.startleTimer > 0);
+
+      // Q2=A: Slipstream Boost detection (player tucked inside the ghost's luminous 48m trail!)
+      if (!this.slipstreamActive && distToPlayer > 7 && distToPlayer < 58) {
+        const pts = g.leftTrail.getPoints();
+        for (let k = 2; k < pts.length; k += 3) {
+          if (pts[k].distanceToSquared(this.pos) < 52) {
+            this.slipstreamActive = true;
+            this.turbo = Math.min(100, this.turbo + dt * 32);
+            break;
+          }
+        }
+      }
+
+      // Q4=A: Wave 2+ Interceptor/Ace drops glowing red-violet EMP Interference Mines when tailed closely!
+      if ((g.tier === 'interceptor' || g.tier === 'ace') && distToPlayer < 58) {
+        g.mineCooldown -= dt;
+        if (g.mineCooldown <= 0) {
+          g.mineCooldown = g.tier === 'ace' ? 4.2 : 5.2;
+          const handle = this.assets.buildEmpMine();
+          const minePos = g.pos.clone().addScaledVector(lookDir, -3.5);
+          handle.group.position.copy(minePos);
+          this.root.add(handle.group);
+          this.empMines.push({ pos: minePos, age: 0, nearMissAwarded: false, handle });
+        }
+      }
+    }
+
+    // 2. Radar Lock-On Cone (auto-locks closest ghost inside central circle within 150m!)
+    let bestCandidate: GhostDroneUnit | null = null;
+    let bestScreenDist = 0.155;
+    for (const g of this.ghosts) {
+      const dist = g.pos.distanceTo(this.pos);
+      if (dist > 150) continue;
+      const proj = this.projectToScreen(g.pos);
+      if (!proj.onScreen) continue;
+      const sd = Math.hypot(proj.x - 0.5, proj.y - 0.5);
+      if (sd < bestScreenDist) {
+        bestScreenDist = sd;
+        bestCandidate = g;
+      }
+    }
+    if (bestCandidate && this.missileCooldownSec <= 0) {
+      if (this.lockTargetId !== bestCandidate.id) {
+        this.lockTargetId = bestCandidate.id;
+        this.lockProgress = 0.12;
+      } else {
+        this.lockProgress = Math.min(1, this.lockProgress + dt / 1.5);
+      }
+    } else {
+      this.lockProgress = Math.max(0, this.lockProgress - dt * 1.4);
+      if (this.lockProgress <= 0.01) this.lockTargetId = null;
+    }
+
+    // 3. Update Homing EMP Missiles (aggressive proportional steering right into the locked ghost!)
+    for (let i = this.missiles.length - 1; i >= 0; i--) {
+      const m = this.missiles[i];
+      m.age += dt;
+      const tgt = this.ghosts.find((g) => g.id === m.targetId) ?? this.ghosts[0];
+      if (tgt) {
+        const desired = tgt.pos.clone().sub(m.pos).normalize().multiplyScalar(58);
+        m.vel.lerp(desired, Math.min(1, dt * 8.5)).normalize().multiplyScalar(58);
+      }
+      m.pos.addScaledVector(m.vel, dt);
+      m.mesh.position.copy(m.pos);
+      m.mesh.lookAt(m.pos.clone().add(m.vel));
+
+      m.smokeAccum += dt;
+      if (m.smokeAccum >= 0.04) {
+        m.smokeAccum = 0;
+        this.spawnSparkBurst(m.pos.x, m.pos.y, m.pos.z, this.assets.waterMat, 1);
+      }
+
+      let hit = false;
+      for (const g of this.ghosts) {
+        if (m.pos.distanceTo(g.pos) <= 3.6) {
+          this.damageGhost(g, m.damage, true);
+          hit = true;
+          break;
+        }
+      }
+      if (hit || m.age > 4.2) {
+        this.root.remove(m.mesh);
+        this.missiles.splice(i, 1);
+      }
+    }
+
+    // 4. Update Twin Pulse Cannon Bolts
+    for (let i = this.pulseBolts.length - 1; i >= 0; i--) {
+      const b = this.pulseBolts[i];
+      b.age += dt;
+      b.pos.addScaledVector(b.vel, dt);
+      b.mesh.position.copy(b.pos);
+
+      let hit = false;
+      for (const g of this.ghosts) {
+        if (b.pos.distanceTo(g.pos) <= 3.0) {
+          this.damageGhost(g, 11, false);
+          hit = true;
+          break;
+        }
+      }
+      if (hit || b.age > 1.75) {
+        this.root.remove(b.mesh);
+        this.pulseBolts.splice(i, 1);
+      }
+    }
+
+    // 5. Update Floating EMP Interference Mines (dodge within 5.5m -> +150 Near-Miss bonus!)
+    for (let i = this.empMines.length - 1; i >= 0; i--) {
+      const mine = this.empMines[i];
+      mine.age += dt;
+      mine.handle.core.rotation.y = elapsed * 2.5;
+      mine.handle.ringA.rotation.z = elapsed * 3.1;
+      mine.handle.ringB.rotation.y = -elapsed * 2.8;
+
+      const d = mine.pos.distanceTo(this.pos);
+      if (d < 2.65) {
+        this.root.remove(mine.handle.group);
+        this.empMines.splice(i, 1);
+        this.applyImpactDamage('撞上电磁干扰雷球');
+        continue;
+      } else if (!mine.nearMissAwarded && d < 6.0 && mine.age > 0.4) {
+        mine.nearMissAwarded = true;
+        this.score += 150;
+        this.turbo = Math.min(100, this.turbo + 18);
+        this.pushCallout('⚡ 险避干扰雷 +150', 'cyan');
+      }
+
+      if (mine.age > 5.4) {
+        this.root.remove(mine.handle.group);
+        this.empMines.splice(i, 1);
+      }
+    }
+  }
+
   // ===========================================================================
-  // 4. PER-FRAME UPDATE (60FPS CINEWHOOP FLIGHT + RINGS + AIRDROP + VFX)
+  // 4. PER-FRAME UPDATE (60FPS CINEWHOOP FLIGHT + RINGS / DOGFIGHT + VFX)
   // ===========================================================================
 
   update(rawDt: number, elapsed: number): void {
@@ -645,7 +1171,6 @@ export class DroneController {
     this.assets.skyDome.mesh.position.set(this.hooks.camera.position.x, 0, this.hooks.camera.position.z);
     this.assets.skyDome.mesh.rotation.y = elapsed * 0.006;
 
-    // Spin 4 Cinewhoop rotors continuously
     const rotorSpin = this.phase === 'running' ? 38 + this.vel.length() * 1.1 : 22;
     for (let i = 0; i < this.drone.rotors.length; i++) {
       this.drone.rotors[i].rotation.y += dt * rotorSpin * (i % 2 === 0 ? 1 : -1);
@@ -658,7 +1183,6 @@ export class DroneController {
     if (this.phase === 'paused') return;
 
     this.updateParticles(dt);
-    this.updateCrates(dt);
 
     if (this.calloutTimer > 0) this.calloutTimer = Math.max(0, this.calloutTimer - dt);
     if (this.proximityLabelTimer > 0) {
@@ -674,27 +1198,26 @@ export class DroneController {
     this.durationSec += dt;
     this.timeLeftSec = Math.max(0, this.timeLeftSec - dt);
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
-    if (this.dropCooldownSec > 0) this.dropCooldownSec = Math.max(0, this.dropCooldownSec - dt);
     if (this.combo > 1) {
       this.comboDecayTimer -= dt;
       if (this.comboDecayTimer <= 0) this.combo = 1;
     }
 
     if (this.timeLeftSec <= 0) {
-      this.finishGame(this.mode === 'ring_rush' ? '检查点倒计时结束' : '90 秒高空空投挑战结束');
+      this.finishGame(this.mode === 'ring_rush' ? '检查点倒计时结束' : '云端拦截行动时间到');
       return;
     }
 
-    this.updateFlightPhysics(dt, elapsed);
+    this.updateFlightPhysics(dt);
     this.resolveWorldCollisionsAndProximity(dt);
 
     if (this.mode === 'ring_rush') {
-      this.updateRingRush(dt, elapsed);
+      this.updateRingRush(elapsed);
     } else {
-      this.updateAirdropMode(elapsed);
+      this.updateDogfight(dt, elapsed);
     }
 
-    this.updateDroneVisualsAndCamera(dt, elapsed);
+    this.updateDroneVisualsAndCamera(dt);
 
     this.hudEmitAccum += dt;
     if (this.hudEmitAccum >= 0.05) {
@@ -703,60 +1226,54 @@ export class DroneController {
     }
   }
 
-  private updateFlightPhysics(dt: number, _elapsed: number): void {
-    // Intuitive 1-hand steering: A/D smoothly bank-turn left/right (just like arcade flight!) + ←/→/↑/↓ + Mouse Pointer Lock!
+  private getAimForward(): THREE.Vector3 {
+    const cp = Math.cos(this.pitch);
+    const sp = Math.sin(this.pitch);
+    const sy = Math.sin(this.yaw);
+    const cy = Math.cos(this.yaw);
+    return new THREE.Vector3(sy * cp, sp, cy * cp).normalize();
+  }
+
+  private updateFlightPhysics(dt: number): void {
     const steerInput =
       (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0) -
       (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0);
-    if (steerInput !== 0) {
-      this.yaw += steerInput * 2.15 * dt;
-    }
+    if (steerInput !== 0) this.yaw += steerInput * 2.15 * dt;
     if (this.keys.has('arrowup')) this.pitch = Math.min(1.12, this.pitch + 1.45 * dt);
     if (this.keys.has('arrowdown')) this.pitch = Math.max(-1.12, this.pitch - 1.45 * dt);
 
     const fwdInput = (this.keys.has('w') ? 1 : 0) - (this.keys.has('s') ? 1 : 0);
-    // Gentle lateral bank-carve paired with A/D turning so banking around skyscrapers feels silky & natural
     const strafeInput = -steerInput * 0.28;
     const vertInput =
       (this.keys.has(' ') || this.keys.has('e') ? 1 : 0) -
       (this.keys.has('q') || this.keys.has('c') || this.keys.has('control') ? 1 : 0);
 
     const wantBoost = this.keys.has('shift') && this.turbo > 4 && (fwdInput > 0 || steerInput !== 0);
-    if (wantBoost) {
-      this.turbo = Math.max(0, this.turbo - dt * 36);
-    } else {
-      this.turbo = Math.min(100, this.turbo + dt * 15);
-    }
+    if (wantBoost) this.turbo = Math.max(0, this.turbo - dt * 36);
+    else this.turbo = Math.min(100, this.turbo + dt * 15);
 
-    // Lap speed progression in Ring Rush (+10% per lap)
     const lapMul = this.mode === 'ring_rush' ? 1 + Math.min(0.4, (this.lap - 1) * 0.1) : 1;
-    const baseCruise = 21.5 * lapMul;
-    const maxSpeed = (wantBoost ? 34.0 : baseCruise) * (1 + Math.max(0, -Math.sin(this.pitch)) * 0.28);
+    const slipMul = this.mode === 'dogfight' && this.slipstreamActive ? 1.25 : 1.0;
+    const baseCruise = (this.mode === 'dogfight' ? 23.5 : 21.5) * lapMul * slipMul;
+    const maxSpeed =
+      (wantBoost ? 35.0 * slipMul : baseCruise) * (1 + Math.max(0, -Math.sin(this.pitch)) * 0.28);
 
-    // 3D Forward aim vector (Q2=A: point-and-fly climb/dive!) & horizontal right vector
-    const cp = Math.cos(this.pitch);
-    const sp = Math.sin(this.pitch);
-    const sy = Math.sin(this.yaw);
-    const cy = Math.cos(this.yaw);
-    const fwd = new THREE.Vector3(sy * cp, sp, cy * cp).normalize();
-    const right = new THREE.Vector3(-cy, 0, sy);
+    const fwd = this.getAimForward();
+    const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
 
     const desiredVel = new THREE.Vector3();
     desiredVel.addScaledVector(fwd, fwdInput * maxSpeed);
     desiredVel.addScaledVector(right, strafeInput * baseCruise * 0.65);
     desiredVel.y += vertInput * 15.5;
 
-    // Gravity Dive Boost: diving nose-down while flying forward adds exhilarating acceleration!
-    if (fwdInput > 0 && sp < -0.22) {
-      desiredVel.addScaledVector(fwd, -sp * 7.5);
+    if (fwdInput > 0 && Math.sin(this.pitch) < -0.22) {
+      desiredVel.addScaledVector(fwd, -Math.sin(this.pitch) * 7.5);
     }
 
-    // Crisp Cinewhoop response + automatic smooth Auto-Hover braking on release!
     const accelRate = fwdInput !== 0 || steerInput !== 0 || vertInput !== 0 ? 5.8 : 4.6;
     this.vel.lerp(desiredVel, Math.min(1, dt * accelRate));
     this.pos.addScaledVector(this.vel, dt);
 
-    // Soft Perimeter & Altitude Ceiling Return (Q6=A: zero ugly hard walls!)
     const maxHoriz = 172;
     const maxAlt = 92;
     let out = false;
@@ -780,13 +1297,14 @@ export class DroneController {
     }
     this.boundaryWarn = out;
 
-    // Expressive clamped visual roll (±36°) & forward pitch tilt
     const targetRoll = THREE.MathUtils.clamp(-steerInput * 0.54, -0.62, 0.62);
     const targetVisPitch = THREE.MathUtils.clamp(fwdInput * 0.26 - this.pitch * 0.5, -0.58, 0.58);
     this.visualRoll += (targetRoll - this.visualRoll) * Math.min(1, dt * 10);
     this.visualPitch += (targetVisPitch - this.visualPitch) * Math.min(1, dt * 10);
 
-    this.drone.thrusterMat.color.set(wantBoost ? '#fb923c' : '#22d3ee');
+    this.drone.thrusterMat.color.set(
+      wantBoost || this.slipstreamActive ? '#fb923c' : '#22d3ee',
+    );
   }
 
   private resolveWorldCollisionsAndProximity(dt: number): void {
@@ -796,7 +1314,6 @@ export class DroneController {
 
     for (const b of this.buildings) {
       if (this.pos.y - droneR > b.maxY + 2.6) continue;
-      // Closest point on 3D building AABB
       const cx = THREE.MathUtils.clamp(this.pos.x, b.minX, b.maxX);
       const cz = THREE.MathUtils.clamp(this.pos.z, b.minZ, b.maxZ);
       const cy = THREE.MathUtils.clamp(this.pos.y, 0, b.maxY);
@@ -806,7 +1323,6 @@ export class DroneController {
       const dist = Math.hypot(dx, dy, dz);
 
       if (dist < droneR) {
-        // Real 3D bounce off building wall or roof!
         const nx = dist > 1e-4 ? dx / dist : 0;
         const ny = dist > 1e-4 ? dy / dist : 1;
         const nz = dist > 1e-4 ? dz / dist : 0;
@@ -836,7 +1352,6 @@ export class DroneController {
       }
     }
 
-    // B9 Waterfront Lake Low-Altitude Water Skim VFX & Bonus! (Lake centered ~(93, 113), rx~26, rz~22)
     const lakeDx = (this.pos.x - 93) / 26;
     const lakeDz = (this.pos.z - 113) / 22;
     const overLake = lakeDx * lakeDx + lakeDz * lakeDz <= 1.0 && this.pos.y <= 5.2;
@@ -880,23 +1395,23 @@ export class DroneController {
   }
 
   private signedDistToRing(idx: number): number {
-    const curr = RING_RUSH_COURSE[idx];
-    const next = RING_RUSH_COURSE[(idx + 1) % RING_RUSH_COURSE.length];
+    const pts = this.activeCourse();
+    const curr = pts[idx];
+    const next = pts[(idx + 1) % pts.length];
     const normal = new THREE.Vector3(next.x - curr.x, next.y - curr.y, next.z - curr.z).normalize();
     return (this.pos.x - curr.x) * normal.x + (this.pos.y - curr.y) * normal.y + (this.pos.z - curr.z) * normal.z;
   }
 
-  private updateRingRush(_dt: number, elapsed: number): void {
-    const curr = RING_RUSH_COURSE[this.activeRingIdx];
-    const next = RING_RUSH_COURSE[(this.activeRingIdx + 1) % RING_RUSH_COURSE.length];
+  private updateRingRush(elapsed: number): void {
+    const coursePts = this.activeCourse();
+    const curr = coursePts[this.activeRingIdx];
+    const next = coursePts[(this.activeRingIdx + 1) % coursePts.length];
     const activeMesh = this.ringMeshes[this.activeRingIdx];
 
-    // Rotate active bullseye inner ring & bounce overhead golden arrow beacon!
     activeMesh.inner.rotation.z = elapsed * 2.6;
     activeMesh.beacon.position.y = 1.55 + Math.sin(elapsed * 5.2) * 0.16;
     activeMesh.beacon.rotation.y = elapsed * 2.8;
 
-    // Stream 8 luminous cyan guide beads from drone straight into the active portal ring!
     const flowPhase = (elapsed * 0.85) % 1;
     for (let i = 0; i < this.activeGuideBeads.length; i++) {
       const t = ((i + flowPhase) / this.activeGuideBeads.length) * 0.88 + 0.08;
@@ -907,10 +1422,8 @@ export class DroneController {
         THREE.MathUtils.lerp(this.pos.z, curr.z, t),
       );
       bead.rotation.y = elapsed * 3 + i;
-      const s = 0.65 + Math.sin(t * Math.PI) * 0.7;
-      bead.scale.setScalar(s);
+      bead.scale.setScalar(0.65 + Math.sin(t * Math.PI) * 0.7);
     }
-    // Stream 4 gold preview beads from active ring toward next ring so player sees upcoming turn!
     for (let i = 0; i < this.nextGuideBeads.length; i++) {
       const t = ((i + flowPhase) / this.nextGuideBeads.length) * 0.78 + 0.12;
       const bead = this.nextGuideBeads[i];
@@ -923,7 +1436,6 @@ export class DroneController {
       bead.scale.setScalar(0.8);
     }
 
-    // Detect clean pass through active ring (either plane crossing within radius OR close center pass)
     const distToCenter = Math.hypot(this.pos.x - curr.x, this.pos.y - curr.y, this.pos.z - curr.z);
     const rad = this.currentRingRadius();
     const signed = this.signedDistToRing(this.activeRingIdx);
@@ -954,7 +1466,7 @@ export class DroneController {
         this.spawnSparkBurst(curr.x, curr.y, curr.z, this.assets.cyanSparkMat, 10);
       }
 
-      this.activeRingIdx = (this.activeRingIdx + 1) % RING_RUSH_COURSE.length;
+      this.activeRingIdx = (this.activeRingIdx + 1) % coursePts.length;
       if (this.activeRingIdx === 0) {
         this.lap += 1;
         this.timeLeftSec = Math.min(50, this.timeLeftSec + 10);
@@ -967,88 +1479,7 @@ export class DroneController {
     }
   }
 
-  private updateAirdropMode(elapsed: number): void {
-    const site = AIRDROP_SITES[this.activeSiteIdx];
-    const pulse = 0.94 + Math.sin(elapsed * 4.5) * 0.08;
-    this.airdropTarget.ring.scale.set(pulse, pulse, 1);
-    this.airdropTarget.beam.rotation.y = elapsed * 0.8;
-
-    this.computePredictedDropPoint(site.y, this.predictedDropPos);
-    this.dropReticle.group.position.set(this.predictedDropPos.x, site.y + 0.25, this.predictedDropPos.z);
-    this.dropReticle.group.rotation.y = elapsed * 1.4;
-
-    // Stretch glowing vertical laser sight from predicted rooftop drop ring up to drone altitude!
-    const dropH = Math.max(1.5, this.pos.y - site.y);
-    this.dropReticle.beam.scale.set(1, dropH, 1);
-    this.dropReticle.beam.position.set(0, dropH * 0.5, 0);
-
-    const predErr = Math.hypot(this.predictedDropPos.x - site.x, this.predictedDropPos.z - site.z);
-    this.dropLocked = predErr <= 8.2;
-    this.dropReticle.setLocked(this.dropLocked);
-  }
-
-  private updateCrates(dt: number): void {
-    for (let i = this.crates.length - 1; i >= 0; i--) {
-      const c = this.crates[i];
-      c.age += dt;
-      const drag = c.age > 0.35 ? 1.15 : 0.35;
-      c.vel.x *= Math.max(0, 1 - drag * dt);
-      c.vel.z *= Math.max(0, 1 - drag * dt);
-      const termVy = c.age > 0.35 ? -11.5 : -24;
-      c.vel.y = Math.max(termVy, c.vel.y - 22 * dt);
-      c.pos.addScaledVector(c.vel, dt);
-      c.group.position.copy(c.pos);
-
-      // Smoothly unfold parachute canopy at 0.35s!
-      const chuteTarget = c.age > 0.22 ? 1.0 : 0.1;
-      const curS = c.chute.scale.x + (chuteTarget - c.chute.scale.x) * Math.min(1, dt * 10);
-      c.chute.scale.setScalar(curS);
-      c.group.rotation.y += dt * 1.6;
-
-      const site = AIRDROP_SITES[c.targetIdx];
-      const floorY = c.targetIdx === this.activeSiteIdx ? site.y : 0.16;
-      if (c.pos.y <= floorY + 0.35 || c.age > 12) {
-        const hitDist = Math.hypot(c.pos.x - site.x, c.pos.z - site.z);
-        if (this.phase === 'running' && this.mode === 'airdrop' && c.targetIdx === this.activeSiteIdx && hitDist <= 8.6) {
-          const bullseye = hitDist <= 3.4;
-          const altMul = c.dropAltM >= 35 ? 2.5 : c.dropAltM >= 15 ? 1.5 : 1.0;
-          const altTag = c.dropAltM >= 35 ? '高空甩投 ×2.5' : c.dropAltM >= 15 ? '中空精准 ×1.5' : '';
-          this.dropsHit += 1;
-          this.combo = bullseye ? Math.min(5, this.combo + 1) : Math.max(1, this.combo);
-          this.maxCombo = Math.max(this.maxCombo, this.combo);
-          this.comboDecayTimer = 14;
-          const base = bullseye ? 300 : 160;
-          const pts = Math.round(base * altMul * this.combo);
-          this.score += pts;
-          if (bullseye) {
-            this.bullseyeCount += 1;
-            this.timeLeftSec = Math.min(99, this.timeLeftSec + 6.0);
-            this.pushCallout(`🎯 正中红心！+${pts} ${altTag} · +6s`, 'gold');
-            this.spawnSparkBurst(c.pos.x, floorY + 0.6, c.pos.z, this.assets.goldSparkMat, 18);
-          } else {
-            this.pushCallout(`📦 精准送达！+${pts} ${altTag}`, 'emerald');
-            this.spawnSparkBurst(c.pos.x, floorY + 0.6, c.pos.z, this.assets.cyanSparkMat, 12);
-          }
-          // Pick a distant next rooftop site so player gets an exciting cross-town flight!
-          const candidates = AIRDROP_SITES.map((s, idx) => ({ idx, d: Math.hypot(s.x - site.x, s.z - site.z) }))
-            .filter((x) => x.idx !== this.activeSiteIdx && x.d > 75);
-          const pick = candidates[Math.floor(Math.random() * candidates.length)] ?? {
-            idx: (this.activeSiteIdx + 1) % AIRDROP_SITES.length,
-          };
-          this.activeSiteIdx = pick.idx;
-          this.syncAirdropTargetPos();
-          this.emitHud();
-        } else {
-          this.spawnRingPulse(c.pos.x, Math.max(0.2, c.pos.y), c.pos.z, this.assets.waterMat, 0.4, 2.2);
-        }
-        this.root.remove(c.group);
-        this.crates.splice(i, 1);
-      }
-    }
-  }
-
-  private updateDroneVisualsAndCamera(dt: number, _elapsed: number): void {
-    // Invuln blink feedback
+  private updateDroneVisualsAndCamera(dt: number): void {
     const blinkHide = this.invulnTimer > 0 && Math.floor(this.invulnTimer * 16) % 2 === 0;
     this.drone.root.visible = this.cameraView === 'third' && !blinkHide;
 
@@ -1059,8 +1490,7 @@ export class DroneController {
 
     this.droneLight.position.set(this.pos.x, this.pos.y + 1.8, this.pos.z);
 
-    // Stream twin dynamic 3D neon wingtip trails
-    const boosting = this.keys.has('shift') && this.turbo > 4;
+    const boosting = (this.keys.has('shift') && this.turbo > 4) || this.slipstreamActive;
     const ltWorld = new THREE.Vector3();
     const rtWorld = new THREE.Vector3();
     this.drone.leftTip.getWorldPosition(ltWorld);
@@ -1080,12 +1510,7 @@ export class DroneController {
       this.hooks.camera.updateProjectionMatrix();
     }
 
-    const cp = Math.cos(this.pitch);
-    const sp = Math.sin(this.pitch);
-    const sy = Math.sin(this.yaw);
-    const cy = Math.cos(this.yaw);
-    const fwd = new THREE.Vector3(sy * cp, sp, cy * cp).normalize();
-
+    const fwd = this.getAimForward();
     const sx = this.camShake > 0 ? (Math.random() - 0.5) * this.camShake * 0.4 : 0;
     const syShake = this.camShake > 0 ? (Math.random() - 0.5) * this.camShake * 0.4 : 0;
 
@@ -1112,17 +1537,18 @@ export class DroneController {
   }
 
   private updateReadyHover(dt: number, elapsed: number): void {
-    const hoverY = 9.5 + Math.sin(elapsed * 2.4) * 0.35;
-    this.pos.set(-4, hoverY, 24);
+    const sp = this.getCourseSpawnPose();
+    const hoverY = sp.pos.y + Math.sin(elapsed * 2.4) * 0.32;
+    this.pos.set(sp.pos.x, hoverY, sp.pos.z);
     this.drone.root.position.copy(this.pos);
     this.drone.root.rotation.order = 'YXZ';
-    this.drone.root.rotation.set(0.06, this.yaw + Math.sin(elapsed * 0.6) * 0.14, Math.sin(elapsed * 1.2) * 0.08);
+    this.drone.root.rotation.set(0.06, this.yaw + Math.sin(elapsed * 0.6) * 0.12, Math.sin(elapsed * 1.2) * 0.08);
     this.droneLight.position.set(this.pos.x, this.pos.y + 2, this.pos.z);
 
-    // Also animate active ring beacon & guide beads in ready preview so the first ring is unmistakable!
     if (this.mode === 'ring_rush') {
-      const curr = RING_RUSH_COURSE[0];
-      const next = RING_RUSH_COURSE[1];
+      const coursePts = this.activeCourse();
+      const curr = coursePts[0];
+      const next = coursePts[1];
       this.ringMeshes[0].inner.rotation.z = elapsed * 2.2;
       this.ringMeshes[0].beacon.position.y = 1.55 + Math.sin(elapsed * 5.2) * 0.16;
       const flowPhase = (elapsed * 0.85) % 1;
@@ -1142,19 +1568,37 @@ export class DroneController {
           THREE.MathUtils.lerp(curr.z, next.z, t),
         );
       }
+    } else if (this.ghosts.length > 0) {
+      // Animate preview Neon Ghost Drone sweeping past the cyber skyline!
+      const g = this.ghosts[0];
+      g.pathU = (g.pathU + dt * 0.025) % 1;
+      const pNext = new THREE.Vector3();
+      sampleGhostSkyway(g.pathKind, g.pathU, g.pos);
+      sampleGhostSkyway(g.pathKind, g.pathU + 0.01, pNext);
+      const dir = pNext.sub(g.pos).normalize();
+      g.mesh.root.position.copy(g.pos);
+      g.mesh.root.rotation.order = 'YXZ';
+      g.mesh.root.rotation.set(-Math.asin(dir.y), Math.atan2(dir.x, dir.z), 0.25);
+      g.mesh.root.updateMatrixWorld(true);
+      const lt = new THREE.Vector3();
+      const rt = new THREE.Vector3();
+      g.mesh.leftTip.getWorldPosition(lt);
+      g.mesh.rightTip.getWorldPosition(rt);
+      g.leftTrail.push(lt, new THREE.Vector3(0, 1, 0), false);
+      g.rightTrail.push(rt, new THREE.Vector3(0, 1, 0), false);
+      this.yaw = Math.atan2(g.pos.x - this.pos.x, g.pos.z - this.pos.z);
     }
 
-    // Sweeping hero shot behind the hovering Cinewhoop drone overlooking B5 Plaza, B2 Mall/IMAX, and B1 Tower!
-    const angle = this.yaw + Math.sin(elapsed * 0.4) * 0.25;
+    const angle = this.yaw + Math.sin(elapsed * 0.4) * 0.18;
     const desiredPos = new THREE.Vector3(
       this.pos.x - Math.sin(angle) * 4.8,
       hoverY + 1.85,
       this.pos.z - Math.cos(angle) * 4.8,
     );
     const desiredLook = new THREE.Vector3(
-      this.pos.x + Math.sin(this.yaw) * 26,
-      hoverY + 0.8,
-      this.pos.z + Math.cos(this.yaw) * 26,
+      this.pos.x + Math.sin(this.yaw) * 28,
+      hoverY + 0.6,
+      this.pos.z + Math.cos(this.yaw) * 28,
     );
     this.camPos.lerp(desiredPos, Math.min(1, dt * 5));
     this.camLook.lerp(desiredLook, Math.min(1, dt * 5));
@@ -1193,23 +1637,24 @@ export class DroneController {
     this.phase = 'gameover';
     this.endReason = reason;
     this.keys.clear();
+    this.mouseFireHeld = false;
     this.releasePointerLock();
     this.emitHud();
   }
 
-  // ── VFX Helpers ──
+  // ── VFX & Cleanup Helpers ──
   private spawnSparkBurst(x: number, y: number, z: number, mat: THREE.Material, count: number): void {
     for (let i = 0; i < count; i++) {
       const mesh = new THREE.Mesh(this.assets.sparkGeo, mat);
       mesh.position.set(x, y, z);
       this.root.add(mesh);
       const a = Math.random() * Math.PI * 2;
-      const spd = 2.5 + Math.random() * 5.2;
+      const spd = 2.8 + Math.random() * 6.5;
       this.particles.push({
         mesh,
-        vel: new THREE.Vector3(Math.cos(a) * spd, 1.5 + Math.random() * 4.2, Math.sin(a) * spd),
+        vel: new THREE.Vector3(Math.cos(a) * spd, (Math.random() - 0.3) * 6.5, Math.sin(a) * spd),
         age: 0,
-        life: 0.42 + Math.random() * 0.2,
+        life: 0.45 + Math.random() * 0.25,
         startScale: 1.0,
         endScale: 0.05,
         ring: false,
@@ -1233,7 +1678,7 @@ export class DroneController {
       mesh,
       vel: new THREE.Vector3(0, 0.08, 0),
       age: 0,
-      life: 0.45,
+      life: 0.48,
       startScale,
       endScale,
       ring: true,
@@ -1251,41 +1696,33 @@ export class DroneController {
       }
       const t = p.age / p.life;
       p.mesh.position.addScaledVector(p.vel, dt);
-      if (!p.ring) p.vel.y -= 6.5 * dt;
+      if (!p.ring) p.vel.y -= 5.2 * dt;
       p.mesh.scale.setScalar(p.startScale + (p.endScale - p.startScale) * t);
     }
   }
 
+  private clearGhosts(): void {
+    for (const g of this.ghosts) {
+      this.root.remove(g.mesh.root, g.leftTrail.mesh, g.rightTrail.mesh);
+      g.leftTrail.dispose();
+      g.rightTrail.dispose();
+    }
+    this.ghosts = [];
+  }
+
   private clearDynamicEntities(): void {
-    for (const c of this.crates) this.root.remove(c.group);
+    this.clearGhosts();
+    for (const m of this.missiles) this.root.remove(m.mesh);
+    for (const b of this.pulseBolts) this.root.remove(b.mesh);
+    for (const e of this.empMines) this.root.remove(e.handle.group);
     for (const p of this.particles) this.root.remove(p.mesh);
-    this.crates = [];
+    this.missiles = [];
+    this.pulseBolts = [];
+    this.empMines = [];
     this.particles = [];
   }
 
-  getHudSnapshot(): DroneHudSnapshot {
-    const targetObj =
-      this.mode === 'ring_rush'
-        ? RING_RUSH_COURSE[this.activeRingIdx]
-        : AIRDROP_SITES[this.activeSiteIdx];
-    const targetName =
-      this.mode === 'ring_rush'
-        ? RING_RUSH_COURSE[this.activeRingIdx].label
-        : AIRDROP_SITES[this.activeSiteIdx].name;
-    const dx = targetObj.x - this.pos.x;
-    const dz = targetObj.z - this.pos.z;
-    const targetDistM = Math.round(Math.hypot(dx, targetObj.y - this.pos.y, dz));
-    const desiredYaw = Math.atan2(dx, dz);
-    let bearing = desiredYaw - this.yaw;
-    while (bearing > Math.PI) bearing -= Math.PI * 2;
-    while (bearing < -Math.PI) bearing += Math.PI * 2;
-
-    // Ace-Combat-style screen-space 3D projection of the active Ring / Airdrop Target!
-    const worldPt = new THREE.Vector3(
-      targetObj.x,
-      this.mode === 'airdrop' ? targetObj.y + 4.5 : targetObj.y,
-      targetObj.z,
-    );
+  private projectToScreen(worldPt: THREE.Vector3): DroneScreenMarker {
     const camSpace = worldPt.clone().applyMatrix4(this.hooks.camera.matrixWorldInverse);
     const inFront = camSpace.z < -0.5;
     const ndc = worldPt.clone().project(this.hooks.camera);
@@ -1309,10 +1746,57 @@ export class DroneController {
       clampedX = 0.5 + ux * scale;
       clampedY = 0.5 + uy * scale;
     }
+    return {
+      x: clampedX,
+      y: clampedY,
+      onScreen,
+      edgeAngleDeg,
+      altDeltaM: Math.round(worldPt.y - this.pos.y),
+    };
+  }
+
+  getHudSnapshot(): DroneHudSnapshot {
+    const coursePts = this.activeCourse();
+    const ringTarget = coursePts[this.activeRingIdx];
+    const primaryGhost = this.ghosts.find((g) => g.id === this.lockTargetId) ?? this.ghosts[0] ?? null;
+
+    const focusPt =
+      this.mode === 'dogfight' && primaryGhost
+        ? primaryGhost.pos
+        : new THREE.Vector3(ringTarget.x, ringTarget.y, ringTarget.z);
+    const targetName =
+      this.mode === 'dogfight'
+        ? primaryGhost
+          ? primaryGhost.name
+          : `等待第 ${this.wave + 1} 波幽灵机`
+        : ringTarget.label;
+
+    const dx = focusPt.x - this.pos.x;
+    const dz = focusPt.z - this.pos.z;
+    const targetDistM = Math.round(focusPt.distanceTo(this.pos));
+    const desiredYaw = Math.atan2(dx, dz);
+    let bearing = desiredYaw - this.yaw;
+    while (bearing > Math.PI) bearing -= Math.PI * 2;
+    while (bearing < -Math.PI) bearing += Math.PI * 2;
+
+    const enemies: DogfightEnemyMarker[] =
+      this.mode === 'dogfight'
+        ? this.ghosts.map((g) => ({
+            id: g.id,
+            name: g.name,
+            tier: g.tier,
+            hpPct: Math.max(0, Math.round((g.hp / g.maxHp) * 100)),
+            distM: Math.round(g.pos.distanceTo(this.pos)),
+            locked: this.lockTargetId === g.id && this.lockProgress >= 0.99,
+            locking: this.lockTargetId === g.id && this.lockProgress > 0.05 && this.lockProgress < 0.99,
+            screen: this.projectToScreen(g.pos),
+          }))
+        : [];
 
     const speed = this.vel.length();
     return {
       mode: this.mode,
+      course: this.course,
       phase: this.phase,
       skyPreset: this.skyPreset,
       cameraView: this.cameraView,
@@ -1334,20 +1818,18 @@ export class DroneController {
       ringsPassed: this.ringsPassed,
       bullseyeCount: this.bullseyeCount,
       ringIndexInLap: this.activeRingIdx + 1,
-      totalRingsPerLap: RING_RUSH_COURSE.length,
-      dropsHit: this.dropsHit,
+      totalRingsPerLap: coursePts.length,
       targetName,
       targetDistM,
       targetBearingDeg: Math.round((bearing * 180) / Math.PI),
-      targetScreen: {
-        x: clampedX,
-        y: clampedY,
-        onScreen,
-        edgeAngleDeg,
-        altDeltaM: Math.round(targetObj.y - this.pos.y),
-      },
-      dropLocked: this.dropLocked,
-      dropCooldownSec: Math.max(0, this.dropCooldownSec),
+      targetScreen: this.projectToScreen(focusPt),
+      wave: this.wave,
+      kills: this.kills,
+      radarLockPct: Math.round(this.lockProgress * 100),
+      radarLocked: this.lockProgress >= 0.99 && this.missileCooldownSec <= 0,
+      missileCooldownSec: this.missileCooldownSec,
+      slipstreamActive: this.slipstreamActive,
+      enemies,
       proximityLabel: this.proximityLabelTimer > 0 ? this.proximityLabel : '',
       boundaryWarn: this.boundaryWarn,
       callout: this.calloutTimer > 0 ? this.callout : null,

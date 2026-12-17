@@ -1,6 +1,11 @@
 /** HTTP routes — Community arcade venues: pocket cash and leaderboards. */
 import type { Express } from 'express';
-import { getArcadeVenue, type ArcadeGameId, type ArcadeSubmitRequest } from '@aitown/shared';
+import {
+  KART_SCORE_BASE_MS,
+  getArcadeVenue,
+  type ArcadeGameId,
+  type ArcadeSubmitRequest,
+} from '@aitown/shared';
 import type { RouteContext } from './context.js';
 
 export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
@@ -13,7 +18,7 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
     if (!accId) return;
     const gameId = String(req.query.gameId ?? '') as ArcadeGameId;
     const modeKey = String(req.query.modeKey ?? '').trim().slice(0, 32);
-    if (!['basketball', 'fishing', 'rhythm', 'parkour', 'drone'].includes(gameId) || !modeKey) {
+    if (!['basketball', 'fishing', 'rhythm', 'parkour', 'drone', 'kart'].includes(gameId) || !modeKey) {
       res.status(400).json({ ok: false, error: '无效的场馆排行榜参数' });
       return;
     }
@@ -108,7 +113,7 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
             : 0
           : Math.min(72, Math.max(6, Math.round(score / 185) + Math.min(14, streak)));
     } else if (venue.gameId === 'drone') {
-      if (modeKey !== 'ring_rush' && modeKey !== 'airdrop') {
+      if (modeKey !== 'ring_rush' && modeKey !== 'dogfight') {
         res.status(400).json({ ok: false, error: '不支持的穿越机结算模式' });
         return;
       }
@@ -119,6 +124,26 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
             ? 4
             : 0
           : Math.min(76, Math.max(6, Math.round(score / 150) + Math.min(16, streak * 2)));
+    } else if (venue.gameId === 'kart') {
+      if (modeKey !== 'pinwheel_1lap') {
+        res.status(400).json({ ok: false, error: '不支持的卡丁车赛制' });
+        return;
+      }
+      if (durationSec < 38) {
+        res.status(400).json({ ok: false, error: '完赛用时异常，无法记账' });
+        return;
+      }
+      const MIN_FINISH_MS = 38_000;
+      score = Math.max(100, Math.min(KART_SCORE_BASE_MS - MIN_FINISH_MS, score));
+      const finishMs = Math.max(MIN_FINISH_MS, KART_SCORE_BASE_MS - score);
+      if (streak >= 3) {
+        const speedBonus = finishMs <= 56_000 ? 18 : finishMs <= 65_000 ? 10 : 0;
+        earnedCash = Math.min(68, 42 + speedBonus);
+      } else if (streak === 2) {
+        earnedCash = 26;
+      } else {
+        earnedCash = 15;
+      }
     } else {
       res.status(400).json({ ok: false, error: '该场馆结算规则尚未启用' });
       return;
@@ -145,11 +170,13 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
     const minRecordScore =
       venue.gameId === 'rhythm'
         ? 500_000
-        : venue.gameId === 'fishing'
-          ? 1500
-          : venue.gameId === 'parkour' || venue.gameId === 'drone'
+        : venue.gameId === 'kart'
+          ? 450_000
+          : venue.gameId === 'fishing'
             ? 1500
-            : 12;
+            : venue.gameId === 'parkour' || venue.gameId === 'drone'
+              ? 1500
+              : 12;
     const isNewRecord = score > prevTop && score >= minRecordScore;
     const personalBest = Math.max(prevBest, score);
     const leaderboard = db.getArcadeLeaderboard(venue.gameId, modeKey, 10);
@@ -166,6 +193,7 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
       (venue.gameId === 'drone' && score >= 2200);
     const shouldRemember =
       shouldBroadcast ||
+      (venue.gameId === 'kart' && durationSec >= 38) ||
       ((venue.gameId === 'parkour' || venue.gameId === 'drone') &&
         (durationSec >= 8 || score >= 120));
     if (engine && shouldRemember) {

@@ -90,7 +90,7 @@ export const arcadeMethods = {
     const clockLabel = formatTownClock(this.getClockState(now));
     const memKey = `${params.playerName}:${venue.id}`;
     const prevMemAt = this.lastArcadeMemoryAt.get(memKey) ?? 0;
-    const isTownWide = venue.gameId === 'parkour' || venue.gameId === 'drone';
+    const isTownWide = venue.gameId === 'parkour' || venue.gameId === 'drone' || venue.gameId === 'kart';
 
     const pos = getArcadeVenueMapPos(venue);
     const sorted = [...this.residents.values()].sort(

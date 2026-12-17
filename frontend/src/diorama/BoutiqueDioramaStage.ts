@@ -51,6 +51,7 @@ import {
 } from './ParkourController';
 import {
   DroneController,
+  type DroneCourseId,
   type DroneHudSnapshot,
   type DroneMode,
   type DroneSkyPreset,
@@ -929,6 +930,10 @@ export class BoutiqueDioramaStage {
 
   setDroneMode(mode: DroneMode): void {
     this.drone?.setMode(mode);
+  }
+
+  setDroneCourse(course: DroneCourseId): void {
+    this.drone?.setCourse(course);
   }
 
   startDroneRun(mode: DroneMode): void {
