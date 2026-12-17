@@ -541,7 +541,7 @@ export function createApp(options: AppOptions) {
     if (!accId) return;
     const gameId = String(req.query.gameId ?? '') as ArcadeGameId;
     const modeKey = String(req.query.modeKey ?? '').trim().slice(0, 32);
-    if (!['basketball', 'fishing', 'rhythm', 'parkour'].includes(gameId) || !modeKey) {
+    if (!['basketball', 'fishing', 'rhythm', 'parkour', 'drone'].includes(gameId) || !modeKey) {
       res.status(400).json({ ok: false, error: '无效的场馆排行榜参数' });
       return;
     }
@@ -635,6 +635,18 @@ export function createApp(options: AppOptions) {
             ? 4
             : 0
           : Math.min(72, Math.max(6, Math.round(score / 185) + Math.min(14, streak)));
+    } else if (venue.gameId === 'drone') {
+      if (modeKey !== 'ring_rush' && modeKey !== 'airdrop') {
+        res.status(400).json({ ok: false, error: '不支持的穿越机结算模式' });
+        return;
+      }
+      score = Math.min(500_000, score);
+      earnedCash =
+        score < 120
+          ? durationSec >= 12
+            ? 4
+            : 0
+          : Math.min(76, Math.max(6, Math.round(score / 150) + Math.min(16, streak * 2)));
     } else {
       res.status(400).json({ ok: false, error: '该场馆结算规则尚未启用' });
       return;
@@ -663,7 +675,7 @@ export function createApp(options: AppOptions) {
         ? 500_000
         : venue.gameId === 'fishing'
           ? 1500
-          : venue.gameId === 'parkour'
+          : venue.gameId === 'parkour' || venue.gameId === 'drone'
             ? 1500
             : 12;
     const isNewRecord = score > prevTop && score >= minRecordScore;
@@ -672,23 +684,30 @@ export function createApp(options: AppOptions) {
 
     let highlightBroadcasted = false;
     const engine = options.getResidentEngine?.();
-    const shouldHighlight =
+    const shouldBroadcast =
       isNewRecord ||
       Boolean(wonRival) ||
       (venue.gameId === 'basketball' && streak >= 4) ||
       (venue.gameId === 'fishing' && (streak >= 3 || streak === 0)) ||
-      (venue.gameId === 'rhythm' && score >= 880_000);
-    if (engine && shouldHighlight) {
+      (venue.gameId === 'rhythm' && score >= 880_000) ||
+      (venue.gameId === 'parkour' && score >= 2600) ||
+      (venue.gameId === 'drone' && score >= 2200);
+    const shouldRemember =
+      shouldBroadcast ||
+      ((venue.gameId === 'parkour' || venue.gameId === 'drone') &&
+        (durationSec >= 8 || score >= 120));
+    if (engine && shouldRemember) {
       const summary =
         typeof body.highlightSummary === 'string' && body.highlightSummary.trim()
           ? body.highlightSummary.trim().slice(0, 80)
-          : `打出了 ${metricLabel}`;
+          : `玩出了 ${metricLabel}`;
       highlightBroadcasted = engine.recordArcadeHighlight({
         venueId: venue.id,
         playerName: account.displayName,
         summary,
         isNewRecord,
         wonRival,
+        broadcast: shouldBroadcast,
       });
     }
 

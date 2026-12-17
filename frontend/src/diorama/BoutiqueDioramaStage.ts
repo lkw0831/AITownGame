@@ -48,6 +48,12 @@ import {
   type ParkourSkyMode,
   type VrmParkourRunnerId,
 } from './ParkourController';
+import {
+  DroneController,
+  type DroneHudSnapshot,
+  type DroneMode,
+  type DroneSkyPreset,
+} from './DroneController';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -183,6 +189,8 @@ export class BoutiqueDioramaStage {
   private selfArcadeVenue: ArcadeVenueId | null = null;
   private parkour: ParkourController | null = null;
   private parkourSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
+  private drone: DroneController | null = null;
+  private droneSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private arcadeBeacons: Array<{ ring: THREE.Mesh; sprite: THREE.Sprite; baseY: number }> = [];
   private timeOverride: DioramaTimeOfDay | 'auto' = 'auto';
   /** 顶部工具栏的「跟随时间 / 锁定白天 / 锁定夜晚」，实时同步时必须尊重它 */
@@ -737,6 +745,7 @@ export class BoutiqueDioramaStage {
   setSelfArcadeVenue(venueId: ArcadeVenueId | null): void {
     const wasActive = this.selfArcadeVenue !== null;
     const wasParkour = this.selfArcadeVenue === 'parkour';
+    const wasDrone = this.selfArcadeVenue === 'drone';
     this.selfArcadeVenue = venueId;
     if (venueId) {
       this.keys.clear();
@@ -746,12 +755,12 @@ export class BoutiqueDioramaStage {
       this.seatedSlotId = null;
       this.seatedSlotLabel = null;
       this.selfAvatar.setSeated(false);
-      if (venueId === 'parkour') {
-        // Native 3D Real-Scene Parkour: keep 60fps WebGL running on the live Chengdu diorama,
-        // hiding only NPCs/ambient vehicles/beacons/nameplate to guarantee zero clipping & 60fps!
+      if (venueId === 'parkour' || venueId === 'drone') {
+        // Native 3D Real-Scene Arcade: keep 60fps WebGL running on the live Chengdu diorama!
         this.renderer.domElement.style.visibility = 'visible';
         if (this.fpsEl) this.fpsEl.style.display = 'none';
-        this.setParkourWorldIsolation(true);
+        if (venueId === 'parkour') this.setParkourWorldIsolation(true);
+        else this.setDroneWorldIsolation(true);
         this.clock.getDelta();
         if (!this.rafId && !this.destroyed) {
           this.rafId = requestAnimationFrame(this.tick);
@@ -769,6 +778,10 @@ export class BoutiqueDioramaStage {
       if (wasParkour || this.parkour) {
         this.stopParkourMode();
         this.setParkourWorldIsolation(false);
+      }
+      if (wasDrone || this.drone) {
+        this.stopDroneMode();
+        this.setDroneWorldIsolation(false);
       }
       this.renderer.domElement.style.visibility = 'visible';
       if (this.fpsEl) this.fpsEl.style.display = '';
@@ -850,6 +863,89 @@ export class BoutiqueDioramaStage {
 
   setParkourRunner(id: VrmParkourRunnerId): void {
     this.parkour?.setRunner(id);
+  }
+
+  /** Q5=A: Keep the 20 AI residents & ambient traffic alive below while hiding cluttered aerial labels & beacons! */
+  private setDroneWorldIsolation(active: boolean): void {
+    this.residentRoot.visible = true;
+    this.remoteRoot.visible = true;
+    this.life.group.visible = true;
+    this.selfAvatar.root.visible = !active;
+    this.selfRing.visible = !active;
+    this.hoverRing.visible = false;
+    this.destMarker.visible = false;
+    for (const ent of this.residents.values()) ent.avatar.setNameplateVisible(!active);
+    for (const ent of this.remotePlayers.values()) ent.avatar.setNameplateVisible(!active);
+    for (const b of this.arcadeBeacons) {
+      b.ring.visible = !active;
+      b.sprite.visible = !active;
+    }
+    if (!active) {
+      this.camera.fov = 34;
+      this.camera.near = 1.5;
+      this.camera.far = 920;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      const wp = this.mapToWorld(this.playerX, this.playerY);
+      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
+      this.desiredTarget.set(wp.x, 0.5, wp.z);
+      this.syncCamera(1);
+    }
+  }
+
+  startDroneMode(onHudUpdate: (hud: DroneHudSnapshot) => void): void {
+    this.stopDroneMode();
+    this.droneSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
+    this.setDroneWorldIsolation(true);
+    this.drone = new DroneController({
+      scene: this.scene,
+      camera: this.camera,
+      domElement: this.renderer.domElement,
+      onHudUpdate,
+      onApplyAtmosphere: (time, weather) => {
+        if (time !== this.activeTime || weather !== this.activeWeather) {
+          this.applyAtmosphere(time, weather);
+        }
+      },
+    });
+  }
+
+  stopDroneMode(): void {
+    if (this.drone) {
+      this.drone.dispose();
+      this.drone = null;
+    }
+    if (this.droneSavedAtmo) {
+      const saved = this.droneSavedAtmo;
+      this.droneSavedAtmo = null;
+      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
+        this.applyAtmosphere(saved.time, saved.weather);
+      }
+    }
+  }
+
+  setDroneMode(mode: DroneMode): void {
+    this.drone?.setMode(mode);
+  }
+
+  startDroneRun(mode: DroneMode): void {
+    this.drone?.startRun(mode);
+  }
+
+  toggleDronePause(): void {
+    this.drone?.togglePause();
+  }
+
+  setDroneSkyPreset(preset: DroneSkyPreset): void {
+    this.drone?.setSkyPreset(preset);
+  }
+
+  toggleDroneCameraView(): void {
+    this.drone?.toggleCameraView();
+  }
+
+  requestDroneMouseControl(): void {
+    this.drone?.requestMouseControl();
   }
 
   getActiveAtmosphere(): { time: DioramaTimeOfDay; weather: DioramaWeather } {
@@ -1045,7 +1141,7 @@ export class BoutiqueDioramaStage {
     const el = this.renderer.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (this.parkour) return;
+      if (this.parkour || this.drone) return;
       if (e.button !== 0) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.lastPointer = { x: e.clientX, y: e.clientY };
@@ -1055,7 +1151,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (this.parkour) return;
+      if (this.parkour || this.drone) return;
       if (this.draggingMode === 'none') {
         const picked = this.pickResidentAtClient(e.clientX, e.clientY);
         this.hoverResidentId = picked?.snapshot.residentId ?? null;
@@ -1085,7 +1181,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (this.parkour) return;
+      if (this.parkour || this.drone) return;
       if (e.button !== 0) return;
       const wasClick = !this.pointerMoved;
       this.draggingMode = 'none';
@@ -1118,7 +1214,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (this.parkour) return;
+      if (this.parkour || this.drone) return;
       e.preventDefault();
       this.markInteracting();
       this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.00095), MIN_DIST, MAX_DIST);
@@ -1351,6 +1447,45 @@ export class BoutiqueDioramaStage {
       }
     }
 
+    if (this.drone) {
+      this.drone.update(dt, elapsed);
+      this.blocks.update(elapsed);
+      this.life.update({ elapsed, dt, focusX: 0, focusZ: 0, courtOccupied: false });
+
+      // Keep the 20 AI residents strolling naturally below during aerial flight!
+      const lerpK = Math.min(1, dt * 8.5);
+      for (const ent of this.residents.values()) {
+        ent.curX += (ent.targetX - ent.curX) * lerpK;
+        ent.curZ += (ent.targetZ - ent.curZ) * lerpK;
+        ent.avatar.root.position.set(ent.curX, getDioramaGroundY(ent.curX, ent.curZ), ent.curZ);
+        ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
+        ent.avatar.update(dt, ent.snapshot.moving, false);
+        ent.avatar.setViewDistance(90); // Force crisp low-cost lite skeleton while viewed from aerial altitude
+      }
+
+      // Full-city shadow frustum so high-altitude bird's-eye views stay crisp with zero flicker
+      const span = 180;
+      if (Math.abs(this.sunLight.shadow.camera.right - span) > 6) {
+        this.sunLight.shadow.camera.left = -span;
+        this.sunLight.shadow.camera.right = span;
+        this.sunLight.shadow.camera.top = span;
+        this.sunLight.shadow.camera.bottom = -span;
+        this.sunLight.shadow.camera.updateProjectionMatrix();
+        this.shadowDirty = true;
+      }
+      if (this.shadowDirty) {
+        const preset = LIGHTING_PRESETS[this.activeTime];
+        this.sunLight.position.set(preset.sunPos[0] * 1.4, preset.sunPos[1] * 1.4, preset.sunPos[2] * 1.4);
+        this.sunLight.target.position.set(0, 0, 0);
+        this.sunLight.target.updateMatrixWorld();
+        this.shadowDirty = false;
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     if (this.parkour) {
       this.parkour.update(dt, elapsed);
       this.blocks.update(elapsed);
@@ -1500,6 +1635,7 @@ export class BoutiqueDioramaStage {
   destroy(): void {
     this.destroyed = true;
     this.stopParkourMode();
+    this.stopDroneMode();
     cancelAnimationFrame(this.rafId);
     this.unbindEvents();
     this.selfAvatar.dispose();

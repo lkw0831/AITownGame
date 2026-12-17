@@ -19,6 +19,133 @@ function makeCanvasTex(
   return tex;
 }
 
+export interface VividSkyDomeHandle {
+  mesh: THREE.Mesh;
+  setTime: (time: DioramaTimeOfDay) => void;
+  dispose: () => void;
+}
+
+/** Shared high-saturation gradient sky dome (vivid azure day, dawn, dusk, starry night) for 3D arcade modes. */
+export function createVividSkyDome(radius = 440): VividSkyDomeHandle {
+  const buildTex = (mode: DioramaTimeOfDay): THREE.CanvasTexture =>
+    makeCanvasTex(1024, 512, (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, 0, h * 0.65);
+      if (mode === 'day') {
+        grad.addColorStop(0.0, '#1256cc');
+        grad.addColorStop(0.28, '#267ef0');
+        grad.addColorStop(0.62, '#62b6ff');
+        grad.addColorStop(1.0, '#bfe6ff');
+      } else if (mode === 'dawn') {
+        grad.addColorStop(0.0, '#183f8f');
+        grad.addColorStop(0.32, '#3d7cd8');
+        grad.addColorStop(0.68, '#f0a67c');
+        grad.addColorStop(1.0, '#ffe3b3');
+      } else if (mode === 'dusk') {
+        grad.addColorStop(0.0, '#161b4d');
+        grad.addColorStop(0.3, '#5b2d90');
+        grad.addColorStop(0.62, '#e1538a');
+        grad.addColorStop(0.86, '#fb923c');
+        grad.addColorStop(1.0, '#fde68a');
+      } else {
+        grad.addColorStop(0.0, '#04091a');
+        grad.addColorStop(0.42, '#0c1b3d');
+        grad.addColorStop(0.78, '#17305e');
+        grad.addColorStop(1.0, '#244578');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.fillStyle =
+        mode === 'night'
+          ? '#0b162e'
+          : mode === 'dusk'
+            ? '#4a2b4a'
+            : mode === 'dawn'
+              ? '#b8c4d9'
+              : '#9fd0f5';
+      ctx.fillRect(0, h * 0.63, w, h * 0.37);
+
+      if (mode === 'night') {
+        for (let i = 0; i < 240; i++) {
+          const sx = (i * 197.3) % w;
+          const sy = ((i * 73.1) % (h * 0.46)) + 8;
+          const r = i % 7 === 0 ? 1.8 : 1.0;
+          ctx.fillStyle = `rgba(224, 242, 254, ${0.45 + (i % 5) * 0.12})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        const sunX = mode === 'dusk' ? w * 0.72 : w * 0.28;
+        const sunY = mode === 'day' ? h * 0.24 : h * 0.46;
+        const sunGrad = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 120);
+        sunGrad.addColorStop(0, 'rgba(255, 253, 240, 0.95)');
+        sunGrad.addColorStop(0.28, 'rgba(255, 244, 200, 0.45)');
+        sunGrad.addColorStop(1, 'rgba(255, 240, 190, 0)');
+        ctx.fillStyle = sunGrad;
+        ctx.beginPath();
+        ctx.arc(sunX, sunY, 120, 0, Math.PI * 2);
+        ctx.fill();
+
+        const cloudColor =
+          mode === 'dusk'
+            ? 'rgba(255, 206, 178, 0.55)'
+            : mode === 'dawn'
+              ? 'rgba(255, 242, 230, 0.65)'
+              : 'rgba(255, 255, 255, 0.78)';
+        const cloudShade =
+          mode === 'dusk' ? 'rgba(147, 74, 138, 0.32)' : 'rgba(176, 214, 248, 0.35)';
+        for (let i = 0; i < 16; i++) {
+          const cx = ((i * 143) % (w - 80)) + 40;
+          const cy = h * (0.24 + (i % 4) * 0.068);
+          const bw = 54 + (i % 3) * 28;
+          ctx.fillStyle = cloudShade;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy + 7, bw * 0.9, 13, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = cloudColor;
+          for (const [ox, oy, rx, ry] of [
+            [-bw * 0.42, 2, bw * 0.36, 13],
+            [0, -5, bw * 0.44, 18],
+            [bw * 0.42, 3, bw * 0.34, 12],
+          ] as const) {
+            ctx.beginPath();
+            ctx.ellipse(cx + ox, cy + oy, rx, ry, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    });
+
+  const texMap: Record<DioramaTimeOfDay, THREE.CanvasTexture> = {
+    day: buildTex('day'),
+    dawn: buildTex('dawn'),
+    dusk: buildTex('dusk'),
+    night: buildTex('night'),
+  };
+  const geo = new THREE.SphereGeometry(radius, 32, 20);
+  const mat = new THREE.MeshBasicMaterial({
+    map: texMap.day,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = -10;
+  return {
+    mesh,
+    setTime: (time) => {
+      mat.map = texMap[time] ?? texMap.day;
+      mat.needsUpdate = true;
+    },
+    dispose: () => {
+      geo.dispose();
+      mat.dispose();
+      Object.values(texMap).forEach((tex) => tex.dispose());
+    },
+  };
+}
+
 /**
  * Sculpted, beveled, textured 3D asset factory for Chengdu Street Parkour.
  * Every geometry, material, and procedural CanvasTexture is created ONCE and
@@ -40,10 +167,8 @@ export class ParkourAssets {
   readonly cyanSparkMat: THREE.MeshBasicMaterial;
   readonly fireSparkMat: THREE.MeshBasicMaterial;
 
-  // Sky dome textures for each time-of-day
-  private readonly skyTexMap: Record<DioramaTimeOfDay, THREE.CanvasTexture>;
-  private readonly skyGeo: THREE.SphereGeometry;
-  private readonly skyMat: THREE.MeshBasicMaterial;
+  // Sky dome handle (shared vivid azure/sunset/starry sky)
+  private readonly skyDomeHandle: VividSkyDomeHandle;
 
   // Shared obstacle geometries & materials
   private readonly barrierBodyGeo: THREE.BufferGeometry;
@@ -114,120 +239,8 @@ export class ParkourAssets {
       return tex;
     };
 
-    // ── 1. Vivid Gradient Sky Dome Textures (Bluer, richer Chengdu sunshine + clouds!) ──
-    const buildSkyTex = (mode: DioramaTimeOfDay): THREE.CanvasTexture =>
-      t(
-        makeCanvasTex(1024, 512, (ctx, w, h) => {
-          const grad = ctx.createLinearGradient(0, 0, 0, h * 0.65);
-          if (mode === 'day') {
-            grad.addColorStop(0.0, '#1256cc');
-            grad.addColorStop(0.28, '#267ef0');
-            grad.addColorStop(0.62, '#62b6ff');
-            grad.addColorStop(1.0, '#bfe6ff');
-          } else if (mode === 'dawn') {
-            grad.addColorStop(0.0, '#183f8f');
-            grad.addColorStop(0.32, '#3d7cd8');
-            grad.addColorStop(0.68, '#f0a67c');
-            grad.addColorStop(1.0, '#ffe3b3');
-          } else if (mode === 'dusk') {
-            grad.addColorStop(0.0, '#161b4d');
-            grad.addColorStop(0.3, '#5b2d90');
-            grad.addColorStop(0.62, '#e1538a');
-            grad.addColorStop(0.86, '#fb923c');
-            grad.addColorStop(1.0, '#fde68a');
-          } else {
-            grad.addColorStop(0.0, '#04091a');
-            grad.addColorStop(0.42, '#0c1b3d');
-            grad.addColorStop(0.78, '#17305e');
-            grad.addColorStop(1.0, '#244578');
-          }
-          ctx.fillStyle = grad;
-          ctx.fillRect(0, 0, w, h);
-
-          // Lower hemisphere soft fill
-          ctx.fillStyle =
-            mode === 'night'
-              ? '#0b162e'
-              : mode === 'dusk'
-                ? '#4a2b4a'
-                : mode === 'dawn'
-                  ? '#b8c4d9'
-                  : '#9fd0f5';
-          ctx.fillRect(0, h * 0.63, w, h * 0.37);
-
-          if (mode === 'night') {
-            // Crisp twinkling starfield
-            for (let i = 0; i < 240; i++) {
-              const sx = (i * 197.3) % w;
-              const sy = ((i * 73.1) % (h * 0.46)) + 8;
-              const r = i % 7 === 0 ? 1.8 : 1.0;
-              ctx.fillStyle = `rgba(224, 242, 254, ${0.45 + (i % 5) * 0.12})`;
-              ctx.beginPath();
-              ctx.arc(sx, sy, r, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          } else {
-            // Warm glowing sun disk + halo
-            const sunX = mode === 'dusk' ? w * 0.72 : w * 0.28;
-            const sunY = mode === 'day' ? h * 0.24 : h * 0.46;
-            const sunGrad = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 120);
-            sunGrad.addColorStop(0, 'rgba(255, 253, 240, 0.95)');
-            sunGrad.addColorStop(0.28, 'rgba(255, 244, 200, 0.45)');
-            sunGrad.addColorStop(1, 'rgba(255, 240, 190, 0)');
-            ctx.fillStyle = sunGrad;
-            ctx.beginPath();
-            ctx.arc(sunX, sunY, 120, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Soft sculpted Miyazaki cumulus cloud bands
-            const cloudColor =
-              mode === 'dusk'
-                ? 'rgba(255, 206, 178, 0.55)'
-                : mode === 'dawn'
-                  ? 'rgba(255, 242, 230, 0.65)'
-                  : 'rgba(255, 255, 255, 0.78)';
-            const cloudShade =
-              mode === 'dusk'
-                ? 'rgba(147, 74, 138, 0.32)'
-                : 'rgba(176, 214, 248, 0.35)';
-            for (let i = 0; i < 16; i++) {
-              const cx = ((i * 143) % (w - 80)) + 40;
-              const cy = h * (0.24 + (i % 4) * 0.068);
-              const bw = 54 + (i % 3) * 28;
-              ctx.fillStyle = cloudShade;
-              ctx.beginPath();
-              ctx.ellipse(cx, cy + 7, bw * 0.9, 13, 0, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = cloudColor;
-              for (const [ox, oy, rx, ry] of [
-                [-bw * 0.42, 2, bw * 0.36, 13],
-                [0, -5, bw * 0.44, 18],
-                [bw * 0.42, 3, bw * 0.34, 12],
-              ] as const) {
-                ctx.beginPath();
-                ctx.ellipse(cx + ox, cy + oy, rx, ry, 0, 0, Math.PI * 2);
-                ctx.fill();
-              }
-            }
-          }
-        }),
-      );
-
-    this.skyTexMap = {
-      day: buildSkyTex('day'),
-      dawn: buildSkyTex('dawn'),
-      dusk: buildSkyTex('dusk'),
-      night: buildSkyTex('night'),
-    };
-    this.skyGeo = g(new THREE.SphereGeometry(420, 32, 20));
-    this.skyMat = m(
-      new THREE.MeshBasicMaterial({
-        map: this.skyTexMap.day,
-        side: THREE.BackSide,
-        depthWrite: false,
-        fog: false,
-      }),
-    );
+    // ── 1. Shared Vivid Gradient Sky Dome ──
+    this.skyDomeHandle = createVividSkyDome(420);
 
     // ── 2. Shared Metallic / Common Materials ──
     this.tireMat = m(new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.85 }));
@@ -749,14 +762,11 @@ export class ParkourAssets {
   }
 
   buildSkyDome(): THREE.Mesh {
-    const dome = new THREE.Mesh(this.skyGeo, this.skyMat);
-    dome.renderOrder = -10;
-    return dome;
+    return this.skyDomeHandle.mesh;
   }
 
   setSkyDomeTime(time: DioramaTimeOfDay): void {
-    this.skyMat.map = this.skyTexMap[time] ?? this.skyTexMap.day;
-    this.skyMat.needsUpdate = true;
+    this.skyDomeHandle.setTime(time);
   }
 
   buildCoin(): THREE.Mesh {
@@ -965,6 +975,7 @@ export class ParkourAssets {
   }
 
   dispose(): void {
+    this.skyDomeHandle.dispose();
     for (const g of this.geos) g.dispose();
     for (const m of this.mats) m.dispose();
     for (const t of this.texs) t.dispose();

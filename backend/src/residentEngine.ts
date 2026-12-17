@@ -5237,9 +5237,12 @@ export class ResidentEngine {
     });
   }
 
+  private lastArcadeMemoryAt = new Map<string, number>();
+
   /**
-   * Injects an Arcade Highlight into nearby residents' memory and broadcasts at most once per 5 minutes
-   * to the official neighborhood group chat & Street Feed (zero-token instant fallback, low-cost when live).
+   * Injects an Arcade Highlight / Community Sighting into residents' episodic memory (with time-of-day
+   * context so residents can casually mention who played Parkour / Drone and roughly when!), and
+   * optionally broadcasts genuine highlights at most once per 5 minutes to group chat & Street Feed.
    */
   recordArcadeHighlight(params: {
     venueId: ArcadeVenueId;
@@ -5247,30 +5250,52 @@ export class ResidentEngine {
     summary: string;
     isNewRecord: boolean;
     wonRival?: string;
+    broadcast?: boolean;
   }): boolean {
     const venue = getArcadeVenue(params.venueId);
     if (!venue) return false;
     const now = Date.now();
-    const pos = getArcadeVenueMapPos(venue);
-    const nearby = [...this.residents.values()]
-      .sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y))
-      .slice(0, 2);
+    const clockLabel = formatTownClock(this.getClockState(now));
+    const memKey = `${params.playerName}:${venue.id}`;
+    const prevMemAt = this.lastArcadeMemoryAt.get(memKey) ?? 0;
+    const isTownWide = venue.gameId === 'parkour' || venue.gameId === 'drone';
 
-    for (const r of nearby) {
-      r.memory.addMemory({
-        kind: 'event',
-        summary: `在${venue.shortName}看到${params.playerName}${params.summary}`,
-        importance: params.isNewRecord ? 6 : 5,
-        createdAt: now,
-      });
-      this.pushLastAction(r, `目睹${params.playerName}${params.summary}`);
+    const pos = getArcadeVenueMapPos(venue);
+    const sorted = [...this.residents.values()].sort(
+      (a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y),
+    );
+    // Whole-community activities (Parkour across avenues / Drone overhead) are noticed by 2 nearby + 2 roaming residents
+    const witnesses = sorted.slice(0, 2);
+    if (isTownWide && sorted.length > 4) {
+      const rest = sorted.slice(2).filter((r) => r.floor === 1);
+      const pool = rest.length >= 2 ? rest : sorted.slice(2);
+      for (let k = 0; k < 2 && pool.length > 0; k++) {
+        const idx = Math.floor(Math.random() * pool.length);
+        witnesses.push(pool.splice(idx, 1)[0]);
+      }
     }
+
+    // Throttle routine memory writes to once per 2 min per player/game (always write on new record)
+    if (params.isNewRecord || now - prevMemAt >= 2 * 60_000) {
+      this.lastArcadeMemoryAt.set(memKey, now);
+      for (const r of witnesses) {
+        r.memory.addMemory({
+          kind: 'event',
+          summary: `${clockLabel}左右，看到${params.playerName}在社区玩${venue.shortName}（${params.summary}）`,
+          importance: params.isNewRecord ? 6 : isTownWide ? 4 : 5,
+          createdAt: now,
+        });
+        this.pushLastAction(r, `看到${params.playerName}${params.summary}`);
+      }
+    }
+
+    if (params.broadcast === false) return false;
 
     const HIGHLIGHT_COOLDOWN_MS = 5 * 60_000;
     if (now - this.lastArcadeHighlightBroadcastAt < HIGHLIGHT_COOLDOWN_MS) {
       return false;
     }
-    const announcer = nearby.find((r) => hasResidentPhone(r.profile)) ?? nearby[0];
+    const announcer = witnesses.find((r) => hasResidentPhone(r.profile)) ?? witnesses[0];
     if (!announcer) return false;
     this.lastArcadeHighlightBroadcastAt = now;
 
@@ -5288,9 +5313,9 @@ export class ResidentEngine {
       content,
       landmarkId: venue.landmarkId,
       landmarkName: venue.name,
-      residentIds: nearby.map((r) => r.profile.id),
+      residentIds: witnesses.map((r) => r.profile.id),
       createdAt: now,
-      clockText: formatTownClock(this.getClockState(now)),
+      clockText: clockLabel,
     };
     this.db.addStreetFeedItem(item);
     this.hooks.onStreetFeed?.(item);

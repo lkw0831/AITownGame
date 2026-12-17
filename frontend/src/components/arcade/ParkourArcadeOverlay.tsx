@@ -130,6 +130,7 @@ export function ParkourArcadeOverlay({
       metricLabel: `${hud.distanceM}m · ${hud.coins}金 · 第${hud.lap}圈`,
       durationSec: Math.max(1, hud.durationSec),
       streak: hud.nearMissCount,
+      highlightSummary: `在社区大道跑酷跑了 ${hud.distanceM} 米、吃了 ${hud.coins} 枚金币（${hud.score.toLocaleString()} 分）`,
     })
       .then((res) => {
         setLeaderboard(res.leaderboard);

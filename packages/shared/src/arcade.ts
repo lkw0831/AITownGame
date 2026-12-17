@@ -6,8 +6,9 @@ export type ArcadeVenueId =
   | 'rhythm_plaza'
   | 'rhythm_concert'
   | 'cinema'
-  | 'parkour';
-export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour';
+  | 'parkour'
+  | 'drone';
+export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour' | 'drone';
 
 export interface ArcadeVenueSpec {
   id: ArcadeVenueId;
@@ -115,6 +116,21 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     statusText: '正在社区主干道跑酷',
     wx: 0,
     wz: -43.5,
+    triggerRadiusM: 8.5,
+    landmarkId: 'lm_plaza_center',
+    available: true,
+  },
+  {
+    id: 'drone',
+    gameId: 'drone',
+    name: 'B5 口袋公园 · 蓉城穿越机坪',
+    shortName: '高空穿越机',
+    icon: '🛸',
+    accentHex: '#06b6d4',
+    actionLabel: '蓉城穿越机 · 立体穿环 / 高空空投',
+    statusText: '正在社区上空飞穿越机',
+    wx: -4,
+    wz: 24,
     triggerRadiusM: 8.5,
     landmarkId: 'lm_plaza_center',
     available: true,

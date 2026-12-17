@@ -48,6 +48,7 @@ import {
 import { AuthGate } from './components/AuthGate.js';
 import { BasketballArcadeModal } from './components/arcade/BasketballArcadeModal.js';
 import { CinemaArcadeModal } from './components/arcade/CinemaArcadeModal.js';
+import { DroneArcadeOverlay } from './components/arcade/DroneArcadeOverlay.js';
 import { FishingArcadeModal } from './components/arcade/FishingArcadeModal.js';
 import { ParkourArcadeOverlay } from './components/arcade/ParkourArcadeOverlay.js';
 import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
@@ -1355,6 +1356,18 @@ export function App() {
         if (activeArcadeVenue === 'parkour') {
           return (
             <ParkourArcadeOverlay
+              token={token}
+              stage={stageRef.current}
+              onPocketCashChange={commonProps.onPocketCashChange}
+              onActivityUpdate={commonProps.onActivityUpdate}
+              onToast={showToast}
+              onClose={commonProps.onClose}
+            />
+          );
+        }
+        if (activeArcadeVenue === 'drone') {
+          return (
+            <DroneArcadeOverlay
               token={token}
               stage={stageRef.current}
               onPocketCashChange={commonProps.onPocketCashChange}
