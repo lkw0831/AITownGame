@@ -1522,9 +1522,9 @@ export class ParkourController {
     this.camDipY += this.camDipVel * dt;
     this.camShake = Math.max(0, this.camShake - dt * 1.9);
 
-    const followDist = this.boostTimer > 0 ? 7.0 : 5.9;
+    const followDist = this.boostTimer > 0 ? 7.4 : 6.4;
     const camAnchor = sampleTrack(this.runS - followDist, this.laneOffset * 0.62);
-    const lookAhead = sampleTrack(this.runS + 16, this.laneOffset * 0.45);
+    const lookAhead = sampleTrack(this.runS + 15, this.laneOffset * 0.45);
 
     this.camSmoothY += (this.y * 0.62 - this.camSmoothY) * Math.min(1, dt * 9.5);
     const shakeX = this.camShake > 0 ? (Math.random() - 0.5) * this.camShake * 0.45 : 0;
@@ -1532,12 +1532,12 @@ export class ParkourController {
 
     const desiredPos = new THREE.Vector3(
       camAnchor.x + shakeX,
-      ROAD_Y + 3.15 + this.camSmoothY + this.camDipY + shakeY,
+      ROAD_Y + 3.2 + this.camSmoothY + this.camDipY + shakeY,
       camAnchor.z,
     );
     const desiredLook = new THREE.Vector3(
       lookAhead.x,
-      ROAD_Y + 1.55 + this.camSmoothY * 0.85,
+      ROAD_Y + 1.35 + this.camSmoothY * 0.85,
       lookAhead.z,
     );
 

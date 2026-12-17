@@ -169,6 +169,8 @@ const HIDDEN_MATERIAL = new THREE.MeshBasicMaterial({ visible: false });
  */
 export class VrmFigure {
   readonly root = new THREE.Group();
+  /** 独立姿态容器（永远以单位旋转起步，绝不篡改 VRM0 原始 scene.rotation） */
+  private readonly poseGroup = new THREE.Group();
   /** 实际身高（米），缩放到目标身高后 */
   readonly heightM: number;
 
@@ -363,7 +365,8 @@ export class VrmFigure {
     this.hipY =
       this.rawBones.get('hips')?.getWorldPosition(new THREE.Vector3()).y ?? this.heightM * 0.53;
 
-    this.root.add(scene);
+    this.poseGroup.add(scene);
+    this.root.add(this.poseGroup);
   }
 
   /** 取原始骨骼在 figure 根节点坐标系下的位置（头盔、手机跟随用） */
@@ -628,17 +631,16 @@ export class VrmFigure {
     }
 
     this.dropY += (drop - this.dropY) * lerp;
-    // Rotate around waist center during 360° flip or slide tilt so feet stay cleanly anchored!
+    // Rotate the clean identity poseGroup around waist center — NEVER touch vrm.scene.rotation!
     const pivotY = 0.84;
     if (Math.abs(bodyPitchX) > 0.001) {
-      this.vrm.scene.rotation.x = bodyPitchX;
-      this.vrm.scene.position.y =
-        this.baseY - this.dropY + pivotY * (1 - Math.cos(bodyPitchX));
-      this.vrm.scene.position.z = -pivotY * Math.sin(bodyPitchX);
+      this.poseGroup.rotation.x = bodyPitchX;
+      this.poseGroup.position.y = -this.dropY + pivotY * (1 - Math.cos(bodyPitchX));
+      this.poseGroup.position.z = -pivotY * Math.sin(bodyPitchX);
     } else {
-      this.vrm.scene.rotation.x += (0 - this.vrm.scene.rotation.x) * lerp;
-      this.vrm.scene.position.y = this.baseY - this.dropY;
-      this.vrm.scene.position.z += (0 - this.vrm.scene.position.z) * lerp;
+      this.poseGroup.rotation.x += (0 - this.poseGroup.rotation.x) * lerp;
+      this.poseGroup.position.y = -this.dropY;
+      this.poseGroup.position.z += (0 - this.poseGroup.position.z) * lerp;
     }
 
     this.updateFace(dt, pose.mode === 'stumble' ? 'upset' : 'happy');

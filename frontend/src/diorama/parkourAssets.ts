@@ -393,6 +393,19 @@ export class ParkourAssets {
     // Extrude is along +Z -> center Z and rotate so bus length runs along Z, front nose faces -Z
     this.busBodyGeo.translate(0, 0, -1.12);
     this.busBodyGeo.rotateY(-Math.PI / 2);
+    // Normalize ExtrudeGeometry world-meter UVs into [0..1] so the K12 emerald livery & windows wrap crisply!
+    {
+      const posAttr = this.busBodyGeo.getAttribute('position');
+      const uvAttr = this.busBodyGeo.getAttribute('uv');
+      for (let i = 0; i < posAttr.count; i++) {
+        const z = posAttr.getZ(i);
+        const y = posAttr.getY(i);
+        const u = Math.max(0, Math.min(1, (z + 5.22) / 10.44));
+        const v = Math.max(0, Math.min(1, (y - 0.36) / 2.48));
+        uvAttr.setXY(i, u, v);
+      }
+      uvAttr.needsUpdate = true;
+    }
 
     const busSideTex = t(
       makeCanvasTex(512, 256, (ctx, w, h) => {
@@ -488,22 +501,23 @@ export class ParkourAssets {
     this.rampSideGeo.translate(0, 0, -1.13);
     this.rampSideGeo.rotateY(-Math.PI / 2);
 
-    // Curved deck skin following the exact quadratic curve so chevron texture wraps cleanly!
+    // Curved deck skin slightly above the beveled ramp base, with +Y upward normals so chevrons shine!
     const deckSegs = 14;
     const deckPositions: number[] = [];
     const deckUvs: number[] = [];
     const deckIndices: number[] = [];
-    const halfRampW = 1.12;
+    const halfRampW = 1.08;
     for (let i = 0; i <= deckSegs; i++) {
       const u = i / deckSegs;
       const omt = 1 - u;
       const z = omt * omt * (-rampLen / 2) + 2 * omt * u * 0.15 + u * u * (rampLen / 2);
-      const y = omt * omt * 0.08 + 2 * omt * u * (rampH * 0.42 + 0.04) + u * u * (rampH + 0.05);
+      const y = omt * omt * 0.14 + 2 * omt * u * (rampH * 0.42 + 0.1) + u * u * (rampH + 0.11);
       deckPositions.push(-halfRampW, y, z, halfRampW, y, z);
       deckUvs.push(0, u, 1, u);
       if (i < deckSegs) {
         const b = i * 2;
-        deckIndices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        // Counter-clockwise when viewed from +Y above -> outward normal points UP toward the sun!
+        deckIndices.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       }
     }
     const deckGeo = new THREE.BufferGeometry();
