@@ -7,7 +7,6 @@ import {
   LogOut,
   Moon,
   Smartphone,
-  Sparkles,
   Sun,
   Users,
   Volume2,
@@ -36,7 +35,6 @@ interface TopBarProps {
   activeEventCount: number;
   showPhone: boolean;
   phoneUnreadCount: number;
-  llmEnabled: boolean;
   runMode: boolean;
   avatar: AvatarState;
   account: AccountProfile | null;
@@ -45,7 +43,6 @@ interface TopBarProps {
   onCycleLighting: () => void;
   onToggleResidents: () => void;
   onTogglePhone: () => void;
-  onOpenLlmSettings: () => void;
   onToggleRunMode: () => void;
   onResetCameraYaw: () => void;
   onToggleMute: () => void;
@@ -186,20 +183,6 @@ export function TopBar(props: TopBarProps) {
               title={`当前有 ${props.activeEventCount} 位街坊有新鲜事`}
             />
           )}
-        </button>
-
-        {/* Runtime LLM Model Settings */}
-        <button
-          type="button"
-          onClick={props.onOpenLlmSettings}
-          className="flex items-center gap-1 px-2 py-1.5 rounded-lg border bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 font-medium transition"
-          title="配置大模型 Base URL / API Key / Model ID（保存即时热生效）"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-          <span>模型</span>
-          <span
-            className={`w-1.5 h-1.5 rounded-full ${props.llmEnabled ? 'bg-emerald-400' : 'bg-slate-500'}`}
-          />
         </button>
 
         {/* Clock-synced / Manual Day-Night Toggle */}

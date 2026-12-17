@@ -3,6 +3,7 @@ dist/
 assets_for_3d/
 .env
 .env.local
+backend/llm.yml
 data/town_map.json.bak
 data/town_map.json.tmp*
 data/town.db*

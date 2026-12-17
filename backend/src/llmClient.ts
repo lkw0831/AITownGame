@@ -1,3 +1,4 @@
+import fsSync from 'node:fs';
 import {
   BODY_CONDITION_LABELS,
   MOOD_LABELS,
@@ -39,13 +40,46 @@ export interface LlmConfig {
   timeoutMs?: number;
 }
 
-export interface ResolvedLlmConfig {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  chatBaseUrl: string;
-  chatApiKey: string;
-  chatModel: string;
+function stripYamlInlineComment(raw: string): string {
+  const s = raw.trim();
+  if (!s) return '';
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1).trim();
+  }
+  const commentIdx = s.search(/\s+#/);
+  return (commentIdx >= 0 ? s.slice(0, commentIdx) : s).trim();
+}
+
+export function loadLlmYamlConfig(filePath: string): LlmConfig | undefined {
+  if (!fsSync.existsSync(filePath)) return undefined;
+  const raw = fsSync.readFileSync(filePath, 'utf8');
+  const map: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const colon = trimmed.indexOf(':');
+    if (colon <= 0) continue;
+    const key = trimmed.slice(0, colon).trim();
+    const val = stripYamlInlineComment(trimmed.slice(colon + 1));
+    if (val) map[key] = val;
+  }
+  const toPosInt = (v?: string): number | undefined => {
+    if (!v) return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
+  };
+  const cfg: LlmConfig = {
+    baseUrl: map.baseUrl,
+    apiKey: map.apiKey,
+    model: map.routineModel ?? map.model,
+    chatBaseUrl: map.chatBaseUrl,
+    chatApiKey: map.chatApiKey,
+    chatModel: map.chatModel,
+    maxConcurrent: toPosInt(map.maxConcurrent),
+    maxChatConcurrent: toPosInt(map.maxChatConcurrent),
+    timeoutMs: toPosInt(map.timeoutMs),
+  };
+  return Object.values(cfg).some((v) => v !== undefined) ? cfg : undefined;
 }
 
 export interface LlmCallMetrics {
@@ -691,34 +725,6 @@ export class ResidentLlmClient {
     return Boolean(this.baseUrl && this.apiKey && this.model);
   }
 
-  get chatConfigured(): boolean {
-    return Boolean(this.chatBaseUrl || this.chatApiKey || this.chatModel);
-  }
-
-  getConfig(): ResolvedLlmConfig {
-    return {
-      baseUrl: this.baseUrl,
-      apiKey: this.apiKey,
-      model: this.model,
-      chatBaseUrl: this.chatBaseUrl,
-      chatApiKey: this.chatApiKey,
-      chatModel: this.chatModel,
-    };
-  }
-
-  updateConfig(next: Partial<ResolvedLlmConfig>): void {
-    if (typeof next.baseUrl === 'string') this.baseUrl = next.baseUrl.trim().replace(/\/+$/, '');
-    if (typeof next.apiKey === 'string') this.apiKey = next.apiKey.trim();
-    if (typeof next.model === 'string') this.model = next.model.trim();
-    if (typeof next.chatBaseUrl === 'string') {
-      this.chatBaseUrl = next.chatBaseUrl.trim().replace(/\/+$/, '');
-    }
-    if (typeof next.chatApiKey === 'string') this.chatApiKey = next.chatApiKey.trim();
-    if (typeof next.chatModel === 'string') this.chatModel = next.chatModel.trim();
-    this.thinkingFieldsCache.clear();
-    this.nativeToolsUnsupported.clear();
-  }
-
   resolveEndpoint(tier: LlmTier): { baseUrl: string; apiKey: string; model: string } {
     if (tier === 'chat') {
       return {
@@ -955,59 +961,6 @@ export class ResidentLlmClient {
     }
     this.thinkingFieldsCache.set(cacheKey, []);
     return lastRes;
-  }
-
-  async testConnection(override?: {
-    tier?: LlmTier;
-    baseUrl?: string;
-    apiKey?: string;
-    model?: string;
-  }): Promise<{ ok: boolean; latencyMs: number; preview?: string; error?: string }> {
-    const tier: LlmTier = override?.tier === 'chat' ? 'chat' : 'routine';
-    const fallback = this.resolveEndpoint(tier);
-    const baseUrl = (override?.baseUrl?.trim() || fallback.baseUrl).replace(/\/+$/, '');
-    const apiKey = (override?.apiKey?.trim() || fallback.apiKey).trim();
-    const model = (override?.model?.trim() || fallback.model).trim();
-    if (!baseUrl || !apiKey || !model) {
-      return { ok: false, latencyMs: 0, error: '请填写完整的 Base URL、API Key 和 Model ID' };
-    }
-    const start = Date.now();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.max(this.timeoutMs, 15_000));
-    try {
-      const res = await this.postChatCompletion(
-        baseUrl,
-        apiKey,
-        {
-          model,
-          temperature: 0.3,
-          max_tokens: 128,
-          messages: [{ role: 'user', content: '用一句简短成都话打个招呼（不超过15字）。' }],
-        },
-        controller.signal,
-      );
-      const latencyMs = Date.now() - start;
-      if (!res.ok) {
-        const body = await res.text().catch(() => '');
-        return { ok: false, latencyMs, error: `HTTP ${res.status}: ${body.slice(0, 160)}` };
-      }
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string; reasoning_content?: string } }>;
-      };
-      const preview =
-        data.choices?.[0]?.message?.content?.trim() ||
-        data.choices?.[0]?.message?.reasoning_content?.trim() ||
-        '连接成功（已收到响应）';
-      return { ok: true, latencyMs, preview: preview.slice(0, 80) };
-    } catch (err) {
-      return {
-        ok: false,
-        latencyMs: Date.now() - start,
-        error: err instanceof Error ? err.message : '连接失败',
-      };
-    } finally {
-      clearTimeout(timer);
-    }
   }
 
   private enqueue<T>(

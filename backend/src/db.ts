@@ -127,16 +127,6 @@ function loadOrCreateAuthSecret(dataDir: string, envSecret?: string): string {
   return fresh;
 }
 
-export interface StoredLlmConfig {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  /** Optional dedicated dialogue LLM (chat tier); empty fields inherit from behavior LLM above. */
-  chatBaseUrl?: string;
-  chatApiKey?: string;
-  chatModel?: string;
-}
-
 export interface StoredCinemaConfig {
   baseUrl: string;
   username: string;
@@ -581,23 +571,6 @@ export class TownDatabase {
       content: input.content,
       createdAt,
     };
-  }
-
-  loadLlmConfig(): StoredLlmConfig | null {
-    const parsed = this.loadJsonMeta<Partial<StoredLlmConfig>>('llm_config');
-    if (!parsed) return null;
-    return {
-      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-      model: typeof parsed.model === 'string' ? parsed.model : '',
-      chatBaseUrl: typeof parsed.chatBaseUrl === 'string' ? parsed.chatBaseUrl : '',
-      chatApiKey: typeof parsed.chatApiKey === 'string' ? parsed.chatApiKey : '',
-      chatModel: typeof parsed.chatModel === 'string' ? parsed.chatModel : '',
-    };
-  }
-
-  saveLlmConfig(cfg: StoredLlmConfig): void {
-    this.saveJsonMeta('llm_config', cfg);
   }
 
   loadCinemaConfig(): StoredCinemaConfig | null {
