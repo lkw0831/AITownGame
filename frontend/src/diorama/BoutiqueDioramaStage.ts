@@ -193,6 +193,7 @@ export class BoutiqueDioramaStage {
   private drone: DroneController | null = null;
   private droneSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private arcadeBeacons: Array<{ ring: THREE.Mesh; sprite: THREE.Sprite; baseY: number }> = [];
+  private colliderDebug: THREE.LineSegments | null = null;
   private timeOverride: DioramaTimeOfDay | 'auto' = 'auto';
   /** 顶部工具栏的「跟随时间 / 锁定白天 / 锁定夜晚」，实时同步时必须尊重它 */
   private lightingLock: 'auto' | 'day' | 'night' = 'auto';
@@ -289,7 +290,8 @@ export class BoutiqueDioramaStage {
     );
     this.scene.add(this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
     if (new URLSearchParams(window.location.search).has('colliders')) {
-      this.scene.add(buildStaticColliderDebug());
+      this.colliderDebug = buildStaticColliderDebug();
+      this.scene.add(this.colliderDebug);
     }
 
     this.scene.add(this.residentRoot, this.remoteRoot);
@@ -1642,11 +1644,23 @@ export class BoutiqueDioramaStage {
     this.selfAvatar.dispose();
     for (const ent of this.residents.values()) ent.avatar.dispose();
     for (const ent of this.remotePlayers.values()) ent.avatar.dispose();
+    for (const obj of [this.selfRing, this.hoverRing, this.destMarker, this.colliderDebug]) {
+      if (!obj) continue;
+      obj.geometry.dispose();
+      (obj.material as THREE.Material).dispose();
+    }
+    for (const b of this.arcadeBeacons) {
+      b.ring.geometry.dispose();
+      (b.ring.material as THREE.Material).dispose();
+      b.sprite.material.map?.dispose();
+      b.sprite.material.dispose();
+    }
     this.infra.dispose();
     this.blocks.dispose();
     this.furniture.dispose();
     this.life.dispose();
     this.textures.dispose();
+    this.sunLight.dispose();
     this.envRT?.dispose();
     this.pmrem.dispose();
     this.renderer.dispose();

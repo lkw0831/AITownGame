@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { DioramaTimeOfDay } from './dioramaPalette.js';
+import { ThreeResourcePool, type DioramaTimeOfDay } from './dioramaPalette.js';
 
 export type ParkourPowerupKind = 'magnet' | 'board' | 'boost';
 
@@ -151,11 +151,7 @@ export function createVividSkyDome(radius = 440): VividSkyDomeHandle {
  * Every geometry, material, and procedural CanvasTexture is created ONCE and
  * shared across all spawned entities so 60fps performance stays rock-solid.
  */
-export class ParkourAssets {
-  readonly geos: THREE.BufferGeometry[] = [];
-  readonly mats: THREE.Material[] = [];
-  readonly texs: THREE.Texture[] = [];
-
+export class ParkourAssets extends ThreeResourcePool {
   // Shared coin & VFX
   readonly coinGeo: THREE.BufferGeometry;
   readonly coinRimMat: THREE.MeshStandardMaterial;
@@ -224,20 +220,11 @@ export class ParkourAssets {
   private readonly flameCoreMat: THREE.MeshBasicMaterial;
   private readonly flameOuterMat: THREE.MeshStandardMaterial;
   private readonly haloGeo: THREE.TorusGeometry;
+  private readonly haloMats: Record<ParkourPowerupKind, THREE.MeshBasicMaterial>;
 
   constructor() {
-    const g = <T extends THREE.BufferGeometry>(geo: T): T => {
-      this.geos.push(geo);
-      return geo;
-    };
-    const m = <T extends THREE.Material>(mat: T): T => {
-      this.mats.push(mat);
-      return mat;
-    };
-    const t = <T extends THREE.Texture>(tex: T): T => {
-      this.texs.push(tex);
-      return tex;
-    };
+    super();
+    const { g, m, t } = this;
 
     // ── 1. Shared Vivid Gradient Sky Dome ──
     this.skyDomeHandle = createVividSkyDome(420);
@@ -759,6 +746,11 @@ export class ParkourAssets {
     );
     this.flameCoreMat = m(new THREE.MeshBasicMaterial({ color: '#fef08a' }));
     this.haloGeo = g(new THREE.TorusGeometry(0.68, 0.048, 10, 28));
+    this.haloMats = {
+      magnet: m(new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.85 })),
+      board: m(new THREE.MeshBasicMaterial({ color: '#34d399', transparent: true, opacity: 0.85 })),
+      boost: m(new THREE.MeshBasicMaterial({ color: '#fb7185', transparent: true, opacity: 0.85 })),
+    };
   }
 
   buildSkyDome(): THREE.Mesh {
@@ -936,10 +928,7 @@ export class ParkourAssets {
 
   buildPowerup(kind: ParkourPowerupKind): THREE.Group {
     const grp = new THREE.Group();
-    const haloColor = kind === 'magnet' ? '#38bdf8' : kind === 'board' ? '#34d399' : '#fb7185';
-    const haloMat = new THREE.MeshBasicMaterial({ color: haloColor, transparent: true, opacity: 0.85 });
-    this.mats.push(haloMat);
-    const halo = new THREE.Mesh(this.haloGeo, haloMat);
+    const halo = new THREE.Mesh(this.haloGeo, this.haloMats[kind]);
     grp.add(halo);
 
     if (kind === 'magnet') {
@@ -974,13 +963,8 @@ export class ParkourAssets {
     return grp;
   }
 
-  dispose(): void {
+  override dispose(): void {
     this.skyDomeHandle.dispose();
-    for (const g of this.geos) g.dispose();
-    for (const m of this.mats) m.dispose();
-    for (const t of this.texs) t.dispose();
-    this.geos.length = 0;
-    this.mats.length = 0;
-    this.texs.length = 0;
+    super.dispose();
   }
 }

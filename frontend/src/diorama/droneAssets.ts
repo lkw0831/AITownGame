@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ThreeResourcePool } from './dioramaPalette.js';
 import { createVividSkyDome, type VividSkyDomeHandle } from './parkourAssets.js';
 
 export interface CinewhoopDroneHandle {
@@ -134,10 +135,7 @@ function makeHelipadTexture(): THREE.CanvasTexture {
  * Shared sculpted 3D asset factory for Chengdu FPV Drone (Cinewhoop quadcopter,
  * glowing energy rings, rooftop airdrop targets, parachute supply crates, water splashes).
  */
-export class DroneAssets {
-  readonly geos: THREE.BufferGeometry[] = [];
-  readonly mats: THREE.Material[] = [];
-  readonly texs: THREE.Texture[] = [];
+export class DroneAssets extends ThreeResourcePool {
   readonly skyDome: VividSkyDomeHandle;
 
   readonly sparkGeo: THREE.SphereGeometry;
@@ -149,10 +147,17 @@ export class DroneAssets {
 
   private readonly ringOuterGeo: THREE.TorusGeometry;
   private readonly ringInnerGeo: THREE.TorusGeometry;
+  private readonly ringPortalGeo: THREE.CircleGeometry;
+  private readonly ringBeaconConeGeo: THREE.ConeGeometry;
   private readonly ringActiveOuterMat: THREE.MeshStandardMaterial;
   private readonly ringActiveInnerMat: THREE.MeshBasicMaterial;
+  private readonly ringActivePortalMat: THREE.MeshBasicMaterial;
+  private readonly ringBeaconMat: THREE.MeshBasicMaterial;
   private readonly ringNextOuterMat: THREE.MeshStandardMaterial;
   private readonly ringDimOuterMat: THREE.MeshStandardMaterial;
+  readonly guideBeadGeo: THREE.OctahedronGeometry;
+  readonly guideBeadActiveMat: THREE.MeshBasicMaterial;
+  readonly guideBeadNextMat: THREE.MeshBasicMaterial;
 
   private readonly crateBoxGeo: THREE.BufferGeometry;
   private readonly crateMat: THREE.MeshStandardMaterial;
@@ -162,14 +167,8 @@ export class DroneAssets {
   private readonly cordMat: THREE.MeshBasicMaterial;
 
   constructor() {
-    const g = <T extends THREE.BufferGeometry>(geo: T): T => {
-      this.geos.push(geo);
-      return geo;
-    };
-    const m = <T extends THREE.Material>(mat: T): T => {
-      this.mats.push(mat);
-      return mat;
-    };
+    super();
+    const { g, m } = this;
 
     this.skyDome = createVividSkyDome(460);
 
@@ -185,39 +184,59 @@ export class DroneAssets {
     );
     this.roseSparkMat = m(new THREE.MeshBasicMaterial({ color: '#fb7185', transparent: true, opacity: 0.92 }));
 
-    // Unit-radius (R=1) energy rings scaled cleanly per lap difficulty!
-    this.ringOuterGeo = g(new THREE.TorusGeometry(1.0, 0.068, 14, 42));
-    this.ringInnerGeo = g(new THREE.TorusGeometry(0.46, 0.026, 10, 32));
+    // High-visibility unit-radius (R=1) energy portal rings + holographic portal fill + overhead gold beacon!
+    this.ringOuterGeo = g(new THREE.TorusGeometry(1.0, 0.115, 14, 42));
+    this.ringInnerGeo = g(new THREE.TorusGeometry(0.45, 0.036, 10, 32));
+    this.ringPortalGeo = g(new THREE.CircleGeometry(0.95, 32));
+    this.ringBeaconConeGeo = g(new THREE.ConeGeometry(0.28, 0.56, 4));
+    this.ringBeaconConeGeo.rotateX(Math.PI); // Point downward straight into the active ring!
     this.ringActiveOuterMat = m(
       new THREE.MeshStandardMaterial({
         color: '#22d3ee',
         emissive: '#06b6d4',
-        emissiveIntensity: 1.15,
-        roughness: 0.2,
-        metalness: 0.65,
+        emissiveIntensity: 1.5,
+        roughness: 0.18,
+        metalness: 0.55,
       }),
     );
     this.ringActiveInnerMat = m(
-      new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.88 }),
+      new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.95 }),
     );
+    this.ringActivePortalMat = m(
+      new THREE.MeshBasicMaterial({
+        color: '#22d3ee',
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.ringBeaconMat = m(new THREE.MeshBasicMaterial({ color: '#facc15' }));
     this.ringNextOuterMat = m(
       new THREE.MeshStandardMaterial({
         color: '#f59e0b',
         emissive: '#d97706',
-        emissiveIntensity: 0.72,
+        emissiveIntensity: 0.85,
         roughness: 0.3,
-        metalness: 0.5,
+        metalness: 0.45,
       }),
     );
     this.ringDimOuterMat = m(
       new THREE.MeshStandardMaterial({
-        color: '#64748b',
-        emissive: '#334155',
-        emissiveIntensity: 0.28,
+        color: '#94a3b8',
+        emissive: '#475569',
+        emissiveIntensity: 0.35,
         roughness: 0.45,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.45,
       }),
+    );
+    this.guideBeadGeo = g(new THREE.OctahedronGeometry(0.42, 0));
+    this.guideBeadActiveMat = m(
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.9 }),
+    );
+    this.guideBeadNextMat = m(
+      new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.72 }),
     );
 
     // Sculpted beveled airdrop crate + curved dome parachute
@@ -382,26 +401,39 @@ export class DroneAssets {
     group: THREE.Group;
     outer: THREE.Mesh;
     inner: THREE.Mesh;
+    portal: THREE.Mesh;
+    beacon: THREE.Mesh;
     setState: (state: 'active' | 'next' | 'dim') => void;
   } {
     const group = new THREE.Group();
     const outer = new THREE.Mesh(this.ringOuterGeo, this.ringDimOuterMat);
     const inner = new THREE.Mesh(this.ringInnerGeo, this.ringActiveInnerMat);
-    group.add(outer, inner);
+    const portal = new THREE.Mesh(this.ringPortalGeo, this.ringActivePortalMat);
+    const beacon = new THREE.Mesh(this.ringBeaconConeGeo, this.ringBeaconMat);
+    beacon.position.set(0, 1.55, 0);
+    group.add(outer, inner, portal, beacon);
     return {
       group,
       outer,
       inner,
+      portal,
+      beacon,
       setState: (state) => {
         if (state === 'active') {
           outer.material = this.ringActiveOuterMat;
           inner.visible = true;
+          portal.visible = true;
+          beacon.visible = true;
         } else if (state === 'next') {
           outer.material = this.ringNextOuterMat;
           inner.visible = false;
+          portal.visible = false;
+          beacon.visible = false;
         } else {
           outer.material = this.ringDimOuterMat;
           inner.visible = false;
+          portal.visible = false;
+          beacon.visible = false;
         }
       },
     };
@@ -460,32 +492,46 @@ export class DroneAssets {
 
   buildDropReticle(): {
     group: THREE.Group;
+    beam: THREE.Mesh;
     setLocked: (locked: boolean) => void;
   } {
     const group = new THREE.Group();
-    const outerGeo = new THREE.RingGeometry(1.6, 2.05, 28);
+    const outerGeo = new THREE.RingGeometry(1.75, 2.35, 28);
     outerGeo.rotateX(-Math.PI / 2);
-    const crossGeo = new THREE.BoxGeometry(3.2, 0.06, 0.14);
+    const crossGeo = new THREE.BoxGeometry(3.8, 0.08, 0.18);
+    const beamGeo = new THREE.CylinderGeometry(0.08, 0.22, 1.0, 10, 1, true);
     const mat = new THREE.MeshBasicMaterial({
       color: '#38bdf8',
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.9,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    this.geos.push(outerGeo, crossGeo);
-    this.mats.push(mat);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.geos.push(outerGeo, crossGeo, beamGeo);
+    this.mats.push(mat, beamMat);
 
     const outer = new THREE.Mesh(outerGeo, mat);
     const c1 = new THREE.Mesh(crossGeo, mat);
     const c2 = new THREE.Mesh(crossGeo, mat);
     c2.rotation.y = Math.PI / 2;
-    group.add(outer, c1, c2);
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    group.add(outer, c1, c2, beam);
     group.position.y = 0.28;
     return {
       group,
+      beam,
       setLocked: (locked) => {
         mat.color.set(locked ? '#fde047' : '#38bdf8');
+        beamMat.color.set(locked ? '#fde047' : '#38bdf8');
+        beamMat.opacity = locked ? 0.58 : 0.32;
       },
     };
   }
@@ -516,13 +562,8 @@ export class DroneAssets {
     return { group, chute };
   }
 
-  dispose(): void {
+  override dispose(): void {
     this.skyDome.dispose();
-    for (const g of this.geos) g.dispose();
-    for (const m of this.mats) m.dispose();
-    for (const t of this.texs) t.dispose();
-    this.geos.length = 0;
-    this.mats.length = 0;
-    this.texs.length = 0;
+    super.dispose();
   }
 }

@@ -813,6 +813,24 @@ export function mergeGroupByMaterial(
   return out;
 }
 
+export class ThreeResourcePool {
+  readonly geos: THREE.BufferGeometry[] = [];
+  readonly mats: THREE.Material[] = [];
+  readonly texs: THREE.Texture[] = [];
+  protected readonly g = <T extends THREE.BufferGeometry>(geo: T): T => (this.geos.push(geo), geo);
+  protected readonly m = <T extends THREE.Material>(mat: T): T => (this.mats.push(mat), mat);
+  protected readonly t = <T extends THREE.Texture>(tex: T): T => (this.texs.push(tex), tex);
+
+  dispose(): void {
+    for (const geo of this.geos) geo.dispose();
+    for (const mat of this.mats) mat.dispose();
+    for (const tex of this.texs) tex.dispose();
+    this.geos.length = 0;
+    this.mats.length = 0;
+    this.texs.length = 0;
+  }
+}
+
 export function disposeThreeGroup(
   root: THREE.Object3D,
   materials: Iterable<THREE.Material>,
@@ -822,6 +840,9 @@ export function disposeThreeGroup(
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
       obj.geometry.dispose();
+    }
+    if (obj instanceof THREE.InstancedMesh) {
+      obj.dispose();
     }
   });
   if (geometries) for (const g of geometries) g.dispose();

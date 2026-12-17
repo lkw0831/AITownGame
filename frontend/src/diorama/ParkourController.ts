@@ -1650,6 +1650,9 @@ export class ParkourController {
       this.vrmRunner.dispose();
       this.vrmRunner = null;
     }
+    this.root.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+    });
     this.hooks.scene.remove(this.root);
     this.assets.dispose();
     this.hooks.selfAvatar.root.visible = true;

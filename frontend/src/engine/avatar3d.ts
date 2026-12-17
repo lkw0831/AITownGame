@@ -107,6 +107,20 @@ function drawChatBubble(text: string): { tex: THREE.CanvasTexture; aspect: numbe
   return { tex, aspect: c.width / c.height };
 }
 
+function disposePropGroup(group: THREE.Object3D | null): void {
+  if (!group) return;
+  const geos = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    geos.add(obj.geometry);
+    const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of list) mats.add(m);
+  });
+  for (const g of geos) g.dispose();
+  for (const m of mats) m.dispose();
+}
+
 interface ParkourAvatarPose {
   mode: 'idle' | 'run' | 'jump' | 'fall' | 'flip' | 'slide' | 'surf' | 'stumble';
   /** Normalized ground speed factor (1.0 ≈ 15 m/s). */
@@ -856,6 +870,9 @@ export class Avatar3D {
         sprite.material.dispose();
       }
     }
+    disposePropGroup(this.phoneGroup);
+    disposePropGroup(this.helmetGroup);
+    disposePropGroup(this.scooterGroup);
     if (this.vrm) this.vrm.dispose();
     else this.figure.dispose();
   }

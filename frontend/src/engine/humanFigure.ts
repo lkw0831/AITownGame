@@ -151,9 +151,20 @@ class Part {
     return this;
   }
 
+  private merge(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+    if (geos.length === 1) return geos[0];
+    const merged = mergeGeometries(geos, false);
+    if (!merged) {
+      for (let i = 1; i < geos.length; i++) geos[i].dispose();
+      return geos[0];
+    }
+    for (const g of geos) g.dispose();
+    return merged;
+  }
+
   build(target: THREE.Group, receiveShadow: boolean): void {
     for (const [mat, geos] of this.buckets) {
-      const mesh = new THREE.Mesh(geos.length === 1 ? geos[0] : (mergeGeometries(geos, false) ?? geos[0]), mat);
+      const mesh = new THREE.Mesh(this.merge(geos), mat);
       // 动态角色不写入阴影贴图（否则贴图必须高频重渲染），改用脚下的接触阴影贴片
       mesh.castShadow = false;
       // 薄壳（裙摆、大衣下摆、头发）双面渲染时前后表面深度几乎相同，接收阴影必然出现条纹
@@ -165,7 +176,7 @@ class Part {
   /** 单一材质的部件合并成一个可动画的网格 */
   buildMesh(target: THREE.Group, y: number): THREE.Mesh {
     const [[mat, geos]] = [...this.buckets];
-    const mesh = new THREE.Mesh(geos.length === 1 ? geos[0] : (mergeGeometries(geos, false) ?? geos[0]), mat);
+    const mesh = new THREE.Mesh(this.merge(geos), mat);
     mesh.position.y = y;
     target.add(mesh);
     return mesh;

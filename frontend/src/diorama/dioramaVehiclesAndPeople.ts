@@ -1391,7 +1391,10 @@ export function buildVehiclesAndPeople(
   };
 
   // 行驶车辆随行盒调试线框（?colliders）
-  if (new URLSearchParams(window.location.search).has('colliders')) {    const edges = trackGeo(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)));
+  if (new URLSearchParams(window.location.search).has('colliders')) {
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const edges = trackGeo(new THREE.EdgesGeometry(unitBox));
+    unitBox.dispose();
     const lineMat = trackMat(new THREE.LineBasicMaterial({ color: '#00e5ff', depthTest: false, transparent: true }));
     for (const mv of movingVehicles) {
       mv.debugLine = new THREE.LineSegments(edges, lineMat);
@@ -1910,11 +1913,15 @@ export function buildVehiclesAndPeople(
     },
     dispose: () => {
       disposed = true;
-      // VRM 的几何、材质、贴图是全局共享资产，先摘出来再整体释放，避免被 disposeThreeGroup 扫到
+      // VRM 与程序化小人分别持有共享资产 / 全局接触阴影单例，先摘出再按各自规则释放，避免被 disposeThreeGroup 误伤
       for (const c of citizens) {
-        if (!c.vrm) continue;
-        c.group.remove(c.vrm.root);
-        c.vrm.dispose();
+        if (c.vrm) {
+          c.group.remove(c.vrm.root);
+          c.vrm.dispose();
+        } else {
+          c.group.remove(c.figure.root);
+          c.figure.dispose();
+        }
       }
       disposeThreeGroup(root, ownedMaterials, undefined, ownedGeoms);
     },

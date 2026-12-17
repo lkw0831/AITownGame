@@ -18,6 +18,17 @@ interface DroneCallout {
   tone: 'cyan' | 'gold' | 'emerald' | 'rose';
 }
 
+export interface DroneScreenMarker {
+  /** Normalized screen coordinates 0..1 */
+  x: number;
+  y: number;
+  onScreen: boolean;
+  /** Angle in degrees pointing toward target when off-screen (0 = up, 90 = right) */
+  edgeAngleDeg: number;
+  /** Altitude delta (targetY - droneY) in meters so HUD can prompt ↑ Climb or ↓ Dive */
+  altDeltaM: number;
+}
+
 export interface DroneHudSnapshot {
   mode: DroneMode;
   phase: DronePhase;
@@ -48,6 +59,7 @@ export interface DroneHudSnapshot {
   targetName: string;
   targetDistM: number;
   targetBearingDeg: number; // relative to drone heading (-180..+180)
+  targetScreen: DroneScreenMarker;
   dropLocked: boolean;
   dropCooldownSec: number;
   // Live feedback
@@ -178,10 +190,10 @@ export class DroneController {
   private readonly buildings: BuildingBox[];
   private readonly trees: TreeCyl[];
 
-  // Mode 1 visuals (20 glowing energy rings + live next-ring guide line)
+  // Mode 1 visuals (20 glowing portal rings + 12 volumetric flowing 3D guide beads!)
   private readonly ringMeshes: Array<ReturnType<DroneAssets['buildEnergyRing']>> = [];
-  private readonly guideLineGeo: THREE.BufferGeometry;
-  private readonly guideLine: THREE.Line;
+  private readonly activeGuideBeads: THREE.Mesh[] = [];
+  private readonly nextGuideBeads: THREE.Mesh[] = [];
 
   // Mode 2 visuals (rooftop helipad + 82m sky pillar + physics-predicted ground reticle)
   private readonly airdropTarget: ReturnType<DroneAssets['buildAirdropTarget']>;
@@ -283,22 +295,17 @@ export class DroneController {
       this.ringMeshes.push(ring);
     }
 
-    // Neon guidance line connecting Drone -> Active Ring -> Next Ring
-    this.guideLineGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-    ]);
-    const guideMat = new THREE.LineBasicMaterial({
-      color: '#38bdf8',
-      transparent: true,
-      opacity: 0.48,
-      depthWrite: false,
-    });
-    this.assets.geos.push(this.guideLineGeo);
-    this.assets.mats.push(guideMat);
-    this.guideLine = new THREE.Line(this.guideLineGeo, guideMat);
-    this.root.add(this.guideLine);
+    // Volumetric animated 3D glowing guide beads streaming from Drone -> Active Ring (8 cyan) & Active -> Next Ring (4 gold)!
+    for (let i = 0; i < 8; i++) {
+      const bead = new THREE.Mesh(this.assets.guideBeadGeo, this.assets.guideBeadActiveMat);
+      this.root.add(bead);
+      this.activeGuideBeads.push(bead);
+    }
+    for (let i = 0; i < 4; i++) {
+      const bead = new THREE.Mesh(this.assets.guideBeadGeo, this.assets.guideBeadNextMat);
+      this.root.add(bead);
+      this.nextGuideBeads.push(bead);
+    }
 
     // Build Mode 2 Rooftop Airdrop Target & Dynamic Reticle
     this.airdropTarget = this.assets.buildAirdropTarget();
@@ -448,7 +455,8 @@ export class DroneController {
   private syncModeVisualVisibility(): void {
     const isRing = this.mode === 'ring_rush';
     for (const r of this.ringMeshes) r.group.visible = isRing;
-    this.guideLine.visible = isRing;
+    for (const b of this.activeGuideBeads) b.visible = isRing;
+    for (const b of this.nextGuideBeads) b.visible = isRing;
     this.airdropTarget.group.visible = !isRing;
     this.dropReticle.group.visible = !isRing;
   }
@@ -696,20 +704,24 @@ export class DroneController {
   }
 
   private updateFlightPhysics(dt: number, _elapsed: number): void {
-    // Pure keyboard yaw/pitch steering fallback (always active alongside Pointer Lock!)
-    const keyTurnRate = 2.05;
-    if (this.keys.has('arrowleft')) this.yaw += keyTurnRate * dt;
-    if (this.keys.has('arrowright')) this.yaw -= keyTurnRate * dt;
+    // Intuitive 1-hand steering: A/D smoothly bank-turn left/right (just like arcade flight!) + ←/→/↑/↓ + Mouse Pointer Lock!
+    const steerInput =
+      (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0) -
+      (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0);
+    if (steerInput !== 0) {
+      this.yaw += steerInput * 2.15 * dt;
+    }
     if (this.keys.has('arrowup')) this.pitch = Math.min(1.12, this.pitch + 1.45 * dt);
     if (this.keys.has('arrowdown')) this.pitch = Math.max(-1.12, this.pitch - 1.45 * dt);
 
     const fwdInput = (this.keys.has('w') ? 1 : 0) - (this.keys.has('s') ? 1 : 0);
-    const strafeInput = (this.keys.has('d') ? 1 : 0) - (this.keys.has('a') ? 1 : 0);
+    // Gentle lateral bank-carve paired with A/D turning so banking around skyscrapers feels silky & natural
+    const strafeInput = -steerInput * 0.28;
     const vertInput =
       (this.keys.has(' ') || this.keys.has('e') ? 1 : 0) -
       (this.keys.has('q') || this.keys.has('c') || this.keys.has('control') ? 1 : 0);
 
-    const wantBoost = this.keys.has('shift') && this.turbo > 4 && (fwdInput > 0 || strafeInput !== 0);
+    const wantBoost = this.keys.has('shift') && this.turbo > 4 && (fwdInput > 0 || steerInput !== 0);
     if (wantBoost) {
       this.turbo = Math.max(0, this.turbo - dt * 36);
     } else {
@@ -731,8 +743,8 @@ export class DroneController {
 
     const desiredVel = new THREE.Vector3();
     desiredVel.addScaledVector(fwd, fwdInput * maxSpeed);
-    desiredVel.addScaledVector(right, strafeInput * baseCruise * 0.72);
-    desiredVel.y += vertInput * 14.5;
+    desiredVel.addScaledVector(right, strafeInput * baseCruise * 0.65);
+    desiredVel.y += vertInput * 15.5;
 
     // Gravity Dive Boost: diving nose-down while flying forward adds exhilarating acceleration!
     if (fwdInput > 0 && sp < -0.22) {
@@ -740,7 +752,7 @@ export class DroneController {
     }
 
     // Crisp Cinewhoop response + automatic smooth Auto-Hover braking on release!
-    const accelRate = fwdInput !== 0 || strafeInput !== 0 || vertInput !== 0 ? 5.8 : 4.6;
+    const accelRate = fwdInput !== 0 || steerInput !== 0 || vertInput !== 0 ? 5.8 : 4.6;
     this.vel.lerp(desiredVel, Math.min(1, dt * accelRate));
     this.pos.addScaledVector(this.vel, dt);
 
@@ -769,7 +781,7 @@ export class DroneController {
     this.boundaryWarn = out;
 
     // Expressive clamped visual roll (±36°) & forward pitch tilt
-    const targetRoll = THREE.MathUtils.clamp(strafeInput * 0.56 + (this.keys.has('arrowright') ? 0.25 : this.keys.has('arrowleft') ? -0.25 : 0), -0.62, 0.62);
+    const targetRoll = THREE.MathUtils.clamp(-steerInput * 0.54, -0.62, 0.62);
     const targetVisPitch = THREE.MathUtils.clamp(fwdInput * 0.26 - this.pitch * 0.5, -0.58, 0.58);
     this.visualRoll += (targetRoll - this.visualRoll) * Math.min(1, dt * 10);
     this.visualPitch += (targetVisPitch - this.visualPitch) * Math.min(1, dt * 10);
@@ -877,15 +889,39 @@ export class DroneController {
   private updateRingRush(_dt: number, elapsed: number): void {
     const curr = RING_RUSH_COURSE[this.activeRingIdx];
     const next = RING_RUSH_COURSE[(this.activeRingIdx + 1) % RING_RUSH_COURSE.length];
+    const activeMesh = this.ringMeshes[this.activeRingIdx];
 
-    // Rotate active bullseye inner ring & update 3D guidance ribbon
-    this.ringMeshes[this.activeRingIdx].inner.rotation.z = elapsed * 2.6;
-    const pts = [
-      this.pos,
-      new THREE.Vector3(curr.x, curr.y, curr.z),
-      new THREE.Vector3(next.x, next.y, next.z),
-    ];
-    this.guideLineGeo.setFromPoints(pts);
+    // Rotate active bullseye inner ring & bounce overhead golden arrow beacon!
+    activeMesh.inner.rotation.z = elapsed * 2.6;
+    activeMesh.beacon.position.y = 1.55 + Math.sin(elapsed * 5.2) * 0.16;
+    activeMesh.beacon.rotation.y = elapsed * 2.8;
+
+    // Stream 8 luminous cyan guide beads from drone straight into the active portal ring!
+    const flowPhase = (elapsed * 0.85) % 1;
+    for (let i = 0; i < this.activeGuideBeads.length; i++) {
+      const t = ((i + flowPhase) / this.activeGuideBeads.length) * 0.88 + 0.08;
+      const bead = this.activeGuideBeads[i];
+      bead.position.set(
+        THREE.MathUtils.lerp(this.pos.x, curr.x, t),
+        THREE.MathUtils.lerp(this.pos.y, curr.y, t),
+        THREE.MathUtils.lerp(this.pos.z, curr.z, t),
+      );
+      bead.rotation.y = elapsed * 3 + i;
+      const s = 0.65 + Math.sin(t * Math.PI) * 0.7;
+      bead.scale.setScalar(s);
+    }
+    // Stream 4 gold preview beads from active ring toward next ring so player sees upcoming turn!
+    for (let i = 0; i < this.nextGuideBeads.length; i++) {
+      const t = ((i + flowPhase) / this.nextGuideBeads.length) * 0.78 + 0.12;
+      const bead = this.nextGuideBeads[i];
+      bead.position.set(
+        THREE.MathUtils.lerp(curr.x, next.x, t),
+        THREE.MathUtils.lerp(curr.y, next.y, t),
+        THREE.MathUtils.lerp(curr.z, next.z, t),
+      );
+      bead.rotation.y = -elapsed * 2.5 + i;
+      bead.scale.setScalar(0.8);
+    }
 
     // Detect clean pass through active ring (either plane crossing within radius OR close center pass)
     const distToCenter = Math.hypot(this.pos.x - curr.x, this.pos.y - curr.y, this.pos.z - curr.z);
@@ -940,6 +976,11 @@ export class DroneController {
     this.computePredictedDropPoint(site.y, this.predictedDropPos);
     this.dropReticle.group.position.set(this.predictedDropPos.x, site.y + 0.25, this.predictedDropPos.z);
     this.dropReticle.group.rotation.y = elapsed * 1.4;
+
+    // Stretch glowing vertical laser sight from predicted rooftop drop ring up to drone altitude!
+    const dropH = Math.max(1.5, this.pos.y - site.y);
+    this.dropReticle.beam.scale.set(1, dropH, 1);
+    this.dropReticle.beam.position.set(0, dropH * 0.5, 0);
 
     const predErr = Math.hypot(this.predictedDropPos.x - site.x, this.predictedDropPos.z - site.z);
     this.dropLocked = predErr <= 8.2;
@@ -1078,6 +1119,31 @@ export class DroneController {
     this.drone.root.rotation.set(0.06, this.yaw + Math.sin(elapsed * 0.6) * 0.14, Math.sin(elapsed * 1.2) * 0.08);
     this.droneLight.position.set(this.pos.x, this.pos.y + 2, this.pos.z);
 
+    // Also animate active ring beacon & guide beads in ready preview so the first ring is unmistakable!
+    if (this.mode === 'ring_rush') {
+      const curr = RING_RUSH_COURSE[0];
+      const next = RING_RUSH_COURSE[1];
+      this.ringMeshes[0].inner.rotation.z = elapsed * 2.2;
+      this.ringMeshes[0].beacon.position.y = 1.55 + Math.sin(elapsed * 5.2) * 0.16;
+      const flowPhase = (elapsed * 0.85) % 1;
+      for (let i = 0; i < this.activeGuideBeads.length; i++) {
+        const t = ((i + flowPhase) / this.activeGuideBeads.length) * 0.88 + 0.08;
+        this.activeGuideBeads[i].position.set(
+          THREE.MathUtils.lerp(this.pos.x, curr.x, t),
+          THREE.MathUtils.lerp(this.pos.y, curr.y, t),
+          THREE.MathUtils.lerp(this.pos.z, curr.z, t),
+        );
+      }
+      for (let i = 0; i < this.nextGuideBeads.length; i++) {
+        const t = ((i + flowPhase) / this.nextGuideBeads.length) * 0.78 + 0.12;
+        this.nextGuideBeads[i].position.set(
+          THREE.MathUtils.lerp(curr.x, next.x, t),
+          THREE.MathUtils.lerp(curr.y, next.y, t),
+          THREE.MathUtils.lerp(curr.z, next.z, t),
+        );
+      }
+    }
+
     // Sweeping hero shot behind the hovering Cinewhoop drone overlooking B5 Plaza, B2 Mall/IMAX, and B1 Tower!
     const angle = this.yaw + Math.sin(elapsed * 0.4) * 0.25;
     const desiredPos = new THREE.Vector3(
@@ -1214,6 +1280,36 @@ export class DroneController {
     while (bearing > Math.PI) bearing -= Math.PI * 2;
     while (bearing < -Math.PI) bearing += Math.PI * 2;
 
+    // Ace-Combat-style screen-space 3D projection of the active Ring / Airdrop Target!
+    const worldPt = new THREE.Vector3(
+      targetObj.x,
+      this.mode === 'airdrop' ? targetObj.y + 4.5 : targetObj.y,
+      targetObj.z,
+    );
+    const camSpace = worldPt.clone().applyMatrix4(this.hooks.camera.matrixWorldInverse);
+    const inFront = camSpace.z < -0.5;
+    const ndc = worldPt.clone().project(this.hooks.camera);
+    let sx = (ndc.x + 1) * 0.5;
+    let sy = (1 - ndc.y) * 0.5;
+    if (!inFront) {
+      sx = 1 - sx;
+      sy = 1 - sy;
+    }
+    const onScreen = inFront && sx >= 0.08 && sx <= 0.92 && sy >= 0.12 && sy <= 0.88;
+    const dirX = sx - 0.5;
+    const dirY = sy - 0.5;
+    const edgeAngleDeg = Math.round((Math.atan2(dirX, -dirY) * 180) / Math.PI);
+    let clampedX = sx;
+    let clampedY = sy;
+    if (!onScreen) {
+      const len = Math.max(1e-4, Math.hypot(dirX, dirY));
+      const ux = dirX / len;
+      const uy = dirY / len;
+      const scale = Math.min(0.42 / Math.max(0.001, Math.abs(ux)), 0.36 / Math.max(0.001, Math.abs(uy)));
+      clampedX = 0.5 + ux * scale;
+      clampedY = 0.5 + uy * scale;
+    }
+
     const speed = this.vel.length();
     return {
       mode: this.mode,
@@ -1243,6 +1339,13 @@ export class DroneController {
       targetName,
       targetDistM,
       targetBearingDeg: Math.round((bearing * 180) / Math.PI),
+      targetScreen: {
+        x: clampedX,
+        y: clampedY,
+        onScreen,
+        edgeAngleDeg,
+        altDeltaM: Math.round(targetObj.y - this.pos.y),
+      },
       dropLocked: this.dropLocked,
       dropCooldownSec: Math.max(0, this.dropCooldownSec),
       proximityLabel: this.proximityLabelTimer > 0 ? this.proximityLabel : '',

@@ -79,6 +79,7 @@ const INITIAL_HUD: DroneHudSnapshot = {
   targetName: 'B5 口袋公园起飞门',
   targetDistM: 15,
   targetBearingDeg: 0,
+  targetScreen: { x: 0.5, y: 0.45, onScreen: true, edgeAngleDeg: 0, altDeltaM: 0 },
   dropLocked: false,
   dropCooldownSec: 0,
   proximityLabel: '',
@@ -221,6 +222,51 @@ export function DroneArcadeOverlay({
       {hud.phase === 'running' && hud.boundaryWarn && (
         <div className="absolute top-24 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-amber-950/90 border border-amber-400/70 text-amber-200 text-xs font-black tracking-wide shadow-xl animate-pulse">
           📡 接近社区边界 · 信号减弱自动拉回航向
+        </div>
+      )}
+
+      {/* ── ACE-COMBAT 3D SCREEN-SPACE TARGET LOCK-ON RETICLE (IMPOSSIBLE TO LOSE THE RING OR ROOFTOP!) ── */}
+      {(hud.phase === 'running' || hud.phase === 'ready') && (
+        <div
+          className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none transition-[left,top] duration-75"
+          style={{
+            left: `${(hud.targetScreen.x * 100).toFixed(2)}%`,
+            top: `${(hud.targetScreen.y * 100).toFixed(2)}%`,
+          }}
+        >
+          {hud.targetScreen.onScreen ? (
+            <div className="flex flex-col items-center gap-1">
+              <div
+                className={`w-12 h-12 rounded-xl border-2 rotate-45 flex items-center justify-center shadow-lg ${
+                  hud.mode === 'airdrop'
+                    ? 'border-emerald-300 bg-emerald-400/10 shadow-emerald-400/40'
+                    : 'border-amber-300 bg-cyan-400/10 shadow-cyan-400/50 animate-pulse'
+                }`}
+              >
+                <div className="w-2 h-2 rounded-full bg-amber-300" />
+              </div>
+              <div className="px-2.5 py-0.5 rounded-full bg-slate-950/85 border border-amber-300/70 text-[11px] font-black text-amber-200 whitespace-nowrap shadow-xl">
+                {hud.mode === 'ring_rush' ? '🎯 穿过此环' : '📦 空投靶心'} · {hud.targetDistM}m
+                {hud.targetScreen.altDeltaM >= 6
+                  ? ' · ↑按Space爬升'
+                  : hud.targetScreen.altDeltaM <= -6
+                    ? ' · ↓按Q下降'
+                    : ''}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-1">
+              <div
+                className="w-9 h-9 rounded-full bg-amber-400/95 text-slate-950 flex items-center justify-center font-black text-base shadow-xl shadow-amber-500/50 border-2 border-white"
+                style={{ transform: `rotate(${hud.targetScreen.edgeAngleDeg}deg)` }}
+              >
+                ▲
+              </div>
+              <div className="px-2 py-0.5 rounded-full bg-slate-950/90 border border-amber-300 text-[10px] font-black text-amber-200 whitespace-nowrap shadow-lg">
+                转向找目标 · {hud.targetDistM}m
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -417,14 +463,23 @@ export function DroneArcadeOverlay({
               className="pointer-events-auto flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-cyan-500/90 hover:bg-cyan-400 text-slate-950 text-xs font-black shadow-xl transition"
             >
               <MousePointerClick className="w-3.5 h-3.5" />
-              点击锁定鼠标丝滑转向（也可用键盘 ←→↑↓ 转向 · WASD 飞行 · Space/Q 升降 · Shift 氮气）
+              W前进 · A/D转向 · Space拉升 · Q下降 · Shift加速（点此可锁鼠标丝滑控俯冲）
             </button>
           ) : (
-            hud.durationSec <= 6 && (
-              <div className="px-4 py-1 rounded-full bg-slate-950/70 border border-white/15 text-[11px] text-slate-200">
-                <b className="text-cyan-300">鼠标</b> 转向/俯冲 · <b className="text-emerald-300">WASD</b> 飞行 ·{' '}
-                <b className="text-amber-300">Space/Q</b> 升降 · <b className="text-rose-300">Shift</b> 氮气 ·{' '}
-                <b className="text-sky-300">V</b> 切视角 · <b className="text-slate-300">ESC</b> 暂停
+            hud.durationSec <= 8 && (
+              <div className="px-4 py-1 rounded-full bg-slate-950/80 border border-cyan-400/40 text-xs text-slate-100 shadow-lg">
+                {hud.mode === 'ring_rush' ? (
+                  <>
+                    沿着 <b className="text-cyan-300">发光光球</b> 飞进前方{' '}
+                    <b className="text-amber-300">青金色大光环</b>！<b className="text-emerald-300">W</b> 前进 ·{' '}
+                    <b className="text-cyan-300">A/D或鼠标</b> 转向 · <b className="text-amber-300">Space/Q</b> 升降
+                  </>
+                ) : (
+                  <>
+                    飞往 <b className="text-emerald-300">绿色光柱屋顶</b>，地面落点环变
+                    <b className="text-amber-300">金色</b> 时按 <b className="text-amber-300">左键 / F</b> 投箱！
+                  </>
+                )}
               </div>
             )
           )}
