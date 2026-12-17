@@ -56,6 +56,13 @@ import {
   type DroneMode,
   type DroneSkyPreset,
 } from './DroneController';
+import {
+  KartController,
+  type KartHudSnapshot,
+  type KartPresetId,
+  type KartSkyMode,
+  type VrmKartDriverId,
+} from './KartController';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -193,6 +200,9 @@ export class BoutiqueDioramaStage {
   private parkourSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private drone: DroneController | null = null;
   private droneSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
+  private kart: KartController | null = null;
+  private kartSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
+  private readonly kartShadowPos = new THREE.Vector3();
   private arcadeBeacons: Array<{ ring: THREE.Mesh; sprite: THREE.Sprite; baseY: number }> = [];
   private colliderDebug: THREE.LineSegments | null = null;
   private timeOverride: DioramaTimeOfDay | 'auto' = 'auto';
@@ -750,6 +760,7 @@ export class BoutiqueDioramaStage {
     const wasActive = this.selfArcadeVenue !== null;
     const wasParkour = this.selfArcadeVenue === 'parkour';
     const wasDrone = this.selfArcadeVenue === 'drone';
+    const wasKart = this.selfArcadeVenue === 'kart';
     this.selfArcadeVenue = venueId;
     if (venueId) {
       this.keys.clear();
@@ -759,11 +770,12 @@ export class BoutiqueDioramaStage {
       this.seatedSlotId = null;
       this.seatedSlotLabel = null;
       this.selfAvatar.setSeated(false);
-      if (venueId === 'parkour' || venueId === 'drone') {
+      if (venueId === 'parkour' || venueId === 'drone' || venueId === 'kart') {
         // Native 3D Real-Scene Arcade: keep 60fps WebGL running on the live Chengdu diorama!
         this.renderer.domElement.style.visibility = 'visible';
         if (this.fpsEl) this.fpsEl.style.display = 'none';
         if (venueId === 'parkour') this.setParkourWorldIsolation(true);
+        else if (venueId === 'kart') this.setKartWorldIsolation(true);
         else this.setDroneWorldIsolation(true);
         this.clock.getDelta();
         if (!this.rafId && !this.destroyed) {
@@ -786,6 +798,10 @@ export class BoutiqueDioramaStage {
       if (wasDrone || this.drone) {
         this.stopDroneMode();
         this.setDroneWorldIsolation(false);
+      }
+      if (wasKart || this.kart) {
+        this.stopKartMode();
+        this.setKartWorldIsolation(false);
       }
       this.renderer.domElement.style.visibility = 'visible';
       if (this.fpsEl) this.fpsEl.style.display = '';
@@ -954,6 +970,99 @@ export class BoutiqueDioramaStage {
 
   requestDroneMouseControl(): void {
     this.drone?.requestMouseControl();
+  }
+
+  private setKartWorldIsolation(active: boolean): void {
+    this.residentRoot.visible = !active;
+    this.remoteRoot.visible = !active;
+    this.life.group.visible = !active;
+    this.selfRing.visible = !active;
+    this.selfAvatar.root.visible = !active;
+    this.selfAvatar.setNameplateVisible(!active);
+    this.hoverRing.visible = false;
+    this.destMarker.visible = false;
+    for (const b of this.arcadeBeacons) {
+      b.ring.visible = !active;
+      b.sprite.visible = !active;
+    }
+    if (!active) {
+      this.camera.fov = 34;
+      this.camera.near = 1.5;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      const wp = this.mapToWorld(this.playerX, this.playerY);
+      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
+      this.desiredTarget.set(wp.x, 0.5, wp.z);
+      this.syncCamera(1);
+    }
+  }
+
+  startKartMode(onHudUpdate: (hud: KartHudSnapshot) => void): void {
+    this.stopKartMode();
+    this.kartSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
+    this.setKartWorldIsolation(true);
+    this.kart = new KartController({
+      scene: this.scene,
+      camera: this.camera,
+      onHudUpdate,
+      onApplyAtmosphere: (time, weather) => {
+        if (time !== this.activeTime || weather !== this.activeWeather) {
+          this.applyAtmosphere(time, weather);
+        }
+      },
+      getCommunityAtmosphere: () =>
+        this.kartSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+    });
+  }
+
+  stopKartMode(): void {
+    if (this.kart) {
+      this.kart.dispose();
+      this.kart = null;
+    }
+    if (this.kartSavedAtmo) {
+      const saved = this.kartSavedAtmo;
+      this.kartSavedAtmo = null;
+      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
+        this.applyAtmosphere(saved.time, saved.weather);
+      }
+    }
+  }
+
+  startKartRace(): void {
+    this.kart?.startRace();
+  }
+
+  toggleKartPause(): void {
+    this.kart?.togglePause();
+  }
+
+  setKartPreset(presetId: KartPresetId): void {
+    this.kart?.setPreset(presetId);
+  }
+
+  setKartDriver(driverId: VrmKartDriverId): void {
+    this.kart?.setDriver(driverId);
+  }
+
+  setKartSkyMode(mode: KartSkyMode): void {
+    this.kart?.setSkyMode(mode);
+  }
+
+  setKartAutoThrottle(enabled: boolean): void {
+    this.kart?.setAutoThrottle(enabled);
+  }
+
+  setKartMuted(muted: boolean): void {
+    this.kart?.setMuted(muted);
+  }
+
+  toggleKartCameraView(): void {
+    this.kart?.toggleCameraView();
+  }
+
+  resetKartPosition(): void {
+    this.kart?.manualReset();
   }
 
   getActiveAtmosphere(): { time: DioramaTimeOfDay; weather: DioramaWeather } {
@@ -1149,7 +1258,7 @@ export class BoutiqueDioramaStage {
     const el = this.renderer.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (this.parkour || this.drone) return;
+      if (this.parkour || this.drone || this.kart) return;
       if (e.button !== 0) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.lastPointer = { x: e.clientX, y: e.clientY };
@@ -1159,7 +1268,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (this.parkour || this.drone) return;
+      if (this.parkour || this.drone || this.kart) return;
       if (this.draggingMode === 'none') {
         const picked = this.pickResidentAtClient(e.clientX, e.clientY);
         this.hoverResidentId = picked?.snapshot.residentId ?? null;
@@ -1189,7 +1298,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (this.parkour || this.drone) return;
+      if (this.parkour || this.drone || this.kart) return;
       if (e.button !== 0) return;
       const wasClick = !this.pointerMoved;
       this.draggingMode = 'none';
@@ -1222,7 +1331,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (this.parkour || this.drone) return;
+      if (this.parkour || this.drone || this.kart) return;
       e.preventDefault();
       this.markInteracting();
       this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.00095), MIN_DIST, MAX_DIST);
@@ -1455,6 +1564,29 @@ export class BoutiqueDioramaStage {
       }
     }
 
+    if (this.kart) {
+      this.kart.update(dt, elapsed);
+      this.blocks.update(elapsed);
+
+      const kp = this.kart.getPlayerWorldPos(this.kartShadowPos);
+      const preset = LIGHTING_PRESETS[this.activeTime];
+      this.sunLight.position.set(
+        kp.x + preset.sunPos[0] * 1.4,
+        preset.sunPos[1] * 1.4,
+        kp.z + preset.sunPos[2] * 1.4,
+      );
+      this.sunLight.target.position.set(kp.x, 0, kp.z);
+      this.sunLight.target.updateMatrixWorld();
+      if (this.shadowDirty || kp.distanceTo(this.lastShadowTarget) > 18) {
+        this.shadowDirty = false;
+        this.lastShadowTarget.copy(kp);
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     if (this.drone) {
       this.drone.update(dt, elapsed);
       this.blocks.update(elapsed);
@@ -1644,6 +1776,7 @@ export class BoutiqueDioramaStage {
     this.destroyed = true;
     this.stopParkourMode();
     this.stopDroneMode();
+    this.stopKartMode();
     cancelAnimationFrame(this.rafId);
     this.unbindEvents();
     this.selfAvatar.dispose();

@@ -707,7 +707,7 @@ export class VrmFigure {
     this.poseGroup.rotation.x += (targetPitch - this.poseGroup.rotation.x) * lerp;
     this.poseGroup.rotation.y = 0;
 
-    this.updateFace(dt, pose.celebrate || pose.boosting ? 'happy' : 'neutral');
+    this.updateFace(dt, pose.celebrate || pose.boosting ? 'happy' : null);
     this.vrm.update(dt);
   }
 

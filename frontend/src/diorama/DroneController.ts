@@ -806,15 +806,19 @@ export class DroneController {
     const baseU = Math.random();
     const pathKind = (waveNum - 1) % 3;
     if (waveNum === 1) {
-      this.spawnGhostUnit('scout', '青影侦察机', 100, 1, 0.05, 18.0, 5.5);
+      // Wave 1: friendly opening duel (~1 missile + short cannon burst)
+      this.spawnGhostUnit('scout', '青影侦察机', 115, 1, 0.05, 19.0, 6.2);
     } else if (waveNum === 2) {
-      this.spawnGhostUnit('interceptor', '紫电拦截机', 130, 0, baseU, 20.0, 7.5);
+      this.spawnGhostUnit('interceptor', '紫电拦截机', 155, 0, baseU, 21.2, 8.2);
     } else {
-      const aceHp = 150 + (waveNum - 3) * 20;
-      const aceSpd = Math.min(25, 21.0 + (waveNum - 3) * 1.1);
-      this.spawnGhostUnit('ace', `赤金王牌机 Mk.${waveNum - 2}`, aceHp, pathKind, baseU, aceSpd, 8.5);
-      // Q3=A: Wave 3+ pairs the Ace with a nimble Wingman escort!
-      this.spawnGhostUnit('wingman', '青影护航僚机', 50, pathKind, (baseU + 0.05) % 1, aceSpd * 0.96, 6.0);
+      const extra = waveNum - 3;
+      const aceHp = 185 + extra * 32;
+      const aceSpd = Math.min(28.5, 22.5 + extra * 1.4);
+      const aceWeave = Math.min(11.5, 9.0 + extra * 0.7);
+      this.spawnGhostUnit('ace', `赤金王牌机 Mk.${extra + 1}`, aceHp, pathKind, baseU, aceSpd, aceWeave);
+      // Wave 3+ pairs the Ace with a nimble Wingman escort (still 1-shot by EMP missile!)
+      const wingHp = 60 + Math.min(40, extra * 10);
+      this.spawnGhostUnit('wingman', '青影护航僚机', wingHp, pathKind, (baseU + 0.05) % 1, aceSpd * 0.96, 6.8);
     }
   }
 
@@ -830,7 +834,12 @@ export class DroneController {
         const start = this.pos.clone().addScaledVector(fwd, 1.4).add(new THREE.Vector3(0, -0.25, 0));
         mesh.position.copy(start);
         this.root.add(mesh);
-        const dmg = target.tier === 'wingman' ? target.maxHp + 10 : Math.ceil(target.maxHp * 0.5);
+        const dmg =
+          target.tier === 'wingman'
+            ? target.maxHp + 10
+            : target.tier === 'scout'
+              ? Math.ceil(target.maxHp * 0.5)
+              : Math.ceil(target.maxHp * 0.4);
         this.missiles.push({
           pos: start,
           vel: fwd.clone().multiplyScalar(54),
@@ -841,7 +850,7 @@ export class DroneController {
           mesh,
         });
         this.lockProgress = 0;
-        this.missileCooldownSec = 1.8;
+        this.missileCooldownSec = this.wave >= 3 ? 2.0 : 1.8;
         this.camShake = 0.2;
         this.pushCallout('🚀 追踪 EMP 导弹发射！', 'gold');
         this.emitHud();
@@ -988,11 +997,12 @@ export class DroneController {
       const distToPlayer = g.pos.distanceTo(this.pos);
       if (g.startleTimer > 0) g.startleTimer = Math.max(0, g.startleTimer - dt);
 
-      // Q2=A: Elastic rubber-banding speed keeps the fight thrilling inside the 20..60m sweet spot!
+      // Elastic rubber-banding speed: gently rises per wave so higher levels reward slipstream + Turbo!
       let targetSpd = g.baseSpeed;
-      if (distToPlayer > 68) targetSpd = Math.min(targetSpd, 15.0);
-      else if (distToPlayer < 40) targetSpd = g.baseSpeed * 1.08;
-      if (g.startleTimer > 0) targetSpd += 5.0;
+      const catchupCap = 15.2 + Math.min(4.5, (this.wave - 1) * 0.9);
+      if (distToPlayer > 68) targetSpd = Math.min(targetSpd, catchupCap);
+      else if (distToPlayer < 40) targetSpd = g.baseSpeed * 1.1;
+      if (g.startleTimer > 0) targetSpd += 5.5;
 
       // Approximate skyway length (~740m) to advance smooth normalized pathU
       const du = (targetSpd * dt) / 740;
@@ -1002,8 +1012,9 @@ export class DroneController {
       const tangent = pAhead.clone().sub(pBase).normalize();
       const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
 
-      // Gentle sinusoidal lateral evasive weave (±5.5..8.5m)
-      g.weavePhase += dt * (distToPlayer < 45 ? 1.85 : 1.1);
+      // Gentle sinusoidal lateral evasive weave (slightly snappier each wave)
+      const weaveRate = (distToPlayer < 45 ? 1.85 : 1.1) + Math.min(0.65, (this.wave - 1) * 0.14);
+      g.weavePhase += dt * weaveRate;
       const weaveOffset = Math.sin(g.weavePhase) * g.weaveAmp;
       const desiredPos = pBase.clone().addScaledVector(side, weaveOffset);
       desiredPos.y = Math.max(16, desiredPos.y + Math.cos(g.weavePhase * 0.7) * 2.4);
@@ -1041,10 +1052,11 @@ export class DroneController {
       }
 
       // Q4=A: Wave 2+ Interceptor/Ace drops glowing red-violet EMP Interference Mines when tailed closely!
-      if ((g.tier === 'interceptor' || g.tier === 'ace') && distToPlayer < 58) {
+      if ((g.tier === 'interceptor' || g.tier === 'ace') && distToPlayer < 62) {
         g.mineCooldown -= dt;
         if (g.mineCooldown <= 0) {
-          g.mineCooldown = g.tier === 'ace' ? 4.2 : 5.2;
+          g.mineCooldown =
+            g.tier === 'ace' ? Math.max(2.6, 3.8 - (this.wave - 3) * 0.3) : 4.6;
           const handle = this.assets.buildEmpMine();
           const minePos = g.pos.clone().addScaledVector(lookDir, -3.5);
           handle.group.position.copy(minePos);
@@ -1068,12 +1080,13 @@ export class DroneController {
         bestCandidate = g;
       }
     }
+    const lockTimeSec = this.wave <= 2 ? 1.5 : this.wave === 3 ? 1.65 : 1.8;
     if (bestCandidate && this.missileCooldownSec <= 0) {
       if (this.lockTargetId !== bestCandidate.id) {
         this.lockTargetId = bestCandidate.id;
         this.lockProgress = 0.12;
       } else {
-        this.lockProgress = Math.min(1, this.lockProgress + dt / 1.5);
+        this.lockProgress = Math.min(1, this.lockProgress + dt / lockTimeSec);
       }
     } else {
       this.lockProgress = Math.max(0, this.lockProgress - dt * 1.4);
@@ -1123,7 +1136,7 @@ export class DroneController {
       let hit = false;
       for (const g of this.ghosts) {
         if (b.pos.distanceTo(g.pos) <= 3.0) {
-          this.damageGhost(g, 11, false);
+          this.damageGhost(g, 7, false);
           hit = true;
           break;
         }

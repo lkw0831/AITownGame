@@ -833,7 +833,7 @@ function stepSingleKartSubstep(
       racer.driftDir = 0;
       racer.driftCharge = 0;
       racer.driftTier = 0;
-      if (releaseTier >= 1) {
+      if (releaseTier === 1 || releaseTier === 2 || releaseTier === 3) {
         const bonus = releaseTier === 3 ? 9.2 : releaseTier === 2 ? 6.8 : 4.5;
         const dur = releaseTier === 3 ? 1.55 : releaseTier === 2 ? 1.05 : 0.65;
         racer.miniTurboBonus = Math.max(racer.miniTurboBonus, bonus);

@@ -49,6 +49,7 @@ import { BasketballArcadeModal } from './components/arcade/BasketballArcadeModal
 import { CinemaArcadeModal } from './components/arcade/CinemaArcadeModal.js';
 import { DroneArcadeOverlay } from './components/arcade/DroneArcadeOverlay.js';
 import { FishingArcadeModal } from './components/arcade/FishingArcadeModal.js';
+import { KartArcadeOverlay } from './components/arcade/KartArcadeOverlay.js';
 import { ParkourArcadeOverlay } from './components/arcade/ParkourArcadeOverlay.js';
 import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
@@ -1409,6 +1410,18 @@ export function App() {
         if (activeArcadeVenue === 'drone') {
           return (
             <DroneArcadeOverlay
+              token={token}
+              stage={stageRef.current}
+              onPocketCashChange={commonProps.onPocketCashChange}
+              onActivityUpdate={commonProps.onActivityUpdate}
+              onToast={showToast}
+              onClose={commonProps.onClose}
+            />
+          );
+        }
+        if (activeArcadeVenue === 'kart') {
+          return (
+            <KartArcadeOverlay
               token={token}
               stage={stageRef.current}
               onPocketCashChange={commonProps.onPocketCashChange}
