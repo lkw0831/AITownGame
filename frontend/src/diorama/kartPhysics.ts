@@ -489,6 +489,7 @@ export interface KartRacerState {
   id: string;
   name: string;
   isPlayer: boolean;
+  isRemote?: boolean;
   presetId: KartPresetId;
   driverId: string;
   aiProfile?: 'steady' | 'rival';
@@ -535,6 +536,7 @@ export interface KartRacerState {
   passedCheckpoint: number; // 0..12
   wrongWayTimer: number;
   stuckTimer: number;
+  ghostTimer: number;
   onCurb: boolean;
   finished: boolean;
   finishTimeMs: number;
@@ -551,6 +553,7 @@ export function createKartRacer(params: {
   id: string;
   name: string;
   isPlayer: boolean;
+  isRemote?: boolean;
   presetId: KartPresetId;
   driverId: string;
   aiProfile?: 'steady' | 'rival';
@@ -563,6 +566,7 @@ export function createKartRacer(params: {
     id: params.id,
     name: params.name,
     isPlayer: params.isPlayer,
+    isRemote: params.isRemote,
     presetId: params.presetId,
     driverId: params.driverId,
     aiProfile: params.aiProfile,
@@ -605,6 +609,7 @@ export function createKartRacer(params: {
     passedCheckpoint: 0,
     wrongWayTimer: 0,
     stuckTimer: 0,
+    ghostTimer: 0,
     onCurb: false,
     finished: false,
     finishTimeMs: 0,
@@ -632,6 +637,7 @@ export function resetKartToCenterline(racer: KartRacerState): void {
   racer.driftTier = 0;
   racer.stuckTimer = 0;
   racer.wrongWayTimer = 0;
+  racer.ghostTimer = 2.0;
 }
 
 // =============================================================================
@@ -653,7 +659,16 @@ export function stepCountdownRocket(
 }
 
 export function resolveRaceStart(racers: KartRacerState[], events: KartPhysicsEvent[]): void {
+  const isMultiplayer = racers.some((r) => r.isRemote);
   for (const r of racers) {
+    if (isMultiplayer) {
+      r.ghostTimer = 3.0;
+    }
+    if (r.isRemote) {
+      r.rocketReady = 0;
+      r.rocketEarlyHeld = 0;
+      continue;
+    }
     if (r.isPlayer) {
       if (r.rocketReady >= 0.45 && r.rocketEarlyHeld < 0.75) {
         r.miniTurboTimer = 1.1;
@@ -777,6 +792,7 @@ function stepSingleKartSubstep(
   if (racer.draftBoostTimer > 0) racer.draftBoostTimer = Math.max(0, racer.draftBoostTimer - dt);
   if (racer.postDriftWindow > 0) racer.postDriftWindow = Math.max(0, racer.postDriftWindow - dt);
   if (racer.spinoutPenalty > 0) racer.spinoutPenalty = Math.max(0, racer.spinoutPenalty - dt);
+  if (racer.ghostTimer > 0) racer.ghostTimer = Math.max(0, racer.ghostTimer - dt);
 
   // 视觉前轮/方向盘平滑转向
   racer.steerVisual += (steer - racer.steerVisual) * Math.min(1, dt * 14);
@@ -1039,6 +1055,8 @@ function resolveKartCollisions(racers: KartRacerState[]): void {
     for (let j = i + 1; j < racers.length; j++) {
       const a = racers[i];
       const b = racers[j];
+      if (a.ghostTimer > 0 || b.ghostTimer > 0) continue;
+      if (a.isRemote && b.isRemote) continue;
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const dSq = dx * dx + dz * dz;
@@ -1046,6 +1064,18 @@ function resolveKartCollisions(racers: KartRacerState[]): void {
       const d = Math.sqrt(dSq);
       const nx = dx / d;
       const nz = dz / d;
+
+      // 联机软排斥：仅温和推开本地/AI 车并轻微掉速，绝不强改远端插值车坐标
+      if (a.isRemote || b.isRemote) {
+        const local = a.isRemote ? b : a;
+        const sign = a.isRemote ? 1 : -1;
+        const push = (minDist - d) * 0.65;
+        local.x += nx * sign * push;
+        local.z += nz * sign * push;
+        local.speed *= 0.965;
+        continue;
+      }
+
       const push = (minDist - d) * 0.52;
       a.x -= nx * push;
       a.z -= nz * push;
@@ -1091,6 +1121,7 @@ export function stepKartWorld(
     simTimeMs += h * 1000;
 
     for (const r of racers) {
+      if (r.isRemote) continue;
       if (r.isPlayer) {
         stepSingleKartSubstep(r, playerInput, 1.0, racers, simTimeMs, h, events);
       } else {

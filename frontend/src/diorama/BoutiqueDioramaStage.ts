@@ -11,6 +11,8 @@ import {
   type ArcadeVenueId,
   type ArcadeVenueSpec,
   type InteractionSlot,
+  type KartRoomSnapshot,
+  type KartTelemetryPacket,
   type NowShowingMovie,
   type PlayerSnapshot,
   type Point,
@@ -59,6 +61,7 @@ import {
 import {
   KartController,
   type KartHudSnapshot,
+  type KartMultiplayerCallbacks,
   type KartPresetId,
   type KartSkyMode,
   type VrmKartDriverId,
@@ -1063,6 +1066,18 @@ export class BoutiqueDioramaStage {
 
   resetKartPosition(): void {
     this.kart?.manualReset();
+  }
+
+  setKartMultiplayerCallbacks(callbacks: KartMultiplayerCallbacks | null): void {
+    this.kart?.setMultiplayerCallbacks(callbacks);
+  }
+
+  syncKartMultiplayerRoom(room: KartRoomSnapshot | null, selfAccountId: string): void {
+    this.kart?.syncMultiplayerRoom(room, selfAccountId);
+  }
+
+  applyKartRemoteTelemetry(frames: KartTelemetryPacket[]): void {
+    this.kart?.applyRemoteTelemetry(frames);
   }
 
   getActiveAtmosphere(): { time: DioramaTimeOfDay; weather: DioramaWeather } {

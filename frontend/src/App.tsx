@@ -13,6 +13,7 @@ import {
   type FamiliarityLabel,
   type Gender,
   type InteractionSlot,
+  type KartRoomInvite,
   type NowShowingMovie,
   type OutfitColorId,
   type PhoneMessage,
@@ -136,6 +137,9 @@ export function App() {
   const [activeArcadeVenue, setActiveArcadeVenue] = useState<ArcadeVenueId | null>(null);
   const activeArcadeRef = useRef<ArcadeVenueId | null>(null);
   activeArcadeRef.current = activeArcadeVenue;
+  const [kartInvite, setKartInvite] = useState<KartRoomInvite | null>(null);
+  const [autoJoinKartRoomId, setAutoJoinKartRoomId] = useState<string | null>(null);
+  const handleConsumeKartAutoJoin = useCallback(() => setAutoJoinKartRoomId(null), []);
 
   // world:delta keeps merging into worldRef while an arcade game freezes the town UI; re-sync on exit
   useEffect(() => {
@@ -724,6 +728,16 @@ export function App() {
 
     sock.on('street:feed', (item: StreetFeedItem) => {
       setStreetFeed((prev) => [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 25));
+    });
+
+    sock.on('kart:invite', (invite: KartRoomInvite) => {
+      if (!invite || invite.hostAccountId === account.id) return;
+      if (activeArcadeRef.current) return;
+      setKartInvite(invite);
+    });
+
+    sock.on('kart:invite:closed', (payload: { roomId?: string }) => {
+      setKartInvite((prev) => (prev && prev.roomId === payload?.roomId ? null : prev));
     });
 
     sock.on('disconnect', () => {
@@ -1423,11 +1437,18 @@ export function App() {
           return (
             <KartArcadeOverlay
               token={token}
+              accountId={account.id}
+              socket={socketRef.current}
               stage={stageRef.current}
+              autoJoinRoomId={autoJoinKartRoomId}
+              onAutoJoinConsumed={handleConsumeKartAutoJoin}
               onPocketCashChange={commonProps.onPocketCashChange}
               onActivityUpdate={commonProps.onActivityUpdate}
               onToast={showToast}
-              onClose={commonProps.onClose}
+              onClose={() => {
+                setAutoJoinKartRoomId(null);
+                commonProps.onClose();
+              }}
             />
           );
         }
@@ -1490,6 +1511,52 @@ export function App() {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {kartInvite && !activeArcadeVenue && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-4">
+          <div className="w-[min(92vw,380px)] rounded-3xl bg-slate-900/95 border border-emerald-400/55 shadow-2xl p-5 text-slate-100 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-rose-500 flex items-center justify-center text-2xl shadow-lg shrink-0">
+                🏎️
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-emerald-300 tracking-wide">
+                  街坊卡丁车联机约战 · {kartInvite.memberCount}/{kartInvite.maxPlayers} 人
+                </div>
+                <h3 className="text-base font-black text-white mt-0.5 truncate">
+                  {kartInvite.hostName} 喊你来飙车！
+                </h3>
+                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                  正在北大街大风车赛道开启真人联机发车格（2–3 人同场漂移，不足 3 人自动补 AI）。
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setKartInvite(null)}
+                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+              >
+                稍后再说
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const roomId = kartInvite.roomId;
+                  setKartInvite(null);
+                  setAutoJoinKartRoomId(roomId);
+                  setActiveArcadeVenue('kart');
+                  stageRef.current?.setSelfArcadeVenue('kart');
+                  socketRef.current?.emit('arcade:enter', { venueId: 'kart' });
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/25 transition"
+              >
+                🚀 立即参战
+              </button>
+            </div>
           </div>
         </div>
       )}

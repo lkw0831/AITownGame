@@ -1,29 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Socket } from 'socket.io-client';
 import {
   AlertTriangle,
+  BellRing,
   Camera,
+  CheckCircle2,
+  Crown,
   Flame,
   Flag,
   Gauge,
+  LogOut,
   Pause,
   Play,
   RotateCcw,
   Sparkles,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
   X,
   Zap,
 } from 'lucide-react';
-import { KART_SCORE_BASE_MS, type ArcadeLeaderboardEntry } from '@aitown/shared';
+import {
+  KART_SCORE_BASE_MS,
+  type ArcadeLeaderboardEntry,
+  type KartRoomInvite,
+  type KartRoomSnapshot,
+  type KartTelemetryPacket,
+} from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
 import type {
   KartHudSnapshot,
+  KartMultiplayerCallbacks,
   KartPresetId,
   KartSkyMode,
   VrmKartDriverId,
 } from '../../diorama/KartController.js';
-import { KART_PINWHEEL_WAYPOINTS, KART_PRESETS } from '../../diorama/kartPhysics.js';
+import { KART_PINWHEEL_WAYPOINTS, KART_PRESETS, getKartPreset } from '../../diorama/kartPhysics.js';
 import { VRM_PARKOUR_RUNNERS } from '../../engine/vrmFigure.js';
 import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
@@ -39,11 +52,18 @@ interface KartStageApi {
   setKartMuted: (muted: boolean) => void;
   toggleKartCameraView: () => void;
   resetKartPosition: () => void;
+  setKartMultiplayerCallbacks: (callbacks: KartMultiplayerCallbacks | null) => void;
+  syncKartMultiplayerRoom: (room: KartRoomSnapshot | null, selfAccountId: string) => void;
+  applyKartRemoteTelemetry: (frames: KartTelemetryPacket[]) => void;
 }
 
 interface KartArcadeOverlayProps {
   token: string;
+  accountId: string;
+  socket: Socket | null;
   stage: KartStageApi | null;
+  autoJoinRoomId?: string | null;
+  onAutoJoinConsumed?: () => void;
   onPocketCashChange: (nextCash: number) => void;
   onActivityUpdate: (label: string, streak?: number) => void;
   onToast: (msg: string) => void;
@@ -71,6 +91,7 @@ function scoreToLapTimeMs(score: number): number {
 
 const INITIAL_HUD: KartHudSnapshot = {
   phase: 'ready',
+  isMultiplayer: false,
   countdownNum: 3,
   place: 3,
   elapsedMs: 0,
@@ -105,7 +126,11 @@ const PINWHEEL_SVG_POINTS = KART_PINWHEEL_WAYPOINTS.map(
 
 export function KartArcadeOverlay({
   token,
+  accountId,
+  socket,
   stage,
+  autoJoinRoomId,
+  onAutoJoinConsumed,
   onPocketCashChange,
   onActivityUpdate,
   onToast,
@@ -113,6 +138,9 @@ export function KartArcadeOverlay({
 }: KartArcadeOverlayProps) {
   const [hud, setHud] = useState<KartHudSnapshot>(INITIAL_HUD);
   const [leaderboard, setLeaderboard] = useState<ArcadeLeaderboardEntry[]>([]);
+  const [mpRoom, setMpRoom] = useState<KartRoomSnapshot | null>(null);
+  const [openLobby, setOpenLobby] = useState<KartRoomInvite | null>(null);
+  const [mpBusy, setMpBusy] = useState(false);
   const [settlement, setSettlement] = useState<{
     earnedCash: number;
     isNewRecord: boolean;
@@ -122,14 +150,101 @@ export function KartArcadeOverlay({
 
   const submittedRunRef = useRef(false);
   const sentRunningActivityRef = useRef(false);
+  const hudRef = useRef(hud);
+  hudRef.current = hud;
+  const mpRoomRef = useRef(mpRoom);
+  mpRoomRef.current = mpRoom;
 
   useEffect(() => {
     if (!stage) return;
     stage.startKartMode((nextHud) => setHud(nextHud));
+    stage.setKartMultiplayerCallbacks({
+      onEmitTelemetry: (frames) => {
+        socket?.emit('kart:state', { frames });
+      },
+      onFinishReport: (payload) => {
+        socket?.emit('kart:finish', payload);
+      },
+    });
     return () => {
+      stage.setKartMultiplayerCallbacks(null);
       stage.stopKartMode();
     };
-  }, [stage]);
+  }, [stage, socket]);
+
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+  const onAutoJoinConsumedRef = useRef(onAutoJoinConsumed);
+  onAutoJoinConsumedRef.current = onAutoJoinConsumed;
+
+  // 联机房间 Socket 事件监听（不因 autoJoinRoomId 消费而重复解绑）
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleRoomUpdate = (room: KartRoomSnapshot) => {
+      setMpRoom(room);
+      if (room.status === 'racing') {
+        setSettlement(null);
+        submittedRunRef.current = false;
+      }
+    };
+    const handleState = (payload: { frames?: KartTelemetryPacket[] }) => {
+      if (Array.isArray(payload?.frames) && payload.frames.length > 0) {
+        stage?.applyKartRemoteTelemetry(payload.frames);
+      }
+    };
+    const handleLobbySummary = (payload: { openLobby?: KartRoomInvite | null }) => {
+      setOpenLobby(payload?.openLobby ?? null);
+    };
+
+    socket.on('kart:room:update', handleRoomUpdate);
+    socket.on('kart:state', handleState);
+    socket.on('kart:lobby:summary', handleLobbySummary);
+
+    socket.emit(
+      'kart:lobby:query',
+      (res: { ok: boolean; myRoom: KartRoomSnapshot | null; openLobby: KartRoomInvite | null }) => {
+        if (!res?.ok) return;
+        if (res.myRoom) setMpRoom(res.myRoom);
+        setOpenLobby(res.openLobby ?? null);
+      },
+    );
+
+    return () => {
+      socket.off('kart:room:update', handleRoomUpdate);
+      socket.off('kart:state', handleState);
+      socket.off('kart:lobby:summary', handleLobbySummary);
+    };
+  }, [socket, stage]);
+
+  // 接受全服弹窗约战后自动加入对应联机房
+  useEffect(() => {
+    if (!socket || !autoJoinRoomId) return;
+    setMpBusy(true);
+    socket.emit(
+      'kart:room:join',
+      {
+        roomId: autoJoinRoomId,
+        presetId: hudRef.current.presetId,
+        driverId: hudRef.current.driverId,
+      },
+      (res: { ok: boolean; room?: KartRoomSnapshot; error?: string }) => {
+        setMpBusy(false);
+        onAutoJoinConsumedRef.current?.();
+        if (!res?.ok || !res.room) {
+          onToastRef.current(res?.error ?? '加入卡丁车联机房失败');
+          return;
+        }
+        setMpRoom(res.room);
+        onToastRef.current(`已加入联机房（${res.room.members.length}/3 人）`);
+      },
+    );
+  }, [socket, autoJoinRoomId]);
+
+  // 将联机房间快照同步到 3D 舞台控制器
+  useEffect(() => {
+    stage?.syncKartMultiplayerRoom(mpRoom, accountId);
+  }, [stage, mpRoom, accountId]);
 
   useEffect(() => {
     fetchArcadeLeaderboard(token, 'kart', 'pinwheel_1lap')
@@ -158,6 +273,20 @@ export function KartArcadeOverlay({
     const finishMs = Math.max(38_000, hud.finishTimeMs);
     const encodedScore = Math.max(100, KART_SCORE_BASE_MS - finishMs);
     const timeStr = fmtKartTime(finishMs);
+    const curRoom = mpRoomRef.current;
+    const humanOpponents = curRoom
+      ? curRoom.members.filter((m) => m.accountId !== accountId && !m.dnf).map((m) => m.displayName)
+      : [];
+    const wonName =
+      hud.place === 1
+        ? humanOpponents.length > 0
+          ? humanOpponents.join('、')
+          : '蓉城漂移王'
+        : undefined;
+    const summaryText =
+      humanOpponents.length > 0
+        ? `在蓉城卡丁车联机赛跑出 ${timeStr}（第 ${hud.place} 名，同场车手：${humanOpponents.join('、')}）`
+        : `在蓉城卡丁车大风车赛道跑出 ${timeStr}（第 ${hud.place} 名）`;
 
     submitArcadeResult(token, {
       venueId: 'kart',
@@ -166,8 +295,8 @@ export function KartArcadeOverlay({
       metricLabel: `${timeStr} · 第${hud.place}名`,
       durationSec: Math.max(38, Math.round(finishMs / 1000)),
       streak: 4 - hud.place,
-      wonRival: hud.place === 1 ? '蓉城漂移王' : undefined,
-      highlightSummary: `在蓉城卡丁车大风车赛道跑出 ${timeStr}（第 ${hud.place} 名）`,
+      wonRival: wonName,
+      highlightSummary: summaryText,
     })
       .then((res) => {
         setLeaderboard(res.leaderboard);
@@ -193,6 +322,115 @@ export function KartArcadeOverlay({
     sentRunningActivityRef.current = false;
     stage?.startKartRace();
   };
+
+  const handleSelectPreset = (presetId: KartPresetId) => {
+    stage?.setKartPreset(presetId);
+    if (mpRoom && mpRoom.status === 'lobby') {
+      socket?.emit('kart:room:update', { presetId });
+    }
+  };
+
+  const handleSelectDriver = (driverId: VrmKartDriverId) => {
+    stage?.setKartDriver(driverId);
+    if (mpRoom && mpRoom.status === 'lobby') {
+      socket?.emit('kart:room:update', { driverId });
+    }
+  };
+
+  const handleCreateRoom = () => {
+    if (!socket || mpBusy) return;
+    setMpBusy(true);
+    socket.emit(
+      'kart:room:create',
+      { presetId: hud.presetId, driverId: hud.driverId },
+      (res: { ok: boolean; room?: KartRoomSnapshot; invitedCount?: number; error?: string }) => {
+        setMpBusy(false);
+        if (!res?.ok || !res.room) {
+          onToast(res?.error ?? '创建联机房失败');
+          return;
+        }
+        setMpRoom(res.room);
+        onToast(
+          res.invitedCount && res.invitedCount > 0
+            ? `已开启卡丁车联机房，向 ${res.invitedCount} 位在线街坊发出了约战弹窗！`
+            : '已开启卡丁车联机房，等待街坊加入（当前暂无其他在线真人）',
+        );
+      },
+    );
+  };
+
+  const handleJoinLobby = (roomId?: string) => {
+    if (!socket || mpBusy) return;
+    setMpBusy(true);
+    socket.emit(
+      'kart:room:join',
+      { roomId, presetId: hud.presetId, driverId: hud.driverId },
+      (res: { ok: boolean; room?: KartRoomSnapshot; error?: string }) => {
+        setMpBusy(false);
+        if (!res?.ok || !res.room) {
+          onToast(res?.error ?? '加入联机房失败');
+          return;
+        }
+        setMpRoom(res.room);
+        onToast(`已加入联机房（${res.room.members.length}/3 人）`);
+      },
+    );
+  };
+
+  const handleReinvite = () => {
+    if (!socket) return;
+    socket.emit('kart:room:invite', (res: { ok: boolean; invitedCount?: number; error?: string }) => {
+      if (!res?.ok) {
+        onToast(res?.error ?? '暂无法发送约战');
+        return;
+      }
+      onToast(
+        res.invitedCount && res.invitedCount > 0
+          ? `已向 ${res.invitedCount} 位在线街坊再次发出约战弹窗！`
+          : '当前暂无其他在线真人玩家',
+      );
+    });
+  };
+
+  const handleStartMpRace = () => {
+    if (!socket || mpBusy) return;
+    setMpBusy(true);
+    socket.emit('kart:room:start', (res: { ok: boolean; error?: string }) => {
+      setMpBusy(false);
+      if (!res?.ok) {
+        onToast(res?.error ?? '发车失败');
+      }
+    });
+  };
+
+  const handleRematchMp = () => {
+    if (!socket || mpBusy) return;
+    setMpBusy(true);
+    socket.emit('kart:room:rematch', (res: { ok: boolean; error?: string }) => {
+      setMpBusy(false);
+      if (!res?.ok) {
+        onToast(res?.error ?? '返回联机房失败');
+      } else {
+        setSettlement(null);
+        submittedRunRef.current = false;
+      }
+    });
+  };
+
+  const handleLeaveRoom = () => {
+    socket?.emit('kart:room:leave');
+    setMpRoom(null);
+    setSettlement(null);
+    submittedRunRef.current = false;
+  };
+
+  const isMpHost = Boolean(mpRoom && mpRoom.hostAccountId === accountId);
+  const myMpMember = mpRoom?.members.find((m) => m.accountId === accountId) ?? null;
+  const allGuestsReady = Boolean(
+    mpRoom &&
+      mpRoom.members.length >= 2 &&
+      mpRoom.members.every((m) => m.accountId === mpRoom.hostAccountId || m.ready),
+  );
 
   const placeSuffix = hud.place === 1 ? 'st' : hud.place === 2 ? 'nd' : 'rd';
   const placeColor =
@@ -352,7 +590,7 @@ export function KartArcadeOverlay({
                   复位 (R)
                 </button>
               )}
-              {(hud.phase === 'running' || hud.phase === 'countdown' || hud.phase === 'paused') && (
+              {(hud.phase === 'running' || hud.phase === 'countdown' || hud.phase === 'paused') && !hud.isMultiplayer && (
                 <button
                   type="button"
                   onClick={() => stage?.toggleKartPause()}
@@ -516,7 +754,7 @@ export function KartArcadeOverlay({
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => stage?.setKartPreset(p.id)}
+                  onClick={() => handleSelectPreset(p.id)}
                   className={`text-left p-2.5 rounded-2xl border transition ${
                     selected
                       ? 'bg-amber-500/18 border-amber-400 shadow-lg shadow-amber-500/15'
@@ -561,10 +799,10 @@ export function KartArcadeOverlay({
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-[11px] text-slate-400">车手：</span>
                 {VRM_PARKOUR_RUNNERS.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => stage?.setKartDriver(r.id)}
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => handleSelectDriver(r.id)}
                     className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition ${
                       hud.driverId === r.id
                         ? 'bg-amber-500/25 border-amber-400 text-amber-200'
@@ -602,14 +840,161 @@ export function KartArcadeOverlay({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleStart}
-              className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 font-black text-sm shadow-lg shadow-orange-500/30 transition transform active:scale-95 shrink-0"
-            >
-              <Zap className="w-4 h-4 fill-current" />
-              开始飙车
-            </button>
+          {/* 街坊联机房（2–3 人实时同场，不足 3 人自动补 1 位 AI） */}
+          {mpRoom && mpRoom.status === 'lobby' ? (
+            <div className="w-full rounded-2xl bg-emerald-950/35 border border-emerald-400/40 p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
+                  <Users className="w-3.5 h-3.5 text-emerald-300" />
+                  街坊联机发车格（{mpRoom.members.length}/3 真人）
+                  <span className="text-[10px] font-normal text-emerald-200/75">
+                    · 满 2 人可开赛（自动补 1 位 AI）
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {isMpHost && (
+                    <button
+                      type="button"
+                      onClick={handleReinvite}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 text-[11px] font-semibold transition"
+                    >
+                      <BellRing className="w-3 h-3" />
+                      再次弹窗约战
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleLeaveRoom}
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900/75 hover:bg-rose-900/70 border border-white/15 text-slate-300 text-[11px] font-semibold transition"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    退出房间
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {[0, 1, 2].map((slotIdx) => {
+                  const m = mpRoom.members[slotIdx];
+                  if (!m) {
+                    return (
+                      <div
+                        key={slotIdx}
+                        className="px-2.5 py-2 rounded-xl bg-slate-950/45 border border-dashed border-white/15 text-[11px] text-slate-400 flex items-center justify-center text-center"
+                      >
+                        {slotIdx === 2 && mpRoom.members.length === 2
+                          ? '发车时自动补位 · 蓉城漂移王 AI'
+                          : '等待在线街坊加入…'}
+                      </div>
+                    );
+                  }
+                  const preset = getKartPreset(m.presetId);
+                  const isHostSeat = m.accountId === mpRoom.hostAccountId;
+                  return (
+                    <div
+                      key={m.accountId}
+                      className={`px-2.5 py-1.5 rounded-xl border text-xs flex items-center justify-between gap-1.5 ${
+                        m.accountId === accountId
+                          ? 'bg-emerald-500/18 border-emerald-400/60 text-white'
+                          : 'bg-slate-900/80 border-white/10 text-slate-100'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 font-bold truncate">
+                          {isHostSeat && <Crown className="w-3 h-3 text-amber-300 shrink-0" />}
+                          <span className="truncate">{m.displayName}</span>
+                        </div>
+                        <div className="flex items-center gap-1 text-[10px] text-slate-300">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: preset.bodyHex }}
+                          />
+                          <span className="truncate">{preset.name}</span>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                          isHostSeat
+                            ? 'bg-amber-500/25 text-amber-200'
+                            : m.ready
+                              ? 'bg-emerald-500/25 text-emerald-200'
+                              : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {isHostSeat ? '房主' : m.ready ? '就绪' : '未备'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                {isMpHost ? (
+                  <button
+                    type="button"
+                    disabled={!allGuestsReady || mpBusy}
+                    onClick={handleStartMpRace}
+                    className={`flex items-center gap-1.5 px-5 py-2 rounded-xl font-black text-xs transition ${
+                      allGuestsReady && !mpBusy
+                        ? 'bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 shadow-lg shadow-emerald-500/25'
+                        : 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <Zap className="w-3.5 h-3.5 fill-current" />
+                    {mpRoom.members.length < 2
+                      ? '等待街坊加入（需 ≥ 2 人）'
+                      : allGuestsReady
+                        ? `全员同步发车（${mpRoom.members.length} 真人）`
+                        : '等待对手就绪…'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => socket?.emit('kart:room:update', { ready: !myMpMember?.ready })}
+                    className={`flex items-center gap-1.5 px-4 py-2 rounded-xl font-bold text-xs border transition ${
+                      myMpMember?.ready
+                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
+                        : 'bg-amber-500 text-slate-950 border-amber-300'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {myMpMember?.ready ? '已就绪 · 等待房主发车' : '点击准备'}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {openLobby && openLobby.hostAccountId !== accountId && (
+                <button
+                  type="button"
+                  disabled={mpBusy}
+                  onClick={() => handleJoinLobby(openLobby.roomId)}
+                  className="flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/25 transition"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  加入 {openLobby.hostName} 的联机房 ({openLobby.memberCount}/3)
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!socket || mpBusy}
+                onClick={handleCreateRoom}
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-emerald-400/50 text-emerald-200 font-bold text-xs shadow-lg transition"
+              >
+                <Users className="w-3.5 h-3.5 text-emerald-300" />
+                开启联机房 · 弹窗约战
+              </button>
+              <button
+                type="button"
+                onClick={handleStart}
+                className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 font-black text-sm shadow-lg shadow-orange-500/30 transition transform active:scale-95 shrink-0"
+              >
+                <Zap className="w-4 h-4 fill-current" />
+                单人飙车
+              </button>
+            </div>
+          )}
           </div>
 
           {/* 社区最快圈速 Top 5 轻量预览 */}
@@ -710,10 +1095,19 @@ export function KartArcadeOverlay({
                       {row.place === 1 ? '🥇' : row.place === 2 ? '🥈' : '🥉'}
                     </span>
                     <span className="truncate">{row.name}</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
+                        row.isHuman
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {row.isHuman ? '真人' : 'AI'}
+                    </span>
                     <span className="text-[10px] text-slate-400 truncate">· {row.presetName}</span>
                   </div>
                   <span className="font-black tabular-nums text-cyan-300 shrink-0 ml-2">
-                    {fmtKartTime(row.finishTimeMs)}
+                    {row.dnf ? '退赛' : row.finished ? fmtKartTime(row.finishTimeMs) : '冲刺中…'}
                   </span>
                 </div>
               ))}
@@ -763,14 +1157,39 @@ export function KartArcadeOverlay({
             </div>
 
             <div className="flex items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={handleStart}
-                className="flex-1 flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm shadow-lg transition"
-              >
-                <RotateCcw className="w-4 h-4" />
-                再来一局
-              </button>
+              {mpRoom ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={mpRoom.status !== 'finished' || mpBusy}
+                    onClick={handleRematchMp}
+                    className={`flex-1 flex items-center justify-center gap-1.5 py-3 rounded-2xl font-black text-sm shadow-lg transition ${
+                      mpRoom.status === 'finished' && !mpBusy
+                        ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950'
+                        : 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    {mpRoom.status === 'finished' ? '回联机房再来一局' : '等待其他车手冲线…'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLeaveRoom}
+                    className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs transition"
+                  >
+                    退回单人
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-sm shadow-lg transition"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  再来一局
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}

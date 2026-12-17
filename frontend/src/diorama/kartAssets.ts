@@ -180,6 +180,7 @@ export interface KartRig {
     braking: boolean;
     boostKind: 'none' | 'mt1' | 'mt2' | 'mt3' | 'nitro' | 'pad';
     drafting: boolean;
+    ghost?: boolean;
     elapsed: number;
   }) => void;
 }
@@ -804,6 +805,24 @@ export class KartAssets extends ThreeResourcePool {
     driverMount.position.set(0, 0.28, -0.18);
     bodyGroup.add(driverMount);
 
+    // 11. 联机起步/复位幽灵保护光环（仅 ghost=true 时可见）
+    const ghostRing = new THREE.Mesh(
+      this.g(new THREE.RingGeometry(1.05, 1.24, 28)),
+      this.m(
+        new THREE.MeshBasicMaterial({
+          color: '#38bdf8',
+          transparent: true,
+          opacity: 0.55,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    );
+    ghostRing.rotation.x = -Math.PI / 2;
+    ghostRing.position.y = 0.08;
+    ghostRing.visible = false;
+    root.add(ghostRing);
+
     const setVisuals: KartRig['setVisuals'] = ({
       steerVisual,
       wheelSpin,
@@ -813,10 +832,16 @@ export class KartAssets extends ThreeResourcePool {
       braking,
       boostKind,
       drafting,
+      ghost,
       elapsed,
     }) => {
       bodyGroup.position.y = hopY + curbJoltY;
       bodyGroup.rotation.z = rollRad;
+      ghostRing.visible = Boolean(ghost);
+      if (ghost) {
+        const s = 0.96 + Math.sin(elapsed * 14) * 0.05;
+        ghostRing.scale.set(s, s, 1);
+      }
 
       // 前轮偏转（右转 steerVisual > 0 -> 局部绕 Y 负转）
       const wheelYaw = -steerVisual * 0.46;
@@ -883,6 +908,50 @@ export class KartAssets extends ThreeResourcePool {
       draftLines,
       setVisuals,
     };
+  }
+
+  /** 创建悬浮车手头顶名牌（联机时标注真人/AI对手，随资源池统一销毁） */
+  createNameplate(label: string, accentHex = '#38bdf8'): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 64);
+
+    // 胶囊底色
+    const r = 24;
+    ctx.beginPath();
+    ctx.moveTo(16 + r, 10);
+    ctx.lineTo(240 - r, 10);
+    ctx.quadraticCurveTo(240, 10, 240, 10 + r);
+    ctx.lineTo(240, 54 - r);
+    ctx.quadraticCurveTo(240, 54, 240 - r, 54);
+    ctx.lineTo(16 + r, 54);
+    ctx.quadraticCurveTo(16, 54, 16, 54 - r);
+    ctx.lineTo(16, 10 + r);
+    ctx.quadraticCurveTo(16, 10, 16 + r, 10);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = accentHex;
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const text = label.length > 9 ? `${label.slice(0, 8)}…` : label;
+    ctx.fillText(text, 128, 33);
+
+    const tex = this.t(new THREE.CanvasTexture(canvas));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = this.m(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(2.35, 0.58, 1);
+    sprite.position.set(0, 2.15, 0);
+    sprite.renderOrder = 20;
+    return sprite;
   }
 
   /** 在现有 332×332m 成都社区街道上挂载临时赛事家具（退出时整组销毁） */

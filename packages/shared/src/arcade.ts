@@ -204,3 +204,81 @@ export interface ArcadeSubmitResponse {
   highlightBroadcasted?: boolean;
   error?: string;
 }
+
+// =============================================================================
+// 蓉城卡丁车 2-3 人轻量联机协议
+// =============================================================================
+
+export type KartPresetIdShared = 'crimson' | 'bamboo' | 'thunder';
+export type KartDriverIdShared = 'shino' | 'male' | 'dark';
+export type KartBoostKindShared = 'none' | 'mt1' | 'mt2' | 'mt3' | 'nitro' | 'pad';
+
+export const KART_MP_MAX_PLAYERS = 3 as const;
+
+export interface KartRoomMember {
+  accountId: string;
+  displayName: string;
+  presetId: KartPresetIdShared;
+  driverId: KartDriverIdShared;
+  ready: boolean;
+  finished: boolean;
+  finishTimeMs: number | null;
+  place: 1 | 2 | 3 | null;
+  dnf: boolean;
+}
+
+export interface KartAiStanding {
+  id: 'ai_rival';
+  name: string;
+  presetId: KartPresetIdShared;
+  driverId: KartDriverIdShared;
+  finished: boolean;
+  finishTimeMs: number | null;
+}
+
+export interface KartRoomSnapshot {
+  roomId: string;
+  hostAccountId: string;
+  status: 'lobby' | 'racing' | 'finished';
+  maxPlayers: typeof KART_MP_MAX_PLAYERS;
+  members: KartRoomMember[];
+  /** Authoritative grid order from front (P1) to back (P3); includes 'ai_rival' when 2 humans race. */
+  gridOrder: string[];
+  /** Server epoch ms when 3-2-1 countdown starts. */
+  countdownStartServerMs: number | null;
+  /** Server epoch ms at packet emit time for client clock-offset sync. */
+  serverNowMs: number;
+  aiFiller: KartAiStanding | null;
+}
+
+export interface KartTelemetryPacket {
+  racerId: string;
+  x: number;
+  z: number;
+  hopY: number;
+  moveYaw: number;
+  slipAngle: number;
+  speed: number;
+  steerVisual: number;
+  wheelSpin: number;
+  drifting: boolean;
+  driftDir: -1 | 0 | 1;
+  driftTier: 0 | 1 | 2 | 3;
+  boostKind: KartBoostKindShared;
+  drafting: boolean;
+  onCurb: boolean;
+  ghost: boolean;
+  progressS: number;
+  lateralD: number;
+  finished: boolean;
+  finishTimeMs: number;
+}
+
+export interface KartRoomInvite {
+  roomId: string;
+  hostAccountId: string;
+  hostName: string;
+  memberCount: number;
+  maxPlayers: typeof KART_MP_MAX_PLAYERS;
+  createdAt: number;
+}

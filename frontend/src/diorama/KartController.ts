@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import type {
+  KartBoostKindShared,
+  KartRoomSnapshot,
+  KartTelemetryPacket,
+} from '@aitown/shared';
 import {
   VRM_PARKOUR_RUNNERS,
   VrmFigure,
@@ -50,13 +55,17 @@ export interface KartStandingRow {
   id: string;
   name: string;
   isPlayer: boolean;
+  isHuman: boolean;
   presetName: string;
   place: 1 | 2 | 3;
   finishTimeMs: number;
+  finished: boolean;
+  dnf?: boolean;
 }
 
 export interface KartHudSnapshot {
   phase: KartPhase;
+  isMultiplayer: boolean;
   countdownNum: 3 | 2 | 1 | 0;
   place: 1 | 2 | 3;
   elapsedMs: number;
@@ -90,6 +99,13 @@ export interface KartControllerOptions {
   getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
 }
 
+interface RemoteVisualTrack {
+  target: KartTelemetryPacket | null;
+  receivedAtMs: number;
+  boostKind: KartBoostKindShared;
+  drafting: boolean;
+}
+
 interface RacerVisualSlot {
   state: KartRacerState;
   rig: KartRig;
@@ -97,9 +113,22 @@ interface RacerVisualSlot {
   vrmLoadGen: number;
   skidAccum: number;
   sparkAccum: number;
+  isHuman: boolean;
+  dnf: boolean;
+  remote: RemoteVisualTrack | null;
+}
+
+export interface KartMultiplayerCallbacks {
+  onEmitTelemetry: (frames: KartTelemetryPacket[]) => void;
+  onFinishReport: (payload: { finishTimeMs?: number; aiFinishTimeMs?: number }) => void;
 }
 
 const AI_NAMES: readonly [string, string] = ['稳健切弯手 · 阿明', '蓉城漂移王'];
+const GRID_SLOTS: readonly { offsetS: number; lateralD: number }[] = [
+  { offsetS: -2.5, lateralD: -2.4 },
+  { offsetS: -5.2, lateralD: 2.4 },
+  { offsetS: -8.2, lateralD: 0 },
+];
 
 export class KartController {
   private readonly scene: THREE.Scene;
@@ -139,10 +168,19 @@ export class KartController {
   private readonly keysDown = new Set<string>();
   private nitroPressedQueued = false;
   private hudThrottle = 0;
+  private telemetryThrottle = 0;
   private callout: KartCallout | null = null;
   private calloutSeq = 0;
   private calloutTimer = 0;
   private disposed = false;
+
+  // 联机房间同步状态
+  private mpRoom: KartRoomSnapshot | null = null;
+  private mpSelfAccountId = '';
+  private mpLobbySig = '';
+  private mpActiveRaceStartMs: number | null = null;
+  private mpServerOffsetMs = 0;
+  private mpCallbacks: KartMultiplayerCallbacks | null = null;
 
   // 复用的临时向量（零每帧分配）
   private readonly tmpCamPos = new THREE.Vector3();
@@ -236,51 +274,44 @@ export class KartController {
       });
   }
 
-  private rebuildGridRacers(): void {
+  private buildGridFromConfigs(
+    configs: Array<{
+      id: string;
+      name: string;
+      isPlayer: boolean;
+      isRemote: boolean;
+      isHuman: boolean;
+      presetId: KartPresetId;
+      driverId: VrmKartDriverId;
+      aiProfile?: 'steady' | 'rival';
+      gridOffsetS: number;
+      gridLateralD: number;
+      showNameplate?: boolean;
+      nameplateAccent?: string;
+    }>,
+  ): void {
     this.disposeSlots();
     this.assets.clearEffects();
 
-    const [aiDriver1, aiDriver2] = this.pickDistinctAiDrivers();
-    const [aiPreset1, aiPreset2] = this.pickDistinctAiPresets();
-
-    const configs = [
-      {
-        id: 'ai_rival',
-        name: AI_NAMES[1],
-        isPlayer: false,
-        presetId: aiPreset2,
-        driverId: aiDriver2,
-        aiProfile: 'rival' as const,
-        gridOffsetS: -2.5,
-        gridLateralD: -2.4,
-      },
-      {
-        id: 'ai_steady',
-        name: AI_NAMES[0],
-        isPlayer: false,
-        presetId: aiPreset1,
-        driverId: aiDriver1,
-        aiProfile: 'steady' as const,
-        gridOffsetS: -5.2,
-        gridLateralD: 2.4,
-      },
-      {
-        id: 'player',
-        name: '你',
-        isPlayer: true,
-        presetId: this.presetId,
-        driverId: this.driverId,
-        aiProfile: undefined,
-        gridOffsetS: -8.2,
-        gridLateralD: 0,
-      },
-    ];
-
     for (const cfg of configs) {
-      const state = createKartRacer(cfg);
+      const state = createKartRacer({
+        id: cfg.id,
+        name: cfg.name,
+        isPlayer: cfg.isPlayer,
+        isRemote: cfg.isRemote,
+        presetId: cfg.presetId,
+        driverId: cfg.driverId,
+        aiProfile: cfg.aiProfile,
+        gridOffsetS: cfg.gridOffsetS,
+        gridLateralD: cfg.gridLateralD,
+      });
       const rig = this.assets.createKartRig(getKartPreset(cfg.presetId));
       rig.root.position.set(state.x, KART_ROAD_Y, state.z);
       rig.root.rotation.y = state.moveYaw;
+      if (cfg.showNameplate) {
+        const badge = this.assets.createNameplate(cfg.name, cfg.nameplateAccent ?? '#38bdf8');
+        rig.root.add(badge);
+      }
       this.raceRoot.add(rig.root);
 
       const slot: RacerVisualSlot = {
@@ -290,6 +321,11 @@ export class KartController {
         vrmLoadGen: 0,
         skidAccum: 0,
         sparkAccum: 0,
+        isHuman: cfg.isHuman,
+        dnf: false,
+        remote: cfg.isRemote
+          ? { target: null, receivedAtMs: 0, boostKind: 'none', drafting: false }
+          : null,
       };
       this.slots.push(slot);
       this.loadDriverForSlot(slot, cfg.driverId);
@@ -298,6 +334,50 @@ export class KartController {
     const player = this.getPlayerSlot()?.state;
     if (player) this.camYaw = player.moveYaw;
     this.updateSignalLights('off');
+  }
+
+  private rebuildGridRacers(): void {
+    const [aiDriver1, aiDriver2] = this.pickDistinctAiDrivers();
+    const [aiPreset1, aiPreset2] = this.pickDistinctAiPresets();
+
+    this.buildGridFromConfigs([
+      {
+        id: 'ai_rival',
+        name: AI_NAMES[1],
+        isPlayer: false,
+        isRemote: false,
+        isHuman: false,
+        presetId: aiPreset2,
+        driverId: aiDriver2,
+        aiProfile: 'rival',
+        gridOffsetS: GRID_SLOTS[0].offsetS,
+        gridLateralD: GRID_SLOTS[0].lateralD,
+      },
+      {
+        id: 'ai_steady',
+        name: AI_NAMES[0],
+        isPlayer: false,
+        isRemote: false,
+        isHuman: false,
+        presetId: aiPreset1,
+        driverId: aiDriver1,
+        aiProfile: 'steady',
+        gridOffsetS: GRID_SLOTS[1].offsetS,
+        gridLateralD: GRID_SLOTS[1].lateralD,
+      },
+      {
+        id: 'player',
+        name: '你',
+        isPlayer: true,
+        isRemote: false,
+        isHuman: true,
+        presetId: this.presetId,
+        driverId: this.driverId,
+        aiProfile: undefined,
+        gridOffsetS: GRID_SLOTS[2].offsetS,
+        gridLateralD: GRID_SLOTS[2].lateralD,
+      },
+    ]);
   }
 
   private updateSignalLights(state: 'off' | 3 | 2 | 1 | 'go'): void {
@@ -323,7 +403,283 @@ export class KartController {
   // 公开控制方法（供 BoutiqueDioramaStage / KartArcadeOverlay 调用）
   // ===========================================================================
 
+  setMultiplayerCallbacks(callbacks: KartMultiplayerCallbacks | null): void {
+    this.mpCallbacks = callbacks;
+  }
+
+  /** 同步联机房间状态（传 null 切回单人模式） */
+  syncMultiplayerRoom(room: KartRoomSnapshot | null, selfAccountId: string): void {
+    this.mpSelfAccountId = selfAccountId;
+    if (!room) {
+      const wasMp = this.mpRoom !== null;
+      this.mpRoom = null;
+      this.mpLobbySig = '';
+      this.mpActiveRaceStartMs = null;
+      if (wasMp) {
+        this.phase = 'ready';
+        this.rebuildGridRacers();
+        this.snapShowcaseCamera(0);
+        this.emitHud();
+      }
+      return;
+    }
+
+    // 平滑对齐服务端时钟偏移
+    const rawOffset = room.serverNowMs - Date.now();
+    this.mpServerOffsetMs =
+      this.mpRoom === null ? rawOffset : this.mpServerOffsetMs * 0.6 + rawOffset * 0.4;
+    this.mpRoom = room;
+
+    const selfMember = room.members.find((m) => m.accountId === selfAccountId);
+    if (selfMember) {
+      this.presetId = selfMember.presetId;
+      this.driverId = selfMember.driverId;
+    }
+
+    if (room.status === 'lobby') {
+      this.mpActiveRaceStartMs = null;
+      const sig = room.members.map((m) => `${m.accountId}:${m.presetId}:${m.driverId}`).join('|');
+      if (this.phase !== 'ready' || sig !== this.mpLobbySig) {
+        this.phase = 'ready';
+        this.mpLobbySig = sig;
+        this.rebuildMultiplayerLobbyGrid(room, selfAccountId);
+        this.snapShowcaseCamera(0);
+      }
+      this.emitHud();
+      return;
+    }
+
+    if (room.status === 'racing' && room.countdownStartServerMs !== null) {
+      if (this.mpActiveRaceStartMs !== room.countdownStartServerMs) {
+        this.mpActiveRaceStartMs = room.countdownStartServerMs;
+        this.startMultiplayerRace(room, selfAccountId);
+      } else {
+        this.applyRoomMetaToActiveSlots(room, selfAccountId);
+      }
+      this.emitHud();
+      return;
+    }
+
+    if (room.status === 'finished') {
+      this.applyRoomMetaToActiveSlots(room, selfAccountId);
+      if (this.phase !== 'finished') {
+        this.phase = 'finished';
+        const me = this.getPlayerSlot()?.state;
+        this.audio.playFinish(me?.place === 1);
+      }
+      this.emitHud();
+    }
+  }
+
+  /** 接收服务端转发的远端真人/房主AI 20Hz 状态帧 */
+  applyRemoteTelemetry(frames: KartTelemetryPacket[]): void {
+    const now = performance.now();
+    for (const f of frames) {
+      const slot = this.slots.find((s) => s.state.id === f.racerId);
+      if (!slot || !slot.state.isRemote || !slot.remote) continue;
+      slot.remote.target = f;
+      slot.remote.receivedAtMs = now;
+      slot.remote.boostKind = f.boostKind;
+      slot.remote.drafting = f.drafting;
+
+      // 立刻同步离散状态（漂移档位/进度/幽灵保护/完赛）
+      const st = slot.state;
+      st.drifting = f.drifting;
+      st.driftDir = f.driftDir;
+      st.driftTier = f.driftTier;
+      st.onCurb = f.onCurb;
+      st.progressS = f.progressS;
+      st.lateralD = f.lateralD;
+      st.ghostTimer = f.ghost ? 0.25 : 0;
+      if (f.finished && !st.finished) {
+        st.finished = true;
+        st.finishTimeMs = f.finishTimeMs;
+      }
+    }
+  }
+
+  private rebuildMultiplayerLobbyGrid(room: KartRoomSnapshot, selfAccountId: string): void {
+    const configs: Parameters<KartController['buildGridFromConfigs']>[0] = [];
+    // 自己放 P3 方便巡礼镜头居中聚焦，其余真人按 P1/P2 排位，不足 3 车补 1 位 AI 预览
+    const others = room.members.filter((m) => m.accountId !== selfAccountId);
+    const selfMember = room.members.find((m) => m.accountId === selfAccountId);
+
+    if (others[0]) {
+      configs.push({
+        id: others[0].accountId,
+        name: others[0].displayName,
+        isPlayer: false,
+        isRemote: true,
+        isHuman: true,
+        presetId: others[0].presetId,
+        driverId: others[0].driverId,
+        gridOffsetS: GRID_SLOTS[0].offsetS,
+        gridLateralD: GRID_SLOTS[0].lateralD,
+        showNameplate: true,
+        nameplateAccent: '#34d399',
+      });
+    } else {
+      const [aiDriver1] = this.pickDistinctAiDrivers();
+      const [aiPreset1] = this.pickDistinctAiPresets();
+      configs.push({
+        id: 'ai_rival',
+        name: AI_NAMES[1],
+        isPlayer: false,
+        isRemote: false,
+        isHuman: false,
+        presetId: aiPreset1,
+        driverId: aiDriver1,
+        aiProfile: 'rival',
+        gridOffsetS: GRID_SLOTS[0].offsetS,
+        gridLateralD: GRID_SLOTS[0].lateralD,
+        showNameplate: true,
+        nameplateAccent: '#fb7185',
+      });
+    }
+
+    if (others[1]) {
+      configs.push({
+        id: others[1].accountId,
+        name: others[1].displayName,
+        isPlayer: false,
+        isRemote: true,
+        isHuman: true,
+        presetId: others[1].presetId,
+        driverId: others[1].driverId,
+        gridOffsetS: GRID_SLOTS[1].offsetS,
+        gridLateralD: GRID_SLOTS[1].lateralD,
+        showNameplate: true,
+        nameplateAccent: '#38bdf8',
+      });
+    } else if (others.length === 1) {
+      const usedPresets = new Set(room.members.map((m) => m.presetId));
+      const usedDrivers = new Set(room.members.map((m) => m.driverId));
+      const aiPreset = KART_PRESETS.find((p) => !usedPresets.has(p.id))?.id ?? 'thunder';
+      const aiDriver = VRM_PARKOUR_RUNNERS.find((d) => !usedDrivers.has(d.id))?.id ?? 'dark';
+      configs.push({
+        id: 'ai_rival',
+        name: AI_NAMES[1],
+        isPlayer: false,
+        isRemote: false,
+        isHuman: false,
+        presetId: aiPreset,
+        driverId: aiDriver,
+        aiProfile: 'rival',
+        gridOffsetS: GRID_SLOTS[1].offsetS,
+        gridLateralD: GRID_SLOTS[1].lateralD,
+        showNameplate: true,
+        nameplateAccent: '#fb7185',
+      });
+    }
+
+    configs.push({
+      id: selfAccountId || 'player',
+      name: selfMember?.displayName ?? '你',
+      isPlayer: true,
+      isRemote: false,
+      isHuman: true,
+      presetId: selfMember?.presetId ?? this.presetId,
+      driverId: selfMember?.driverId ?? this.driverId,
+      gridOffsetS: GRID_SLOTS[2].offsetS,
+      gridLateralD: GRID_SLOTS[2].lateralD,
+    });
+
+    this.buildGridFromConfigs(configs);
+  }
+
+  private startMultiplayerRace(room: KartRoomSnapshot, selfAccountId: string): void {
+    this.audio.unlock();
+    const isHost = room.hostAccountId === selfAccountId;
+    const order = room.gridOrder.length > 0 ? room.gridOrder : room.members.map((m) => m.accountId);
+    const configs: Parameters<KartController['buildGridFromConfigs']>[0] = [];
+
+    order.forEach((id, idx) => {
+      const grid = GRID_SLOTS[Math.min(idx, GRID_SLOTS.length - 1)];
+      if (id === 'ai_rival' && room.aiFiller) {
+        configs.push({
+          id: 'ai_rival',
+          name: room.aiFiller.name,
+          isPlayer: false,
+          isRemote: !isHost,
+          isHuman: false,
+          presetId: room.aiFiller.presetId,
+          driverId: room.aiFiller.driverId,
+          aiProfile: isHost ? 'rival' : undefined,
+          gridOffsetS: grid.offsetS,
+          gridLateralD: grid.lateralD,
+          showNameplate: true,
+          nameplateAccent: '#fb7185',
+        });
+        return;
+      }
+      const member = room.members.find((m) => m.accountId === id);
+      if (!member) return;
+      const isSelf = member.accountId === selfAccountId;
+      configs.push({
+        id: member.accountId,
+        name: isSelf ? `${member.displayName} (你)` : member.displayName,
+        isPlayer: isSelf,
+        isRemote: !isSelf,
+        isHuman: true,
+        presetId: member.presetId,
+        driverId: member.driverId,
+        gridOffsetS: grid.offsetS,
+        gridLateralD: grid.lateralD,
+        showNameplate: !isSelf,
+        nameplateAccent: idx === 0 ? '#34d399' : '#38bdf8',
+      });
+    });
+
+    this.buildGridFromConfigs(configs);
+
+    const serverNow = Date.now() + this.mpServerOffsetMs;
+    const goAtServerMs = (room.countdownStartServerMs ?? serverNow) + KART_COUNTDOWN_SEC * 1000;
+    this.countdownRem = Math.max(0.05, Math.min(KART_COUNTDOWN_SEC + 0.5, (goAtServerMs - serverNow) / 1000));
+    this.phase = 'countdown';
+    this.lastCountdownStep = 3;
+    this.raceElapsedMs = 0;
+    this.callout = null;
+    this.calloutTimer = 0;
+    this.camBlend = 0;
+    this.boostShake = 0;
+    this.nitroPressedQueued = false;
+    this.telemetryThrottle = 0;
+
+    this.updateSignalLights(3);
+    this.audio.playCountdown(3);
+  }
+
+  private applyRoomMetaToActiveSlots(room: KartRoomSnapshot, selfAccountId: string): void {
+    const isHost = room.hostAccountId === selfAccountId;
+    for (const slot of this.slots) {
+      if (slot.state.id === 'ai_rival') {
+        // 房主掉线后无缝接管 AI 驱动
+        if (isHost && slot.state.isRemote) {
+          slot.state.isRemote = false;
+          slot.state.aiProfile = 'rival';
+          slot.remote = null;
+        }
+        if (room.aiFiller?.finished && room.aiFiller.finishTimeMs !== null) {
+          slot.state.finished = true;
+          slot.state.finishTimeMs = room.aiFiller.finishTimeMs;
+        }
+        continue;
+      }
+      const member = room.members.find((m) => m.accountId === slot.state.id);
+      if (!member) continue;
+      slot.dnf = member.dnf;
+      if (member.finished && member.finishTimeMs !== null) {
+        slot.state.finished = true;
+        slot.state.finishTimeMs = member.finishTimeMs;
+      }
+      if (member.place !== null) {
+        slot.state.place = member.place;
+      }
+    }
+  }
+
   startRace(): void {
+    if (this.mpRoom) return;
     this.audio.unlock();
     this.rebuildGridRacers();
     this.phase = 'countdown';
@@ -342,6 +698,12 @@ export class KartController {
   }
 
   togglePause(): void {
+    if (this.mpRoom) {
+      if (this.phase === 'running' || this.phase === 'countdown') {
+        this.pushCallout('联机竞速中不可暂停', 'cyan', 1.1);
+      }
+      return;
+    }
     if (this.phase === 'running' || this.phase === 'countdown') {
       this.phase = 'paused';
       this.audio.suspend();
@@ -356,7 +718,7 @@ export class KartController {
   setPreset(presetId: KartPresetId): void {
     if (this.presetId === presetId) return;
     this.presetId = presetId;
-    if (this.phase === 'ready') {
+    if (this.phase === 'ready' && !this.mpRoom) {
       this.rebuildGridRacers();
     }
     this.emitHud();
@@ -365,7 +727,7 @@ export class KartController {
   setDriver(driverId: VrmKartDriverId): void {
     if (this.driverId === driverId) return;
     this.driverId = driverId;
-    if (this.phase === 'ready') {
+    if (this.phase === 'ready' && !this.mpRoom) {
       this.rebuildGridRacers();
     }
     this.emitHud();
@@ -554,7 +916,9 @@ export class KartController {
         this.raceElapsedMs,
         dt,
       );
+      this.stepRemoteSlots(dt);
       this.handlePhysicsEvents(events);
+      this.maybeEmitTelemetry(dt);
 
       this.updateRacerVisuals(dt, elapsed, playerInput);
       this.emitDriftEffects(dt);
@@ -570,6 +934,11 @@ export class KartController {
       }
     }
 
+    if (this.phase === 'countdown') {
+      this.stepRemoteSlots(dt);
+      this.maybeEmitTelemetry(dt);
+    }
+
     // 天空穹顶跟随相机防穿帮
     this.assets.skyDome.position.copy(this.camera.position);
 
@@ -580,11 +949,99 @@ export class KartController {
     }
   }
 
+  private stepRemoteSlots(dt: number): void {
+    const now = performance.now();
+    const k = 1 - Math.exp(-14 * dt);
+    for (const slot of this.slots) {
+      if (!slot.state.isRemote || !slot.remote?.target) continue;
+      const t = slot.remote.target;
+      const st = slot.state;
+      const lead = Math.min(0.09, Math.max(0, (now - slot.remote.receivedAtMs) / 1000));
+      const tx = t.x + Math.sin(t.moveYaw) * t.speed * lead;
+      const tz = t.z + Math.cos(t.moveYaw) * t.speed * lead;
+
+      const distSq = (tx - st.x) * (tx - st.x) + (tz - st.z) * (tz - st.z);
+      if (distSq > 18 * 18) {
+        st.x = tx;
+        st.z = tz;
+        st.moveYaw = t.moveYaw;
+      } else {
+        st.x += (tx - st.x) * k;
+        st.z += (tz - st.z) * k;
+        st.moveYaw = wrapAngle(st.moveYaw + wrapAngle(t.moveYaw - st.moveYaw) * k);
+      }
+      st.hopY += (t.hopY - st.hopY) * k;
+      st.slipAngle += (t.slipAngle - st.slipAngle) * k;
+      st.speed += (t.speed - st.speed) * k;
+      st.steerVisual += (t.steerVisual - st.steerVisual) * k;
+      st.wheelSpin += st.speed * dt * 2.2;
+      if (st.ghostTimer > 0) st.ghostTimer = Math.max(0, st.ghostTimer - dt);
+    }
+  }
+
+  private getBoostKind(r: KartRacerState): KartBoostKindShared {
+    if (r.nitroTimer > 0) return 'nitro';
+    if (r.miniTurboTimer > 0) {
+      return r.miniTurboBonus >= 8.5 ? 'mt3' : r.miniTurboBonus >= 6.0 ? 'mt2' : 'mt1';
+    }
+    if (r.padBoostTimer > 0 || r.draftBoostTimer > 0) return 'pad';
+    return 'none';
+  }
+
+  private maybeEmitTelemetry(dt: number): void {
+    if (!this.mpRoom || this.mpRoom.status !== 'racing' || !this.mpCallbacks) return;
+    this.telemetryThrottle += dt;
+    if (this.telemetryThrottle < 0.05) return;
+    this.telemetryThrottle = 0;
+
+    const isHost = this.mpRoom.hostAccountId === this.mpSelfAccountId;
+    const frames: KartTelemetryPacket[] = [];
+    for (const slot of this.slots) {
+      const r = slot.state;
+      if (r.isRemote) continue;
+      if (!r.isPlayer && !(isHost && r.id === 'ai_rival')) continue;
+      frames.push({
+        racerId: r.id,
+        x: Math.round(r.x * 100) / 100,
+        z: Math.round(r.z * 100) / 100,
+        hopY: Math.round(r.hopY * 100) / 100,
+        moveYaw: Math.round(r.moveYaw * 1000) / 1000,
+        slipAngle: Math.round(r.slipAngle * 1000) / 1000,
+        speed: Math.round(r.speed * 100) / 100,
+        steerVisual: Math.round(r.steerVisual * 100) / 100,
+        wheelSpin: Math.round(r.wheelSpin * 100) / 100,
+        drifting: r.drifting,
+        driftDir: r.driftDir,
+        driftTier: r.driftTier,
+        boostKind: this.getBoostKind(r),
+        drafting: r.draftTimer > 0.25 || r.draftBoostTimer > 0,
+        onCurb: r.onCurb,
+        ghost: r.ghostTimer > 0,
+        progressS: Math.round(r.progressS * 10) / 10,
+        lateralD: Math.round(r.lateralD * 100) / 100,
+        finished: r.finished,
+        finishTimeMs: r.finishTimeMs,
+      });
+    }
+    if (frames.length > 0) {
+      this.mpCallbacks.onEmitTelemetry(frames);
+    }
+  }
+
   private handlePhysicsEvents(events: ReturnType<typeof stepKartWorld>): void {
     const player = this.getPlayerSlot()?.state;
     if (!player) return;
 
+    const isHost = Boolean(this.mpRoom && this.mpRoom.hostAccountId === this.mpSelfAccountId);
+
     for (const ev of events) {
+      if (ev.type === 'finish' && this.mpRoom && this.mpCallbacks) {
+        if (ev.racerId === player.id) {
+          this.mpCallbacks.onFinishReport({ finishTimeMs: ev.finishTimeMs });
+        } else if (isHost && ev.racerId === 'ai_rival') {
+          this.mpCallbacks.onFinishReport({ aiFinishTimeMs: ev.finishTimeMs });
+        }
+      }
       if (ev.racerId !== player.id) continue;
       switch (ev.type) {
         case 'hop':
@@ -652,13 +1109,12 @@ export class KartController {
       const curbJoltY = r.onCurb && Math.abs(r.speed) > 4 ? Math.sin(elapsed * 45) * 0.025 : 0;
       const rollRad = (r.drifting ? r.driftDir * 0.09 : r.steerVisual * 0.045) * Math.min(1, Math.abs(r.speed) / 24);
 
-      let boostKind: 'none' | 'mt1' | 'mt2' | 'mt3' | 'nitro' | 'pad' = 'none';
-      if (r.nitroTimer > 0) boostKind = 'nitro';
-      else if (r.miniTurboTimer > 0) {
-        boostKind = r.miniTurboBonus >= 8.5 ? 'mt3' : r.miniTurboBonus >= 6.0 ? 'mt2' : 'mt1';
-      } else if (r.padBoostTimer > 0 || r.draftBoostTimer > 0) {
-        boostKind = 'pad';
-      }
+      const boostKind: KartBoostKindShared = slot.remote
+        ? slot.remote.boostKind
+        : this.getBoostKind(r);
+      const drafting = slot.remote
+        ? slot.remote.drafting
+        : r.draftTimer > 0.25 || r.draftBoostTimer > 0;
 
       slot.rig.setVisuals({
         steerVisual: r.steerVisual,
@@ -668,7 +1124,8 @@ export class KartController {
         curbJoltY,
         braking: r.isPlayer && playerInput.brake && this.phase === 'running',
         boostKind,
-        drafting: r.draftTimer > 0.25 || r.draftBoostTimer > 0,
+        drafting,
+        ghost: r.ghostTimer > 0,
         elapsed,
       });
 
@@ -839,14 +1296,18 @@ export class KartController {
         id: r.id,
         name: r.name,
         isPlayer: r.isPlayer,
+        isHuman: slot.isHuman,
         presetName: getKartPreset(r.presetId).name,
         place: r.place,
         finishTimeMs,
         progressS: r.progressS,
         finished: r.finished,
+        dnf: slot.dnf,
       };
     });
     rows.sort((a, b) => {
+      if (a.dnf && !b.dnf) return 1;
+      if (!a.dnf && b.dnf) return -1;
       if (a.finished && b.finished) return a.finishTimeMs - b.finishTimeMs;
       if (a.finished) return -1;
       if (b.finished) return 1;
@@ -857,9 +1318,12 @@ export class KartController {
       id: row.id,
       name: row.name,
       isPlayer: row.isPlayer,
+      isHuman: row.isHuman,
       presetName: row.presetName,
       place: (idx + 1) as 1 | 2 | 3,
       finishTimeMs: row.finishTimeMs,
+      finished: row.finished,
+      dnf: row.dnf,
     }));
   }
 
@@ -874,13 +1338,16 @@ export class KartController {
       z: slot.state.z,
       color: slot.state.isPlayer
         ? '#facc15'
-        : slot.state.aiProfile === 'rival'
-          ? '#f43f5e'
-          : '#38bdf8',
+        : slot.isHuman
+          ? '#34d399'
+          : slot.state.aiProfile === 'rival'
+            ? '#f43f5e'
+            : '#38bdf8',
     }));
 
     this.onHudUpdate({
       phase: this.phase,
+      isMultiplayer: this.mpRoom !== null,
       countdownNum: this.lastCountdownStep,
       place: player.place,
       elapsedMs: Math.round(this.raceElapsedMs),
