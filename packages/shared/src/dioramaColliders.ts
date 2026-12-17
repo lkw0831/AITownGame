@@ -34,7 +34,8 @@ type DioramaColliderKind =
   | 'parkBench'
   | 'parkWall'
   | 'pond'
-  | 'zombiePark';
+  | 'zombiePark'
+  | 'mechaSilo';
 
 export interface DioramaCollider {
   kind: DioramaColliderKind;
@@ -168,7 +169,7 @@ const TRASH_BINS: Array<[number, number, number]> = [
   [44.2, -15.5, Math.PI / 2], [44.2, 24.5, Math.PI / 2], [60.2, 26.5, -Math.PI / 2], [44.2, 90.5, Math.PI / 2],
   [-2, -22, Math.PI / 2], [9, -12, 0], [4.5, -65, 0], [-86, 10, 0],
   [98, -6, 0], [102, 4, 0], [-102, 74, Math.PI / 2], [-22, 118, 0],
-  [76, 68, 0], [128, 72, Math.PI / 2], [-66, -66, 0], [66, -66, 0],
+  [76, 68, 0], [128, 72, Math.PI / 2], [-62.5, -64.5, 0], [66, -66, 0],
 ];
 
 const HYDRANTS: Array<[number, number]> = [
@@ -238,7 +239,7 @@ const CORNER_AREA_LAMPS: Array<[number, number, number]> = [
   [142.5, 104, -Math.PI / 2], [142, 142, -Math.PI * 0.75],
   [104, 142.5, Math.PI], [66, 142, Math.PI * 0.75], [65.5, 104, Math.PI / 2],
   // B1 西北办公广场
-  [-124, -89, 0], [-92, -89, 0], [-76, -86, Math.PI],
+  [-124, -89, 0], [-92, -89, 0], [-88, -88, Math.PI],
   // B3 东北音乐厅文化巷与茶社广场
   [118.5, -126, -Math.PI / 2], [118.5, -94, -Math.PI / 2], [90, -88, 0],
   // B4 农贸市场烟火小巷
@@ -278,6 +279,19 @@ export const DIORAMA_ZOMBIE_PARK = {
   gateZ: -63.5,
   towerX: 34.8,
   towerZ: -62.2,
+} as const;
+/** B1 东南角秘密地下整备井（伪装成川电04号变电站，18×18m，与东侧丧尸园对称） */
+export const DIORAMA_MECHA_SILO = {
+  cx: -76,
+  cz: -76,
+  w: 18,
+  d: 18,
+  minX: -85,
+  maxX: -67,
+  minZ: -85,
+  maxZ: -67,
+  consoleX: -76,
+  consoleZ: -64.6,
 } as const;
 const POND_RIM_M = 0.36;
 
@@ -496,6 +510,9 @@ function build(): DioramaCollider[] {
   // 远古丧尸园封闭围合区 + 守园瞭望台底座（彻底封死寻路网格，路人与玩家绝不误入、丧尸绝不越界）
   add('zombiePark', DIORAMA_ZOMBIE_PARK.cx, DIORAMA_ZOMBIE_PARK.cz, DIORAMA_ZOMBIE_PARK.w, DIORAMA_ZOMBIE_PARK.d, 4.4, 0, true);
   add('zombiePark', DIORAMA_ZOMBIE_PARK.towerX, DIORAMA_ZOMBIE_PARK.towerZ, 3.0, 2.6, 5.4, 0, true);
+
+  // B1 秘密地下整备井围合区（川电04号变电站井台，封死寻路网格防止人与街坊误入井坑）
+  add('mechaSilo', DIORAMA_MECHA_SILO.cx, DIORAMA_MECHA_SILO.cz, DIORAMA_MECHA_SILO.w, DIORAMA_MECHA_SILO.d, 3.2, 0, true);
 
   // variant 统一重排为 kind 内序号（树除外，树按 group 编号）
   const counters = new Map<string, number>();

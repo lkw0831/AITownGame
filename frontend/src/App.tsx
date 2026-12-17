@@ -3,6 +3,7 @@ import { io, type Socket } from 'socket.io-client';
 import {
   CHAT_WHISPER_RADIUS_PX,
   DIORAMA_HALF_M,
+  DIORAMA_MECHA_SILO,
   DIORAMA_PX_PER_METER,
   DIORAMA_ZOMBIE_PARK,
   PUBLIC_GROUP_ID,
@@ -17,6 +18,7 @@ import {
   type Gender,
   type InteractionSlot,
   type KartRoomInvite,
+  type MechaWorldSnapshot,
   type NowShowingMovie,
   type OutfitColorId,
   type PhoneMessage,
@@ -57,6 +59,7 @@ import { KartArcadeOverlay } from './components/arcade/KartArcadeOverlay.js';
 import { ParkourArcadeOverlay } from './components/arcade/ParkourArcadeOverlay.js';
 import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
 import { ZombieDefenseOverlay } from './components/arcade/ZombieDefenseOverlay.js';
+import { MechaPilotOverlay } from './components/arcade/MechaPilotOverlay.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
 import { ResidentDebugDrawer } from './components/ResidentDebugDrawer.js';
@@ -142,6 +145,7 @@ export function App() {
   const activeArcadeRef = useRef<ArcadeVenueId | null>(null);
   activeArcadeRef.current = activeArcadeVenue;
   const [kartInvite, setKartInvite] = useState<KartRoomInvite | null>(null);
+  const [liveMechaWorld, setLiveMechaWorld] = useState<MechaWorldSnapshot | null>(null);
   const [autoJoinKartRoomId, setAutoJoinKartRoomId] = useState<string | null>(null);
   const handleConsumeKartAutoJoin = useCallback(() => setAutoJoinKartRoomId(null), []);
 
@@ -368,6 +372,29 @@ export function App() {
         setChatFocusSignal((n) => n + 1);
       },
       onOpenArcade: (venueId: ArcadeVenueId) => {
+        if (venueId === 'mecha') {
+          const sock = socketRef.current;
+          if (!sock) {
+            showToast('实时连接未就绪，请稍后重试');
+            return;
+          }
+          sock.emit(
+            'mecha:claim',
+            (res: { ok: boolean; error?: string; snapshot?: MechaWorldSnapshot }) => {
+              if (res?.snapshot) {
+                setLiveMechaWorld(res.snapshot.phase === 'idle' ? null : res.snapshot);
+              }
+              if (!res?.ok) {
+                showToast(res?.error ?? '当前川剧机甲正在出击中，请先在街上围观！');
+                return;
+              }
+              setActiveArcadeVenue('mecha');
+              stageRef.current?.setSelfArcadeVenue('mecha');
+              sock.emit('arcade:enter', { venueId: 'mecha' });
+            },
+          );
+          return;
+        }
         setActiveArcadeVenue(venueId);
         stageRef.current?.setSelfArcadeVenue(venueId);
         socketRef.current?.emit('arcade:enter', { venueId });
@@ -390,6 +417,9 @@ export function App() {
         return;
       }
       stageRef.current = stage;
+      stage.setMechaTelemetrySink((snap) => {
+        socketRef.current?.emit('mecha:telemetry', snap);
+      });
       stage.setAudioOptions(muted, volume);
       stage.setNight(isNight);
       if (cinemaMoviesRef.current.length > 0) {
@@ -742,6 +772,22 @@ export function App() {
 
     sock.on('kart:invite:closed', (payload: { roomId?: string }) => {
       setKartInvite((prev) => (prev && prev.roomId === payload?.roomId ? null : prev));
+    });
+
+    sock.on('mecha:state', (snap: MechaWorldSnapshot) => {
+      if (!snap) return;
+      stageRef.current?.applyRemoteMechaState(snap);
+      if (snap.phase === 'idle') {
+        setLiveMechaWorld(null);
+      } else {
+        setLiveMechaWorld(snap);
+      }
+    });
+
+    sock.on('mecha:tease', (payload: { kind?: 'glow' | 'steam' | 'siren' }) => {
+      if (payload?.kind) {
+        stageRef.current?.triggerMechaTease(payload.kind, true);
+      }
     });
 
     sock.on('disconnect', () => {
@@ -1285,6 +1331,28 @@ export function App() {
         <span className="text-sky-200 font-semibold">Enter</span> 聊天
       </div>
 
+      {/* Shared World-Scale Mecha Spectator Banner (visible to all online players while someone pilots!) */}
+      {liveMechaWorld &&
+        liveMechaWorld.phase !== 'idle' &&
+        liveMechaWorld.pilotAccountId !== account?.id &&
+        !activeArcadeVenue && (
+          <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-full bg-red-950/90 backdrop-blur-md border border-amber-400/75 px-4 py-1.5 shadow-2xl text-xs text-amber-100">
+            <span className="font-black text-amber-300">
+              🤖 {liveMechaWorld.pilotName ?? '街坊'} 正驾驶 13 米川剧红脸机甲
+              {liveMechaWorld.phase === 'rising'
+                ? '缓缓升井出击！'
+                : `激战第 ${liveMechaWorld.wave} 波 · 建筑完整 ${liveMechaWorld.cityIntegrity}%`}
+            </span>
+            <button
+              type="button"
+              onClick={() => stageRef.current?.focusCameraOnMecha()}
+              className="px-2.5 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] transition"
+            >
+              🔭 仰望观战
+            </button>
+          </div>
+        )}
+
       {(() => {
         if (activeArcadeVenue) return null;
         const wx = -DIORAMA_HALF_M + avatar.x / DIORAMA_PX_PER_METER;
@@ -1294,26 +1362,60 @@ export function App() {
           wx <= DIORAMA_ZOMBIE_PARK.maxX + 6 &&
           wz >= DIORAMA_ZOMBIE_PARK.minZ - 5 &&
           wz <= DIORAMA_ZOMBIE_PARK.maxZ + 8.5;
-        if (!nearGate) return null;
+        if (nearGate) {
+          return (
+            <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-lime-500/50 px-3 py-1.5 shadow-2xl text-xs text-slate-100">
+              <span className="text-[11px] font-bold text-lime-300 mr-1">🧟 隔栏逗尸</span>
+              {(
+                [
+                  ['clang', '🔔 敲铁门'],
+                  ['meat', '🥩 扔生肉'],
+                  ['hotpot', '🌶️ 扔火锅底料'],
+                  ['cracker', '🧨 丢鞭炮'],
+                ] as const
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => {
+                    const msg = stageRef.current?.triggerZombieTease(kind);
+                    if (msg) showToast(msg);
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-slate-800/90 hover:bg-lime-900/80 border border-slate-700 hover:border-lime-400/60 text-[11px] font-semibold transition"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          );
+        }
+
+        const nearSilo =
+          !liveMechaWorld &&
+          wx >= DIORAMA_MECHA_SILO.minX - 5 &&
+          wx <= DIORAMA_MECHA_SILO.maxX + 5 &&
+          wz >= DIORAMA_MECHA_SILO.minZ - 5 &&
+          wz <= DIORAMA_MECHA_SILO.maxZ + 7.5;
+        if (!nearSilo) return null;
         return (
-          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-lime-500/50 px-3 py-1.5 shadow-2xl text-xs text-slate-100">
-            <span className="text-[11px] font-bold text-lime-300 mr-1">🧟 隔栏逗尸</span>
+          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-red-500/55 px-3 py-1.5 shadow-2xl text-xs text-slate-100">
+            <span className="text-[11px] font-bold text-amber-300 mr-1">🤖 整备井自检</span>
             {(
               [
-                ['clang', '🔔 敲铁门'],
-                ['meat', '🥩 扔生肉'],
-                ['hotpot', '🌶️ 扔火锅底料'],
-                ['cracker', '🧨 丢鞭炮'],
+                ['glow', '🎭 试亮红脸'],
+                ['steam', '💨 排放蒸汽'],
+                ['siren', '🚨 试鸣警报'],
               ] as const
             ).map(([kind, label]) => (
               <button
                 key={kind}
                 type="button"
                 onClick={() => {
-                  const msg = stageRef.current?.triggerZombieTease(kind);
+                  const msg = stageRef.current?.triggerMechaTease(kind);
+                  socketRef.current?.emit('mecha:tease', { kind });
                   if (msg) showToast(msg);
                 }}
-                className="px-2.5 py-1 rounded-full bg-slate-800/90 hover:bg-lime-900/80 border border-slate-700 hover:border-lime-400/60 text-[11px] font-semibold transition"
+                className="px-2.5 py-1 rounded-full bg-slate-800/90 hover:bg-red-900/80 border border-slate-700 hover:border-amber-400/60 text-[11px] font-semibold transition"
               >
                 {label}
               </button>
@@ -1502,6 +1604,23 @@ export function App() {
               onActivityUpdate={commonProps.onActivityUpdate}
               onToast={showToast}
               onClose={commonProps.onClose}
+            />
+          );
+        }
+        if (activeArcadeVenue === 'mecha') {
+          return (
+            <MechaPilotOverlay
+              token={token}
+              accountId={account.id}
+              displayName={account.displayName}
+              stage={stageRef.current}
+              onPocketCashChange={commonProps.onPocketCashChange}
+              onActivityUpdate={commonProps.onActivityUpdate}
+              onToast={showToast}
+              onClose={() => {
+                socketRef.current?.emit('mecha:release');
+                commonProps.onClose();
+              }}
             />
           );
         }

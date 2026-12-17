@@ -20,6 +20,7 @@ import {
 } from '@aitown/shared';
 import type { TownDatabase } from './db.js';
 import { KartRoomManager } from './kartRooms.js';
+import { MechaEventManager } from './mechaEvent.js';
 import type { LlmConfig } from './llmClient.js';
 import { StreetNotesService } from './notesService.js';
 import { ResidentEngine } from './residentEngine.js';
@@ -48,6 +49,7 @@ export class TownRealtime {
   readonly io: SocketIOServer;
   readonly residents: ResidentEngine;
   private readonly kartRooms: KartRoomManager;
+  private readonly mechaEvent: MechaEventManager;
   /** 街坊笔记（事件帖/补位帖/NPC 评论），REST 层通过它接收真人评论 */
   notes: StreetNotesService | null = null;
   private db: TownDatabase;
@@ -119,6 +121,7 @@ export class TownRealtime {
       (accountId) => this.players.get(accountId),
       () => this.players.values(),
     );
+    this.mechaEvent = new MechaEventManager(this.io, (accountId) => this.players.get(accountId));
 
     this.residents = new ResidentEngine({
       dataDir: options.dataDir,
@@ -472,11 +475,13 @@ export class TownRealtime {
     this.bindPhoneHandlers(socket, accountId);
     this.bindProfileAndArcadeHandlers(socket, accountId);
     this.kartRooms.bindSocket(socket, accountId);
+    this.mechaEvent.bindSocket(socket, accountId);
 
     socket.on('disconnect', () => {
       const cur = this.players.get(accountId);
       if (!cur || cur.socketId !== socket.id) return;
       this.kartRooms.leaveByAccount(accountId);
+      this.mechaEvent.releaseByAccount(accountId);
       this.db.saveAccountPosition(accountId, cur.x, cur.y, cur.floor);
       this.releaseSeat(cur);
       this.players.delete(accountId);
@@ -869,6 +874,7 @@ export class TownRealtime {
       const cur = this.players.get(accountId);
       if (!cur || cur.socketId !== socket.id) return;
       this.kartRooms.leaveByAccount(accountId);
+      this.mechaEvent.releaseByAccount(accountId);
       if (!cur.arcade) return;
       cur.arcade = null;
       this.dirty = true;
@@ -887,6 +893,7 @@ export class TownRealtime {
   close(): void {
     clearInterval(this.tickTimer);
     this.kartRooms.close();
+    this.mechaEvent.close();
     for (const p of this.players.values()) {
       this.db.saveAccountPosition(p.accountId, p.x, p.y, p.floor);
     }

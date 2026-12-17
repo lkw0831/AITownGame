@@ -382,6 +382,7 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
     [/惠民.*超市|生鲜超市|大型超市|永辉|超市|鸡蛋/, 'lm_mall_1f_supermarket'],
     [/万象汇|商场|逛街|买衣服/, 'lm_mixc_mall'],
     [/丧尸园|古尸|古园|瞭望台|逗尸|尸王/, 'lm_zombie_park'],
+    [/机甲|川剧机甲|川电|变电站|整备井|地下井|玄铁炎龙|吐火/, 'lm_mecha_silo'],
     [/电影|太平洋|IMAX/i, 'lm_mall_2f_cinema'],
     [/蛋糕|甜品|烘焙|甜心/, 'lm_bakery_shop'],
     [/音乐厅|交响|听歌|民谣|小酒馆|酒吧/, 'lm_concert_tavern_bar'],
