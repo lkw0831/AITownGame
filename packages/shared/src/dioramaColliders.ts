@@ -33,7 +33,8 @@ type DioramaColliderKind =
   | 'hedge'
   | 'parkBench'
   | 'parkWall'
-  | 'pond';
+  | 'pond'
+  | 'zombiePark';
 
 export interface DioramaCollider {
   kind: DioramaColliderKind;
@@ -165,7 +166,7 @@ const TRASH_BINS: Array<[number, number, number]> = [
   [118.5, -44.2, Math.PI], [-119.5, 44.2, 0], [-19.5, 44.2, 0], [8.5, 44.2, 0],
   [88.5, 44.2, 0], [-44.2, -114.5, -Math.PI / 2], [-44.2, -19.5, -Math.PI / 2], [-44.2, 24.5, -Math.PI / 2],
   [44.2, -15.5, Math.PI / 2], [44.2, 24.5, Math.PI / 2], [60.2, 26.5, -Math.PI / 2], [44.2, 90.5, Math.PI / 2],
-  [-2, -22, Math.PI / 2], [9, -12, 0], [16, -65, 0], [-86, 10, 0],
+  [-2, -22, Math.PI / 2], [9, -12, 0], [4.5, -65, 0], [-86, 10, 0],
   [98, -6, 0], [102, 4, 0], [-102, 74, Math.PI / 2], [-22, 118, 0],
   [76, 68, 0], [128, 72, Math.PI / 2], [-66, -66, 0], [66, -66, 0],
 ];
@@ -190,7 +191,7 @@ const PARCEL_LOCKERS: Array<[number, number, number]> = [
 ];
 
 const PLANTERS: Array<[number, number]> = [
-  [-10, -64], [14, -64], [66, -92], [110, -92],
+  [-10, -64], [4.5, -72], [66, -92], [110, -92],
   [-66, -40], [-66, 12], [66, -40], [64.5, 12],
   [10, -34], [10, -10], [-36, -6], [10, 6],
   [-108, 66], [-40, 66], [40, 66], [66, 66],
@@ -223,7 +224,7 @@ const TRIKES: Array<[number, number, number]> = [
 const BIKES: Array<[number, number, number]> = [
   [-33.0, -35.8, Math.PI / 2 + 0.06], [-31.8, -35.8, Math.PI / 2 - 0.05], [-30.6, -35.8, Math.PI / 2 + 0.08],
   [-128.0, -66.5, Math.PI / 2 + 0.04], [-126.8, -66.5, Math.PI / 2 - 0.05], [-125.6, -66.5, Math.PI / 2 + 0.07],
-  [10.0, -64.5, Math.PI / 2 + 0.04], [11.2, -64.5, Math.PI / 2 - 0.06],
+  [2.0, -64.5, Math.PI / 2 + 0.04], [3.2, -64.5, Math.PI / 2 - 0.06],
 ];
 
 /** 路灯沿四条大道的位置（避开路口 ±13m） */
@@ -263,6 +264,21 @@ export const DIORAMA_WIRE_RUNS: Array<Array<[number, number]>> = [
 export const DIORAMA_COURT = { cx: -21.5, cz: -22.5, w: 36, d: 24 };
 /** B5 下沉口袋公园（中心 (-14.5, 24)，52×34），中央圆形水池模型半径 6.6 + 0.36 池沿 */
 export const DIORAMA_PARK = { cx: -14.5, cz: 24, w: 52, d: 34, pondR: 6.6 };
+/** B2 商圈远古丧尸园（中心 (23, -73)，30×19m 封闭古墓围合园区，南面紧邻北主干道、北靠 IMAX 影城、西邻蛋糕坊、斜对老火锅楼） */
+export const DIORAMA_ZOMBIE_PARK = {
+  cx: 23,
+  cz: -73,
+  w: 30,
+  d: 19,
+  minX: 8,
+  maxX: 38,
+  minZ: -82.5,
+  maxZ: -63.5,
+  gateX: 23,
+  gateZ: -63.5,
+  towerX: 34.8,
+  towerZ: -62.2,
+} as const;
 const POND_RIM_M = 0.36;
 
 function build(): DioramaCollider[] {
@@ -476,6 +492,10 @@ function build(): DioramaCollider[] {
     }
   }
   add('pond', DIORAMA_PARK.cx, DIORAMA_PARK.cz, (DIORAMA_PARK.pondR + POND_RIM_M) * 2, (DIORAMA_PARK.pondR + POND_RIM_M) * 2, 0.9, 0, true, { round: true });
+
+  // 远古丧尸园封闭围合区 + 守园瞭望台底座（彻底封死寻路网格，路人与玩家绝不误入、丧尸绝不越界）
+  add('zombiePark', DIORAMA_ZOMBIE_PARK.cx, DIORAMA_ZOMBIE_PARK.cz, DIORAMA_ZOMBIE_PARK.w, DIORAMA_ZOMBIE_PARK.d, 4.4, 0, true);
+  add('zombiePark', DIORAMA_ZOMBIE_PARK.towerX, DIORAMA_ZOMBIE_PARK.towerZ, 3.0, 2.6, 5.4, 0, true);
 
   // variant 统一重排为 kind 内序号（树除外，树按 group 编号）
   const counters = new Map<string, number>();

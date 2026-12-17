@@ -4,9 +4,9 @@ baseUrl: http://161.33.179.70:17864/v1
 apiKey:
 
 # 行动模型（NPC 自主行为驱动、听众筛选、街坊笔记、NPC 互聊与生活主线摘要）
-routineModel: deepseek-v4.1-flash
+routineModel: hy4flash-free
 
 # 对话模型（玩家面对面 / 手机对话、主动私信；如使用独立网关可取消下面两行注释）
-chatModel: minimax-m4
+chatModel: deepseek-v4.1-flash
 # chatBaseUrl:
 # chatApiKey:

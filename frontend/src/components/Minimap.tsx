@@ -21,6 +21,8 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
     const lm = lmById.get(id);
     return lm ? { label, x: lm.x, y: lm.y, floor: lm.floor } : null;
   };
+  const zombieVenue = ARCADE_VENUES.find((v) => v.id === 'zombie');
+  const zombiePos = zombieVenue ? getArcadeVenueMapPos(zombieVenue) : null;
   const kartVenue = ARCADE_VENUES.find((v) => v.id === 'kart');
   const kartPos = kartVenue ? getArcadeVenueMapPos(kartVenue) : null;
   const parkourVenue = ARCADE_VENUES.find((v) => v.id === 'parkour');
@@ -28,6 +30,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
   const droneVenue = ARCADE_VENUES.find((v) => v.id === 'drone');
   const dronePos = droneVenue ? getArcadeVenueMapPos(droneVenue) : null;
   const quickSpots = [
+    zombiePos ? { label: '丧尸园', x: zombiePos.x, y: zombiePos.y, floor: 1 } : null,
     kartPos ? { label: '卡丁车', x: kartPos.x, y: kartPos.y, floor: 1 } : null,
     dronePos ? { label: '穿越机', x: dronePos.x, y: dronePos.y, floor: 1 } : null,
     parkourPos ? { label: '街区跑酷', x: parkourPos.x, y: parkourPos.y, floor: 1 } : null,
@@ -165,6 +168,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
           <div className="grid grid-cols-3 gap-1">
             {quickSpots.map((spot) => {
               const spotVenueMap: Record<string, string> = {
+                丧尸园: 'zombie',
                 卡丁车: 'kart',
                 穿越机: 'drone',
                 街区跑酷: 'parkour',

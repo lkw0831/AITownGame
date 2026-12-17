@@ -66,6 +66,12 @@ import {
   type KartSkyMode,
   type VrmKartDriverId,
 } from './KartController';
+import {
+  ZombieParkController,
+  type ZombieDefenseHudSnapshot,
+  type ZombieTeaseKind,
+  type ZombieWeaponId,
+} from './ZombieParkController';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -206,6 +212,8 @@ export class BoutiqueDioramaStage {
   private kart: KartController | null = null;
   private kartSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private readonly kartShadowPos = new THREE.Vector3();
+  private zombiePark: ZombieParkController;
+  private readonly zombieSpectatorBuf: Array<{ x: number; z: number }> = [];
   private arcadeBeacons: Array<{ ring: THREE.Mesh; sprite: THREE.Sprite; baseY: number }> = [];
   private colliderDebug: THREE.LineSegments | null = null;
   private timeOverride: DioramaTimeOfDay | 'auto' = 'auto';
@@ -303,6 +311,11 @@ export class BoutiqueDioramaStage {
       this.infra.courtLampPositions,
     );
     this.scene.add(this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
+    this.zombiePark = new ZombieParkController({
+      scene: this.scene,
+      camera: this.camera,
+      domElement: this.renderer.domElement,
+    });
     if (new URLSearchParams(window.location.search).has('colliders')) {
       this.colliderDebug = buildStaticColliderDebug();
       this.scene.add(this.colliderDebug);
@@ -764,6 +777,7 @@ export class BoutiqueDioramaStage {
     const wasParkour = this.selfArcadeVenue === 'parkour';
     const wasDrone = this.selfArcadeVenue === 'drone';
     const wasKart = this.selfArcadeVenue === 'kart';
+    const wasZombie = this.selfArcadeVenue === 'zombie';
     this.selfArcadeVenue = venueId;
     if (venueId) {
       this.keys.clear();
@@ -773,12 +787,13 @@ export class BoutiqueDioramaStage {
       this.seatedSlotId = null;
       this.seatedSlotLabel = null;
       this.selfAvatar.setSeated(false);
-      if (venueId === 'parkour' || venueId === 'drone' || venueId === 'kart') {
+      if (venueId === 'parkour' || venueId === 'drone' || venueId === 'kart' || venueId === 'zombie') {
         // Native 3D Real-Scene Arcade: keep 60fps WebGL running on the live Chengdu diorama!
         this.renderer.domElement.style.visibility = 'visible';
         if (this.fpsEl) this.fpsEl.style.display = 'none';
         if (venueId === 'parkour') this.setParkourWorldIsolation(true);
         else if (venueId === 'kart') this.setKartWorldIsolation(true);
+        else if (venueId === 'zombie') this.setZombieWorldIsolation(true);
         else this.setDroneWorldIsolation(true);
         this.clock.getDelta();
         if (!this.rafId && !this.destroyed) {
@@ -806,6 +821,10 @@ export class BoutiqueDioramaStage {
         this.stopKartMode();
         this.setKartWorldIsolation(false);
       }
+      if (wasZombie || this.zombiePark.isDefenseActive()) {
+        this.stopZombieDefenseMode();
+        this.setZombieWorldIsolation(false);
+      }
       this.renderer.domElement.style.visibility = 'visible';
       if (this.fpsEl) this.fpsEl.style.display = '';
       this.clock.getDelta();
@@ -813,6 +832,63 @@ export class BoutiqueDioramaStage {
         this.rafId = requestAnimationFrame(this.tick);
       }
     }
+  }
+
+  private setZombieWorldIsolation(active: boolean): void {
+    this.selfAvatar.root.visible = !active;
+    this.selfRing.visible = !active;
+    this.hoverRing.visible = false;
+    this.destMarker.visible = false;
+    this.renderer.domElement.style.cursor = active ? 'crosshair' : 'grab';
+    for (const b of this.arcadeBeacons) {
+      b.ring.visible = !active;
+      b.sprite.visible = !active;
+    }
+    if (!active) {
+      this.camera.fov = 34;
+      this.camera.near = 1.5;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      const wp = this.mapToWorld(this.playerX, this.playerY);
+      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
+      this.desiredTarget.set(wp.x, 0.5, wp.z);
+      this.syncCamera(1);
+    }
+  }
+
+  startZombieDefenseMode(onHudUpdate: (hud: ZombieDefenseHudSnapshot) => void): void {
+    this.setZombieWorldIsolation(true);
+    this.zombiePark.enterDefenseMode(onHudUpdate);
+  }
+
+  stopZombieDefenseMode(): void {
+    this.zombiePark.exitDefenseMode();
+    this.setZombieWorldIsolation(false);
+  }
+
+  startZombieDefenseRun(): void {
+    this.zombiePark.startDefenseRun();
+  }
+
+  toggleZombieDefensePause(): void {
+    this.zombiePark.togglePause();
+  }
+
+  selectZombieWeapon(weapon: ZombieWeaponId): void {
+    this.zombiePark.selectWeapon(weapon);
+  }
+
+  triggerZombieGatePulse(): void {
+    this.zombiePark.triggerGatePulse();
+  }
+
+  setZombieMuted(muted: boolean): void {
+    this.zombiePark.setMuted(muted);
+  }
+
+  triggerZombieTease(kind: ZombieTeaseKind): string {
+    const wp = this.mapToWorld(this.playerX, this.playerY);
+    return this.zombiePark.triggerTease(kind, wp.x, wp.z);
   }
 
   private setParkourWorldIsolation(active: boolean): void {
@@ -1273,7 +1349,7 @@ export class BoutiqueDioramaStage {
     const el = this.renderer.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (this.parkour || this.drone || this.kart) return;
+      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (e.button !== 0) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.lastPointer = { x: e.clientX, y: e.clientY };
@@ -1283,7 +1359,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (this.parkour || this.drone || this.kart) return;
+      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (this.draggingMode === 'none') {
         const picked = this.pickResidentAtClient(e.clientX, e.clientY);
         this.hoverResidentId = picked?.snapshot.residentId ?? null;
@@ -1313,7 +1389,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (this.parkour || this.drone || this.kart) return;
+      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (e.button !== 0) return;
       const wasClick = !this.pointerMoved;
       this.draggingMode = 'none';
@@ -1346,7 +1422,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (this.parkour || this.drone || this.kart) return;
+      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       e.preventDefault();
       this.markInteracting();
       this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.00095), MIN_DIST, MAX_DIST);
@@ -1579,8 +1655,18 @@ export class BoutiqueDioramaStage {
       }
     }
 
+    const nightFactor = this.activeTime === 'night' ? 1 : this.activeTime === 'dusk' ? 0.6 : this.activeTime === 'dawn' ? 0.25 : 0;
+
+    if (this.zombiePark.isDefenseActive()) {
+      this.zombiePark.update(dt, elapsed, [], nightFactor);
+      this.blocks.update(elapsed);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     if (this.kart) {
       this.kart.update(dt, elapsed);
+      this.zombiePark.update(dt, elapsed, [], nightFactor);
       this.blocks.update(elapsed);
 
       const kp = this.kart.getPlayerWorldPos(this.kartShadowPos);
@@ -1643,6 +1729,7 @@ export class BoutiqueDioramaStage {
 
     if (this.parkour) {
       this.parkour.update(dt, elapsed);
+      this.zombiePark.update(dt, elapsed, [], nightFactor);
       this.blocks.update(elapsed);
 
       // Keep sun shadow frustum centered around the runner on the real avenue
@@ -1742,9 +1829,16 @@ export class BoutiqueDioramaStage {
       this.selfArcadeVenue === 'basketball' ||
       [...this.remotePlayers.values()].some((p) => p.snapshot.arcade?.venueId === 'basketball');
 
-    // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game & joggers!)
+    // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game, joggers & 30 ancient zombies!)
     this.blocks.update(elapsed);
     this.life.update({ elapsed, dt, focusX: this.target.x, focusZ: this.target.z, courtOccupied });
+    this.zombieSpectatorBuf.length = 0;
+    const selfWp = this.mapToWorld(this.playerX, this.playerY);
+    this.zombieSpectatorBuf.push({ x: selfWp.x, z: selfWp.z });
+    for (const ent of this.residents.values()) {
+      if (!ent.snapshot.indoors) this.zombieSpectatorBuf.push({ x: ent.curX, z: ent.curZ });
+    }
+    this.zombiePark.update(dt, elapsed, this.zombieSpectatorBuf, nightFactor);
 
     this.syncCamera(Math.min(1, dt * 10));
 
@@ -1812,6 +1906,7 @@ export class BoutiqueDioramaStage {
     this.blocks.dispose();
     this.furniture.dispose();
     this.life.dispose();
+    this.zombiePark.dispose();
     this.textures.dispose();
     this.sunLight.dispose();
     this.envRT?.dispose();

@@ -538,6 +538,7 @@ export function createDioramaTownMap(): TownMap {
     addLm('lm_bank_counter', '天府科创中心金融网点', -106, -94.5, 'bldg_office', 'down', 'counter', 6),
     addLm('lm_mixc_mall', '锦城万象汇商场', -6, -86.5, 'bldg_mixc', 'down', 'walk', 10),
     addLm('lm_mall_2f_cinema', '太平洋IMAX影城', 28, -86.5, 'bldg_cinema', 'down', 'seat', 10),
+    addLm('lm_zombie_park', '远古丧尸园正门', 23, -60.5, null, 'down', 'walk', 8),
     addLm('lm_bakery_shop', '甜心法式蛋糕坊', -24, -62.5, 'bldg_bakery', 'down', 'counter', 6),
     addLm('lm_concert_tavern_bar', '蓉城现代音乐厅', 88, -91.5, 'bldg_concert', 'down', 'seat', 10),
     addLm('lm_teahouse_mj1', '竹韵茶社', 133, -97.5, 'bldg_teahouse', 'down', 'mahjong', 8),

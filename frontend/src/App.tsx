@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
   CHAT_WHISPER_RADIUS_PX,
+  DIORAMA_HALF_M,
+  DIORAMA_PX_PER_METER,
+  DIORAMA_ZOMBIE_PARK,
   PUBLIC_GROUP_ID,
   createDioramaTownMap,
   type AccountProfile,
@@ -53,6 +56,7 @@ import { FishingArcadeModal } from './components/arcade/FishingArcadeModal.js';
 import { KartArcadeOverlay } from './components/arcade/KartArcadeOverlay.js';
 import { ParkourArcadeOverlay } from './components/arcade/ParkourArcadeOverlay.js';
 import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
+import { ZombieDefenseOverlay } from './components/arcade/ZombieDefenseOverlay.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
 import { ResidentDebugDrawer } from './components/ResidentDebugDrawer.js';
@@ -1281,6 +1285,43 @@ export function App() {
         <span className="text-sky-200 font-semibold">Enter</span> 聊天
       </div>
 
+      {(() => {
+        if (activeArcadeVenue) return null;
+        const wx = -DIORAMA_HALF_M + avatar.x / DIORAMA_PX_PER_METER;
+        const wz = -DIORAMA_HALF_M + avatar.y / DIORAMA_PX_PER_METER;
+        const nearGate =
+          wx >= DIORAMA_ZOMBIE_PARK.minX - 6 &&
+          wx <= DIORAMA_ZOMBIE_PARK.maxX + 6 &&
+          wz >= DIORAMA_ZOMBIE_PARK.minZ - 5 &&
+          wz <= DIORAMA_ZOMBIE_PARK.maxZ + 8.5;
+        if (!nearGate) return null;
+        return (
+          <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-full bg-slate-950/90 backdrop-blur-md border border-lime-500/50 px-3 py-1.5 shadow-2xl text-xs text-slate-100">
+            <span className="text-[11px] font-bold text-lime-300 mr-1">🧟 隔栏逗尸</span>
+            {(
+              [
+                ['clang', '🔔 敲铁门'],
+                ['meat', '🥩 扔生肉'],
+                ['hotpot', '🌶️ 扔火锅底料'],
+                ['cracker', '🧨 丢鞭炮'],
+              ] as const
+            ).map(([kind, label]) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => {
+                  const msg = stageRef.current?.triggerZombieTease(kind);
+                  if (msg) showToast(msg);
+                }}
+                className="px-2.5 py-1 rounded-full bg-slate-800/90 hover:bg-lime-900/80 border border-slate-700 hover:border-lime-400/60 text-[11px] font-semibold transition"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        );
+      })()}
+
       {nearAction && !activeArcadeVenue && (
         <button
           type="button"
@@ -1449,6 +1490,18 @@ export function App() {
                 setAutoJoinKartRoomId(null);
                 commonProps.onClose();
               }}
+            />
+          );
+        }
+        if (activeArcadeVenue === 'zombie') {
+          return (
+            <ZombieDefenseOverlay
+              token={token}
+              stage={stageRef.current}
+              onPocketCashChange={commonProps.onPocketCashChange}
+              onActivityUpdate={commonProps.onActivityUpdate}
+              onToast={showToast}
+              onClose={commonProps.onClose}
             />
           );
         }

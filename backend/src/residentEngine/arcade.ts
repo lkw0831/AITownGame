@@ -39,10 +39,15 @@ export const arcadeMethods = {
             `哟，${playerName}来球场展身手了，我站边上瞅两球！`,
             `${playerName}这手型巴适，投个空心让大家开开眼！`,
           ]
-        : [
-            `哇，${playerName}在${venue.shortName}开整了，过去看个热闹！`,
-            `${playerName}加油哦，整巴适点！`,
-          ];
+        : venueId === 'zombie'
+          ? [
+              `妈呀，${playerName}爬上丧尸园瞭望台了，里头那群老古董又在撞铁门！`,
+              `${playerName}守稳咯，莫让那几个青铜面具家伙冲出大门！`,
+            ]
+          : [
+              `哇，${playerName}在${venue.shortName}开整了，过去看个热闹！`,
+              `${playerName}加油哦，整巴适点！`,
+            ];
 
     candidates.forEach((r, idx) => {
       if (!this.acquireActionSlot(r, 'autonomous')) return;

@@ -8,8 +8,9 @@ export type ArcadeVenueId =
   | 'cinema'
   | 'parkour'
   | 'drone'
-  | 'kart';
-export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour' | 'drone' | 'kart';
+  | 'kart'
+  | 'zombie';
+export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour' | 'drone' | 'kart' | 'zombie';
 
 /** 10-minute baseline for inverted-time Kart leaderboard scores: score = max(100, BASE - finishTimeMs). */
 export const KART_SCORE_BASE_MS = 600_000;
@@ -152,6 +153,21 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     wz: -43.5,
     triggerRadiusM: 8.5,
     landmarkId: 'lm_plaza_center',
+    available: true,
+  },
+  {
+    id: 'zombie',
+    gameId: 'zombie',
+    name: 'B2 商圈 · 远古丧尸园瞭望台',
+    shortName: '古园守望',
+    icon: '🧟',
+    accentHex: '#84cc16',
+    actionLabel: '登上瞭望台 · 3D 实景守门打丧尸',
+    statusText: '正在丧尸园瞭望台死守古尸潮',
+    wx: 34.5,
+    wz: -60.5,
+    triggerRadiusM: 7.5,
+    landmarkId: 'lm_zombie_park',
     available: true,
   },
 ] as const;
