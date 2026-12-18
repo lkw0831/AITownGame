@@ -244,6 +244,16 @@ export class KartAudioSynth {
     this.playTone(660, 1320, 0.18, 'sine', 0.18, 0.05);
   }
 
+  playAirTrick(): void {
+    this.playTone(587.33, 880, 0.14, 'triangle', 0.26);
+    this.playTone(880, 1318.5, 0.16, 'sine', 0.22, 0.05);
+  }
+
+  playTrickLand(): void {
+    this.playNoiseBurst(340, 2200, 0.36, 0.32);
+    this.playTone(523.25, 1046.5, 0.22, 'sawtooth', 0.22);
+  }
+
   playWallScrape(): void {
     this.playNoiseBurst(520, 180, 0.11, 0.16);
   }

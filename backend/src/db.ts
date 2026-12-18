@@ -186,6 +186,19 @@ export class TownDatabase {
       );
       CREATE INDEX IF NOT EXISTS idx_arcade_scores_board ON arcade_scores(game_id, mode_key, score DESC, created_at ASC);
       CREATE INDEX IF NOT EXISTS idx_arcade_scores_player ON arcade_scores(account_id, game_id, mode_key, score DESC);
+      CREATE TABLE IF NOT EXISTS arcade_ghosts (
+        game_id TEXT NOT NULL,
+        mode_key TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        preset_id TEXT NOT NULL DEFAULT 'crimson',
+        score INTEGER NOT NULL,
+        finish_time_ms INTEGER NOT NULL,
+        samples_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (game_id, mode_key, account_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_arcade_ghosts_top ON arcade_ghosts(game_id, mode_key, score DESC, updated_at ASC);
       CREATE TABLE IF NOT EXISTS cinema_media (
         id TEXT PRIMARY KEY,
         kind TEXT NOT NULL,

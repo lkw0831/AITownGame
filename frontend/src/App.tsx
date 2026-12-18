@@ -1583,7 +1583,7 @@ export function App() {
                   {kartInvite.hostName} 喊你来飙车！
                 </h3>
                 <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                  正在北大街大风车赛道开启真人联机发车格（2–3 人同场漂移，不足 3 人自动补 AI）。
+                  正在「{kartInvite.trackId === 'coaster' ? '锦官云霄 · 高空过山车' : '蓉城大风车 · 实景街区'}」开启真人联机发车格（2–3 人同场漂移，不足 3 人自动补 AI）。
                 </p>
               </div>
             </div>

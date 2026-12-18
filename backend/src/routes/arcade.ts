@@ -5,8 +5,27 @@ import {
   getArcadeVenue,
   type ArcadeGameId,
   type ArcadeSubmitRequest,
+  type KartGhostSampleTuple,
+  type KartModeKey,
+  type KartPresetIdShared,
 } from '@aitown/shared';
 import type { RouteContext } from './context.js';
+
+function sanitizeGhostSamples(raw: unknown): KartGhostSampleTuple[] | null {
+  if (!Array.isArray(raw) || raw.length < 10 || raw.length > 1500) return null;
+  const out: KartGhostSampleTuple[] = [];
+  for (const item of raw) {
+    if (!Array.isArray(item) || item.length !== 8) return null;
+    const tuple: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const n = Number(item[i]);
+      if (!Number.isFinite(n)) return null;
+      tuple.push(Math.round(n));
+    }
+    out.push(tuple as KartGhostSampleTuple);
+  }
+  return out;
+}
 
 export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
   const { options, db, requireAuthAccountId } = ctx;
@@ -27,6 +46,18 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
       leaderboard: db.getArcadeLeaderboard(gameId, modeKey, 10),
       personalBest: db.getArcadePersonalBest(accId, gameId, modeKey),
     });
+  });
+
+  app.get('/api/arcade/kart-ghosts', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    const rawMode = String(req.query.modeKey ?? '').trim();
+    if (rawMode !== 'pinwheel_1lap' && rawMode !== 'coaster_1lap') {
+      res.status(400).json({ ok: false, error: '无效的卡丁车赛道模式' });
+      return;
+    }
+    const ghosts = db.getArcadeGhosts(accId, 'kart', rawMode as KartModeKey);
+    res.json({ ok: true, ...ghosts });
   });
 
   app.post('/api/arcade/submit', (req, res) => {
@@ -125,19 +156,23 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
             : 0
           : Math.min(76, Math.max(6, Math.round(score / 150) + Math.min(16, streak * 2)));
     } else if (venue.gameId === 'kart') {
-      if (modeKey !== 'pinwheel_1lap') {
+      if (modeKey !== 'pinwheel_1lap' && modeKey !== 'coaster_1lap') {
         res.status(400).json({ ok: false, error: '不支持的卡丁车赛制' });
         return;
       }
-      if (durationSec < 38) {
+      const isCoaster = modeKey === 'coaster_1lap';
+      const minDurSec = isCoaster ? 34 : 38;
+      if (durationSec < minDurSec) {
         res.status(400).json({ ok: false, error: '完赛用时异常，无法记账' });
         return;
       }
-      const MIN_FINISH_MS = 38_000;
+      const MIN_FINISH_MS = minDurSec * 1000;
       score = Math.max(100, Math.min(KART_SCORE_BASE_MS - MIN_FINISH_MS, score));
       const finishMs = Math.max(MIN_FINISH_MS, KART_SCORE_BASE_MS - score);
       if (streak >= 3) {
-        const speedBonus = finishMs <= 56_000 ? 18 : finishMs <= 65_000 ? 10 : 0;
+        const fastMs = isCoaster ? 52_000 : 56_000;
+        const medMs = isCoaster ? 62_000 : 65_000;
+        const speedBonus = finishMs <= fastMs ? 18 : finishMs <= medMs ? 10 : 0;
         earnedCash = Math.min(68, 42 + speedBonus);
       } else if (streak === 2) {
         earnedCash = 26;
@@ -178,6 +213,30 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
       metricLabel,
       earnedCash,
     });
+    if (
+      venue.gameId === 'kart' &&
+      (modeKey === 'pinwheel_1lap' || modeKey === 'coaster_1lap') &&
+      body.ghostReplay
+    ) {
+      const cleanSamples = sanitizeGhostSamples(body.ghostReplay.samples);
+      if (cleanSamples) {
+        const presetId: KartPresetIdShared =
+          body.ghostReplay.presetId === 'bamboo' || body.ghostReplay.presetId === 'thunder'
+            ? body.ghostReplay.presetId
+            : 'crimson';
+        const finishTimeMs = Math.max(30_000, KART_SCORE_BASE_MS - score);
+        db.upsertArcadeGhostIfBest({
+          gameId: 'kart',
+          modeKey,
+          accountId: accId,
+          displayName: account.displayName,
+          presetId,
+          score,
+          finishTimeMs,
+          samples: cleanSamples,
+        });
+      }
+    }
     const pocketCash = db.addPocketCash(accId, earnedCash);
     const minRecordScore =
       venue.gameId === 'rhythm'
@@ -206,7 +265,7 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
       (venue.gameId === 'zombie' && (score >= 2800 || streak >= 4));
     const shouldRemember =
       shouldBroadcast ||
-      (venue.gameId === 'kart' && durationSec >= 38) ||
+      (venue.gameId === 'kart' && durationSec >= 34) ||
       ((venue.gameId === 'parkour' || venue.gameId === 'drone' || venue.gameId === 'zombie') &&
         (durationSec >= 8 || score >= 120));
     if (engine && shouldRemember) {

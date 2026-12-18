@@ -3,15 +3,17 @@ import { ThreeResourcePool, type DioramaTimeOfDay } from './dioramaPalette.js';
 import { createVividSkyDome, type VividSkyDomeHandle } from './parkourAssets.js';
 import {
   KART_ASPHALT_HALF_W,
-  KART_BOOST_PADS,
   KART_CIRCUIT,
+  KART_COASTER_CIRCUIT,
   KART_ROAD_Y,
-  KART_START_S,
   KART_WALL_HALF_W,
+  getKartBoostPads,
+  getKartStartS,
   sampleKartTrack,
   type DriftTier,
   type KartPresetId,
   type KartPresetSpec,
+  type KartTrackId,
 } from './kartPhysics.js';
 
 function makeCanvasTex(
@@ -178,11 +180,19 @@ export interface KartRig {
     rollRad: number;
     curbJoltY: number;
     braking: boolean;
-    boostKind: 'none' | 'mt1' | 'mt2' | 'mt3' | 'nitro' | 'pad';
+    boostKind: 'none' | 'mt1' | 'mt2' | 'mt3' | 'nitro' | 'pad' | 'trick';
     drafting: boolean;
     ghost?: boolean;
+    trickPitchRad?: number;
     elapsed: number;
   }) => void;
+}
+
+export interface GhostKartRig {
+  root: THREE.Group;
+  bodyGroup: THREE.Group;
+  nameplate: THREE.Sprite;
+  setLabel: (label: string, accentHex: string) => void;
 }
 
 export interface RaceEnvironmentHandle {
@@ -250,6 +260,8 @@ export class KartAssets extends ThreeResourcePool {
   private readonly kerbTex: THREE.CanvasTexture;
   private readonly checkeredTex: THREE.CanvasTexture;
   private readonly gantrySignTex: THREE.CanvasTexture;
+  private readonly coasterDeckTex: THREE.CanvasTexture;
+  private readonly coasterRailTex: THREE.CanvasTexture;
 
   // 零 GC InstancedMesh 特效池
   readonly skidMesh: THREE.InstancedMesh;
@@ -450,6 +462,77 @@ export class KartAssets extends ThreeResourcePool {
         ctx.textBaseline = 'middle';
         ctx.fillText('🏎️ 蓉城卡丁车 · 起点 / 终点', w / 2, h / 2 + 2);
       }),
+    );
+
+    // 锦官云霄高空桥面贴图（深靛蓝高架沥青 + 双侧发光青金导引线 + 中央流光虚线）
+    this.coasterDeckTex = t(
+      makeCanvasTex(
+        256,
+        256,
+        (ctx, w, h) => {
+          ctx.fillStyle = '#111827';
+          ctx.fillRect(0, 0, w, h);
+          // 细密反滑横纹
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.08)';
+          for (let y = 0; y < h; y += 16) {
+            ctx.fillRect(0, y, w, 4);
+          }
+          // 两侧赛博路肩红白/青紫警示带
+          ctx.fillStyle = '#0ea5e9';
+          ctx.fillRect(0, 0, 14, h);
+          ctx.fillRect(w - 14, 0, 14, h);
+          ctx.fillStyle = '#f8fafc';
+          for (let y = 0; y < h; y += 64) {
+            ctx.fillRect(14, y, 8, 32);
+            ctx.fillRect(w - 22, y, 8, 32);
+          }
+          ctx.fillStyle = '#f43f5e';
+          for (let y = 32; y < h; y += 64) {
+            ctx.fillRect(14, y, 8, 32);
+            ctx.fillRect(w - 22, y, 8, 32);
+          }
+          // 中央霓虹引导双虚线
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(w / 2 - 4, 24, 8, 92);
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(w / 2 - 4, 152, 8, 84);
+        },
+        true,
+      ),
+    );
+
+    // 高空透明霓虹防撞护栏贴图
+    this.coasterRailTex = t(
+      makeCanvasTex(
+        256,
+        128,
+        (ctx, w, h) => {
+          ctx.clearRect(0, 0, w, h);
+          const bg = ctx.createLinearGradient(0, 0, 0, h);
+          bg.addColorStop(0, 'rgba(56, 189, 248, 0.72)');
+          bg.addColorStop(0.18, 'rgba(14, 165, 233, 0.24)');
+          bg.addColorStop(0.82, 'rgba(30, 41, 59, 0.35)');
+          bg.addColorStop(1, 'rgba(245, 158, 11, 0.78)');
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, w, h);
+          // 顶部高亮霓虹光管
+          ctx.fillStyle = '#7dd3fc';
+          ctx.fillRect(0, 0, w, 12);
+          // 底部安全条
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(0, h - 14, w, 14);
+          // 斜向支撑格栅
+          ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+          ctx.lineWidth = 4;
+          for (let x = 0; x < w; x += 64) {
+            ctx.beginPath();
+            ctx.moveTo(x, 12);
+            ctx.lineTo(x, h - 14);
+            ctx.stroke();
+          }
+        },
+        true,
+      ),
     );
 
     // 4. 零 GC 胎印池 & 火花/胎烟粒子池
@@ -833,10 +916,12 @@ export class KartAssets extends ThreeResourcePool {
       boostKind,
       drafting,
       ghost,
+      trickPitchRad,
       elapsed,
     }) => {
       bodyGroup.position.y = hopY + curbJoltY;
       bodyGroup.rotation.z = rollRad;
+      bodyGroup.rotation.x = trickPitchRad ?? 0;
       ghostRing.visible = Boolean(ghost);
       if (ghost) {
         const s = 0.96 + Math.sin(elapsed * 14) * 0.05;
@@ -881,6 +966,11 @@ export class KartAssets extends ThreeResourcePool {
           flameCoreMat.color.set('#fef9c3');
           flameOuterMat.color.set('#22d3ee');
           lenScale = 1.3;
+        } else if (boostKind === 'trick') {
+          // 腾空特技喷：金绿高能喷焰
+          flameCoreMat.color.set('#fef9c3');
+          flameOuterMat.color.set('#34d399');
+          lenScale = 1.85;
         } else {
           // 大氮气 N2O 高能蓝紫脉冲火舌
           flameCoreMat.color.set('#ffffff');
@@ -954,12 +1044,133 @@ export class KartAssets extends ThreeResourcePool {
     return sprite;
   }
 
-  /** 在现有 332×332m 成都社区街道上挂载临时赛事家具（退出时整组销毁） */
-  buildRaceEnvironment(raceRoot: THREE.Group): RaceEnvironmentHandle {
-    const signalLightMats: THREE.MeshBasicMaterial[] = [];
+  /** 创建全息半透明纪录幽灵车（无 VRM 模型，核显零压力） */
+  createGhostKart(label: string, accentHex = '#22d3ee'): GhostKartRig {
+    const root = new THREE.Group();
+    const bodyGroup = new THREE.Group();
+    root.add(bodyGroup);
 
-    // 1. 起跑 / 终点龙门拱门 + 路面黑白格起点线
-    const startSample = sampleKartTrack(KART_START_S, 0);
+    const holoBodyMat = this.m(
+      new THREE.MeshBasicMaterial({
+        color: accentHex,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      }),
+    );
+    const holoWireMat = this.m(
+      new THREE.MeshBasicMaterial({
+        color: '#e0f2fe',
+        transparent: true,
+        opacity: 0.62,
+        wireframe: true,
+        depthWrite: false,
+      }),
+    );
+    const holoWheelMat = this.m(
+      new THREE.MeshBasicMaterial({
+        color: '#bae6fd',
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+      }),
+    );
+
+    const nose = new THREE.Mesh(this.noseGeo, holoBodyMat);
+    nose.position.set(0, 0.32, 0.05);
+    bodyGroup.add(nose);
+    const noseWire = new THREE.Mesh(this.noseGeo, holoWireMat);
+    noseWire.position.copy(nose.position);
+    noseWire.scale.setScalar(1.015);
+    bodyGroup.add(noseWire);
+
+    for (const side of [-1, 1] as const) {
+      const pod = new THREE.Mesh(this.sidepodGeo, holoBodyMat);
+      pod.position.set(side * 0.48, 0.27, -0.02);
+      bodyGroup.add(pod);
+    }
+
+    const fWing = new THREE.Mesh(this.frontWingGeo, holoBodyMat);
+    fWing.position.set(0, 0.14, 1.08);
+    bodyGroup.add(fWing);
+
+    const rWing = new THREE.Mesh(this.rearWingGeo, holoBodyMat);
+    rWing.position.set(0, 0.72, -0.96);
+    bodyGroup.add(rWing);
+
+    const rollBar = new THREE.Mesh(this.rollBarGeo, holoWireMat);
+    bodyGroup.add(rollBar);
+
+    const wheelCoords: Array<[number, number, number, THREE.BufferGeometry]> = [
+      [-0.64, 0.24, 0.72, this.frontTireGeo],
+      [0.64, 0.24, 0.72, this.frontTireGeo],
+      [-0.68, 0.28, -0.68, this.rearTireGeo],
+      [0.68, 0.28, -0.68, this.rearTireGeo],
+    ];
+    for (const [wx, wy, wz, geo] of wheelCoords) {
+      const w = new THREE.Mesh(geo, holoWheelMat);
+      w.position.set(wx, wy, wz);
+      bodyGroup.add(w);
+    }
+
+    // 幽灵流光尾焰
+    const trail = new THREE.Mesh(
+      this.g(new THREE.ConeGeometry(0.22, 1.5, 10)),
+      this.m(
+        new THREE.MeshBasicMaterial({
+          color: accentHex,
+          transparent: true,
+          opacity: 0.35,
+          depthWrite: false,
+        }),
+      ),
+    );
+    trail.rotation.x = -Math.PI / 2;
+    trail.position.set(0, 0.32, -1.65);
+    bodyGroup.add(trail);
+
+    // 底部全息光环
+    const ring = new THREE.Mesh(
+      this.g(new THREE.RingGeometry(0.95, 1.15, 24)),
+      this.m(
+        new THREE.MeshBasicMaterial({
+          color: accentHex,
+          transparent: true,
+          opacity: 0.55,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+    bodyGroup.add(ring);
+
+    let nameplate = this.createNameplate(label, accentHex);
+    nameplate.position.set(0, 1.95, 0);
+    root.add(nameplate);
+
+    const setLabel = (nextLabel: string, nextAccent: string) => {
+      holoBodyMat.color.set(nextAccent);
+      (ring.material as THREE.MeshBasicMaterial).color.set(nextAccent);
+      (trail.material as THREE.MeshBasicMaterial).color.set(nextAccent);
+      root.remove(nameplate);
+      nameplate = this.createNameplate(nextLabel, nextAccent);
+      nameplate.position.set(0, 1.95, 0);
+      root.add(nameplate);
+    };
+
+    return { root, bodyGroup, nameplate, setLabel };
+  }
+
+  /** 在现有 332×332m 成都社区街道/上空挂载临时赛事家具（退出时整组销毁） */
+  buildRaceEnvironment(raceRoot: THREE.Group, trackId: KartTrackId = 'pinwheel'): RaceEnvironmentHandle {
+    const signalLightMats: THREE.MeshBasicMaterial[] = [];
+    const startS = getKartStartS(trackId);
+    const boostPads = getKartBoostPads(trackId);
+
+    // 1. 起跑 / 终点龙门拱门 + 路面黑白格起点线（两条赛道共用北大街实景起点）
+    const startSample = sampleKartTrack(startS, 0, trackId);
     const gantry = new THREE.Group();
     gantry.position.set(startSample.x, KART_ROAD_Y, startSample.z);
     gantry.rotation.y = startSample.yaw;
@@ -1034,65 +1245,66 @@ export class KartAssets extends ThreeResourcePool {
 
     raceRoot.add(gantry);
 
-    // 2. 12 个 90° 弯道：外侧发光导向水马护栏 + 内侧红白赛用路肩
-    const barrierBodyGeo = this.g(new THREE.BoxGeometry(3.5, 0.92, 0.42));
-    const barrierBodyMat = this.m(new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.35 }));
-    const chevronPanelGeo = this.g(new THREE.PlaneGeometry(3.42, 0.68));
-    const chevronMatRight = this.m(new THREE.MeshBasicMaterial({ map: this.chevronTexRight }));
-    const chevronMatLeft = this.m(new THREE.MeshBasicMaterial({ map: this.chevronTexLeft }));
+    // 2. 按赛道类型构建专属赛道设施
+    if (trackId === 'pinwheel') {
+      // 2A. 蓉城大风车：12 个 90° 弯道外侧发光水马护栏 + 内侧红白路肩
+      const barrierBodyGeo = this.g(new THREE.BoxGeometry(3.5, 0.92, 0.42));
+      const barrierBodyMat = this.m(new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.35 }));
+      const chevronPanelGeo = this.g(new THREE.PlaneGeometry(3.42, 0.68));
+      const chevronMatRight = this.m(new THREE.MeshBasicMaterial({ map: this.chevronTexRight }));
+      const chevronMatLeft = this.m(new THREE.MeshBasicMaterial({ map: this.chevronTexLeft }));
 
-    const kerbBlockGeo = this.g(new THREE.BoxGeometry(2.65, 0.06, 0.72));
-    const kerbMat = this.m(
-      new THREE.MeshStandardMaterial({
-        map: this.kerbTex,
-        roughness: 0.55,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-    );
+      const kerbBlockGeo = this.g(new THREE.BoxGeometry(2.65, 0.06, 0.72));
+      const kerbMat = this.m(
+        new THREE.MeshStandardMaterial({
+          map: this.kerbTex,
+          roughness: 0.55,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
+      );
 
-    for (const seg of KART_CIRCUIT.segments) {
-      if (seg.kind !== 'arc') continue;
+      for (const seg of KART_CIRCUIT.segments) {
+        if (seg.kind !== 'arc') continue;
 
-      // 外侧导向护栏（覆盖弯前 4m 到弯后 2m，沿外弯道精准排布 7 块）
-      const outerSide = -seg.turnSign; // 右转(+1)外侧在左(-1)，左转(-1)外侧在右(+1)
-      const count = 7;
-      for (let i = 0; i < count; i++) {
-        const s = seg.sStart - 3.5 + ((seg.length + 5.5) * (i + 0.5)) / count;
-        const smp = sampleKartTrack(s, outerSide * (KART_WALL_HALF_W + 0.45));
-        const bGroup = new THREE.Group();
-        bGroup.position.set(smp.x, KART_ROAD_Y + 0.46, smp.z);
-        // 护栏局部 +X 沿赛道切线前进方向，局部 +Z 朝向道路中心内侧
-        const inwardX = -outerSide * smp.rx;
-        const inwardZ = -outerSide * smp.rz;
-        bGroup.rotation.y = Math.atan2(inwardX, inwardZ);
+        const outerSide = -seg.turnSign;
+        const count = 7;
+        for (let i = 0; i < count; i++) {
+          const s = seg.sStart - 3.5 + ((seg.length + 5.5) * (i + 0.5)) / count;
+          const smp = sampleKartTrack(s, outerSide * (KART_WALL_HALF_W + 0.45), 'pinwheel');
+          const bGroup = new THREE.Group();
+          bGroup.position.set(smp.x, KART_ROAD_Y + 0.46, smp.z);
+          const inwardX = -outerSide * smp.rx;
+          const inwardZ = -outerSide * smp.rz;
+          bGroup.rotation.y = Math.atan2(inwardX, inwardZ);
 
-        bGroup.add(new THREE.Mesh(barrierBodyGeo, barrierBodyMat));
-        // 若右转(outerSide=-1)，面向内侧的平面局部 +X 与前进切线同向(使用 Right 箭头)；左转相反(使用 Left 箭头)
-        const panelMat = outerSide < 0 ? chevronMatRight : chevronMatLeft;
-        const panel = new THREE.Mesh(chevronPanelGeo, panelMat);
-        panel.position.z = 0.22;
-        bGroup.add(panel);
-        raceRoot.add(bGroup);
+          bGroup.add(new THREE.Mesh(barrierBodyGeo, barrierBodyMat));
+          const panelMat = outerSide < 0 ? chevronMatRight : chevronMatLeft;
+          const panel = new THREE.Mesh(chevronPanelGeo, panelMat);
+          panel.position.z = 0.22;
+          bGroup.add(panel);
+          raceRoot.add(bGroup);
+        }
+
+        const innerSide = seg.turnSign;
+        const kerbCount = 5;
+        for (let i = 0; i < kerbCount; i++) {
+          const s = seg.sStart + (seg.length * (i + 0.5)) / kerbCount;
+          const smp = sampleKartTrack(s, innerSide * (KART_ASPHALT_HALF_W + 0.22), 'pinwheel');
+          const kerb = new THREE.Mesh(kerbBlockGeo, kerbMat);
+          kerb.position.set(smp.x, KART_ROAD_Y + 0.025, smp.z);
+          kerb.rotation.y = Math.atan2(-smp.tz, smp.tx);
+          raceRoot.add(kerb);
+        }
       }
-
-      // 内侧红白相间赛用路肩（强化弯心 Apex 视觉引导）
-      const innerSide = seg.turnSign;
-      const kerbCount = 5;
-      for (let i = 0; i < kerbCount; i++) {
-        const s = seg.sStart + (seg.length * (i + 0.5)) / kerbCount;
-        const smp = sampleKartTrack(s, innerSide * (KART_ASPHALT_HALF_W + 0.22));
-        const kerb = new THREE.Mesh(kerbBlockGeo, kerbMat);
-        kerb.position.set(smp.x, KART_ROAD_Y + 0.025, smp.z);
-        // 局部 +X 沿赛道切线方向：rotateY(a) 将 (1,0,0) 映至 (cos a, 0, -sin a)
-        kerb.rotation.y = Math.atan2(-smp.tz, smp.tx);
-        raceRoot.add(kerb);
-      }
+    } else {
+      // 2B. 锦官云霄：3D 高空过山车桥面 + 钢构底梁 + 双侧透明霓虹护栏 + 间隔桥墩 + 驼峰起跳彩虹拱门
+      this.buildSkyCoasterStructure(raceRoot);
     }
 
-    // 3. 10 块路面发光加速带（法线严格朝 +Y，画布顶部箭头朝局部 +Z 前进方向）
-    const padGeo = this.g(new THREE.PlaneGeometry(3.0, 5.2));
+    // 3. 路面 / 桥面发光加速带（精准贴合 3D 坡度与侧倾角）
+    const padGeo = this.g(new THREE.PlaneGeometry(3.1, 5.2));
     padGeo.rotateX(-Math.PI / 2);
     padGeo.rotateY(Math.PI);
     const padMat = this.m(
@@ -1104,10 +1316,11 @@ export class KartAssets extends ThreeResourcePool {
       }),
     );
 
-    for (const pad of KART_BOOST_PADS) {
+    for (const pad of boostPads) {
       const msh = new THREE.Mesh(padGeo, padMat);
-      msh.position.set(pad.x, KART_ROAD_Y + 0.028, pad.z);
-      msh.rotation.y = pad.yaw;
+      msh.position.set(pad.x, pad.y + 0.04, pad.z);
+      msh.rotation.order = 'YXZ';
+      msh.rotation.set(-pad.pitch, pad.yaw, pad.bankAngle);
       raceRoot.add(msh);
     }
 
@@ -1121,8 +1334,223 @@ export class KartAssets extends ThreeResourcePool {
         this.chevronTexRight.offset.x = (this.chevronTexRight.offset.x - dt * 1.45) % 1;
         this.chevronTexLeft.offset.x = (this.chevronTexLeft.offset.x + dt * 1.45) % 1;
         this.boostPadTex.offset.y = (this.boostPadTex.offset.y - dt * 2.4) % 1;
+        this.coasterDeckTex.offset.y = (this.coasterDeckTex.offset.y - dt * 0.32) % 1;
       },
     };
+  }
+
+  /** 构建「锦官云霄」全段合批 3D 高空过山车轨道（极低 DrawCall，退出即随资源池彻底销毁） */
+  private buildSkyCoasterStructure(raceRoot: THREE.Group): void {
+    const nodes = KART_COASTER_CIRCUIT.nodes;
+    const total = nodes.length;
+    // 每隔 2 个 LUT 节点取一个横断面（步长 ~3.6m，共 ~280 环），既丝滑又极省三角形
+    const rings: typeof nodes = [];
+    for (let i = 0; i < total; i += 2) {
+      rings.push(nodes[i]);
+    }
+    const ringCount = rings.length;
+    const halfW = KART_WALL_HALF_W + 0.15;
+    const railH = 1.15;
+    const girderH = 0.85;
+    const girderHalfW = halfW * 0.72;
+
+    const deckPos: number[] = [];
+    const deckUv: number[] = [];
+    const deckIdx: number[] = [];
+
+    const underPos: number[] = [];
+    const underIdx: number[] = [];
+
+    const railPos: number[] = [];
+    const railUv: number[] = [];
+    const railIdx: number[] = [];
+
+    for (let i = 0; i <= ringCount; i++) {
+      const nd = rings[i % ringCount];
+      const vCoord = (i * 3.6) / 14;
+      const cosB = Math.cos(nd.bankAngle);
+      const sinB = Math.sin(nd.bankAngle);
+      // 局部右向量 R = (rx * cosB, -sinB, rz * cosB)
+      const rx = nd.rx * cosB;
+      const ry = -sinB;
+      const rz = nd.rz * cosB;
+      // 局部法向 N = (rx * sinB, cosB, rz * sinB)
+      const nx = nd.rx * sinB;
+      const ny = cosB;
+      const nz = nd.rz * sinB;
+
+      // 地面平直区略微贴地抬高 0.02m 防止和柏油路 Z-fighting
+      const baseLift = nd.y < 0.2 ? 0.02 : 0;
+      const cx = nd.x;
+      const cy = nd.y + baseLift;
+      const cz = nd.z;
+
+      // 1. 桥面顶层左右两点
+      const lx = cx - rx * halfW;
+      const ly = cy - ry * halfW;
+      const lz = cz - rz * halfW;
+      const rrx = cx + rx * halfW;
+      const rry = cy + ry * halfW;
+      const rrz = cz + rz * halfW;
+      deckPos.push(lx, ly, lz, rrx, rry, rrz);
+      deckUv.push(0, vCoord, 1, vCoord);
+
+      // 2. 钢构底梁断面（左顶、左底、右底、右顶）
+      const drop = nd.y < 0.5 ? 0.06 : girderH;
+      const blx = cx - rx * girderHalfW - nx * drop;
+      const bly = cy - ry * girderHalfW - ny * drop;
+      const blz = cz - rz * girderHalfW - nz * drop;
+      const brx = cx + rx * girderHalfW - nx * drop;
+      const bry = cy + ry * girderHalfW - ny * drop;
+      const brz = cz + rz * girderHalfW - nz * drop;
+      underPos.push(lx, ly, lz, blx, bly, blz, brx, bry, brz, rrx, rry, rrz);
+
+      // 3. 左右双侧半透明霓虹护栏（每侧底部 + 顶部各 2 点）
+      const ltx = lx + nx * railH;
+      const lty = ly + ny * railH;
+      const ltz = lz + nz * railH;
+      const rtx = rrx + nx * railH;
+      const rty = rry + ny * railH;
+      const rtz = rrz + nz * railH;
+      railPos.push(lx, ly, lz, ltx, lty, ltz, rrx, rry, rrz, rtx, rty, rtz);
+      railUv.push(vCoord * 1.4, 0, vCoord * 1.4, 1, vCoord * 1.4, 0, vCoord * 1.4, 1);
+
+      if (i < ringCount) {
+        const a = i * 2;
+        const b = a + 2;
+        // 顶面朝 +N（左手/右手检查：a->b->a+1 指向 +N）
+        deckIdx.push(a, a + 1, b, a + 1, b + 1, b);
+
+        // 钢构底梁：左侧斜腹、底面、右侧斜腹
+        const u0 = i * 4;
+        const u1 = u0 + 4;
+        underIdx.push(u0, u1, u0 + 1, u0 + 1, u1, u1 + 1);
+        underIdx.push(u0 + 1, u1 + 1, u0 + 2, u0 + 2, u1 + 1, u1 + 2);
+        underIdx.push(u0 + 2, u1 + 2, u0 + 3, u0 + 3, u1 + 2, u1 + 3);
+
+        // 两侧半透明护栏（DoubleSide 渲染内外皆可见）
+        const r0 = i * 4;
+        const r1 = r0 + 4;
+        railIdx.push(r0, r1, r0 + 1, r0 + 1, r1, r1 + 1);
+        railIdx.push(r0 + 2, r0 + 3, r1 + 2, r0 + 3, r1 + 3, r1 + 2);
+      }
+    }
+
+    const deckGeo = this.g(new THREE.BufferGeometry());
+    deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(deckPos, 3));
+    deckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(deckUv, 2));
+    deckGeo.setIndex(deckIdx);
+    deckGeo.computeVertexNormals();
+    const deckMat = this.m(
+      new THREE.MeshStandardMaterial({
+        map: this.coasterDeckTex,
+        roughness: 0.42,
+        metalness: 0.25,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    const deckMesh = new THREE.Mesh(deckGeo, deckMat);
+    deckMesh.receiveShadow = true;
+    raceRoot.add(deckMesh);
+
+    const underGeo = this.g(new THREE.BufferGeometry());
+    underGeo.setAttribute('position', new THREE.Float32BufferAttribute(underPos, 3));
+    underGeo.setIndex(underIdx);
+    underGeo.computeVertexNormals();
+    const underMat = this.m(
+      new THREE.MeshStandardMaterial({
+        color: '#1e293b',
+        roughness: 0.48,
+        metalness: 0.62,
+        side: THREE.DoubleSide,
+      }),
+    );
+    raceRoot.add(new THREE.Mesh(underGeo, underMat));
+
+    const railGeo = this.g(new THREE.BufferGeometry());
+    railGeo.setAttribute('position', new THREE.Float32BufferAttribute(railPos, 3));
+    railGeo.setAttribute('uv', new THREE.Float32BufferAttribute(railUv, 2));
+    railGeo.setIndex(railIdx);
+    railGeo.computeVertexNormals();
+    const railMat = this.m(
+      new THREE.MeshBasicMaterial({
+        map: this.coasterRailTex,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    const railMesh = new THREE.Mesh(railGeo, railMat);
+    railMesh.renderOrder = 3;
+    raceRoot.add(railMesh);
+
+    // 高空支撑立柱桥墩（InstancedMesh 合批，仅落在道路走廊/外环/湖面，避免插穿屋顶）
+    const pillarPositions: Array<{ x: number; y: number; z: number }> = [];
+    for (let i = 0; i < ringCount; i += 10) {
+      const nd = rings[i];
+      if (nd.y < 3.5) continue;
+      const onCorridor =
+        Math.abs(Math.abs(nd.x) - 52) < 9 ||
+        Math.abs(Math.abs(nd.x) - 156) < 12 ||
+        Math.abs(Math.abs(nd.z) - 52) < 9 ||
+        Math.abs(Math.abs(nd.z) - 156) < 12 ||
+        (nd.x > 64 && nd.z > 64); // 滨水大湖开阔区
+      if (!onCorridor) continue;
+      pillarPositions.push({ x: nd.x, y: nd.y - girderH, z: nd.z });
+    }
+    if (pillarPositions.length > 0) {
+      const colGeo = this.g(new THREE.CylinderGeometry(0.62, 0.88, 1, 10));
+      const colMat = this.m(
+        new THREE.MeshStandardMaterial({
+          color: '#334155',
+          roughness: 0.45,
+          metalness: 0.55,
+        }),
+      );
+      const colMesh = new THREE.InstancedMesh(colGeo, colMat, pillarPositions.length);
+      pillarPositions.forEach((p, idx) => {
+        const h = Math.max(1, p.y);
+        _tmpPos.set(p.x, h * 0.5, p.z);
+        _tmpQuat.identity();
+        _tmpScale.set(1, h, 1);
+        _tmpMatrix.compose(_tmpPos, _tmpQuat, _tmpScale);
+        colMesh.setMatrixAt(idx, _tmpMatrix);
+      });
+      colMesh.instanceMatrix.needsUpdate = true;
+      raceRoot.add(colMesh);
+    }
+
+    // 3 座驼峰腾空霓虹起跳拱门（高亮提示按 Shift/Space 做腾空特技喷！）
+    const archGeo = this.g(new THREE.TorusGeometry(6.8, 0.28, 10, 28, Math.PI));
+    const archMat = this.m(
+      new THREE.MeshBasicMaterial({
+        color: '#22d3ee',
+      }),
+    );
+    const archInnerMat = this.m(
+      new THREE.MeshBasicMaterial({
+        color: '#fbbf24',
+      }),
+    );
+    let lastArchS = -999;
+    for (const nd of nodes) {
+      if (nd.jumpBoost > 0 && nd.s - lastArchS > 80) {
+        lastArchS = nd.s;
+        const archGroup = new THREE.Group();
+        archGroup.position.set(nd.x, nd.y, nd.z);
+        archGroup.rotation.order = 'YXZ';
+        archGroup.rotation.set(-nd.pitch, nd.yaw, nd.bankAngle);
+        archGroup.add(new THREE.Mesh(archGeo, archMat));
+        const inner = new THREE.Mesh(archGeo, archInnerMat);
+        inner.scale.set(0.92, 0.92, 0.92);
+        archGroup.add(inner);
+        raceRoot.add(archGroup);
+      }
+    }
   }
 
   /** 清空胎印与火花池（重新开局或退出时调用） */
@@ -1148,9 +1576,9 @@ export class KartAssets extends ThreeResourcePool {
     this.particleCursor = 0;
   }
 
-  stampSkidmark(x: number, z: number, yaw: number): void {
-    _tmpPos.set(x, KART_ROAD_Y + 0.018, z);
-    _tmpEuler.set(0, yaw, 0);
+  stampSkidmark(x: number, y: number, z: number, yaw: number, pitch = 0, bankAngle = 0): void {
+    _tmpPos.set(x, y + 0.032, z);
+    _tmpEuler.set(-pitch, yaw, bankAngle, 'YXZ');
     _tmpQuat.setFromEuler(_tmpEuler);
     _tmpScale.set(1, 1, 1);
     _tmpMatrix.compose(_tmpPos, _tmpQuat, _tmpScale);

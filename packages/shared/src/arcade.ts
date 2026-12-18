@@ -156,14 +156,14 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     shortName: '蓉城卡丁车',
     icon: '🏎️',
     accentHex: '#f59e0b',
-    actionLabel: '蓉城卡丁车 · 全城大风车极速赛',
-    statusText: '正在社区主干道飙卡丁车',
+    actionLabel: '蓉城卡丁车 · 街区大风车 / 锦官云霄过山车',
+    statusText: '正在飙蓉城卡丁车',
     wx: 20,
     wz: -43.5,
     triggerRadiusM: 8.5,
     landmarkId: 'lm_plaza_center',
     available: true,
-    npcBrief: '位于 B5 北大街发车区，可在社区全城街道漂移氮气飙卡丁车，还支持 2~3 人联机约战。',
+    npcBrief: '位于 B5 北大街发车区，可在街区大风车与高空过山车「锦官云霄」两条赛道漂移氮气竞速，支持纪录幽灵车与 2~3 人联机约战。',
   },
   {
     id: 'zombie',
@@ -219,6 +219,7 @@ export interface ArcadeSubmitRequest {
   wonRival?: string;
   streak?: number;
   highlightSummary?: string;
+  ghostReplay?: KartGhostUploadPayload;
 }
 
 export interface ArcadeSubmitResponse {
@@ -233,12 +234,49 @@ export interface ArcadeSubmitResponse {
 }
 
 // =============================================================================
-// 蓉城卡丁车 2-3 人轻量联机协议
+// 蓉城卡丁车：双赛道、幽灵车轨迹与 2-3 人轻量联机协议
 // =============================================================================
+
+export type KartTrackId = 'pinwheel' | 'coaster';
+export type KartModeKey = 'pinwheel_1lap' | 'coaster_1lap';
+export const DEFAULT_KART_TRACK_ID: KartTrackId = 'pinwheel';
+
+export function kartModeKeyForTrack(trackId: KartTrackId): KartModeKey {
+  return trackId === 'coaster' ? 'coaster_1lap' : 'pinwheel_1lap';
+}
+
+export function kartTrackLabel(trackId: KartTrackId): string {
+  return trackId === 'coaster' ? '锦官云霄 · 高空过山车' : '蓉城大风车 · 实景街区';
+}
 
 export type KartPresetIdShared = 'crimson' | 'bamboo' | 'thunder';
 export type KartDriverIdShared = 'shino' | 'male' | 'dark';
-export type KartBoostKindShared = 'none' | 'mt1' | 'mt2' | 'mt3' | 'nitro' | 'pad';
+export type KartBoostKindShared = 'none' | 'mt1' | 'mt2' | 'mt3' | 'nitro' | 'pad' | 'trick';
+
+/** Compact ghost frame: [timeMs, s*10, lateralD*100, y*100, yaw*1000, pitch*1000, bank*1000, slip*1000] */
+export type KartGhostSampleTuple = [number, number, number, number, number, number, number, number];
+
+export interface KartGhostUploadPayload {
+  presetId: KartPresetIdShared;
+  finishTimeMs: number;
+  samples: KartGhostSampleTuple[];
+}
+
+export interface KartGhostReplayData {
+  modeKey: KartModeKey;
+  accountId: string;
+  displayName: string;
+  presetId: KartPresetIdShared;
+  finishTimeMs: number;
+  updatedAt: number;
+  samples: KartGhostSampleTuple[];
+}
+
+export interface KartGhostsResponse {
+  ok: boolean;
+  personalBest: KartGhostReplayData | null;
+  worldRecord: KartGhostReplayData | null;
+}
 
 export const KART_MP_MAX_PLAYERS = 3 as const;
 
@@ -266,6 +304,7 @@ export interface KartAiStanding {
 export interface KartRoomSnapshot {
   roomId: string;
   hostAccountId: string;
+  trackId: KartTrackId;
   status: 'lobby' | 'racing' | 'finished';
   maxPlayers: typeof KART_MP_MAX_PLAYERS;
   members: KartRoomMember[];
@@ -281,9 +320,12 @@ export interface KartRoomSnapshot {
 export interface KartTelemetryPacket {
   racerId: string;
   x: number;
+  y: number;
   z: number;
   hopY: number;
   moveYaw: number;
+  pitch: number;
+  bankAngle: number;
   slipAngle: number;
   speed: number;
   steerVisual: number;
@@ -294,6 +336,7 @@ export interface KartTelemetryPacket {
   boostKind: KartBoostKindShared;
   drafting: boolean;
   onCurb: boolean;
+  airborne: boolean;
   ghost: boolean;
   progressS: number;
   lateralD: number;
@@ -305,6 +348,7 @@ export interface KartRoomInvite {
   roomId: string;
   hostAccountId: string;
   hostName: string;
+  trackId: KartTrackId;
   memberCount: number;
   maxPlayers: typeof KART_MP_MAX_PLAYERS;
   createdAt: number;

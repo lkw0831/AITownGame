@@ -6,7 +6,43 @@ import type {
   CinemaEpisodeItem,
   CinemaMediaItem,
   CinemaMediaKind,
+  KartGhostReplayData,
+  KartGhostSampleTuple,
+  KartModeKey,
+  KartPresetIdShared,
 } from '@aitown/shared';
+
+interface GhostRow {
+  mode_key: string;
+  account_id: string;
+  display_name: string;
+  preset_id: string;
+  finish_time_ms: number;
+  samples_json: string;
+  updated_at: number;
+}
+
+function parseGhostRow(row: GhostRow | undefined): KartGhostReplayData | null {
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.samples_json);
+    if (!Array.isArray(parsed) || parsed.length < 2) return null;
+    const presetId: KartPresetIdShared =
+      row.preset_id === 'bamboo' || row.preset_id === 'thunder' ? row.preset_id : 'crimson';
+    const modeKey: KartModeKey = row.mode_key === 'coaster_1lap' ? 'coaster_1lap' : 'pinwheel_1lap';
+    return {
+      modeKey,
+      accountId: row.account_id,
+      displayName: row.display_name,
+      presetId,
+      finishTimeMs: row.finish_time_ms,
+      updatedAt: row.updated_at,
+      samples: parsed as KartGhostSampleTuple[],
+    };
+  } catch {
+    return null;
+  }
+}
 
 export const arcadeCinemaMethods = {
   recordArcadeScore(this: TownDatabase, input: {
@@ -81,6 +117,84 @@ export const arcadeCinemaMethods = {
       earnedCash: r.earned_cash,
       createdAt: r.created_at,
     }));
+  },
+
+  upsertArcadeGhostIfBest(
+    this: TownDatabase,
+    input: {
+      gameId: ArcadeGameId;
+      modeKey: KartModeKey;
+      accountId: string;
+      displayName: string;
+      presetId: KartPresetIdShared;
+      score: number;
+      finishTimeMs: number;
+      samples: KartGhostSampleTuple[];
+    },
+  ): boolean {
+    const existing = this
+      .stmt(
+        `SELECT score FROM arcade_ghosts
+         WHERE game_id = ? AND mode_key = ? AND account_id = ?`,
+      )
+      .get(input.gameId, input.modeKey, input.accountId) as { score: number } | undefined;
+    const cleanScore = Math.max(0, Math.floor(input.score));
+    if (existing && cleanScore <= existing.score) {
+      return false;
+    }
+    this
+      .stmt(
+        `INSERT INTO arcade_ghosts
+          (game_id, mode_key, account_id, display_name, preset_id, score, finish_time_ms, samples_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(game_id, mode_key, account_id) DO UPDATE SET
+          display_name = excluded.display_name,
+          preset_id = excluded.preset_id,
+          score = excluded.score,
+          finish_time_ms = excluded.finish_time_ms,
+          samples_json = excluded.samples_json,
+          updated_at = excluded.updated_at`,
+      )
+      .run(
+        input.gameId,
+        input.modeKey,
+        input.accountId,
+        input.displayName.slice(0, 32),
+        input.presetId,
+        cleanScore,
+        Math.max(1000, Math.round(input.finishTimeMs)),
+        JSON.stringify(input.samples),
+        Date.now(),
+      );
+    return true;
+  },
+
+  getArcadeGhosts(
+    this: TownDatabase,
+    accountId: string,
+    gameId: ArcadeGameId,
+    modeKey: KartModeKey,
+  ): { personalBest: KartGhostReplayData | null; worldRecord: KartGhostReplayData | null } {
+    const personalRow = this
+      .stmt(
+        `SELECT mode_key, account_id, display_name, preset_id, finish_time_ms, samples_json, updated_at
+         FROM arcade_ghosts
+         WHERE game_id = ? AND mode_key = ? AND account_id = ?`,
+      )
+      .get(gameId, modeKey, accountId) as GhostRow | undefined;
+    const worldRow = this
+      .stmt(
+        `SELECT mode_key, account_id, display_name, preset_id, finish_time_ms, samples_json, updated_at
+         FROM arcade_ghosts
+         WHERE game_id = ? AND mode_key = ?
+         ORDER BY score DESC, updated_at ASC
+         LIMIT 1`,
+      )
+      .get(gameId, modeKey) as GhostRow | undefined;
+    return {
+      personalBest: parseGhostRow(personalRow),
+      worldRecord: parseGhostRow(worldRow),
+    };
   },
 
   replaceCinemaCatalog(

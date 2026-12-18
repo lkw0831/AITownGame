@@ -5,6 +5,8 @@ import {
   type ArcadeLeaderboardEntry,
   type ArcadeSubmitRequest,
   type ArcadeSubmitResponse,
+  type KartGhostsResponse,
+  type KartModeKey,
   type CinemaBrowseEntry,
   type CinemaCatalogResponse,
   type CinemaMarqueeState,
@@ -451,6 +453,22 @@ export function submitArcadeResult(
     body: payload,
     fallbackError: '结算成绩失败',
   });
+}
+
+export async function fetchKartGhosts(
+  token: string,
+  modeKey: KartModeKey,
+): Promise<KartGhostsResponse> {
+  const qs = new URLSearchParams({ modeKey }).toString();
+  const body = await apiJson<Partial<KartGhostsResponse>>(`/api/arcade/kart-ghosts?${qs}`, {
+    token,
+    fallbackError: '读取纪录幽灵车失败',
+  });
+  return {
+    ok: Boolean(body.ok ?? true),
+    personalBest: body.personalBest ?? null,
+    worldRecord: body.worldRecord ?? null,
+  };
 }
 
 // === OpenList IMAX Cinema API ===

@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import type {
   KartBoostKindShared,
+  KartGhostReplayData,
+  KartGhostSampleTuple,
+  KartGhostUploadPayload,
   KartRoomSnapshot,
   KartTelemetryPacket,
+  KartTrackId,
 } from '@aitown/shared';
 import {
   VRM_PARKOUR_RUNNERS,
@@ -10,15 +14,23 @@ import {
   type VrmKartDriverId,
 } from '../engine/vrmFigure.js';
 import type { DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
-import { KartAssets, type KartRig, type RaceEnvironmentHandle } from './kartAssets.js';
+import {
+  KartAssets,
+  type GhostKartRig,
+  type KartRig,
+  type RaceEnvironmentHandle,
+} from './kartAssets.js';
 import { KartAudioSynth } from './kartAudio.js';
 import {
   KART_COUNTDOWN_SEC,
-  KART_LAP_LENGTH,
   KART_PRESETS,
   KART_ROAD_Y,
+  computeGhostDeltaMs,
   createKartRacer,
+  encodeGhostSample,
+  evaluateGhostReplay,
   fwdOf,
+  getKartLapLength,
   getKartPreset,
   resetKartToCenterline,
   resolveRaceStart,
@@ -35,7 +47,7 @@ import {
 export type KartPhase = 'ready' | 'countdown' | 'running' | 'paused' | 'finished';
 export type KartSkyMode = 'community' | 'day' | 'dusk' | 'night';
 export type KartCameraView = 'standard' | 'low';
-export type { KartPresetId, VrmKartDriverId };
+export type { KartPresetId, KartTrackId, VrmKartDriverId };
 
 export interface KartCallout {
   id: number;
@@ -65,6 +77,7 @@ export interface KartStandingRow {
 
 export interface KartHudSnapshot {
   phase: KartPhase;
+  trackId: KartTrackId;
   isMultiplayer: boolean;
   countdownNum: 3 | 2 | 1 | 0;
   place: 1 | 2 | 3;
@@ -72,15 +85,22 @@ export interface KartHudSnapshot {
   finishTimeMs: number;
   progressRatio: number; // 0..1
   streetName: string;
+  altitudeM: number;
   speedKmh: number;
   drifting: boolean;
   driftTier: DriftTier;
   driftChargeRatio: number; // 0..1 相对三档紫火满值
+  airborne: boolean;
+  canAirTrick: boolean;
   nitroCharges: number; // 0 | 1 | 2
   nitroGauge: number; // 0..100
   nitroActive: boolean;
   wrongWay: boolean;
   callout: KartCallout | null;
+  ghostActive: boolean;
+  ghostLabel: string;
+  ghostDeltaMs: number | null;
+  ghostFinishTimeMs: number | null;
   presetId: KartPresetId;
   driverId: VrmKartDriverId;
   skyMode: KartSkyMode;
@@ -140,14 +160,26 @@ export class KartController {
   private readonly assets = new KartAssets();
   private readonly audio = new KartAudioSynth();
   private readonly raceRoot = new THREE.Group();
-  private readonly envHandle: RaceEnvironmentHandle;
+  private readonly envRoot = new THREE.Group();
+  private envHandle: RaceEnvironmentHandle;
 
   private phase: KartPhase = 'ready';
+  private trackId: KartTrackId = 'pinwheel';
   private presetId: KartPresetId = 'crimson';
   private driverId: VrmKartDriverId = 'shino';
   private skyMode: KartSkyMode = 'day';
   private autoThrottle = false;
   private cameraView: KartCameraView = 'standard';
+
+  // 纪录幽灵车（仅单人竞速生效：全息无碰撞陪跑 + 本地本局紧凑录制）
+  private ghostData: KartGhostReplayData | null = null;
+  private ghostLabel = '';
+  private ghostAccent = '#22d3ee';
+  private ghostRig: GhostKartRig | null = null;
+  private ghostRadarPoint: KartRadarPoint | null = null;
+  private ghostDeltaMs: number | null = null;
+  private recordedGhostSamples: KartGhostSampleTuple[] = [];
+  private lastGhostRecordMs = -999;
 
   private slots: RacerVisualSlot[] = [];
   private countdownRem = KART_COUNTDOWN_SEC;
@@ -197,7 +229,9 @@ export class KartController {
     this.getCommunityAtmosphere = opts.getCommunityAtmosphere;
 
     this.raceRoot.name = 'chengdu_kart_race_root';
-    this.envHandle = this.assets.buildRaceEnvironment(this.raceRoot);
+    this.envRoot.name = 'chengdu_kart_env_root';
+    this.raceRoot.add(this.envRoot);
+    this.envHandle = this.assets.buildRaceEnvironment(this.envRoot, this.trackId);
     this.scene.add(this.raceRoot);
     this.scene.add(this.assets.skyDome);
 
@@ -221,7 +255,12 @@ export class KartController {
   getPlayerWorldPos(out: THREE.Vector3): THREE.Vector3 {
     const p = this.getPlayerSlot()?.state;
     if (!p) return out.set(0, KART_ROAD_Y, -52);
-    return out.set(p.x, KART_ROAD_Y, p.z);
+    return out.set(p.x, p.y, p.z);
+  }
+
+  private rebuildEnvironmentForTrack(): void {
+    this.envRoot.clear();
+    this.envHandle = this.assets.buildRaceEnvironment(this.envRoot, this.trackId);
   }
 
   private getPlayerSlot(): RacerVisualSlot | undefined {
@@ -304,10 +343,12 @@ export class KartController {
         aiProfile: cfg.aiProfile,
         gridOffsetS: cfg.gridOffsetS,
         gridLateralD: cfg.gridLateralD,
+        trackId: this.trackId,
       });
       const rig = this.assets.createKartRig(getKartPreset(cfg.presetId));
-      rig.root.position.set(state.x, KART_ROAD_Y, state.z);
-      rig.root.rotation.y = state.moveYaw;
+      rig.root.position.set(state.x, state.y, state.z);
+      rig.root.rotation.order = 'YXZ';
+      rig.root.rotation.set(-state.pitch, state.moveYaw, state.bankAngle);
       if (cfg.showNameplate) {
         const badge = this.assets.createNameplate(cfg.name, cfg.nameplateAccent ?? '#38bdf8');
         rig.root.add(badge);
@@ -403,6 +444,51 @@ export class KartController {
   // 公开控制方法（供 BoutiqueDioramaStage / KartArcadeOverlay 调用）
   // ===========================================================================
 
+  setTrack(trackId: KartTrackId): void {
+    if (this.trackId === trackId) return;
+    if (this.phase !== 'ready' && !this.mpRoom) return;
+    this.trackId = trackId;
+    this.rebuildEnvironmentForTrack();
+    if (!this.mpRoom) {
+      this.rebuildGridRacers();
+      this.snapShowcaseCamera(0);
+    }
+    this.emitHud();
+  }
+
+  /** 设置单人竞速的纪录幽灵车数据（传 null 关闭幽灵车） */
+  setGhostReplay(ghost: KartGhostReplayData | null, label = '', accentHex = '#22d3ee'): void {
+    this.ghostData = ghost;
+    this.ghostLabel = label;
+    this.ghostAccent = accentHex;
+    this.ghostDeltaMs = null;
+    this.ghostRadarPoint = null;
+    if (!ghost) {
+      if (this.ghostRig) this.ghostRig.root.visible = false;
+      this.emitHud();
+      return;
+    }
+    if (!this.ghostRig) {
+      this.ghostRig = this.assets.createGhostKart(label || `👻 ${ghost.displayName}`, accentHex);
+      this.ghostRig.root.visible = false;
+      this.raceRoot.add(this.ghostRig.root);
+    } else {
+      this.ghostRig.setLabel(label || `👻 ${ghost.displayName}`, accentHex);
+    }
+    this.emitHud();
+  }
+
+  /** 获取刚刚完赛录制好的玩家幽灵轨迹（供上报后端 SQLite） */
+  getRecordedGhostReplay(): KartGhostUploadPayload | undefined {
+    const player = this.getPlayerSlot()?.state;
+    if (!player || !player.finished || this.recordedGhostSamples.length < 10) return undefined;
+    return {
+      presetId: this.presetId,
+      finishTimeMs: player.finishTimeMs,
+      samples: this.recordedGhostSamples,
+    };
+  }
+
   setMultiplayerCallbacks(callbacks: KartMultiplayerCallbacks | null): void {
     this.mpCallbacks = callbacks;
   }
@@ -435,10 +521,19 @@ export class KartController {
       this.presetId = selfMember.presetId;
       this.driverId = selfMember.driverId;
     }
+    if (room.trackId && room.trackId !== this.trackId) {
+      this.trackId = room.trackId;
+      this.rebuildEnvironmentForTrack();
+    }
+    if (this.ghostRig) {
+      this.ghostRig.root.visible = false;
+    }
 
     if (room.status === 'lobby') {
       this.mpActiveRaceStartMs = null;
-      const sig = room.members.map((m) => `${m.accountId}:${m.presetId}:${m.driverId}`).join('|');
+      const sig =
+        `${room.trackId}|` +
+        room.members.map((m) => `${m.accountId}:${m.presetId}:${m.driverId}`).join('|');
       if (this.phase !== 'ready' || sig !== this.mpLobbySig) {
         this.phase = 'ready';
         this.mpLobbySig = sig;
@@ -488,6 +583,7 @@ export class KartController {
       st.driftDir = f.driftDir;
       st.driftTier = f.driftTier;
       st.onCurb = f.onCurb;
+      st.airborne = Boolean(f.airborne);
       st.progressS = f.progressS;
       st.lateralD = f.lateralD;
       st.ghostTimer = f.ghost ? 0.25 : 0;
@@ -638,6 +734,10 @@ export class KartController {
     this.phase = 'countdown';
     this.lastCountdownStep = 3;
     this.raceElapsedMs = 0;
+    this.recordedGhostSamples = [];
+    this.lastGhostRecordMs = -999;
+    this.ghostDeltaMs = null;
+    this.ghostRadarPoint = null;
     this.callout = null;
     this.calloutTimer = 0;
     this.camBlend = 0;
@@ -686,6 +786,10 @@ export class KartController {
     this.countdownRem = KART_COUNTDOWN_SEC;
     this.lastCountdownStep = 3;
     this.raceElapsedMs = 0;
+    this.recordedGhostSamples = [];
+    this.lastGhostRecordMs = -999;
+    this.ghostDeltaMs = null;
+    this.ghostRadarPoint = null;
     this.callout = null;
     this.calloutTimer = 0;
     this.camBlend = 0;
@@ -758,7 +862,7 @@ export class KartController {
     if (this.phase !== 'running') return;
     const player = this.getPlayerSlot()?.state;
     if (!player || player.finished) return;
-    resetKartToCenterline(player);
+    resetKartToCenterline(player, this.trackId);
     this.camYaw = player.moveYaw;
     this.pushCallout('已归位赛道中心线', 'cyan', 1.1);
   }
@@ -915,10 +1019,20 @@ export class KartController {
           : { throttle: false, brake: false, steer: 0, drift: false, nitro: false },
         this.raceElapsedMs,
         dt,
+        this.trackId,
       );
       this.stepRemoteSlots(dt);
       this.handlePhysicsEvents(events);
       this.maybeEmitTelemetry(dt);
+
+      // 录制当前玩家轨迹（每 100ms 一帧，用于单槽更新个人最佳幽灵车）
+      if (this.phase === 'running' && player && !player.finished) {
+        if (this.raceElapsedMs - this.lastGhostRecordMs >= 100 && this.recordedGhostSamples.length < 1400) {
+          this.lastGhostRecordMs = this.raceElapsedMs;
+          this.recordedGhostSamples.push(encodeGhostSample(this.raceElapsedMs, player));
+        }
+      }
+      this.updateGhostPlayback(player);
 
       this.updateRacerVisuals(dt, elapsed, playerInput);
       this.emitDriftEffects(dt);
@@ -928,8 +1042,8 @@ export class KartController {
         this.audio.updateContinuous({
           active: this.phase === 'running',
           speedRatio: Math.abs(player.speed) / 34,
-          driftingOnGround: player.drifting && player.hopY <= 0.02 && player.speed > 10,
-          nitroActive: player.nitroTimer > 0,
+          driftingOnGround: player.drifting && !player.airborne && player.hopY <= 0.02 && player.speed > 10,
+          nitroActive: player.nitroTimer > 0 || player.trickBoostTimer > 0,
         });
       }
     }
@@ -963,12 +1077,18 @@ export class KartController {
       const distSq = (tx - st.x) * (tx - st.x) + (tz - st.z) * (tz - st.z);
       if (distSq > 18 * 18) {
         st.x = tx;
+        st.y = t.y ?? KART_ROAD_Y;
         st.z = tz;
         st.moveYaw = t.moveYaw;
+        st.pitch = t.pitch ?? 0;
+        st.bankAngle = t.bankAngle ?? 0;
       } else {
         st.x += (tx - st.x) * k;
+        st.y += ((t.y ?? KART_ROAD_Y) - st.y) * k;
         st.z += (tz - st.z) * k;
         st.moveYaw = wrapAngle(st.moveYaw + wrapAngle(t.moveYaw - st.moveYaw) * k);
+        st.pitch += ((t.pitch ?? 0) - st.pitch) * k;
+        st.bankAngle += ((t.bankAngle ?? 0) - st.bankAngle) * k;
       }
       st.hopY += (t.hopY - st.hopY) * k;
       st.slipAngle += (t.slipAngle - st.slipAngle) * k;
@@ -981,11 +1101,52 @@ export class KartController {
 
   private getBoostKind(r: KartRacerState): KartBoostKindShared {
     if (r.nitroTimer > 0) return 'nitro';
+    if (r.trickBoostTimer > 0) return 'trick';
     if (r.miniTurboTimer > 0) {
       return r.miniTurboBonus >= 8.5 ? 'mt3' : r.miniTurboBonus >= 6.0 ? 'mt2' : 'mt1';
     }
     if (r.padBoostTimer > 0 || r.draftBoostTimer > 0) return 'pad';
     return 'none';
+  }
+
+  private updateGhostPlayback(player: KartRacerState | undefined): void {
+    const active =
+      this.mpRoom === null &&
+      this.ghostData !== null &&
+      this.ghostRig !== null &&
+      (this.phase === 'running' || this.phase === 'finished');
+    if (!active || !this.ghostData || !this.ghostRig) {
+      if (this.ghostRig) this.ghostRig.root.visible = false;
+      this.ghostRadarPoint = null;
+      this.ghostDeltaMs = null;
+      return;
+    }
+
+    const pose = evaluateGhostReplay(this.ghostData.samples, this.raceElapsedMs, this.trackId);
+    if (!pose) {
+      this.ghostRig.root.visible = false;
+      return;
+    }
+    this.ghostRig.root.visible = true;
+    this.ghostRig.root.position.set(pose.x, pose.y, pose.z);
+    this.ghostRig.root.rotation.order = 'YXZ';
+    this.ghostRig.root.rotation.set(-pose.pitch, pose.yaw + pose.slipAngle, pose.bankAngle);
+    this.ghostRadarPoint = {
+      id: '__ghost__',
+      isPlayer: false,
+      x: pose.x,
+      z: pose.z,
+      color: this.ghostAccent,
+    };
+    if (player && !player.finished) {
+      this.ghostDeltaMs = computeGhostDeltaMs(
+        this.ghostData.samples,
+        player.progressS,
+        this.raceElapsedMs,
+      );
+    } else if (player && player.finished) {
+      this.ghostDeltaMs = Math.round(player.finishTimeMs - this.ghostData.finishTimeMs);
+    }
   }
 
   private maybeEmitTelemetry(dt: number): void {
@@ -1003,9 +1164,12 @@ export class KartController {
       frames.push({
         racerId: r.id,
         x: Math.round(r.x * 100) / 100,
+        y: Math.round(r.y * 100) / 100,
         z: Math.round(r.z * 100) / 100,
         hopY: Math.round(r.hopY * 100) / 100,
         moveYaw: Math.round(r.moveYaw * 1000) / 1000,
+        pitch: Math.round(r.pitch * 1000) / 1000,
+        bankAngle: Math.round(r.bankAngle * 1000) / 1000,
         slipAngle: Math.round(r.slipAngle * 1000) / 1000,
         speed: Math.round(r.speed * 100) / 100,
         steerVisual: Math.round(r.steerVisual * 100) / 100,
@@ -1016,6 +1180,7 @@ export class KartController {
         boostKind: this.getBoostKind(r),
         drafting: r.draftTimer > 0.25 || r.draftBoostTimer > 0,
         onCurb: r.onCurb,
+        airborne: r.airborne,
         ghost: r.ghostTimer > 0,
         progressS: Math.round(r.progressS * 10) / 10,
         lateralD: Math.round(r.lateralD * 100) / 100,
@@ -1070,6 +1235,19 @@ export class KartController {
           this.boostShake = 0.14;
           this.pushCallout('⚡ 加速带提速！', 'cyan', 1.0);
           break;
+        case 'air_launch':
+          this.audio.playHop();
+          this.pushCallout('🛫 腾空！按 Shift/Space 触发特技喷', 'cyan', 1.0);
+          break;
+        case 'air_trick':
+          this.audio.playAirTrick();
+          this.pushCallout('✨ 空中特技就绪！', 'gold', 0.9);
+          break;
+        case 'trick_land':
+          this.audio.playTrickLand();
+          this.boostShake = 0.24;
+          this.pushCallout('🔥 完美落地 · 腾空特技喷！', 'gold', 1.45);
+          break;
         case 'rocket_start':
           this.audio.playNitro();
           this.boostShake = 0.22;
@@ -1086,6 +1264,9 @@ export class KartController {
           this.pushCallout('自动归位赛道中心', 'cyan', 1.1);
           break;
         case 'finish':
+          if (this.recordedGhostSamples.length < 1450) {
+            this.recordedGhostSamples.push(encodeGhostSample(ev.finishTimeMs, player));
+          }
           this.phase = 'finished';
           this.audio.playFinish(ev.place === 1);
           this.pushCallout(
@@ -1103,11 +1284,15 @@ export class KartController {
     for (const slot of this.slots) {
       const r = slot.state;
       const visualYaw = r.moveYaw + r.slipAngle;
-      slot.rig.root.position.set(r.x, KART_ROAD_Y, r.z);
-      slot.rig.root.rotation.y = visualYaw;
+      slot.rig.root.position.set(r.x, r.y, r.z);
+      slot.rig.root.rotation.order = 'YXZ';
+      slot.rig.root.rotation.set(-r.pitch, visualYaw, r.bankAngle);
 
-      const curbJoltY = r.onCurb && Math.abs(r.speed) > 4 ? Math.sin(elapsed * 45) * 0.025 : 0;
+      const curbJoltY =
+        !r.airborne && r.onCurb && Math.abs(r.speed) > 4 ? Math.sin(elapsed * 45) * 0.025 : 0;
       const rollRad = (r.drifting ? r.driftDir * 0.09 : r.steerVisual * 0.045) * Math.min(1, Math.abs(r.speed) / 24);
+      const trickPitchRad =
+        r.trickAnimTimer > 0 ? -Math.sin((r.trickAnimTimer / 0.58) * Math.PI) * 0.42 : 0;
 
       const boostKind: KartBoostKindShared = slot.remote
         ? slot.remote.boostKind
@@ -1126,6 +1311,7 @@ export class KartController {
         boostKind,
         drafting,
         ghost: r.ghostTimer > 0,
+        trickPitchRad,
         elapsed,
       });
 
@@ -1134,7 +1320,7 @@ export class KartController {
           steer: r.steerVisual,
           driftDir: r.driftDir,
           boosting: boostKind !== 'none',
-          celebrate: r.finished && r.place === 1,
+          celebrate: (r.finished && r.place === 1) || r.trickAnimTimer > 0,
         });
       }
     }
@@ -1143,7 +1329,7 @@ export class KartController {
   private emitDriftEffects(dt: number): void {
     for (const slot of this.slots) {
       const r = slot.state;
-      if (!r.drifting || r.hopY > 0.02 || r.speed < 10) continue;
+      if (!r.drifting || r.airborne || r.hopY > 0.02 || r.speed < 10) continue;
 
       const visualYaw = r.moveYaw + r.slipAngle;
       const f = fwdOf(visualYaw);
@@ -1155,7 +1341,8 @@ export class KartController {
         for (const side of [-0.62, 0.62]) {
           const wx = r.x - f.x * 0.68 + rt.x * side;
           const wz = r.z - f.z * 0.68 + rt.z * side;
-          this.assets.stampSkidmark(wx, wz, visualYaw);
+          const wy = r.y - side * Math.sin(r.bankAngle);
+          this.assets.stampSkidmark(wx, wy, wz, visualYaw, r.pitch, r.bankAngle);
         }
       }
 
@@ -1165,10 +1352,11 @@ export class KartController {
         for (const side of [-0.62, 0.62]) {
           const wx = r.x - f.x * 0.78 + rt.x * side;
           const wz = r.z - f.z * 0.78 + rt.z * side;
+          const wy = r.y - side * Math.sin(r.bankAngle);
           const spray = 2.4 + Math.random() * 2.6;
           this.assets.emitDriftParticle(
             wx,
-            KART_ROAD_Y + 0.12,
+            wy + 0.12,
             wz,
             -f.x * spray + (Math.random() - 0.5) * 2.2,
             1.4 + Math.random() * 1.8,
@@ -1181,7 +1369,7 @@ export class KartController {
         const smokeSide = -r.driftDir * 0.62;
         this.assets.emitDriftParticle(
           r.x - f.x * 0.8 + rt.x * smokeSide,
-          KART_ROAD_Y + 0.16,
+          r.y - smokeSide * Math.sin(r.bankAngle) + 0.16,
           r.z - f.z * 0.8 + rt.z * smokeSide,
           -f.x * 1.6,
           0.95,
@@ -1235,11 +1423,13 @@ export class KartController {
 
     const targetPosX = player.x - f.x * backDist;
     const targetPosZ = player.z - f.z * backDist;
-    const targetPosY = KART_ROAD_Y + height + player.hopY * 0.25;
+    const targetPosY =
+      player.y + height + player.hopY * 0.45 - Math.sin(player.pitch) * backDist * 0.72;
 
     const lookX = player.x + f.x * lookAhead;
     const lookZ = player.z + f.z * lookAhead;
-    const lookY = KART_ROAD_Y + 0.95;
+    const lookY =
+      player.y + 0.95 + player.hopY * 0.35 + Math.sin(player.pitch) * lookAhead * 0.85;
 
     if (this.camBlend < 1) {
       this.camBlend = Math.min(1, this.camBlend + dt / 0.6);
@@ -1252,30 +1442,36 @@ export class KartController {
       this.camTarget.lerp(this.tmpCamLook.set(lookX, lookY, lookZ), Math.min(1, dt * 16));
     }
 
-    // 氮气/加速高频轻震
+    // 氮气/特技喷/加速高频轻震
     this.boostShake = Math.max(0, this.boostShake - dt * 0.85);
-    const shakeAmp = (player.nitroTimer > 0 ? 0.045 : 0) + this.boostShake * 0.08;
+    const shakeAmp =
+      (player.nitroTimer > 0 || player.trickBoostTimer > 0 ? 0.045 : 0) + this.boostShake * 0.08;
     const sx = shakeAmp > 0 ? Math.sin(elapsed * 65) * shakeAmp : 0;
     const sy = shakeAmp > 0 ? Math.cos(elapsed * 78) * shakeAmp * 0.6 : 0;
 
-    // 过弯轻微侧倾
-    const targetRoll = player.drifting ? -player.driftDir * 0.038 : -player.steerVisual * 0.015;
+    // 过弯 + 高空侧倾弯道柔和随倾（正倾不倒置，刺激又不晕）
+    const targetRoll =
+      -player.bankAngle * 0.48 +
+      (player.drifting ? -player.driftDir * 0.038 : -player.steerVisual * 0.015);
     this.camRoll += (targetRoll - this.camRoll) * Math.min(1, dt * 8);
 
     this.camera.position.set(this.camPos.x + sx, this.camPos.y + sy, this.camPos.z);
     this.camera.up.set(Math.sin(this.camRoll), Math.cos(this.camRoll), 0);
     this.camera.lookAt(this.camTarget);
 
-    // 动态 FOV（基准 54° -> 速度 62° -> 小喷 +5° -> 大氮气 +12°，上限 74°）
-    const speedRatio = Math.min(1, Math.max(0, player.speed / 35));
-    let targetFov = 54 + speedRatio * 8;
+    // 动态 FOV（基准 54° -> 速度 63° -> 下坡超速/特技喷/氮气最高 78°）
+    const speedRatio = Math.min(1.25, Math.max(0, player.speed / 35));
+    let targetFov = 54 + speedRatio * 9;
     if (player.miniTurboTimer > 0 || player.padBoostTimer > 0 || player.draftBoostTimer > 0) {
       targetFov += 5;
+    }
+    if (player.trickBoostTimer > 0) {
+      targetFov += 8;
     }
     if (player.nitroTimer > 0) {
       targetFov += 12;
     }
-    targetFov = Math.min(74, targetFov);
+    targetFov = Math.min(78, targetFov);
     this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 7);
     if (Math.abs(this.camera.fov - this.currentFov) > 0.08) {
       this.camera.fov = this.currentFov;
@@ -1284,11 +1480,12 @@ export class KartController {
   }
 
   private buildStandings(): KartStandingRow[] {
+    const lapLength = getKartLapLength(this.trackId);
     const rows = this.slots.map((slot) => {
       const r = slot.state;
       let finishTimeMs = r.finishTimeMs;
       if (!r.finished && this.phase === 'finished') {
-        const remM = Math.max(12, KART_LAP_LENGTH - r.progressS);
+        const remM = Math.max(12, lapLength - r.progressS);
         const estSpeed = Math.max(22, r.speed);
         finishTimeMs = Math.round(this.raceElapsedMs + (remM / estSpeed) * 1000);
       }
@@ -1330,6 +1527,7 @@ export class KartController {
   private emitHud(): void {
     const player = this.getPlayerSlot()?.state;
     if (!player) return;
+    const lapLength = getKartLapLength(this.trackId);
 
     const radarPoints: KartRadarPoint[] = this.slots.map((slot) => ({
       id: slot.state.id,
@@ -1344,25 +1542,38 @@ export class KartController {
             ? '#f43f5e'
             : '#38bdf8',
     }));
+    if (this.ghostRadarPoint) {
+      radarPoints.push(this.ghostRadarPoint);
+    }
+
+    const ghostActive = this.mpRoom === null && this.ghostData !== null;
 
     this.onHudUpdate({
       phase: this.phase,
+      trackId: this.trackId,
       isMultiplayer: this.mpRoom !== null,
       countdownNum: this.lastCountdownStep,
       place: player.place,
       elapsedMs: Math.round(this.raceElapsedMs),
       finishTimeMs: player.finishTimeMs || Math.round(this.raceElapsedMs),
-      progressRatio: Math.max(0, Math.min(1, player.progressS / KART_LAP_LENGTH)),
+      progressRatio: Math.max(0, Math.min(1, player.progressS / lapLength)),
       streetName: player.streetName,
+      altitudeM: Math.max(0, Math.round(player.y + player.hopY - KART_ROAD_Y)),
       speedKmh: Math.max(0, Math.round(player.speed * 3.6)),
       drifting: player.drifting,
       driftTier: player.driftTier,
       driftChargeRatio: Math.max(0, Math.min(1, player.driftCharge / 2.55)),
+      airborne: player.airborne,
+      canAirTrick: player.airborne && !player.trickDone && !player.finished,
       nitroCharges: player.nitroCharges,
       nitroGauge: Math.round(player.nitroGauge),
       nitroActive: player.nitroTimer > 0,
       wrongWay: player.wrongWayTimer > 0.6,
       callout: this.callout,
+      ghostActive,
+      ghostLabel: this.ghostLabel,
+      ghostDeltaMs: ghostActive ? this.ghostDeltaMs : null,
+      ghostFinishTimeMs: ghostActive && this.ghostData ? this.ghostData.finishTimeMs : null,
       presetId: this.presetId,
       driverId: this.driverId,
       skyMode: this.skyMode,

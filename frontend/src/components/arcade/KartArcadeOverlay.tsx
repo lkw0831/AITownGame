@@ -22,13 +22,19 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  DEFAULT_KART_TRACK_ID,
   KART_SCORE_BASE_MS,
+  kartModeKeyForTrack,
+  kartTrackLabel,
   type ArcadeLeaderboardEntry,
+  type KartGhostReplayData,
+  type KartGhostUploadPayload,
   type KartRoomInvite,
   type KartRoomSnapshot,
   type KartTelemetryPacket,
+  type KartTrackId,
 } from '@aitown/shared';
-import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
+import { fetchArcadeLeaderboard, fetchKartGhosts, submitArcadeResult } from '../../api.js';
 import type {
   KartHudSnapshot,
   KartMultiplayerCallbacks,
@@ -36,15 +42,27 @@ import type {
   KartSkyMode,
   VrmKartDriverId,
 } from '../../diorama/KartController.js';
-import { KART_PINWHEEL_WAYPOINTS, KART_PRESETS, getKartPreset } from '../../diorama/kartPhysics.js';
+import {
+  KART_COASTER_CIRCUIT,
+  KART_PINWHEEL_WAYPOINTS,
+  KART_PRESETS,
+  KART_TRACKS,
+  getKartPreset,
+  getKartTrackSpec,
+} from '../../diorama/kartPhysics.js';
 import { VRM_PARKOUR_RUNNERS } from '../../engine/vrmFigure.js';
 import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+
+type GhostMode = 'world' | 'personal' | 'off';
 
 interface KartStageApi {
   startKartMode: (onHud: (hud: KartHudSnapshot) => void) => void;
   stopKartMode: () => void;
   startKartRace: () => void;
   toggleKartPause: () => void;
+  setKartTrack: (trackId: KartTrackId) => void;
+  setKartGhostReplay: (ghost: KartGhostReplayData | null, label?: string, accentHex?: string) => void;
+  getKartRecordedGhostReplay: () => KartGhostUploadPayload | undefined;
   setKartPreset: (presetId: KartPresetId) => void;
   setKartDriver: (driverId: VrmKartDriverId) => void;
   setKartSkyMode: (mode: KartSkyMode) => void;
@@ -85,12 +103,19 @@ function fmtKartTime(ms: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
-function scoreToLapTimeMs(score: number): number {
-  return Math.max(38_000, KART_SCORE_BASE_MS - score);
+function scoreToLapTimeMs(score: number, trackId: KartTrackId = 'pinwheel'): number {
+  const minMs = trackId === 'coaster' ? 34_000 : 38_000;
+  return Math.max(minMs, KART_SCORE_BASE_MS - score);
+}
+
+function fmtGhostDelta(deltaMs: number): string {
+  const sign = deltaMs <= 0 ? '-' : '+';
+  return `${sign}${(Math.abs(deltaMs) / 1000).toFixed(2)}s`;
 }
 
 const INITIAL_HUD: KartHudSnapshot = {
   phase: 'ready',
+  trackId: DEFAULT_KART_TRACK_ID,
   isMultiplayer: false,
   countdownNum: 3,
   place: 3,
@@ -98,15 +123,22 @@ const INITIAL_HUD: KartHudSnapshot = {
   finishTimeMs: 0,
   progressRatio: 0,
   streetName: '北大街 · 万象汇 / IMAX 影城',
+  altitudeM: 0,
   speedKmh: 0,
   drifting: false,
   driftTier: 0,
   driftChargeRatio: 0,
+  airborne: false,
+  canAirTrick: false,
   nitroCharges: 0,
   nitroGauge: 0,
   nitroActive: false,
   wrongWay: false,
   callout: null,
+  ghostActive: false,
+  ghostLabel: '',
+  ghostDeltaMs: null,
+  ghostFinishTimeMs: null,
   presetId: 'crimson',
   driverId: 'shino',
   skyMode: 'day',
@@ -117,12 +149,16 @@ const INITIAL_HUD: KartHudSnapshot = {
   standings: [],
 };
 
-// 预计算大风车赛道 SVG 多边形路径（将世界 [-166..166] 映射到 [8..104]）
+// 预计算双赛道 SVG 多边形路径（将世界 [-170..170] 映射到 [8..104]）
 const RADAR_SIZE = 112;
-const mapRadarCoord = (v: number) => 8 + ((v + 166) / 332) * (RADAR_SIZE - 16);
+const mapRadarCoord = (v: number) => 8 + ((v + 170) / 340) * (RADAR_SIZE - 16);
 const PINWHEEL_SVG_POINTS = KART_PINWHEEL_WAYPOINTS.map(
   (p) => `${mapRadarCoord(p.x).toFixed(1)},${mapRadarCoord(p.z).toFixed(1)}`,
 ).join(' ');
+const COASTER_SVG_POINTS = KART_COASTER_CIRCUIT.nodes
+  .filter((_, idx) => idx % 8 === 0)
+  .map((p) => `${mapRadarCoord(p.x).toFixed(1)},${mapRadarCoord(p.z).toFixed(1)}`)
+  .join(' ');
 
 export function KartArcadeOverlay({
   token,
@@ -138,6 +174,11 @@ export function KartArcadeOverlay({
 }: KartArcadeOverlayProps) {
   const [hud, setHud] = useState<KartHudSnapshot>(INITIAL_HUD);
   const [leaderboard, setLeaderboard] = useState<ArcadeLeaderboardEntry[]>([]);
+  const [ghostMode, setGhostMode] = useState<GhostMode>('world');
+  const [ghostPack, setGhostPack] = useState<{
+    personalBest: KartGhostReplayData | null;
+    worldRecord: KartGhostReplayData | null;
+  }>({ personalBest: null, worldRecord: null });
   const [mpRoom, setMpRoom] = useState<KartRoomSnapshot | null>(null);
   const [openLobby, setOpenLobby] = useState<KartRoomInvite | null>(null);
   const [mpBusy, setMpBusy] = useState(false);
@@ -246,20 +287,66 @@ export function KartArcadeOverlay({
     stage?.syncKartMultiplayerRoom(mpRoom, accountId);
   }, [stage, mpRoom, accountId]);
 
+  const activeModeKey = kartModeKeyForTrack(hud.trackId);
+
   useEffect(() => {
-    fetchArcadeLeaderboard(token, 'kart', 'pinwheel_1lap')
-      .then((res) => setLeaderboard(res.leaderboard))
+    let cancelled = false;
+    fetchArcadeLeaderboard(token, 'kart', activeModeKey)
+      .then((res) => {
+        if (!cancelled) setLeaderboard(res.leaderboard);
+      })
       .catch(() => {});
-  }, [token]);
+    fetchKartGhosts(token, activeModeKey)
+      .then((res) => {
+        if (!cancelled) {
+          setGhostPack({
+            personalBest: res.personalBest,
+            worldRecord: res.worldRecord,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setGhostPack({ personalBest: null, worldRecord: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, activeModeKey]);
+
+  // 同步当前选中的幽灵车轨迹到 3D 舞台（联机时自动关闭）
+  useEffect(() => {
+    if (!stage) return;
+    if (mpRoom || ghostMode === 'off') {
+      stage.setKartGhostReplay(null);
+      return;
+    }
+    const chosen =
+      ghostMode === 'personal'
+        ? ghostPack.personalBest ?? ghostPack.worldRecord
+        : ghostPack.worldRecord ?? ghostPack.personalBest;
+    if (!chosen || chosen.modeKey !== activeModeKey) {
+      stage.setKartGhostReplay(null);
+      return;
+    }
+    const isWorld =
+      ghostPack.worldRecord !== null && chosen.accountId === ghostPack.worldRecord.accountId && ghostMode !== 'personal';
+    const label = isWorld
+      ? `👻 榜首 · ${chosen.displayName}`
+      : `👻 个人最佳 · ${fmtKartTime(chosen.finishTimeMs)}`;
+    const accent = isWorld ? '#fbbf24' : '#22d3ee';
+    stage.setKartGhostReplay(chosen, label, accent);
+  }, [stage, mpRoom, ghostMode, ghostPack, activeModeKey]);
 
   useEffect(() => {
     if (hud.phase === 'running' && !sentRunningActivityRef.current) {
       sentRunningActivityRef.current = true;
-      onActivityUpdate('正在大风车赛道飙卡丁车');
+      onActivityUpdate(
+        hud.trackId === 'coaster' ? '正在锦官云霄过山车赛道飙卡丁车' : '正在大风车赛道飙卡丁车',
+      );
     } else if (hud.phase === 'ready') {
       sentRunningActivityRef.current = false;
     }
-  }, [hud.phase, onActivityUpdate]);
+  }, [hud.phase, hud.trackId, onActivityUpdate]);
 
   useEffect(() => {
     if (hud.phase !== 'finished') {
@@ -270,10 +357,14 @@ export function KartArcadeOverlay({
     submittedRunRef.current = true;
     setSubmitting(true);
 
-    const finishMs = Math.max(38_000, hud.finishTimeMs);
+    const trackId = hud.trackId;
+    const modeKey = kartModeKeyForTrack(trackId);
+    const minSec = trackId === 'coaster' ? 34 : 38;
+    const finishMs = Math.max(minSec * 1000, hud.finishTimeMs);
     const encodedScore = Math.max(100, KART_SCORE_BASE_MS - finishMs);
     const timeStr = fmtKartTime(finishMs);
     const curRoom = mpRoomRef.current;
+    const trackShort = trackId === 'coaster' ? '锦官云霄高空过山车' : '大风车';
     const humanOpponents = curRoom
       ? curRoom.members.filter((m) => m.accountId !== accountId && !m.dnf).map((m) => m.displayName)
       : [];
@@ -285,18 +376,21 @@ export function KartArcadeOverlay({
         : undefined;
     const summaryText =
       humanOpponents.length > 0
-        ? `在蓉城卡丁车联机赛跑出 ${timeStr}（第 ${hud.place} 名，同场车手：${humanOpponents.join('、')}）`
-        : `在蓉城卡丁车大风车赛道跑出 ${timeStr}（第 ${hud.place} 名）`;
+        ? `在蓉城卡丁车「${trackShort}」联机赛跑出 ${timeStr}（第 ${hud.place} 名，同场车手：${humanOpponents.join('、')}）`
+        : `在蓉城卡丁车「${trackShort}」赛道跑出 ${timeStr}（第 ${hud.place} 名）`;
+
+    const recordedGhost = stage?.getKartRecordedGhostReplay();
 
     submitArcadeResult(token, {
       venueId: 'kart',
-      modeKey: 'pinwheel_1lap',
+      modeKey,
       score: encodedScore,
       metricLabel: `${timeStr} · 第${hud.place}名`,
-      durationSec: Math.max(38, Math.round(finishMs / 1000)),
+      durationSec: Math.max(minSec, Math.round(finishMs / 1000)),
       streak: 4 - hud.place,
       wonRival: wonName,
       highlightSummary: summaryText,
+      ghostReplay: recordedGhost,
     })
       .then((res) => {
         setLeaderboard(res.leaderboard);
@@ -307,14 +401,18 @@ export function KartArcadeOverlay({
         });
         onPocketCashChange(res.pocketCash);
         if (res.isNewRecord) {
-          onToast(`🏆 打破社区卡丁车单圈纪录！${timeStr} (+¥${res.earnedCash})`);
+          onToast(`🏆 打破「${trackShort}」最快圈速纪录！${timeStr} (+¥${res.earnedCash})`);
         }
+        // 刷新该赛道最新幽灵车（个人最佳 / 全服榜首可能刚被刷新）
+        fetchKartGhosts(token, modeKey)
+          .then((g) => setGhostPack({ personalBest: g.personalBest, worldRecord: g.worldRecord }))
+          .catch(() => {});
       })
       .catch(() => {
         setSettlement({ earnedCash: 0, isNewRecord: false, personalBest: encodedScore });
       })
       .finally(() => setSubmitting(false));
-  }, [hud.phase, hud.finishTimeMs, hud.place, token, onPocketCashChange, onToast]);
+  }, [hud.phase, hud.finishTimeMs, hud.place, hud.trackId, token, stage, accountId, onPocketCashChange, onToast]);
 
   const handleStart = () => {
     setSettlement(null);
@@ -337,12 +435,22 @@ export function KartArcadeOverlay({
     }
   };
 
+  const handleSelectTrack = (trackId: KartTrackId) => {
+    if (mpRoom) {
+      if (mpRoom.status === 'lobby' && mpRoom.hostAccountId === accountId) {
+        socket?.emit('kart:room:update', { trackId });
+      }
+      return;
+    }
+    stage?.setKartTrack(trackId);
+  };
+
   const handleCreateRoom = () => {
     if (!socket || mpBusy) return;
     setMpBusy(true);
     socket.emit(
       'kart:room:create',
-      { presetId: hud.presetId, driverId: hud.driverId },
+      { presetId: hud.presetId, driverId: hud.driverId, trackId: hud.trackId },
       (res: { ok: boolean; room?: KartRoomSnapshot; invitedCount?: number; error?: string }) => {
         setMpBusy(false);
         if (!res?.ok || !res.room) {
@@ -445,8 +553,10 @@ export function KartArcadeOverlay({
           ? 'from-cyan-300 via-sky-400 to-blue-500'
           : 'from-slate-200 to-amber-200';
 
+  const activeTrackSpec = getKartTrackSpec(hud.trackId);
   const leader = leaderboard[0];
-  const leaderTimeStr = leader ? fmtKartTime(scoreToLapTimeMs(leader.score)) : undefined;
+  const leaderTimeStr = leader ? fmtKartTime(scoreToLapTimeMs(leader.score, hud.trackId)) : undefined;
+  const radarPolygonPoints = hud.trackId === 'coaster' ? COASTER_SVG_POINTS : PINWHEEL_SVG_POINTS;
 
   return (
     <div className="fixed inset-0 z-40 pointer-events-none select-none overflow-hidden">
@@ -477,8 +587,19 @@ export function KartArcadeOverlay({
                 </div>
                 <div className="h-7 w-px bg-white/15" />
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold">
-                    单圈计时 · 1 LAP
+                  <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold">
+                    <span>{activeTrackSpec.name} · 1 LAP</span>
+                    {hud.ghostActive && hud.ghostDeltaMs !== null && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-black tabular-nums ${
+                          hud.ghostDeltaMs <= 0
+                            ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/45'
+                            : 'bg-rose-500/25 text-rose-300 border border-rose-400/45'
+                        }`}
+                      >
+                        👻 {fmtGhostDelta(hud.ghostDeltaMs)}
+                      </span>
+                    )}
                   </div>
                   <div className="text-lg font-black tabular-nums leading-tight">
                     {fmtKartTime(hud.elapsedMs)}
@@ -486,37 +607,48 @@ export function KartArcadeOverlay({
                 </div>
               </div>
 
-              <div className="w-56 px-2.5 py-1.5 rounded-xl bg-slate-950/68 backdrop-blur-md border border-white/12 space-y-1">
+              <div className="w-60 px-2.5 py-1.5 rounded-xl bg-slate-950/68 backdrop-blur-md border border-white/12 space-y-1">
                 <div className="flex items-center justify-between text-[11px] text-slate-200 gap-2">
                   <span className="truncate font-medium">{hud.streetName}</span>
-                  <span className="tabular-nums font-bold text-amber-300 shrink-0">
-                    {Math.round(hud.progressRatio * 100)}%
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {hud.trackId === 'coaster' && (
+                      <span className="tabular-nums font-bold text-cyan-300">
+                        ⛰ {hud.altitudeM}m
+                      </span>
+                    )}
+                    <span className="tabular-nums font-bold text-amber-300">
+                      {Math.round(hud.progressRatio * 100)}%
+                    </span>
+                  </div>
                 </div>
                 <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500 transition-all duration-100"
+                    className={`h-full transition-all duration-100 ${
+                      hud.trackId === 'coaster'
+                        ? 'bg-gradient-to-r from-cyan-400 via-sky-400 to-fuchsia-500'
+                        : 'bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500'
+                    }`}
                     style={{ width: `${Math.round(hud.progressRatio * 100)}%` }}
                   />
                 </div>
               </div>
             </div>
 
-            {/* 轻量大风车 SVG 实时雷达 */}
+            {/* 轻量赛道 SVG 实时雷达 */}
             <div className="hidden sm:block p-1.5 rounded-2xl bg-slate-950/72 backdrop-blur-md border border-white/15 shadow-xl">
               <svg width={RADAR_SIZE} height={RADAR_SIZE} viewBox={`0 0 ${RADAR_SIZE} ${RADAR_SIZE}`}>
                 <polygon
-                  points={PINWHEEL_SVG_POINTS}
+                  points={radarPolygonPoints}
                   fill="none"
                   stroke="rgba(148,163,184,0.45)"
                   strokeWidth={4}
                   strokeLinejoin="round"
                 />
                 <polygon
-                  points={PINWHEEL_SVG_POINTS}
+                  points={radarPolygonPoints}
                   fill="none"
-                  stroke="rgba(251,191,36,0.65)"
-                  strokeWidth={1.3}
+                  stroke={hud.trackId === 'coaster' ? 'rgba(34,211,238,0.8)' : 'rgba(251,191,36,0.65)'}
+                  strokeWidth={1.5}
                   strokeLinejoin="round"
                 />
                 {hud.radarPoints.map((pt) => (
@@ -524,8 +656,9 @@ export function KartArcadeOverlay({
                     key={pt.id}
                     cx={mapRadarCoord(pt.x)}
                     cy={mapRadarCoord(pt.z)}
-                    r={pt.isPlayer ? 4.4 : 3.2}
+                    r={pt.isPlayer ? 4.4 : pt.id === '__ghost__' ? 3.5 : 3.2}
                     fill={pt.color}
+                    fillOpacity={pt.id === '__ghost__' ? 0.72 : 1}
                     stroke="#0f172a"
                     strokeWidth={1.2}
                   />
@@ -536,11 +669,15 @@ export function KartArcadeOverlay({
         ) : (
           <div className="px-3.5 py-2 rounded-2xl bg-slate-950/75 backdrop-blur-md border border-amber-400/35 shadow-xl text-white">
             <div className="flex items-center gap-2">
-              <span className="text-lg">🏎️</span>
+              <span className="text-lg">{hud.trackId === 'coaster' ? '🎢' : '🏎️'}</span>
               <div>
-                <div className="text-sm font-black tracking-tight">蓉城卡丁车 · 全城大风车极速赛</div>
+                <div className="text-sm font-black tracking-tight">
+                  蓉城卡丁车 · {activeTrackSpec.name}
+                </div>
                 <div className="text-[11px] text-amber-200/85">
-                  2,026m 实景街区闭环 · 1 圈冲刺 · 3 车同场漂移竞速
+                  {hud.trackId === 'coaster'
+                    ? '42m 高空霓虹过山车 · 掠水俯冲 · 侧倾大弯 · 驼峰腾空特技喷'
+                    : '2,026m 实景街区闭环 · 1 圈冲刺 · 3 车同场漂移竞速'}
                 </div>
               </div>
             </div>
@@ -659,7 +796,12 @@ export function KartArcadeOverlay({
         )}
       </div>
 
-      {/* ── 局内底部中央：三档漂移蓄力光条 ── */}
+      {/* ── 局内底部中央：腾空特技提示 或 三档漂移蓄力光条 ── */}
+      {hud.phase === 'running' && hud.canAirTrick && (
+        <div className="absolute bottom-14 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-gradient-to-r from-cyan-500/90 to-amber-400/90 text-slate-950 text-xs font-black tracking-wide shadow-2xl animate-bounce whitespace-nowrap">
+          ✨ 腾空中！按 Shift / Space 触发落地特技喷！
+        </div>
+      )}
       {hud.phase === 'running' && hud.drifting && (
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1">
           <div className="text-[11px] font-black tracking-wider text-white drop-shadow">
@@ -745,7 +887,68 @@ export function KartArcadeOverlay({
 
       {/* ── 赛前选车发车面板（悬浮底部，留出中央 3D 实景卡丁车与车手展示） ── */}
       {hud.phase === 'ready' && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 w-[min(95vw,760px)] pointer-events-auto rounded-3xl bg-slate-950/84 backdrop-blur-xl border border-amber-400/35 shadow-2xl p-4 text-slate-100 space-y-3">
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 w-[min(95vw,780px)] pointer-events-auto rounded-3xl bg-slate-950/84 backdrop-blur-xl border border-amber-400/35 shadow-2xl p-4 text-slate-100 space-y-2.5">
+          {/* 双赛道切换栏 + 单人纪录幽灵车选择 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] font-bold text-slate-400">赛道：</span>
+              {KART_TRACKS.map((tr) => {
+                const selected = hud.trackId === tr.id;
+                const lockedByHost = Boolean(mpRoom && !isMpHost);
+                return (
+                  <button
+                    key={tr.id}
+                    type="button"
+                    disabled={lockedByHost}
+                    onClick={() => handleSelectTrack(tr.id)}
+                    title={lockedByHost ? '联机房赛道由房主切换' : tr.subtitle}
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold border transition ${
+                      selected
+                        ? tr.id === 'coaster'
+                          ? 'bg-cyan-500/22 border-cyan-400 text-cyan-100 shadow-md shadow-cyan-500/15'
+                          : 'bg-amber-500/22 border-amber-400 text-amber-100 shadow-md shadow-amber-500/15'
+                        : lockedByHost
+                          ? 'bg-slate-900/50 border-white/10 text-slate-500 cursor-not-allowed'
+                          : 'bg-slate-900/70 border-white/12 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    <span>{tr.id === 'coaster' ? '🎢' : '🛣️'}</span>
+                    <span>{tr.name}</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-950/70 opacity-85">
+                      {tr.badge}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {!mpRoom && (
+              <div className="flex items-center gap-1 flex-wrap">
+                <span className="text-[11px] font-bold text-slate-400">👻 幽灵车：</span>
+                {(
+                  [
+                    ['world', ghostPack.worldRecord ? `榜首 ${fmtKartTime(ghostPack.worldRecord.finishTimeMs)}` : '榜首(暂无)'],
+                    ['personal', ghostPack.personalBest ? `个人 ${fmtKartTime(ghostPack.personalBest.finishTimeMs)}` : '个人(暂无)'],
+                    ['off', '关闭'],
+                  ] as Array<[GhostMode, string]>
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setGhostMode(mode)}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition ${
+                      ghostMode === mode
+                        ? 'bg-cyan-500/22 border-cyan-400 text-cyan-100'
+                        : 'bg-slate-900/70 border-slate-700/80 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* 3 款流线精雕整车选择 */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {KART_PRESETS.map((p) => {
@@ -832,7 +1035,7 @@ export function KartArcadeOverlay({
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
                 <span>
                   <b className="text-amber-300">WASD/方向键</b> 驾驶 ·{' '}
-                  <b className="text-cyan-300">Shift/Space</b> 漂移三档小喷 ·{' '}
+                  <b className="text-cyan-300">Shift/Space</b> 漂移 / 腾空特技喷 ·{' '}
                   <b className="text-fuchsia-300">Ctrl/E/F</b> 氮气 ·{' '}
                   <b className="text-slate-200">C</b> 视角 · <b className="text-slate-200">R</b> 复位
                 </span>
@@ -973,7 +1176,7 @@ export function KartArcadeOverlay({
                   className="flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/25 transition"
                 >
                   <Users className="w-3.5 h-3.5" />
-                  加入 {openLobby.hostName} 的联机房 ({openLobby.memberCount}/3)
+                  加入 {openLobby.hostName} · {kartTrackLabel(openLobby.trackId)} ({openLobby.memberCount}/3)
                 </button>
               )}
               <button
@@ -1010,7 +1213,7 @@ export function KartArcadeOverlay({
                 >
                   <b className="text-amber-300">#{row.rank}</b> {row.displayName}{' '}
                   <span className="tabular-nums text-cyan-300 font-semibold">
-                    {fmtKartTime(scoreToLapTimeMs(row.score))}
+                    {fmtKartTime(scoreToLapTimeMs(row.score, hud.trackId))}
                   </span>
                 </span>
               ))}
@@ -1117,7 +1320,7 @@ export function KartArcadeOverlay({
             <div className="rounded-2xl bg-slate-900/80 border border-white/10 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-amber-300">
                 <span className="flex items-center gap-1.5">
-                  <Trophy className="w-3.5 h-3.5" /> 社区卡丁车最快圈速榜 Top 10
+                  <Trophy className="w-3.5 h-3.5" /> 「{activeTrackSpec.name}」社区最快圈速榜 Top 10
                 </span>
                 {submitting && <span className="text-[10px] text-slate-400 font-normal">正在结算…</span>}
               </div>
@@ -1148,7 +1351,7 @@ export function KartArcadeOverlay({
                         <span className="text-[10px] text-slate-400 truncate">{row.metricLabel}</span>
                       </div>
                       <span className="font-black tabular-nums text-amber-300 shrink-0 ml-2">
-                        {fmtKartTime(scoreToLapTimeMs(row.score))}
+                        {fmtKartTime(scoreToLapTimeMs(row.score, hud.trackId))}
                       </span>
                     </div>
                   ))}

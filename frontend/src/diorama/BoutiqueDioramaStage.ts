@@ -11,8 +11,11 @@ import {
   type ArcadeVenueId,
   type ArcadeVenueSpec,
   type InteractionSlot,
+  type KartGhostReplayData,
+  type KartGhostUploadPayload,
   type KartRoomSnapshot,
   type KartTelemetryPacket,
+  type KartTrackId,
   type NowShowingMovie,
   type PlayerSnapshot,
   type Point,
@@ -1127,6 +1130,18 @@ export class BoutiqueDioramaStage {
     this.kart?.setPreset(presetId);
   }
 
+  setKartTrack(trackId: KartTrackId): void {
+    this.kart?.setTrack(trackId);
+  }
+
+  setKartGhostReplay(ghost: KartGhostReplayData | null, label?: string, accentHex?: string): void {
+    this.kart?.setGhostReplay(ghost, label, accentHex);
+  }
+
+  getKartRecordedGhostReplay(): KartGhostUploadPayload | undefined {
+    return this.kart?.getRecordedGhostReplay();
+  }
+
   setKartDriver(driverId: VrmKartDriverId): void {
     this.kart?.setDriver(driverId);
   }
@@ -1182,6 +1197,7 @@ export class BoutiqueDioramaStage {
       ring.rotation.x = -Math.PI / 2;
       const venueY = getDioramaGroundY(venue.wx, venue.wz);
       ring.position.set(venue.wx, venueY + 0.04, venue.wz);
+      ring.userData.arcadeVenueId = venue.id;
       this.scene.add(ring);
 
       const canvas = document.createElement('canvas');
@@ -1210,6 +1226,7 @@ export class BoutiqueDioramaStage {
       sprite.scale.set(4.5, 1.05, 1);
       const baseY = venueY + 2.35;
       sprite.position.set(venue.wx, baseY, venue.wz);
+      sprite.userData.arcadeVenueId = venue.id;
       this.scene.add(sprite);
       this.arcadeBeacons.push({ ring, sprite, baseY });
     }
@@ -1241,14 +1258,14 @@ export class BoutiqueDioramaStage {
       this.emitAvatarState();
       return;
     }
-    const nearRes = this.findNearbyResident();
-    if (nearRes) {
-      this.callbacks.onResidentInteract?.(nearRes);
-      return;
-    }
     const nearVenue = this.findNearbyArcadeVenue();
     if (nearVenue) {
       this.callbacks.onOpenArcade?.(nearVenue.id);
+      return;
+    }
+    const nearRes = this.findNearbyResident();
+    if (nearRes) {
+      this.callbacks.onResidentInteract?.(nearRes);
       return;
     }
     const nearSlot = this.findNearbyFreeSlot();
@@ -1300,17 +1317,17 @@ export class BoutiqueDioramaStage {
     if (this.seatedSlotId) {
       nextAction = { kind: 'stand', label: `离开 ${this.seatedSlotLabel ?? '座位'}` };
     } else {
-      const nearRes = this.findNearbyResident();
-      if (nearRes) {
-        nextAction = { kind: 'resident', resident: nearRes, label: `和 ${nearRes.nickname} 聊两句` };
+      const nearVenue = this.findNearbyArcadeVenue();
+      if (nearVenue) {
+        nextAction = {
+          kind: 'arcade',
+          venueId: nearVenue.id,
+          label: `${nearVenue.icon} ${nearVenue.actionLabel}`,
+        };
       } else {
-        const nearVenue = this.findNearbyArcadeVenue();
-        if (nearVenue) {
-          nextAction = {
-            kind: 'arcade',
-            venueId: nearVenue.id,
-            label: `${nearVenue.icon} ${nearVenue.actionLabel}`,
-          };
+        const nearRes = this.findNearbyResident();
+        if (nearRes) {
+          nextAction = { kind: 'resident', resident: nearRes, label: `和 ${nearRes.nickname} 聊两句` };
         } else {
           const nearSlot = this.findNearbyFreeSlot();
           if (nearSlot) {
@@ -1324,6 +1341,26 @@ export class BoutiqueDioramaStage {
       this.lastNearActionKey = key;
       this.callbacks.onNearActionChange(nextAction);
     }
+  }
+
+  private pickArcadeBeaconAtClient(clientX: number, clientY: number): ArcadeVenueSpec | null {
+    if (this.arcadeBeacons.length === 0) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    const targets: THREE.Object3D[] = [];
+    for (const b of this.arcadeBeacons) {
+      targets.push(b.sprite, b.ring);
+    }
+    const hits = this.raycaster.intersectObjects(targets, false);
+    for (const h of hits) {
+      const venueId = h.object.userData?.arcadeVenueId as ArcadeVenueId | undefined;
+      if (venueId) {
+        return ARCADE_VENUES.find((v) => v.id === venueId && v.available) ?? null;
+      }
+    }
+    return null;
   }
 
   private pickResidentAtClient(clientX: number, clientY: number): ResidentEntity | null {
@@ -1368,6 +1405,12 @@ export class BoutiqueDioramaStage {
     const onPointerMove = (e: PointerEvent) => {
       if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (this.draggingMode === 'none') {
+        const beacon = this.pickArcadeBeaconAtClient(e.clientX, e.clientY);
+        if (beacon) {
+          this.hoverResidentId = null;
+          el.style.cursor = 'pointer';
+          return;
+        }
         const picked = this.pickResidentAtClient(e.clientX, e.clientY);
         this.hoverResidentId = picked?.snapshot.residentId ?? null;
         el.style.cursor = picked ? 'pointer' : 'grab';
@@ -1406,6 +1449,22 @@ export class BoutiqueDioramaStage {
         // ignore
       }
       if (!wasClick) return;
+
+      // 0. Click on an arcade venue beacon/ring -> enter immediately if nearby, otherwise walk there & open!
+      const pickedVenue = this.pickArcadeBeaconAtClient(e.clientX, e.clientY);
+      if (pickedVenue) {
+        const mp = getArcadeVenueMapPos(pickedVenue);
+        const distM = Math.hypot(mp.x - this.playerX, mp.y - this.playerY) / this.getPxPerMeter();
+        if (distM <= pickedVenue.triggerRadiusM) {
+          this.callbacks.onOpenArcade?.(pickedVenue.id);
+        } else {
+          this.onRouteArrive = () => {
+            this.callbacks.onOpenArcade?.(pickedVenue.id);
+          };
+          this.walkToTarget(mp.x, mp.y, 1);
+        }
+        return;
+      }
 
       // 1. Click on one of the 20 AI Residents -> approach & open chat!
       const picked = this.pickResidentAtClient(e.clientX, e.clientY);

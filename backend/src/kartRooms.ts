@@ -1,5 +1,6 @@
 import type { Server as SocketIOServer, Socket } from 'socket.io';
 import {
+  DEFAULT_KART_TRACK_ID,
   KART_MP_MAX_PLAYERS,
   type KartAiStanding,
   type KartDriverIdShared,
@@ -8,18 +9,24 @@ import {
   type KartRoomMember,
   type KartRoomSnapshot,
   type KartTelemetryPacket,
+  type KartTrackId,
 } from '@aitown/shared';
 
 const VALID_PRESETS = new Set<KartPresetIdShared>(['crimson', 'bamboo', 'thunder']);
 const VALID_DRIVERS = new Set<KartDriverIdShared>(['shino', 'male', 'dark']);
+const VALID_TRACKS = new Set<KartTrackId>(['pinwheel', 'coaster']);
 const COUNTDOWN_DURATION_MS = 2700;
 const START_LEAD_MS = 400;
-const MIN_AUTHORITATIVE_FINISH_MS = 38_000;
 const INVITE_COOLDOWN_MS = 8_000;
+
+function minFinishMsForTrack(trackId: KartTrackId): number {
+  return trackId === 'coaster' ? 34_000 : 38_000;
+}
 
 interface KartRoomInternal {
   roomId: string;
   hostAccountId: string;
+  trackId: KartTrackId;
   status: 'lobby' | 'racing' | 'finished';
   members: KartRoomMember[];
   gridOrder: string[];
@@ -44,6 +51,12 @@ function sanitizePreset(v: unknown, fallback: KartPresetIdShared = 'crimson'): K
 function sanitizeDriver(v: unknown, fallback: KartDriverIdShared = 'shino'): KartDriverIdShared {
   return typeof v === 'string' && VALID_DRIVERS.has(v as KartDriverIdShared)
     ? (v as KartDriverIdShared)
+    : fallback;
+}
+
+function sanitizeTrack(v: unknown, fallback: KartTrackId = DEFAULT_KART_TRACK_ID): KartTrackId {
+  return typeof v === 'string' && VALID_TRACKS.has(v as KartTrackId)
+    ? (v as KartTrackId)
     : fallback;
 }
 
@@ -103,7 +116,7 @@ export class KartRoomManager {
     socket.on(
       'kart:room:create',
       (
-        payload: { presetId?: unknown; driverId?: unknown } | undefined,
+        payload: { presetId?: unknown; driverId?: unknown; trackId?: unknown } | undefined,
         ack?: (res: { ok: boolean; room?: KartRoomSnapshot; invitedCount?: number; error?: string }) => void,
       ) => {
         const player = this.getActivePlayer(socket, accountId);
@@ -122,10 +135,12 @@ export class KartRoomManager {
 
         const presetId = sanitizePreset(payload?.presetId);
         const driverId = sanitizeDriver(payload?.driverId);
+        const trackId = sanitizeTrack(payload?.trackId);
         const roomId = `kart_${Date.now().toString(36)}_${this.roomSeq++}`;
         const room: KartRoomInternal = {
           roomId,
           hostAccountId: accountId,
+          trackId,
           status: 'lobby',
           members: [
             {
@@ -238,7 +253,7 @@ export class KartRoomManager {
 
     socket.on(
       'kart:room:update',
-      (payload: { presetId?: unknown; driverId?: unknown; ready?: unknown } | undefined) => {
+      (payload: { presetId?: unknown; driverId?: unknown; ready?: unknown; trackId?: unknown } | undefined) => {
         if (!this.isActiveSocket(socket, accountId)) return;
         const room = this.getMemberRoom(accountId);
         if (!room || room.status !== 'lobby') return;
@@ -247,7 +262,18 @@ export class KartRoomManager {
         if (payload?.presetId !== undefined) member.presetId = sanitizePreset(payload.presetId, member.presetId);
         if (payload?.driverId !== undefined) member.driverId = sanitizeDriver(payload.driverId, member.driverId);
         if (typeof payload?.ready === 'boolean') member.ready = payload.ready;
+        let trackChanged = false;
+        if (payload?.trackId !== undefined && room.hostAccountId === accountId) {
+          const nextTrack = sanitizeTrack(payload.trackId, room.trackId);
+          if (nextTrack !== room.trackId) {
+            room.trackId = nextTrack;
+            trackChanged = true;
+          }
+        }
         this.emitRoomUpdate(room);
+        if (trackChanged) {
+          this.broadcastOpenLobbySummary();
+        }
       },
     );
 
@@ -310,9 +336,12 @@ export class KartRoomManager {
         accepted.push({
           racerId: p.racerId!,
           x: Number(p.x),
+          y: Number.isFinite(p.y) ? Number(p.y) : 0.06,
           z: Number(p.z),
           hopY: Number.isFinite(p.hopY) ? Number(p.hopY) : 0,
           moveYaw: Number(p.moveYaw),
+          pitch: Number.isFinite(p.pitch) ? Number(p.pitch) : 0,
+          bankAngle: Number.isFinite(p.bankAngle) ? Number(p.bankAngle) : 0,
           slipAngle: Number.isFinite(p.slipAngle) ? Number(p.slipAngle) : 0,
           speed: Number.isFinite(p.speed) ? Number(p.speed) : 0,
           steerVisual: Number.isFinite(p.steerVisual) ? Number(p.steerVisual) : 0,
@@ -325,11 +354,13 @@ export class KartRoomManager {
             p.boostKind === 'mt2' ||
             p.boostKind === 'mt3' ||
             p.boostKind === 'nitro' ||
-            p.boostKind === 'pad'
+            p.boostKind === 'pad' ||
+            p.boostKind === 'trick'
               ? p.boostKind
               : 'none',
           drafting: Boolean(p.drafting),
           onCurb: Boolean(p.onCurb),
+          airborne: Boolean(p.airborne),
           ghost: Boolean(p.ghost),
           progressS: Number.isFinite(p.progressS) ? Number(p.progressS) : 0,
           lateralD: Number.isFinite(p.lateralD) ? Number(p.lateralD) : 0,
@@ -353,8 +384,9 @@ export class KartRoomManager {
         const room = this.getMemberRoom(accountId);
         if (!room || room.status !== 'racing' || room.countdownStartServerMs === null) return;
 
+        const minFinishMs = minFinishMsForTrack(room.trackId);
         const serverRaceElapsed = Math.max(
-          MIN_AUTHORITATIVE_FINISH_MS,
+          minFinishMs,
           Date.now() - (room.countdownStartServerMs + COUNTDOWN_DURATION_MS),
         );
 
@@ -367,7 +399,7 @@ export class KartRoomManager {
           !room.aiFiller.finished &&
           typeof payload?.aiFinishTimeMs === 'number' &&
           Number.isFinite(payload.aiFinishTimeMs) &&
-          payload.aiFinishTimeMs >= MIN_AUTHORITATIVE_FINISH_MS
+          payload.aiFinishTimeMs >= minFinishMs
         ) {
           room.aiFiller.finished = true;
           room.aiFiller.finishTimeMs = Math.round(payload.aiFinishTimeMs);
@@ -380,7 +412,7 @@ export class KartRoomManager {
           // Clamp client finish time within +/-1.5s of authoritative server race clock
           const authMs =
             Number.isFinite(clientMs) && Math.abs(clientMs - serverRaceElapsed) <= 1500
-              ? Math.max(MIN_AUTHORITATIVE_FINISH_MS, clientMs)
+              ? Math.max(minFinishMs, clientMs)
               : serverRaceElapsed;
           member.finished = true;
           member.finishTimeMs = authMs;
@@ -584,6 +616,7 @@ export class KartRoomManager {
       roomId: room.roomId,
       hostAccountId: room.hostAccountId,
       hostName: host?.displayName ?? '街坊车手',
+      trackId: room.trackId,
       memberCount: room.members.length,
       maxPlayers: KART_MP_MAX_PLAYERS,
       createdAt: room.lastInviteAt,
@@ -596,6 +629,7 @@ export class KartRoomManager {
       roomId: room.roomId,
       hostAccountId: room.hostAccountId,
       hostName: host?.displayName ?? '街坊车手',
+      trackId: room.trackId,
       memberCount: room.members.length,
       maxPlayers: KART_MP_MAX_PLAYERS,
       createdAt: Date.now(),
@@ -622,6 +656,7 @@ export class KartRoomManager {
     return {
       roomId: room.roomId,
       hostAccountId: room.hostAccountId,
+      trackId: room.trackId,
       status: room.status,
       maxPlayers: KART_MP_MAX_PLAYERS,
       members: room.members.map((m) => ({ ...m })),
