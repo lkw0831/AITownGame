@@ -465,7 +465,8 @@ export function BasketballArcadeOverlay({
                     }`}
                   >
                     <span className={`text-[10px] font-semibold hidden sm:inline ${isMoneyRack ? 'text-amber-300' : 'text-slate-300'}`}>
-                      {r.label.slice(0, 3)}{isMoneyRack ? '★2分' : ''}
+                      {r.label === '弧顶正中' ? '弧顶' : r.label}
+                      {isMoneyRack ? '★2分' : ''}
                     </span>
                     <div className="flex gap-0.5">
                       {[0, 1, 2, 3, 4].map((bIdx) => {
