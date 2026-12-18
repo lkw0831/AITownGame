@@ -117,6 +117,7 @@ export interface KartControllerOptions {
   onHudUpdate: (hud: KartHudSnapshot) => void;
   onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
   getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
+  onTrackChange?: (trackId: KartTrackId) => void;
 }
 
 interface RemoteVisualTrack {
@@ -145,9 +146,9 @@ export interface KartMultiplayerCallbacks {
 
 const AI_NAMES: readonly [string, string] = ['稳健切弯手 · 阿明', '蓉城漂移王'];
 const GRID_SLOTS: readonly { offsetS: number; lateralD: number }[] = [
-  { offsetS: -2.5, lateralD: -2.4 },
-  { offsetS: -5.2, lateralD: 2.4 },
-  { offsetS: -8.2, lateralD: 0 },
+  { offsetS: -2.4, lateralD: -2.0 },
+  { offsetS: -5.0, lateralD: 2.0 },
+  { offsetS: -7.8, lateralD: 0 },
 ];
 
 export class KartController {
@@ -156,6 +157,7 @@ export class KartController {
   private readonly onHudUpdate: (hud: KartHudSnapshot) => void;
   private readonly onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
   private readonly getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
+  private readonly onTrackChange?: (trackId: KartTrackId) => void;
 
   private readonly assets = new KartAssets();
   private readonly audio = new KartAudioSynth();
@@ -227,11 +229,13 @@ export class KartController {
     this.onHudUpdate = opts.onHudUpdate;
     this.onApplyAtmosphere = opts.onApplyAtmosphere;
     this.getCommunityAtmosphere = opts.getCommunityAtmosphere;
+    this.onTrackChange = opts.onTrackChange;
 
     this.raceRoot.name = 'chengdu_kart_race_root';
     this.envRoot.name = 'chengdu_kart_env_root';
     this.raceRoot.add(this.envRoot);
     this.envHandle = this.assets.buildRaceEnvironment(this.envRoot, this.trackId);
+    this.onTrackChange?.(this.trackId);
     this.scene.add(this.raceRoot);
     this.scene.add(this.assets.skyDome);
 
@@ -261,6 +265,7 @@ export class KartController {
   private rebuildEnvironmentForTrack(): void {
     this.envRoot.clear();
     this.envHandle = this.assets.buildRaceEnvironment(this.envRoot, this.trackId);
+    this.onTrackChange?.(this.trackId);
   }
 
   private getPlayerSlot(): RacerVisualSlot | undefined {
@@ -297,7 +302,7 @@ export class KartController {
       slot.vrm.dispose();
       slot.vrm = null;
     }
-    void VrmFigure.load(spec.url, 1.56)
+    void VrmFigure.load(spec.url, 1.7)
       .then((fig) => {
         if (this.disposed || slot.vrmLoadGen !== gen) {
           fig.dispose();

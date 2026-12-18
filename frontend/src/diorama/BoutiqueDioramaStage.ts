@@ -49,6 +49,7 @@ import { buildAllCityBlocks, type BlocksHandle } from './dioramaBlockBuilders';
 import { buildStreetFurniture, type StreetFurnitureHandle } from './dioramaStreetFurniture';
 import { buildStaticColliderDebug } from './dioramaColliderDebug';
 import { buildVehiclesAndPeople, type StreetLife300mHandle } from './dioramaVehiclesAndPeople';
+import { createSkyCoasterLandmark, type SkyCoasterLandmark } from './kartAssets';
 import {
   ParkourController,
   type ParkourHudSnapshot,
@@ -215,7 +216,9 @@ export class BoutiqueDioramaStage {
   private drone: DroneController | null = null;
   private droneSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private kart: KartController | null = null;
+  private kartActiveTrack: KartTrackId | null = null;
   private kartSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
+  private readonly skyCoaster: SkyCoasterLandmark;
   private readonly kartShadowPos = new THREE.Vector3();
   private zombiePark: ZombieParkController;
   private readonly zombieSpectatorBuf: Array<{ x: number; z: number }> = [];
@@ -322,6 +325,8 @@ export class BoutiqueDioramaStage {
       this.infra.courtLampPositions,
     );
     this.scene.add(this.earth.group, this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
+    this.skyCoaster = createSkyCoasterLandmark();
+    this.scene.add(this.skyCoaster.group);
     this.zombiePark = new ZombieParkController({
       scene: this.scene,
       camera: this.camera,
@@ -472,7 +477,14 @@ export class BoutiqueDioramaStage {
     this.infra.applyAtmosphere(base, weather);
     this.blocks.applyAtmosphere(base);
     this.life.applyAtmosphere(base, weather);
+    this.syncSkyCoasterAppearance();
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private syncSkyCoasterAppearance(): void {
+    // 平时社区实景与「锦官云霄」赛时常驻显示透明全息光轨；大风车地面赛时临时隐藏避免与北大街起跑线重叠
+    this.skyCoaster.group.visible = this.kartActiveTrack !== 'pinwheel';
+    this.skyCoaster.applyAtmosphere(this.activeTime, this.kartActiveTrack === 'coaster');
   }
 
   // ── Public Diorama Preview Controls (live Time/Weather strip) ──
@@ -1101,6 +1113,10 @@ export class BoutiqueDioramaStage {
       },
       getCommunityAtmosphere: () =>
         this.kartSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+      onTrackChange: (trackId) => {
+        this.kartActiveTrack = trackId;
+        this.syncSkyCoasterAppearance();
+      },
     });
   }
 
@@ -1109,6 +1125,8 @@ export class BoutiqueDioramaStage {
       this.kart.dispose();
       this.kart = null;
     }
+    this.kartActiveTrack = null;
+    this.syncSkyCoasterAppearance();
     if (this.kartSavedAtmo) {
       const saved = this.kartSavedAtmo;
       this.kartSavedAtmo = null;
@@ -2013,6 +2031,7 @@ export class BoutiqueDioramaStage {
     this.blocks.dispose();
     this.furniture.dispose();
     this.life.dispose();
+    this.skyCoaster.dispose();
     this.zombiePark.dispose();
     this.textures.dispose();
     this.sunLight.dispose();

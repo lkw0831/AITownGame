@@ -21,10 +21,20 @@ export const KART_ROAD_Y = 0.06;
 export const KART_CORNER_R = 10.5;
 export const KART_ASPHALT_HALF_W = 5.6;
 export const KART_WALL_HALF_W = 6.45;
+export const KART_COASTER_ASPHALT_HALF_W = 4.15;
+export const KART_COASTER_WALL_HALF_W = 4.6;
 export const KART_START_S = 110; // 北大街万象汇大直道起点（朝 +X 正东）
 export const KART_COUNTDOWN_SEC = 2.7;
 const KART_SUBSTEP = 1 / 120;
-const KART_RADIUS = 1.05;
+const KART_RADIUS = 0.88;
+
+export function getKartAsphaltHalfW(trackId: KartTrackId = 'pinwheel'): number {
+  return trackId === 'coaster' ? KART_COASTER_ASPHALT_HALF_W : KART_ASPHALT_HALF_W;
+}
+
+export function getKartWallHalfW(trackId: KartTrackId = 'pinwheel'): number {
+  return trackId === 'coaster' ? KART_COASTER_WALL_HALF_W : KART_WALL_HALF_W;
+}
 
 export interface KartTrackSpec {
   id: KartTrackId;
@@ -1475,17 +1485,19 @@ function stepSingleKartSubstep(
   const horizScale = Math.max(0.84, Math.cos(racer.pitch));
   racer.x += f.x * racer.speed * horizScale * dt;
   racer.z += f.z * racer.speed * horizScale * dt;
-  racer.wheelSpin += (racer.speed * dt) / 0.26;
+  racer.wheelSpin += (racer.speed * dt) / 0.175;
 
   // 投影到赛道并处理 3D 高程、姿态、驼峰切线腾空与弹性擦墙
   const prevTrackS = racer.trackS;
   const prevPitch = racer.pitch;
   const proj = projectToKartTrack(racer.x, racer.z, racer.segIndex, trackId);
+  const asphaltHalfW = getKartAsphaltHalfW(trackId);
+  const wallHalfW = getKartWallHalfW(trackId);
   racer.segIndex = proj.segIndex;
   racer.trackS = proj.trackS;
   racer.lateralD = proj.lateralD;
   racer.streetName = proj.streetName;
-  racer.onCurb = Math.abs(proj.lateralD) > KART_ASPHALT_HALF_W;
+  racer.onCurb = Math.abs(proj.lateralD) > asphaltHalfW;
 
   // 平滑贴合高程与倾角
   const surfaceY = proj.centerY - proj.lateralD * Math.sin(proj.bankAngle);
@@ -1548,12 +1560,12 @@ function stepSingleKartSubstep(
   racer.bankAngle += (proj.bankAngle - racer.bankAngle) * Math.min(1, dt * 10);
 
   // 弹性护栏（高空同样全段半透明护栏兜底，绝不坠落死停）
-  if (Math.abs(proj.lateralD) > KART_WALL_HALF_W) {
+  if (Math.abs(proj.lateralD) > wallHalfW) {
     const wallSign = proj.lateralD > 0 ? 1 : -1;
     const cosB = Math.cos(proj.bankAngle);
-    racer.x = proj.centerX + proj.rx * wallSign * KART_WALL_HALF_W * cosB;
-    racer.z = proj.centerZ + proj.rz * wallSign * KART_WALL_HALF_W * cosB;
-    racer.lateralD = wallSign * KART_WALL_HALF_W;
+    racer.x = proj.centerX + proj.rx * wallSign * wallHalfW * cosB;
+    racer.z = proj.centerZ + proj.rz * wallSign * wallHalfW * cosB;
+    racer.lateralD = wallSign * wallHalfW;
     racer.y = proj.centerY - racer.lateralD * Math.sin(proj.bankAngle);
 
     const tangentDot = f.x * proj.tx + f.z * proj.tz;
