@@ -22,9 +22,9 @@ export const HERO_BOARD_X = HERO_RIM_X + (BOARD_X - RIM_X) * SIM_SCALE;
 export const HERO_RIM_RADIUS = 0.265;
 export const HERO_BALL_R = 0.148;
 
-/** Distinct high-detail VRM models for 1v1 rivals (zero overlap with VRM_STREETBALL_PLAYERS). */
+/** Distinct high-detail VRM models for 1v1 rivals matching each rival's persona (zero overlap with VRM_STREETBALL_PLAYERS). */
 export const RIVAL_VRM_URLS: Record<DuelMode, { url: string; heightM: number }> = {
-  duel_easy: { url: VRM_MODELS.sendagayaShibu, heightM: 1.74 },
+  duel_easy: { url: VRM_MODELS.sakuradaFumiriya, heightM: 1.75 },
   duel_medium: { url: VRM_MODELS.vita, heightM: 1.71 },
   duel_hard: { url: VRM_MODELS.victoriaRubin, heightM: 1.76 },
 };

@@ -1664,9 +1664,9 @@ export function buildVehiclesAndPeople(
           const myBallerSlot = ballerSlotIdx++;
           if (courtOccupied) {
             if (courtLiveView) {
-              // Line up along north sideline inside fence facing south so they cheer right in camera view!
+              // Line up along north outer apron outside the white court sideline facing south
               c.courtTargetX = -15.4 + myBallerSlot * 2.45;
-              c.courtTargetZ = -32.6;
+              c.courtTargetZ = -33.75;
               if (courtCheer > 0.2 && c.jumpT <= 0 && Math.random() < 0.25) {
                 c.jumpT = 0.45;
               }

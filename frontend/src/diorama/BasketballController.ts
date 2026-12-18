@@ -76,7 +76,6 @@ export interface BasketballHudSnapshot {
   rivalScore: number;
   timeLeft: number;
   streak: number;
-  wind: number;
   spotLabel: string;
   spotPoints: number;
   moneyball: boolean;
@@ -176,15 +175,18 @@ export class BasketballController {
     this.ballMesh = createBasketballMesh();
     this.effects = createCourtEffects();
 
-    // Build 5 realistic 3D ball racks positioned along the 3-point arc for Three-Point Contest
+    // Build 5 realistic 3D ball racks positioned cleanly beside each 3-point spot (zero leg clipping, radial broadcast profile)
     for (const rackSpot of THREE_POINT_RACKS) {
       const rack = createBallRack(this.ballMesh.matNormal, this.ballMesh.matMoney);
-      const pos = this.mapPlaneToWorld(rackSpot.x, GROUND_Y, rackSpot.wingAngle, new THREE.Vector3());
-      const cos = Math.cos(rackSpot.wingAngle);
-      const sin = Math.sin(rackSpot.wingAngle);
-      // Place rack cleanly beside the shooter's right-back side (along the arc, clear of shooting line)
-      rack.group.position.set(pos.x - cos * 0.42 - sin * 0.85, COURT_FLOOR_Y, pos.z - sin * 0.42 + cos * 0.85);
-      rack.group.rotation.y = Math.atan2(HERO_RIM_X - rack.group.position.x, COURT_CZ - rack.group.position.z);
+      const rackDist = (RIM_X - rackSpot.x) * SIM_SCALE + 0.38;
+      const rackAngle = rackSpot.wingAngle + (rackSpot.wingAngle >= 0 ? 0.17 : -0.17);
+      rack.group.position.set(
+        HERO_RIM_X - rackDist * Math.cos(rackAngle),
+        COURT_FLOOR_Y,
+        COURT_CZ - rackDist * Math.sin(rackAngle),
+      );
+      // Orient rail radially along the shot axis so all 5 balls fan out cleanly side-by-side in broadcast view
+      rack.group.rotation.y = -rackSpot.wingAngle;
       this.racksGroup.add(rack.group);
       this.ballRacks.push(rack);
     }
@@ -376,7 +378,7 @@ export class BasketballController {
       if (!this.sim.spaceHolding) return;
       this.sim.spaceHolding = false;
       const spot = getActiveSpot(this.sim);
-      const vel = computeSpaceVelocity(this.sim.spaceCharge, spot.x, this.sim.wind);
+      const vel = computeSpaceVelocity(this.sim.spaceCharge, spot.x);
       this.sim.spaceCharge = 0;
       const events: ReturnType<typeof stepStreetballSim> = [];
       if (launchSimBall(this.sim, vel.vx, vel.vy, false, events)) {
@@ -590,11 +592,11 @@ export class BasketballController {
           charge = Math.min(1, Math.hypot(s.dragOrigin.x - s.dragCurrent.x, s.dragOrigin.y - s.dragCurrent.y) / 200);
         }
       } else if (s.spaceHolding) {
-        vel = computeSpaceVelocity(s.spaceCharge, spot.x, s.wind);
+        vel = computeSpaceVelocity(s.spaceCharge, spot.x);
         charge = s.spaceCharge;
       }
       if (vel) {
-        const pts2d = buildAimPreview(vel.vx, vel.vy, spot.x, s.wind);
+        const pts2d = buildAimPreview(vel.vx, vel.vy, spot.x);
         for (const p of pts2d) {
           const w = this.mapPlaneToWorld(p.x, p.y, spot.wingAngle, new THREE.Vector3(), p.t);
           this.tmpAimPts.push({ x: w.x, y: w.y, z: w.z });
@@ -839,10 +841,10 @@ export class BasketballController {
     }
 
     const activePos = isRivalTurn ? this.rivalVisualPos : this.playerVisualPos;
-    const tagProj = this.projectToPct(new THREE.Vector3(activePos.x, COURT_FLOOR_Y - 0.08, activePos.z));
+    const tagProj = this.projectToPct(new THREE.Vector3(activePos.x, COURT_FLOOR_Y + 1.94, activePos.z));
     const shooterTag = tagProj
       ? {
-          label: isRivalTurn && rival ? rival.name : this.displayName.slice(0, 8),
+          label: isRivalTurn && rival ? rival.name : this.displayName.slice(0, 12),
           isRival: isRivalTurn,
           xPct: tagProj.xPct,
           yPct: tagProj.yPct,
@@ -875,7 +877,6 @@ export class BasketballController {
       rivalScore: s.rivalScore,
       timeLeft: Math.ceil(s.timeLeft),
       streak: s.streak,
-      wind: s.wind,
       spotLabel: spot.label,
       spotPoints: spot.points,
       moneyball: nextIsMoney,

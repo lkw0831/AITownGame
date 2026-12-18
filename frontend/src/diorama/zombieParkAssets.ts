@@ -681,9 +681,8 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
     addBox(0.32, 1.65 + Math.abs(bx) * 0.12, 0.04, gateX + bx, GY + 4.85, gateZ + 0.55, matTatteredCloth, 0, bx * 0.03);
   }
 
-  // Dynamic Heavy Rusted Iron Double Gate (shakes & glows red when slammed by zombies!)
+  // Dynamic Heavy Rusted Iron Double Gate (built at local origin before batching so position isn't doubled!)
   const gateDoorGroup = new THREE.Group();
-  gateDoorGroup.position.set(gateX, GY, gateZ);
   for (const side of [-1, 1]) {
     const leafW = gateHalfW - 0.08;
     const lx = side * (leafW / 2 + 0.04);
@@ -789,10 +788,44 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
   lampHead.position.set(towerX - 0.85, deckY + 1.25, towerZ - 1.15);
   lampHead.rotation.set(0.35, 0, -1.05);
   staticRaw.add(lampHead);
-  const towerSpot = new THREE.PointLight('#fb923c', 0, 28, 1.4);
-  towerSpot.position.set(towerX + 1.1, deckY + 1.35, towerZ - 0.65);
+  const towerSpot = new THREE.PointLight('#fb923c', 0, 38, 1.2);
+  towerSpot.position.set(towerX + 1.8, deckY + 1.65, towerZ - 0.35);
   towerSpot.visible = false;
   root.add(towerSpot);
+
+  // 2 Overhead Rusted-Iron Security Floodlight Poles (North-Center & East-Center) so night defense stays spooky yet crisp & readable!
+  const floodBulbMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#fef3c7',
+      emissive: '#fbbf24',
+      emissiveIntensity: 1.2,
+      roughness: 0.25,
+    }),
+  );
+  const buildPitFloodPole = (px: number, pz: number, aimX: number, aimZ: number, color: string): THREE.PointLight => {
+    addBox(0.14, 6.2, 0.14, px, GY + 3.1, pz, matDarkIron);
+    const dx = aimX - px;
+    const dz = aimZ - pz;
+    const len = Math.max(0.1, Math.hypot(dx, dz));
+    const nx = dx / len;
+    const nz = dz / len;
+    addBox(0.1, 0.1, 1.1, px + nx * 0.45, GY + 6.1, pz + nz * 0.45, matRustIron, Math.atan2(nx, nz));
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.42), matDarkIron);
+    hood.position.set(px + nx * 0.95, GY + 6.08, pz + nz * 0.95);
+    hood.rotation.y = Math.atan2(nx, nz);
+    staticRaw.add(hood);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.32), floodBulbMat);
+    bulb.position.set(px + nx * 0.95, GY + 5.92, pz + nz * 0.95);
+    bulb.rotation.y = Math.atan2(nx, nz);
+    staticRaw.add(bulb);
+    const pl = new THREE.PointLight(color, 0, 36, 1.2);
+    pl.position.set(px + nx * 2.2, GY + 5.7, pz + nz * 2.2);
+    pl.visible = false;
+    root.add(pl);
+    return pl;
+  };
+  const pitFloodN = buildPitFloodPole(cx + 1.5, minZ + 0.75, cx + 1.5, cz, '#fdba74');
+  const pitFloodE = buildPitFloodPole(maxX - 0.75, cz + 3.2, gateX, gateZ - 2.0, '#fef08a');
 
   // --- E. Graveyard Interior: Ancient Sacrificial Altar, Cracked Sarcophagus, Dead Trees & Tombstones ---
   const altarX = cx;
@@ -925,15 +958,22 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
       lanternR.rotation.z = -sway * 0.92;
 
       const flicker = 0.82 + Math.sin(elapsed * 11.3) * 0.12 + Math.sin(elapsed * 23.7) * 0.06;
-      // Keep PointLights OFF unless in defense mode OR zoomed close at night (max 1 ambient light so GPU stays fast!)
+      // Keep PointLights OFF in calm daytime / far overview; turn on crisp overhead pit floodlights in defense or close night view!
       const closeNight = !tense && nightFactor > 0.05 && camDist < 58;
       ghostLightL.visible = tense || closeNight;
       ghostLightR.visible = tense;
       towerSpot.visible = tense;
-      const baseGlow = tense ? 7.5 : nightFactor * 5.2;
+      pitFloodN.visible = tense || closeNight;
+      pitFloodE.visible = tense || closeNight;
+      const baseGlow = tense ? 9.5 : nightFactor * 5.6;
       ghostLightL.intensity = ghostLightL.visible ? baseGlow * flicker : 0;
       ghostLightR.intensity = ghostLightR.visible ? baseGlow * (1.7 - flicker * 0.7) : 0;
       lanternGlassMat.emissiveIntensity = (tense ? 2.8 : 1.4 + nightFactor * 1.4) * flicker;
+
+      const floodLevel = tense ? 12 + nightFactor * 14 : closeNight ? nightFactor * 14 : 0;
+      pitFloodN.intensity = floodLevel;
+      pitFloodE.intensity = floodLevel * 0.92;
+      floodBulbMat.emissiveIntensity = tense || nightFactor > 0.05 ? 2.6 : 0.35;
 
       // Color shifts eerie emerald → alarming crimson when gate HP is low in defense mode
       if (tense && gateHpRatio < 0.45) {
@@ -941,12 +981,12 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
         ghostLightL.color.setRGB(0.95, 0.18 + pulse * 0.15, 0.14);
         ghostLightR.color.setRGB(0.95, 0.18 + pulse * 0.15, 0.14);
         towerSpot.color.set('#ef4444');
-        towerSpot.intensity = 6.5 + pulse * 4.5;
+        towerSpot.intensity = 15 + pulse * 8;
       } else {
         ghostLightL.color.set('#4ade80');
         ghostLightR.color.set('#4ade80');
-        towerSpot.color.set(tense ? '#fb923c' : '#fde68a');
-        towerSpot.intensity = tense ? 7.5 : nightFactor * 4.2;
+        towerSpot.color.set(tense ? '#fdba74' : '#fde68a');
+        towerSpot.intensity = tense ? 14 + nightFactor * 8 : nightFactor * 4.2;
       }
 
       altarGlowMat.emissiveIntensity = (tense ? 1.8 : 1.1) + Math.sin(elapsed * 3.1) * 0.35;

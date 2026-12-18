@@ -30,7 +30,6 @@ export const BOARD_BOTTOM = 244;
 export const BALL_R = 16;
 
 export const GRAVITY = 1080;
-export const WIND_ACCEL = 190;
 export const MAX_LAUNCH_SPEED = 1120;
 export const MIN_LAUNCH_SPEED = 520;
 
@@ -44,19 +43,19 @@ export interface SpotSpec {
 
 export const SPOTS: readonly SpotSpec[] = [
   { label: '罚球线', x: 420, points: 2, wingAngle: 0 },
-  { label: '北肘区中投', x: 372, points: 2, wingAngle: 0.52 },
-  { label: '北翼三分', x: 256, points: 3, wingAngle: 0.62 },
-  { label: '南翼三分', x: 256, points: 3, wingAngle: -0.56 },
+  { label: '左侧中投', x: 372, points: 2, wingAngle: 0.52 },
+  { label: '左侧三分', x: 256, points: 3, wingAngle: 0.62 },
+  { label: '右侧三分', x: 256, points: 3, wingAngle: -0.56 },
   { label: 'Logo 超远', x: 168, points: 4, wingAngle: 0.16 },
 ];
 
 /** NBA Three-Point Contest: 5 full-arc racks strictly outside the white 3-point arc. */
 export const THREE_POINT_RACKS: readonly SpotSpec[] = [
-  { label: '北底角', x: 264, points: 1, wingAngle: 1.13 },
-  { label: '北侧 45°', x: 256, points: 1, wingAngle: 0.59 },
-  { label: '弧顶三分', x: 245, points: 1, wingAngle: 0 },
-  { label: '南侧 45°', x: 256, points: 1, wingAngle: -0.56 },
-  { label: '南底角', x: 264, points: 1, wingAngle: -1.11 },
+  { label: '左底角', x: 264, points: 1, wingAngle: 1.13 },
+  { label: '左45°', x: 256, points: 1, wingAngle: 0.59 },
+  { label: '弧顶正中', x: 245, points: 1, wingAngle: 0 },
+  { label: '右45°', x: 256, points: 1, wingAngle: -0.56 },
+  { label: '右底角', x: 264, points: 1, wingAngle: -1.11 },
 ];
 
 export function getActiveSpots(mode: StreetballMode): readonly SpotSpec[] {
@@ -94,7 +93,7 @@ export interface RivalSpec {
 export const RIVALS: Record<DuelMode, RivalSpec> = {
   duel_easy: {
     name: '稳健老陈',
-    title: '老炮擦板流',
+    title: '稳扎稳打擦板流',
     jersey: '#059669',
     jerseyHex: 0x059669,
     trimHex: 0xfef3c7,
@@ -105,8 +104,8 @@ export const RIVALS: Record<DuelMode, RivalSpec> = {
     badge: '初级',
   },
   duel_medium: {
-    name: '街球小凯',
-    title: '飘逸跳投王',
+    name: '灵动小薇',
+    title: '飘逸跳投射手',
     jersey: '#2563eb',
     jerseyHex: 0x2563eb,
     trimHex: 0x38bdf8,
@@ -117,8 +116,8 @@ export const RIVALS: Record<DuelMode, RivalSpec> = {
     badge: '中级',
   },
   duel_hard: {
-    name: '球王老莫',
-    title: 'B5 传奇射手',
+    name: '球场女王·维娅',
+    title: 'B5 传奇神射手',
     jersey: '#dc2626',
     jerseyHex: 0xdc2626,
     trimHex: 0xfbbf24,
@@ -183,7 +182,6 @@ export interface StreetballSimState {
   streak: number;
   maxStreak: number;
   spotIdx: number;
-  wind: number;
   // Three-Point Contest state (5 racks x 5 balls = 25 balls, 1 player-chosen full moneyball rack)
   moneyRackIdx: number;
   contestRackIdx: number;
@@ -261,8 +259,7 @@ export function createInitialSim(mode: StreetballMode, moneyRackIdx = 4): Street
     swishes: 0,
     streak: 0,
     maxStreak: 0,
-    spotIdx: isContest ? 0 : 1,
-    wind: 0.12,
+    spotIdx: isContest ? 0 : 0,
     moneyRackIdx: clampedMoneyRack,
     contestRackIdx: 0,
     contestBallInRack: 0,
@@ -312,11 +309,9 @@ export function createInitialSim(mode: StreetballMode, moneyRackIdx = 4): Street
 export function solveShotVelocity(
   x0: number,
   y0: number,
-  wind: number,
   flightTime: number,
 ): { vx: number; vy: number } {
-  const ax = wind * WIND_ACCEL;
-  const vx = (RIM_X - x0 - 0.5 * ax * flightTime * flightTime) / flightTime;
+  const vx = (RIM_X - x0) / flightTime;
   const vy = (RIM_Y - 6 - y0 - 0.5 * GRAVITY * flightTime * flightTime) / flightTime;
   return { vx, vy };
 }
@@ -341,17 +336,16 @@ export function computeDragVelocity(
   return { vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed };
 }
 
-/** Spacebar charge -> launch velocity (wind shifts sweet spot so reading wind rewards skill). */
+/** Spacebar charge -> launch velocity (consistent sweet spot at 0.62). */
 export function computeSpaceVelocity(
   charge: number,
   spotX: number,
-  wind: number,
 ): { vx: number; vy: number } {
   const dist = RIM_X - (spotX + 24);
   const idealT = 0.84 + (dist / 650) * 0.32;
-  const ideal = solveShotVelocity(spotX + 24, GROUND_Y - 82, 0, idealT);
-  const sweet = 0.62 - wind * 0.08;
-  const scale = 0.72 + (charge / Math.max(0.25, sweet)) * 0.28;
+  const ideal = solveShotVelocity(spotX + 24, GROUND_Y - 82, idealT);
+  const sweet = 0.62;
+  const scale = 0.72 + (charge / sweet) * 0.28;
   return { vx: ideal.vx * scale, vy: ideal.vy * (0.94 + charge * 0.1) };
 }
 
@@ -359,16 +353,14 @@ export function buildAimPreview(
   vx: number,
   vy: number,
   spotX: number,
-  wind: number,
 ): Array<{ x: number; y: number; t: number }> {
   const pts: Array<{ x: number; y: number; t: number }> = [];
   const x0 = spotX + 24;
   const y0 = GROUND_Y - 82;
-  const ax = wind * WIND_ACCEL;
   for (let i = 1; i <= 11; i++) {
     const t = i * 0.034;
     pts.push({
-      x: x0 + vx * t + 0.5 * ax * t * t,
+      x: x0 + vx * t,
       y: y0 + vy * t + 0.5 * GRAVITY * t * t,
       t,
     });
@@ -380,8 +372,7 @@ export function startSimGame(mode: StreetballMode, moneyRackIdx = 4): Streetball
   const next = createInitialSim(mode, moneyRackIdx);
   next.phase = 'playing';
   next.startedAt = Date.now();
-  next.spotIdx = mode === 'three_point_contest' ? 0 : mode === 'shootout_60s' ? 1 : 2;
-  next.wind = Number(((Math.random() - 0.5) * (mode === 'three_point_contest' ? 0.55 : 0.7)).toFixed(2));
+  next.spotIdx = 0;
   return next;
 }
 
@@ -472,7 +463,6 @@ function resolveShot(s: StreetballSimState, made: boolean, events: StreetballSim
         return;
       }
       s.spotIdx = s.contestRackIdx;
-      s.wind = Number(Math.max(-0.7, Math.min(0.7, (Math.random() - 0.5) * 1.1)).toFixed(2));
     }
     if (s.timeLeft <= 0) {
       finishSimGame(s, events);
@@ -485,7 +475,6 @@ function resolveShot(s: StreetballSimState, made: boolean, events: StreetballSim
     if (!made) s.streak = 0;
     if (s.shotsTaken % 2 === 0) {
       s.spotIdx = (s.spotIdx + 1) % SPOTS.length;
-      s.wind = Number(Math.max(-0.85, Math.min(0.85, (Math.random() - 0.5) * 1.4)).toFixed(2));
     }
     return;
   }
@@ -506,7 +495,6 @@ function resolveShot(s: StreetballSimState, made: boolean, events: StreetballSim
     s.duelRound += 1;
     s.duelTurn = 'player';
     s.spotIdx = (s.spotIdx + 1) % SPOTS.length;
-    s.wind = Number(((Math.random() - 0.5) * 1.2).toFixed(2));
   }
 }
 
@@ -544,7 +532,7 @@ export function stepStreetballSim(s: StreetballSimState, dt: number): Streetball
       const rival = RIVALS[s.mode];
       const spot = getActiveSpot(s);
       const idealT = 0.92 + ((RIM_X - spot.x) / 680) * 0.28;
-      const ideal = solveShotVelocity(spot.x + 24, GROUND_Y - 82, s.wind, idealT);
+      const ideal = solveShotVelocity(spot.x + 24, GROUND_Y - 82, idealT);
       const willMake = Math.random() < rival.accuracy;
       const jitterX = willMake
         ? (Math.random() - 0.5) * 16
@@ -558,11 +546,9 @@ export function stepStreetballSim(s: StreetballSimState, dt: number): Streetball
     s.ballAge += dt;
     const sub = 4;
     const sdt = dt / sub;
-    const ax = s.wind * WIND_ACCEL;
 
     for (let step = 0; step < sub; step++) {
       s.ballPrevY = s.ballY;
-      s.ballVx += ax * sdt;
       s.ballVy += GRAVITY * sdt;
       s.ballX += s.ballVx * sdt;
       s.ballY += s.ballVy * sdt;

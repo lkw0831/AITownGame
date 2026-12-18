@@ -7,7 +7,6 @@ import {
   Trophy,
   Volume2,
   VolumeX,
-  Wind,
   X,
 } from 'lucide-react';
 import type { ArcadeLeaderboardEntry, ArcadeSubmitResponse } from '@aitown/shared';
@@ -74,9 +73,8 @@ const INITIAL_HUD: BasketballHudSnapshot = {
   rivalScore: 0,
   timeLeft: 60,
   streak: 0,
-  wind: 0.12,
-  spotLabel: SPOTS[1].label,
-  spotPoints: SPOTS[1].points,
+  spotLabel: SPOTS[0].label,
+  spotPoints: SPOTS[0].points,
   moneyball: false,
   onFire: false,
   duelRound: 1,
@@ -210,12 +208,6 @@ export function BasketballArcadeOverlay({
   const isDuel = isDuelMode(hud.mode);
   const isContest = hud.mode === 'three_point_contest';
   const activeRival = isDuel ? RIVALS[hud.mode as DuelMode] : null;
-  const windDir =
-    Math.abs(hud.wind) < 0.08
-      ? '微风平稳'
-      : hud.wind > 0
-        ? `顺风 +${(hud.wind * 5).toFixed(1)}`
-        : `逆风 ${(hud.wind * 5).toFixed(1)}`;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-40 select-none overflow-hidden">
@@ -246,10 +238,10 @@ export function BasketballArcadeOverlay({
         </svg>
       )}
 
-      {/* Projected 3D Shooter Foot Nameplate */}
+      {/* Projected 3D Shooter Head Nameplate */}
       {hud.shooterTag && hud.phase === 'playing' && (
         <div
-          className="pointer-events-none absolute -translate-x-1/2 translate-y-1 px-2.5 py-0.5 rounded-full bg-slate-950/78 backdrop-blur-sm border border-amber-500/35 text-[11px] font-bold shadow-lg whitespace-nowrap"
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-full px-2.5 py-0.5 rounded-full bg-slate-950/82 backdrop-blur-sm border border-amber-500/40 text-[11px] font-bold shadow-lg whitespace-nowrap"
           style={{
             left: `${hud.shooterTag.xPct}%`,
             top: `${hud.shooterTag.yPct}%`,
@@ -264,7 +256,7 @@ export function BasketballArcadeOverlay({
       {hud.callouts.map((c) => (
         <div
           key={c.id}
-          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-center whitespace-nowrap"
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-center whitespace-nowrap px-3.5 py-1 rounded-2xl bg-slate-950/78 backdrop-blur-sm border border-white/15 shadow-2xl"
           style={{
             left: `${c.xPct}%`,
             top: `${c.yPct}%`,
@@ -272,13 +264,13 @@ export function BasketballArcadeOverlay({
           }}
         >
           <div
-            className="text-2xl sm:text-3xl font-black tracking-wide drop-shadow-[0_3px_8px_rgba(15,23,42,0.95)]"
+            className="text-xl sm:text-2xl font-black tracking-wide drop-shadow-[0_2px_6px_rgba(15,23,42,0.95)]"
             style={{ color: c.color }}
           >
             {c.text}
           </div>
           {c.sub && (
-            <div className="text-xs sm:text-sm font-extrabold text-amber-100 drop-shadow-[0_2px_6px_rgba(15,23,42,0.95)]">
+            <div className="text-xs font-extrabold text-amber-100">
               {c.sub}
             </div>
           )}
@@ -287,22 +279,18 @@ export function BasketballArcadeOverlay({
 
       {/* Top Frosted Gold Fullscreen HUD Bar */}
       <div className="pointer-events-auto absolute top-3 left-3 right-3 flex items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-950/78 backdrop-blur-md border border-amber-500/35 shadow-xl">
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-950/78 backdrop-blur-md border border-amber-500/35 shadow-xl whitespace-nowrap shrink-0">
           <span className="text-base">🏀</span>
-          <span className="font-bold text-amber-200 tracking-wide">B5 街角篮球场</span>
-          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-slate-200">
-            <Wind className="w-3 h-3 text-sky-300" />
-            {windDir}
-          </span>
+          <span className="font-bold text-amber-200 tracking-wide whitespace-nowrap">B5 街角篮球场</span>
           {hud.streak >= 3 && hud.phase === 'playing' && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500/25 border border-orange-400 text-orange-200 font-bold animate-pulse">
-              <Flame className="w-3.5 h-3.5 text-orange-400" />
-              ON FIRE ×1.5 ({hud.streak}连)
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500/25 border border-orange-400 text-orange-200 font-bold animate-pulse whitespace-nowrap">
+              <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+              {hud.onFire ? `手感火热 ×1.5 (${hud.streak}连)` : `${hud.streak} 连中`}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-slate-950/78 backdrop-blur-md border border-amber-500/30 shadow-xl">
+        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-slate-950/78 backdrop-blur-md border border-amber-500/30 shadow-xl whitespace-nowrap shrink-0">
           <ArcadeTimeSelector
             value={hud.skyMode}
             onChange={(m) => stage?.setBasketballSkyMode(m)}
@@ -312,34 +300,34 @@ export function BasketballArcadeOverlay({
           <button
             type="button"
             onClick={() => stage?.toggleBasketballCamera()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 transition whitespace-nowrap shrink-0"
             title="按 C 切换 3D 机位"
           >
-            <Camera className="w-3.5 h-3.5 text-sky-300" />
+            <Camera className="w-3.5 h-3.5 text-sky-300 shrink-0" />
             <span className="hidden sm:inline">{hud.cameraMode === 'side' ? '侧视 3D' : '斜45°'}</span>
           </button>
 
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-200 font-semibold">
-            <Coins className="w-3.5 h-3.5 text-amber-300" />¥{pocketCash}
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-200 font-semibold whitespace-nowrap shrink-0">
+            <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />¥{pocketCash}
           </span>
 
           <button
             type="button"
             onClick={() => setShowBoard((v) => !v)}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition whitespace-nowrap shrink-0 ${
               showBoard
                 ? 'bg-amber-500/25 border-amber-400 text-amber-100'
                 : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
             }`}
           >
-            <Trophy className="w-3.5 h-3.5 text-amber-300" />
+            <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             <span className="hidden sm:inline">社区榜</span>
           </button>
 
           <button
             type="button"
             onClick={() => stage?.setBasketballMuted(!hud.muted)}
-            className="p-1.5 rounded-lg bg-slate-800/90 border border-slate-700 text-slate-300 hover:text-white"
+            className="p-1.5 rounded-lg bg-slate-800/90 border border-slate-700 text-slate-300 hover:text-white shrink-0"
             title={hud.muted ? '开启球场音效' : '静音球场音效'}
           >
             {hud.muted ? <VolumeX className="w-4 h-4 text-slate-500" /> : <Volume2 className="w-4 h-4 text-emerald-300" />}
@@ -348,10 +336,10 @@ export function BasketballArcadeOverlay({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-rose-900/75 border border-slate-700 hover:border-rose-500/60 text-slate-200 transition"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-rose-900/75 border border-slate-700 hover:border-rose-500/60 text-slate-200 transition whitespace-nowrap shrink-0"
             title="ESC 返回街区"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">离开球场</span>
           </button>
         </div>
@@ -432,9 +420,9 @@ export function BasketballArcadeOverlay({
                     ))}
                   </div>
                 </div>
-                <div className="px-2.5 py-1 rounded-xl bg-slate-900/90 border border-slate-700 text-center">
+                <div className="px-3 py-1 rounded-xl bg-slate-900/90 border border-slate-700 text-center whitespace-nowrap">
                   <div className="text-[10px] text-slate-400">
-                    {hud.duelRound > 5 ? '黄金加赛' : `第 ${hud.duelRound} / 5 轮`}
+                    {hud.duelRound > 5 ? '黄金加赛' : `第 ${hud.duelRound} / 5 轮`} · {hud.spotLabel} ({hud.spotPoints}分)
                   </div>
                   <div className="text-[11px] font-bold text-amber-200">
                     {hud.duelTurn === 'player' ? '轮到你出手' : `${activeRival?.name} 投篮中`}
@@ -460,7 +448,8 @@ export function BasketballArcadeOverlay({
 
           {/* 5 Racks x 5 Balls Live Tracker Strip for NBA Three-Point Contest */}
           {isContest && hud.contestResults.length === 25 && (
-            <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-950/75 backdrop-blur-md border border-slate-700/80 shadow-lg">
+            <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-950/78 backdrop-blur-md border border-slate-700/80 shadow-lg whitespace-nowrap">
+              <span className="text-[10px] text-slate-400 font-semibold hidden md:inline">25球进度</span>
               {THREE_POINT_RACKS.map((r, rIdx) => {
                 const isCurrentRack = rIdx === hud.contestRackIdx;
                 const isMoneyRack = rIdx === hud.moneyRackIdx;
@@ -469,14 +458,14 @@ export function BasketballArcadeOverlay({
                     key={r.label}
                     className={`flex items-center gap-1 px-1.5 py-0.5 rounded-lg border ${
                       isCurrentRack
-                        ? 'bg-amber-500/18 border-amber-400/70'
+                        ? 'bg-amber-500/20 border-amber-400/80'
                         : isMoneyRack
-                          ? 'bg-amber-950/35 border-amber-500/30'
+                          ? 'bg-amber-950/40 border-amber-500/35'
                           : 'border-transparent'
                     }`}
                   >
-                    <span className="text-[9px] text-slate-400 font-semibold hidden sm:inline">
-                      {r.label.slice(0, 2)}
+                    <span className={`text-[10px] font-semibold hidden sm:inline ${isMoneyRack ? 'text-amber-300' : 'text-slate-300'}`}>
+                      {r.label.slice(0, 3)}{isMoneyRack ? '★2分' : ''}
                     </span>
                     <div className="flex gap-0.5">
                       {[0, 1, 2, 3, 4].map((bIdx) => {
@@ -566,7 +555,7 @@ export function BasketballArcadeOverlay({
                     🏆 NBA 三分球大赛（5点 25球 · 70秒）
                   </span>
                   <p className="text-[11px] text-slate-300 mt-0.5">
-                    沿三分弧线从北底角投至南底角，每架第 5 球花球 2 分，开局自选 1 个全花球架（满分 34 分）
+                    绕三分线 5 个点依次投 25 球：普通球 1 分、彩色花球 2 分（满分 34 分）
                   </p>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold shrink-0">
@@ -576,7 +565,7 @@ export function BasketballArcadeOverlay({
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-[10px] font-bold text-amber-300 mr-1">★ 全花球架：</span>
+                  <span className="text-[10px] font-bold text-amber-300 mr-1">★ 双倍得分点（该点5球全2分）：</span>
                   {THREE_POINT_RACKS.map((r, idx) => {
                     const chosen = hud.moneyRackIdx === idx;
                     return (
