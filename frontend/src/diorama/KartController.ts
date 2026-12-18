@@ -13,7 +13,7 @@ import {
   VrmFigure,
   type VrmKartDriverId,
 } from '../engine/vrmFigure.js';
-import type { DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
+import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
 import {
   KartAssets,
   type GhostKartRig,
@@ -45,7 +45,6 @@ import {
 } from './kartPhysics.js';
 
 export type KartPhase = 'ready' | 'countdown' | 'running' | 'paused' | 'finished';
-export type KartSkyMode = 'community' | 'day' | 'dusk' | 'night';
 export type KartCameraView = 'standard' | 'low';
 export type { KartPresetId, KartTrackId, VrmKartDriverId };
 
@@ -103,7 +102,7 @@ export interface KartHudSnapshot {
   ghostFinishTimeMs: number | null;
   presetId: KartPresetId;
   driverId: VrmKartDriverId;
-  skyMode: KartSkyMode;
+  skyMode: ArcadeTimeMode;
   autoThrottle: boolean;
   muted: boolean;
   cameraView: KartCameraView;
@@ -169,7 +168,7 @@ export class KartController {
   private trackId: KartTrackId = 'pinwheel';
   private presetId: KartPresetId = 'crimson';
   private driverId: VrmKartDriverId = 'shino';
-  private skyMode: KartSkyMode = 'day';
+  private skyMode: ArcadeTimeMode = 'community';
   private autoThrottle = false;
   private cameraView: KartCameraView = 'standard';
 
@@ -842,7 +841,7 @@ export class KartController {
     this.emitHud();
   }
 
-  setSkyMode(mode: KartSkyMode): void {
+  setSkyMode(mode: ArcadeTimeMode): void {
     this.skyMode = mode;
     this.applySkyMode(mode);
     this.emitHud();
@@ -872,7 +871,7 @@ export class KartController {
     this.pushCallout('已归位赛道中心线', 'cyan', 1.1);
   }
 
-  private applySkyMode(mode: KartSkyMode): void {
+  private applySkyMode(mode: ArcadeTimeMode): void {
     if (mode === 'community') {
       const atmo = this.getCommunityAtmosphere();
       this.onApplyAtmosphere(atmo.time, atmo.weather);

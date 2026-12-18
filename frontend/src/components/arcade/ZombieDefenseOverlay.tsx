@@ -19,7 +19,8 @@ import type {
   ZombieDefenseHudSnapshot,
   ZombieWeaponId,
 } from '../../diorama/ZombieParkController.js';
-import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
+import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 interface ZombieStageApi {
   startZombieDefenseMode: (onHud: (hud: ZombieDefenseHudSnapshot) => void) => void;
@@ -29,6 +30,7 @@ interface ZombieStageApi {
   selectZombieWeapon: (w: ZombieWeaponId) => void;
   triggerZombieGatePulse: () => void;
   setZombieMuted: (muted: boolean) => void;
+  setZombieSkyMode: (mode: ArcadeTimeMode) => void;
 }
 
 interface ZombieDefenseOverlayProps {
@@ -55,6 +57,7 @@ const WEAPONS: Array<{
 
 const INITIAL_HUD: ZombieDefenseHudSnapshot = {
   phase: 'ready',
+  skyMode: 'community',
   wave: 1,
   remainingInWave: 0,
   score: 0,
@@ -279,8 +282,13 @@ export function ZombieDefenseOverlay({
           )}
         </div>
 
-        {/* Right: Sound, Pause, Exit */}
+        {/* Right: Time, Sound, Pause, Exit */}
         <div className="flex items-center gap-1.5 pointer-events-auto">
+          <ArcadeTimeSelector
+            value={hud.skyMode}
+            onChange={(m) => stage?.setZombieSkyMode(m)}
+            className="hidden lg:inline-flex shadow-lg"
+          />
           <button
             type="button"
             onClick={() => stage?.setZombieMuted(!hud.muted)}
@@ -502,22 +510,28 @@ export function ZombieDefenseOverlay({
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
-              >
-                先隔栏看看
-              </button>
-              <button
-                type="button"
-                onClick={handleStart}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-lime-600 to-emerald-500 hover:from-lime-500 hover:to-emerald-400 text-sm font-black text-slate-950 shadow-lg shadow-lime-500/25"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                登台开火！
-              </button>
+            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+              <ArcadeTimeSelector
+                value={hud.skyMode}
+                onChange={(m) => stage?.setZombieSkyMode(m)}
+              />
+              <div className="flex items-center gap-2.5 ml-auto">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
+                >
+                  先隔栏看看
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-lime-600 to-emerald-500 hover:from-lime-500 hover:to-emerald-400 text-sm font-black text-slate-950 shadow-lg shadow-lime-500/25"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  登台开火！
+                </button>
+              </div>
             </div>
           </div>
         </div>

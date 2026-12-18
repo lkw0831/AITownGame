@@ -3,10 +3,7 @@ import {
   Camera,
   Coins,
   Flame,
-  Moon,
   RotateCcw,
-  Sun,
-  Sunrise,
   Trophy,
   Volume2,
   VolumeX,
@@ -16,13 +13,21 @@ import {
 import type { ArcadeLeaderboardEntry, ArcadeSubmitResponse } from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
 import type { BasketballHudSnapshot } from '../../diorama/BasketballController.js';
+import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
+import {
+  VRM_STREETBALL_PLAYERS,
+  type VrmStreetballPlayerId,
+} from '../../engine/vrmFigure.js';
 import {
   RIVALS,
   SPOTS,
+  THREE_POINT_CONTEST_MAX_SCORE,
+  THREE_POINT_RACKS,
+  isDuelMode,
   type DuelMode,
   type StreetballMode,
-  type StreetballSkyMode,
 } from '../../diorama/streetballSim.js';
+import { ArcadeTimeSelector } from './arcadeOverlayUi';
 
 interface BasketballStageApi {
   startBasketballMode: (opts: {
@@ -32,9 +37,12 @@ interface BasketballStageApi {
     onCloseRequest: () => void;
   }) => void;
   stopBasketballMode: () => void;
-  startBasketballGame: (mode: StreetballMode) => void;
+  startBasketballGame: (mode: StreetballMode, moneyRackIdx?: number) => void;
+  setBasketballPlayerVrm: (id: VrmStreetballPlayerId) => void;
+  setBasketballMoneyRack: (rackIdx: number) => void;
+  previewBasketballMode: (mode: StreetballMode) => void;
   returnBasketballLobby: () => void;
-  setBasketballSkyMode: (mode: StreetballSkyMode) => void;
+  setBasketballSkyMode: (mode: ArcadeTimeMode) => void;
   toggleBasketballCamera: () => void;
   setBasketballMuted: (muted: boolean) => void;
 }
@@ -55,6 +63,12 @@ const INITIAL_HUD: BasketballHudSnapshot = {
   mode: 'shootout_60s',
   skyMode: 'community',
   cameraMode: 'side',
+  playerVrmId: 'male',
+  moneyRackIdx: 4,
+  contestRackIdx: 0,
+  contestBallInRack: 0,
+  contestResults: [],
+  contestMaxScore: THREE_POINT_CONTEST_MAX_SCORE,
   muted: false,
   score: 0,
   rivalScore: 0,
@@ -78,12 +92,6 @@ const INITIAL_HUD: BasketballHudSnapshot = {
   callouts: [],
   shooterTag: null,
 };
-
-const SKY_OPTIONS: ReadonlyArray<{ id: StreetballSkyMode; label: string; icon: typeof Sun }> = [
-  { id: 'community', label: '社区', icon: Sun },
-  { id: 'dusk', label: '黄昏', icon: Sunrise },
-  { id: 'night', label: '夜场', icon: Moon },
-];
 
 export function BasketballArcadeOverlay({
   token,
@@ -148,15 +156,20 @@ export function BasketballArcadeOverlay({
     if (submittedRunRef.current) return;
     submittedRunRef.current = true;
 
-    const isDuel = hud.mode !== 'shootout_60s';
+    const isDuel = isDuelMode(hud.mode);
+    const isContest = hud.mode === 'three_point_contest';
     const rival = isDuel ? RIVALS[hud.mode as DuelMode] : null;
     const playerWon = isDuel && hud.score > hud.rivalScore;
     const metricLabel = isDuel
       ? `${hud.score}:${hud.rivalScore} ${playerWon ? `胜${rival!.name}` : `负${rival!.name}`}`
-      : `${hud.score}分 · ${hud.makes}/${hud.shotsTaken}中`;
+      : isContest
+        ? `${hud.score}/${hud.contestMaxScore}分 · ${hud.makes}/25中`
+        : `${hud.score}分 · ${hud.makes}/${hud.shotsTaken}中`;
     const highlightSummary = isDuel
       ? `在街球斗牛赛以 ${hud.score}:${hud.rivalScore} 击败了${rival!.name}`
-      : `在 60 秒三分大赛轰下 ${hud.score} 分（最高 ${hud.maxStreak} 连中）`;
+      : isContest
+        ? `在 NBA 三分球大赛砍下 ${hud.score}/${hud.contestMaxScore} 分（空心 ${hud.swishes} 球）`
+        : `在 60 秒三分狂潮轰下 ${hud.score} 分（最高 ${hud.maxStreak} 连中）`;
 
     setSubmitting(true);
     submitArcadeResult(token, {
@@ -191,10 +204,11 @@ export function BasketballArcadeOverlay({
     setSettlement(null);
     setShowBoard(false);
     submittedRunRef.current = false;
-    stage?.startBasketballGame(targetMode);
+    stage?.startBasketballGame(targetMode, hud.moneyRackIdx);
   };
 
-  const isDuel = hud.mode !== 'shootout_60s';
+  const isDuel = isDuelMode(hud.mode);
+  const isContest = hud.mode === 'three_point_contest';
   const activeRival = isDuel ? RIVALS[hud.mode as DuelMode] : null;
   const windDir =
     Math.abs(hud.wind) < 0.08
@@ -289,24 +303,10 @@ export function BasketballArcadeOverlay({
         </div>
 
         <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-slate-950/78 backdrop-blur-md border border-amber-500/30 shadow-xl">
-          {/* Sky Atmosphere Switcher */}
-          <div className="hidden md:flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-900/90 border border-slate-700/80">
-            {SKY_OPTIONS.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => stage?.setBasketballSkyMode(id)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition ${
-                  hud.skyMode === id
-                    ? 'bg-amber-500 text-slate-950'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                <Icon className="w-3 h-3" />
-                {label}
-              </button>
-            ))}
-          </div>
+          <ArcadeTimeSelector
+            value={hud.skyMode}
+            onChange={(m) => stage?.setBasketballSkyMode(m)}
+          />
 
           {/* Camera Mode Toggle (C) */}
           <button
@@ -359,72 +359,145 @@ export function BasketballArcadeOverlay({
 
       {/* Centered Live Scoreboard during Play */}
       {hud.phase === 'playing' && (
-        <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 flex items-center gap-3 px-4 py-2 rounded-2xl bg-slate-950/78 backdrop-blur-md border border-amber-500/35 shadow-2xl text-xs">
-          {!isDuel ? (
-            <>
-              <div className="text-center min-w-[64px]">
-                <div className="text-[10px] text-slate-400">得分</div>
-                <div className="text-2xl font-black text-amber-300 leading-none font-mono">{hud.score}</div>
-              </div>
-              <div className="h-8 w-px bg-slate-700" />
-              <div className="text-center min-w-[64px]">
-                <div className="text-[10px] text-slate-400">倒计时</div>
-                <div
-                  className={`text-2xl font-black leading-none font-mono ${
-                    hud.timeLeft <= 10 ? 'text-rose-400 animate-pulse' : 'text-white'
-                  }`}
-                >
-                  {hud.timeLeft}s
+        <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
+          <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-slate-950/78 backdrop-blur-md border border-amber-500/35 shadow-2xl text-xs">
+            {isContest ? (
+              <>
+                <div className="text-center min-w-[74px]">
+                  <div className="text-[10px] text-slate-400">三分大赛</div>
+                  <div className="text-2xl font-black text-amber-300 leading-none font-mono">
+                    {hud.score}
+                    <span className="text-xs text-slate-400 font-semibold">/{hud.contestMaxScore}</span>
+                  </div>
                 </div>
-              </div>
-              <div className="h-8 w-px bg-slate-700" />
-              <div className="text-center min-w-[92px]">
-                <div className="text-[10px] text-slate-400">当前点位</div>
-                <div className="font-bold text-amber-100">
-                  {hud.spotLabel} · {hud.spotPoints}分
+                <div className="h-8 w-px bg-slate-700" />
+                <div className="text-center min-w-[60px]">
+                  <div className="text-[10px] text-slate-400">倒计时</div>
+                  <div
+                    className={`text-2xl font-black leading-none font-mono ${
+                      hud.timeLeft <= 10 ? 'text-rose-400 animate-pulse' : 'text-white'
+                    }`}
+                  >
+                    {hud.timeLeft}s
+                  </div>
                 </div>
-                {hud.moneyball && <div className="text-[10px] text-amber-300 font-bold">★ 金色花球 2×</div>}
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="text-right min-w-[92px]">
-                <div className="text-[10px] text-amber-200 font-semibold">{displayName}</div>
-                <div className="text-2xl font-black text-amber-300 leading-none font-mono">{hud.score}</div>
-                <div className="flex justify-end gap-1 mt-1">
-                  {hud.playerDots.map((d, i) => (
-                    <span
-                      key={i}
-                      className={`w-2 h-2 rounded-full ${
-                        d === true ? 'bg-emerald-400' : d === false ? 'bg-rose-500' : 'bg-slate-700'
-                      }`}
-                    />
-                  ))}
+                <div className="h-8 w-px bg-slate-700" />
+                <div className="text-center min-w-[104px]">
+                  <div className="text-[10px] text-slate-400">
+                    第 {Math.min(5, hud.contestRackIdx + 1)}/5 架 · 第 {Math.min(5, hud.contestBallInRack + 1)}/5 球
+                  </div>
+                  <div className="font-bold text-amber-100">{hud.spotLabel}</div>
+                  {hud.moneyball && <div className="text-[10px] text-amber-300 font-bold">★ 花球 2 分</div>}
                 </div>
-              </div>
-              <div className="px-2.5 py-1 rounded-xl bg-slate-900/90 border border-slate-700 text-center">
-                <div className="text-[10px] text-slate-400">
-                  {hud.duelRound > 5 ? '黄金加赛' : `第 ${hud.duelRound} / 5 轮`}
+              </>
+            ) : !isDuel ? (
+              <>
+                <div className="text-center min-w-[64px]">
+                  <div className="text-[10px] text-slate-400">得分</div>
+                  <div className="text-2xl font-black text-amber-300 leading-none font-mono">{hud.score}</div>
                 </div>
-                <div className="text-[11px] font-bold text-amber-200">
-                  {hud.duelTurn === 'player' ? '轮到你出手' : `${activeRival?.name} 投篮中`}
+                <div className="h-8 w-px bg-slate-700" />
+                <div className="text-center min-w-[64px]">
+                  <div className="text-[10px] text-slate-400">倒计时</div>
+                  <div
+                    className={`text-2xl font-black leading-none font-mono ${
+                      hud.timeLeft <= 10 ? 'text-rose-400 animate-pulse' : 'text-white'
+                    }`}
+                  >
+                    {hud.timeLeft}s
+                  </div>
                 </div>
-              </div>
-              <div className="text-left min-w-[92px]">
-                <div className="text-[10px] text-rose-300 font-semibold">{activeRival?.name}</div>
-                <div className="text-2xl font-black text-rose-300 leading-none font-mono">{hud.rivalScore}</div>
-                <div className="flex gap-1 mt-1">
-                  {hud.rivalDots.map((d, i) => (
-                    <span
-                      key={i}
-                      className={`w-2 h-2 rounded-full ${
-                        d === true ? 'bg-emerald-400' : d === false ? 'bg-rose-500' : 'bg-slate-700'
-                      }`}
-                    />
-                  ))}
+                <div className="h-8 w-px bg-slate-700" />
+                <div className="text-center min-w-[92px]">
+                  <div className="text-[10px] text-slate-400">当前点位</div>
+                  <div className="font-bold text-amber-100">
+                    {hud.spotLabel} · {hud.spotPoints}分
+                  </div>
+                  {hud.moneyball && <div className="text-[10px] text-amber-300 font-bold">★ 金色花球 2×</div>}
                 </div>
-              </div>
-            </>
+              </>
+            ) : (
+              <>
+                <div className="text-right min-w-[92px]">
+                  <div className="text-[10px] text-amber-200 font-semibold">{displayName}</div>
+                  <div className="text-2xl font-black text-amber-300 leading-none font-mono">{hud.score}</div>
+                  <div className="flex justify-end gap-1 mt-1">
+                    {hud.playerDots.map((d, i) => (
+                      <span
+                        key={i}
+                        className={`w-2 h-2 rounded-full ${
+                          d === true ? 'bg-emerald-400' : d === false ? 'bg-rose-500' : 'bg-slate-700'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="px-2.5 py-1 rounded-xl bg-slate-900/90 border border-slate-700 text-center">
+                  <div className="text-[10px] text-slate-400">
+                    {hud.duelRound > 5 ? '黄金加赛' : `第 ${hud.duelRound} / 5 轮`}
+                  </div>
+                  <div className="text-[11px] font-bold text-amber-200">
+                    {hud.duelTurn === 'player' ? '轮到你出手' : `${activeRival?.name} 投篮中`}
+                  </div>
+                </div>
+                <div className="text-left min-w-[92px]">
+                  <div className="text-[10px] text-rose-300 font-semibold">{activeRival?.name}</div>
+                  <div className="text-2xl font-black text-rose-300 leading-none font-mono">{hud.rivalScore}</div>
+                  <div className="flex gap-1 mt-1">
+                    {hud.rivalDots.map((d, i) => (
+                      <span
+                        key={i}
+                        className={`w-2 h-2 rounded-full ${
+                          d === true ? 'bg-emerald-400' : d === false ? 'bg-rose-500' : 'bg-slate-700'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* 5 Racks x 5 Balls Live Tracker Strip for NBA Three-Point Contest */}
+          {isContest && hud.contestResults.length === 25 && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-950/75 backdrop-blur-md border border-slate-700/80 shadow-lg">
+              {THREE_POINT_RACKS.map((r, rIdx) => {
+                const isCurrentRack = rIdx === hud.contestRackIdx;
+                const isMoneyRack = rIdx === hud.moneyRackIdx;
+                return (
+                  <div
+                    key={r.label}
+                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded-lg border ${
+                      isCurrentRack
+                        ? 'bg-amber-500/18 border-amber-400/70'
+                        : isMoneyRack
+                          ? 'bg-amber-950/35 border-amber-500/30'
+                          : 'border-transparent'
+                    }`}
+                  >
+                    <span className="text-[9px] text-slate-400 font-semibold hidden sm:inline">
+                      {r.label.slice(0, 2)}
+                    </span>
+                    <div className="flex gap-0.5">
+                      {[0, 1, 2, 3, 4].map((bIdx) => {
+                        const st = hud.contestResults[rIdx * 5 + bIdx];
+                        const cls =
+                          st === 'money_hit'
+                            ? 'bg-amber-300 ring-1 ring-amber-200'
+                            : st === 'hit'
+                              ? 'bg-emerald-400'
+                              : st === 'miss'
+                                ? 'bg-rose-500/70'
+                                : st === 'money_pending'
+                                  ? 'bg-amber-500/45 border border-amber-300/70'
+                                  : 'bg-slate-700';
+                        return <span key={bIdx} className={`w-2 h-2 rounded-full ${cls}`} />;
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
       )}
@@ -434,53 +507,133 @@ export function BasketballArcadeOverlay({
         <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-slate-950/80 backdrop-blur-md border border-slate-700/80 text-xs text-slate-200 whitespace-nowrap max-w-[94vw] truncate shadow-xl">
           <span className="text-amber-300 font-semibold">按住向后拖拽</span> 瞄准出手，或按住{' '}
           <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-200">Space</kbd> 蓄力 ·{' '}
-          <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-sky-200">C</kbd> 切机位 · 空心 +1 分
+          <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-sky-200">C</kbd> 切机位
+          {isContest ? ' · 普通 1 分 / 花球 2 分' : ' · 空心 +1 分'}
         </div>
       )}
 
       {/* Lobby Mode Selector floating directly over Live 3D Court Warmup */}
       {hud.phase === 'lobby' && (
-        <div className="pointer-events-auto absolute inset-0 bg-slate-950/28 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl my-auto rounded-2xl bg-slate-950/84 backdrop-blur-md border border-amber-500/45 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.65)] space-y-4">
+        <div className="pointer-events-auto absolute inset-0 bg-slate-950/24 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="w-full max-w-2xl my-auto rounded-2xl bg-slate-950/84 backdrop-blur-md border border-amber-500/45 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.65)] space-y-3.5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-black text-amber-200 tracking-wide">
                   🏀 成都烟火社区 · B5 街角篮球场 3D
                 </h2>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  全屏实景球场 · 拖拽拉弓或按住空格蓄力，结合风向与空心连击挣取「烟火零花钱」！
+                  全屏实景球场 · 拖拽拉弓或按住空格蓄力，全弧线 3D 跑位挣取「烟火零花钱」
                 </p>
               </div>
               <div className="text-right text-xs text-slate-400 shrink-0">
-                当前模式个人最佳
+                当前榜个人最佳
                 <div className="text-base font-black text-amber-300 font-mono">{personalBest} 分</div>
+              </div>
+            </div>
+
+            {/* VRM Character Selector (live preview on court!) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900/85 border border-slate-700/80">
+              <span className="text-[11px] font-bold text-slate-300">上场球手形象</span>
+              <div className="flex flex-wrap gap-1.5">
+                {VRM_STREETBALL_PLAYERS.map((p) => {
+                  const active = hud.playerVrmId === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => stage?.setBasketballPlayerVrm(p.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        active
+                          ? 'bg-amber-500 text-slate-950 border-amber-300'
+                          : 'bg-slate-800/90 text-slate-200 border-slate-700 hover:border-amber-400/60'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Featured NBA Three-Point Contest Card with Live 3D Moneyball Rack Picker */}
+            <div
+              onMouseEnter={() => stage?.previewBasketballMode('three_point_contest')}
+              className="p-4 rounded-xl bg-gradient-to-br from-amber-950/75 via-slate-900/92 to-slate-900/92 border border-amber-400/60 shadow-lg space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-sm font-black text-amber-200">
+                    🏆 NBA 三分球大赛（5点 25球 · 70秒）
+                  </span>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    沿三分弧线从北底角投至南底角，每架第 5 球花球 2 分，开局自选 1 个全花球架（满分 34 分）
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold shrink-0">
+                  ¥8–¥55
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[10px] font-bold text-amber-300 mr-1">★ 全花球架：</span>
+                  {THREE_POINT_RACKS.map((r, idx) => {
+                    const chosen = hud.moneyRackIdx === idx;
+                    return (
+                      <button
+                        key={r.label}
+                        type="button"
+                        onClick={() => {
+                          stage?.previewBasketballMode('three_point_contest');
+                          stage?.setBasketballMoneyRack(idx);
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition ${
+                          chosen
+                            ? 'bg-amber-400 text-slate-950 border-amber-200'
+                            : 'bg-slate-800/90 text-slate-300 border-slate-700 hover:border-amber-400/60'
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleStart('three_point_contest')}
+                  className="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition shrink-0"
+                >
+                  开始三分大赛 →
+                </button>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
+                onMouseEnter={() => stage?.previewBasketballMode('shootout_60s')}
                 onClick={() => handleStart('shootout_60s')}
-                className="group text-left p-4 rounded-xl bg-gradient-to-br from-orange-950/85 via-slate-900/90 to-slate-900/90 border border-orange-500/50 hover:border-amber-400 transition shadow-lg"
+                className="group text-left p-3.5 rounded-xl bg-gradient-to-br from-orange-950/75 via-slate-900/90 to-slate-900/90 border border-orange-500/45 hover:border-amber-400 transition shadow-lg"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-black text-amber-200 group-hover:text-amber-100">
-                    ⏱️ 60 秒街球三分大赛
+                  <span className="text-sm font-black text-orange-200 group-hover:text-amber-100">
+                    ⏱️ 60 秒街球狂潮
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-[10px] font-bold">
                     ¥6–¥55
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-300 mt-1.5 leading-relaxed">
-                  5 点位微弧轮换 + 室外微风 + 每第 5 球金色花球（2×）+ 3 连中进入 On Fire 火焰模式！
+                  中投到超远 Logo 五点轮换 + 空心 +1 + 第 5 球花球 2× + 3 连中火焰 1.5×！
                 </p>
-                <div className="mt-3 text-[11px] font-bold text-amber-300">点击立刻开打 →</div>
+                <div className="mt-2.5 text-[11px] font-bold text-amber-300">点击立刻开打 →</div>
               </button>
 
-              <div className="p-4 rounded-xl bg-slate-900/88 border border-slate-700 space-y-2.5">
+              <div className="p-3.5 rounded-xl bg-slate-900/88 border border-slate-700 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-black text-sky-200">🔥 街坊球王 1v1 斗牛</span>
-                  <span className="text-[10px] text-slate-400">5 轮回合制 · 平分加赛</span>
+                  <span className="text-[10px] text-slate-400">5 轮回合 · 平分加赛</span>
                 </div>
                 <div className="space-y-1.5">
                   {(['duel_easy', 'duel_medium', 'duel_hard'] as const).map((k) => {
@@ -493,9 +646,7 @@ export function BasketballArcadeOverlay({
                         className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 hover:border-amber-400/60 transition text-left"
                       >
                         <div>
-                          <span className="text-xs font-bold text-white">
-                            {r.name} <span className="text-amber-300/80 font-mono">#{r.number}</span>
-                          </span>
+                          <span className="text-xs font-bold text-white">{r.name}</span>
                           <span className="ml-1.5 text-[10px] text-slate-400">{r.title}</span>
                         </div>
                         <span className="text-[11px] font-bold text-amber-300">
@@ -533,7 +684,10 @@ export function BasketballArcadeOverlay({
             <div className="grid grid-cols-3 gap-2">
               <div className="p-2.5 rounded-xl bg-slate-800/85 border border-slate-700">
                 <div className="text-[10px] text-slate-400">本局得分</div>
-                <div className="text-xl font-black text-white font-mono">{hud.score}</div>
+                <div className="text-xl font-black text-white font-mono">
+                  {hud.score}
+                  {isContest && <span className="text-xs text-slate-400">/{hud.contestMaxScore}</span>}
+                </div>
               </div>
               <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/45">
                 <div className="text-[10px] text-amber-200">挣得零花钱</div>
@@ -610,7 +764,8 @@ export function BasketballArcadeOverlay({
           <div className="flex gap-1 my-2">
             {(
               [
-                ['shootout_60s', '60s三分'],
+                ['three_point_contest', '三分赛'],
+                ['shootout_60s', '60s'],
                 ['duel_easy', '初级'],
                 ['duel_medium', '中级'],
                 ['duel_hard', '大师'],

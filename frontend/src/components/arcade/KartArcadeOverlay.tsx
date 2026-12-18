@@ -39,9 +39,9 @@ import type {
   KartHudSnapshot,
   KartMultiplayerCallbacks,
   KartPresetId,
-  KartSkyMode,
   VrmKartDriverId,
 } from '../../diorama/KartController.js';
+import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
 import {
   KART_COASTER_CIRCUIT,
   KART_PINWHEEL_WAYPOINTS,
@@ -51,7 +51,7 @@ import {
   getKartTrackSpec,
 } from '../../diorama/kartPhysics.js';
 import { VRM_PARKOUR_RUNNERS } from '../../engine/vrmFigure.js';
-import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 type GhostMode = 'world' | 'personal' | 'off';
 
@@ -65,7 +65,7 @@ interface KartStageApi {
   getKartRecordedGhostReplay: () => KartGhostUploadPayload | undefined;
   setKartPreset: (presetId: KartPresetId) => void;
   setKartDriver: (driverId: VrmKartDriverId) => void;
-  setKartSkyMode: (mode: KartSkyMode) => void;
+  setKartSkyMode: (mode: ArcadeTimeMode) => void;
   setKartAutoThrottle: (enabled: boolean) => void;
   setKartMuted: (muted: boolean) => void;
   toggleKartCameraView: () => void;
@@ -87,13 +87,6 @@ interface KartArcadeOverlayProps {
   onToast: (msg: string) => void;
   onClose: () => void;
 }
-
-const SKY_OPTIONS: Array<{ id: KartSkyMode; label: string }> = [
-  { id: 'day', label: '蔚蓝晴空' },
-  { id: 'dusk', label: '橘紫黄昏' },
-  { id: 'night', label: '赛博夜景' },
-  { id: 'community', label: '跟随社区' },
-];
 
 function fmtKartTime(ms: number): string {
   const safe = Math.max(0, Math.round(ms));
@@ -141,7 +134,7 @@ const INITIAL_HUD: KartHudSnapshot = {
   ghostFinishTimeMs: null,
   presetId: 'crimson',
   driverId: 'shino',
-  skyMode: 'day',
+  skyMode: 'community',
   autoThrottle: false,
   muted: false,
   cameraView: 'standard',
@@ -1015,21 +1008,11 @@ export function KartArcadeOverlay({
                     {r.label}
                   </button>
                 ))}
-                <span className="text-[11px] text-slate-400 ml-2">天色：</span>
-                {SKY_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => stage?.setKartSkyMode(opt.id)}
-                    className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition ${
-                      hud.skyMode === opt.id
-                        ? 'bg-sky-500/25 border-sky-400 text-sky-200'
-                        : 'bg-slate-900/70 border-slate-700/80 text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                <ArcadeTimeSelector
+                  value={hud.skyMode}
+                  onChange={(m) => stage?.setKartSkyMode(m)}
+                  className="ml-1"
+                />
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">

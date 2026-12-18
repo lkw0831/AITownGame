@@ -22,7 +22,7 @@ import type { ResidentActionPose, ResidentMoodCue } from '@aitown/shared';
 const VRM_DIR = '/assets/models/vrm/';
 
 /** 9 个 CC0（VRM 0.0）二次元模型，20 位街坊与沙盘路人全部复用这 9 个 */
-const VRM_MODELS = {
+export const VRM_MODELS = {
   darknessShibu: `${VRM_DIR}Darkness_Shibu.vrm`,
   hairSampleFemale: `${VRM_DIR}HairSample_Female.vrm`,
   hairSampleMale: `${VRM_DIR}HairSample_Male.vrm`,
@@ -82,6 +82,25 @@ export const VRM_PARKOUR_RUNNERS = [
 export type VrmParkourRunnerId = (typeof VRM_PARKOUR_RUNNERS)[number]['id'];
 
 export type VrmKartDriverId = VrmParkourRunnerId;
+
+/** 街角篮球可选高精度 3D VRM 角色（共享缓存、零新增包体） */
+export const VRM_STREETBALL_PLAYERS = [
+  { id: 'male', label: '街头少年', url: VRM_MODELS.hairSampleMale },
+  { id: 'shino', label: '活力少女', url: VRM_MODELS.sendagayaShino },
+  { id: 'dark', label: '暗夜酷客', url: VRM_MODELS.darknessShibu },
+  { id: 'fumiriya', label: '清雅学姐', url: VRM_MODELS.sakuradaFumiriya },
+] as const;
+
+export type VrmStreetballPlayerId = (typeof VRM_STREETBALL_PLAYERS)[number]['id'];
+
+export interface VrmBasketballPose {
+  mode: 'dribble' | 'ready' | 'charge' | 'jump' | 'followThrough' | 'celebrate' | 'jog' | 'watch';
+  elapsed: number;
+  charge?: number;
+  jumpT?: number;
+  celebrateT?: number;
+  cheer?: number;
+}
 
 export interface VrmKartPose {
   steer: number; // [-1, 1] 左负右正
@@ -709,6 +728,205 @@ export class VrmFigure {
 
     this.updateFace(dt, pose.celebrate || pose.boosting ? 'happy' : null);
     this.vrm.update(dt);
+  }
+
+  /** VRM 街角篮球写实骨骼驱动：运球、屈膝蓄力、起跳出手、压腕目送、换点慢跑与进球庆祝 */
+  updateBasketball(dt: number, pose: VrmBasketballPose): void {
+    this.idlePhase += dt;
+    const lerp = Math.min(1, dt * 16);
+    const target = (axis: 'x' | 'y' | 'z', value: number) => (axis === 'y' ? value : value * this.axisSign);
+    const ease = (name: VRMHumanBoneName, axis: 'x' | 'y' | 'z', value: number) => {
+      const node = this.bones.get(name);
+      if (!node) return;
+      const v = target(axis, value);
+      node.rotation[axis] += (v - node.rotation[axis]) * lerp;
+    };
+
+    let drop = 0;
+    let jumpLift = 0;
+    let mood: ResidentMoodCue = null;
+
+    if (pose.mode === 'jog') {
+      this.walkPhase += dt * 11.2;
+      const s = Math.sin(this.walkPhase);
+      const c = Math.cos(this.walkPhase);
+      ease('leftUpperLeg', 'x', s * 0.62);
+      ease('rightUpperLeg', 'x', -s * 0.62);
+      ease('leftLowerLeg', 'x', Math.max(0, -c) * 0.78);
+      ease('rightLowerLeg', 'x', Math.max(0, c) * 0.78);
+      ease('leftUpperArm', 'z', -1.24);
+      ease('rightUpperArm', 'z', 1.24);
+      ease('leftUpperArm', 'x', -s * 0.62);
+      ease('rightUpperArm', 'x', s * 0.62);
+      ease('leftLowerArm', 'y', -0.95);
+      ease('rightLowerArm', 'y', 0.95);
+      ease('spine', 'x', 0.14);
+      ease('head', 'x', -0.06);
+      drop = -Math.abs(c) * 0.04;
+    } else if (pose.mode === 'watch') {
+      const cheer = pose.cheer ?? 0;
+      const bob = Math.sin(pose.elapsed * 2.8) * 0.012;
+      ease('leftUpperLeg', 'x', -0.1);
+      ease('rightUpperLeg', 'x', 0.08);
+      ease('leftLowerLeg', 'x', 0.16);
+      ease('rightLowerLeg', 'x', 0.14);
+      ease('spine', 'x', 0.04);
+      ease('head', 'x', -0.12);
+      if (cheer > 0.1) {
+        mood = 'happy';
+        const wave = Math.sin(pose.elapsed * 14) * 0.25;
+        ease('leftUpperArm', 'z', -0.55);
+        ease('rightUpperArm', 'z', 0.55);
+        ease('leftUpperArm', 'x', -2.35 + wave);
+        ease('rightUpperArm', 'x', -2.35 - wave);
+        ease('leftLowerArm', 'y', -0.22);
+        ease('rightLowerArm', 'y', 0.22);
+        jumpLift = Math.abs(Math.sin(pose.elapsed * 9)) * 0.14 * cheer;
+      } else {
+        ease('leftUpperArm', 'z', -1.28);
+        ease('rightUpperArm', 'z', 1.28);
+        ease('leftUpperArm', 'x', -0.08);
+        ease('rightUpperArm', 'x', -0.08);
+        ease('leftLowerArm', 'y', -0.28);
+        ease('rightLowerArm', 'y', 0.28);
+      }
+      drop = bob;
+    } else if (pose.mode === 'dribble') {
+      const bounce = Math.abs(Math.sin(pose.elapsed * 5.2));
+      const crouch = 0.24 + (1 - bounce) * 0.1;
+      drop = 0.08 + (1 - bounce) * 0.04;
+      ease('spine', 'x', 0.22);
+      ease('head', 'x', -0.16);
+      ease('leftUpperLeg', 'x', -crouch - 0.12);
+      ease('rightUpperLeg', 'x', -crouch + 0.14);
+      ease('leftLowerLeg', 'x', crouch * 1.45);
+      ease('rightLowerLeg', 'x', crouch * 1.35);
+      ease('rightUpperArm', 'z', 1.05);
+      ease('rightUpperArm', 'x', -0.62 - bounce * 0.35);
+      ease('rightLowerArm', 'y', 0.65 + bounce * 0.35);
+      ease('leftUpperArm', 'z', -1.14);
+      ease('leftUpperArm', 'x', -0.45);
+      ease('leftLowerArm', 'y', -0.62);
+    } else if (pose.mode === 'charge') {
+      const ch = Math.max(0, Math.min(1, pose.charge ?? 0));
+      drop = 0.06 + ch * 0.14;
+      ease('spine', 'x', 0.18 + ch * 0.1);
+      ease('head', 'x', -0.22 - ch * 0.08);
+      ease('leftUpperLeg', 'x', -0.26 - ch * 0.34);
+      ease('rightUpperLeg', 'x', -0.18 - ch * 0.32);
+      ease('leftLowerLeg', 'x', 0.42 + ch * 0.52);
+      ease('rightLowerLeg', 'x', 0.36 + ch * 0.48);
+      // Lift shooting pocket cleanly up toward forehead as charge builds
+      ease('rightUpperArm', 'z', 1.02 - ch * 0.24);
+      ease('rightUpperArm', 'x', -1.28 - ch * 0.72);
+      ease('rightLowerArm', 'y', 1.05 - ch * 0.15);
+      ease('leftUpperArm', 'z', -1.04 + ch * 0.2);
+      ease('leftUpperArm', 'x', -1.2 - ch * 0.64);
+      ease('leftLowerArm', 'y', -1.02 + ch * 0.12);
+    } else if (pose.mode === 'jump') {
+      const jt = Math.max(0, Math.min(1, pose.jumpT ?? 0));
+      jumpLift = Math.sin(jt * Math.PI) * 0.44;
+      ease('spine', 'x', -0.06);
+      ease('head', 'x', -0.28);
+      ease('leftUpperLeg', 'x', 0.12);
+      ease('rightUpperLeg', 'x', 0.16);
+      ease('leftLowerLeg', 'x', 0.22);
+      ease('rightLowerLeg', 'x', 0.18);
+      // Full high jump-shot extension
+      ease('rightUpperArm', 'z', 0.56);
+      ease('rightUpperArm', 'x', -2.52);
+      ease('rightLowerArm', 'y', 0.18);
+      ease('leftUpperArm', 'z', -0.78);
+      ease('leftUpperArm', 'x', -1.92);
+      ease('leftLowerArm', 'y', -0.58);
+    } else if (pose.mode === 'followThrough') {
+      // Landed cleanly while holding shooting arm high watching the arc
+      drop = 0.03;
+      ease('spine', 'x', 0.04);
+      ease('head', 'x', -0.26);
+      ease('leftUpperLeg', 'x', -0.14);
+      ease('rightUpperLeg', 'x', 0.08);
+      ease('leftLowerLeg', 'x', 0.24);
+      ease('rightLowerLeg', 'x', 0.18);
+      ease('rightUpperArm', 'z', 0.64);
+      ease('rightUpperArm', 'x', -2.38);
+      ease('rightLowerArm', 'y', 0.22);
+      ease('leftUpperArm', 'z', -1.02);
+      ease('leftUpperArm', 'x', -1.12);
+      ease('leftLowerArm', 'y', -0.56);
+    } else if (pose.mode === 'celebrate') {
+      const ct = Math.max(0, Math.min(1, pose.celebrateT ?? 0));
+      mood = 'happy';
+      jumpLift = Math.abs(Math.sin(ct * Math.PI * 2.5)) * 0.22;
+      ease('spine', 'x', -0.08);
+      ease('head', 'x', -0.14);
+      ease('leftUpperLeg', 'x', -0.14);
+      ease('rightUpperLeg', 'x', 0.14);
+      ease('leftLowerLeg', 'x', 0.22);
+      ease('rightLowerLeg', 'x', 0.22);
+      ease('rightUpperArm', 'z', 0.42);
+      ease('rightUpperArm', 'x', -2.45 + Math.sin(pose.elapsed * 16) * 0.22);
+      ease('rightLowerArm', 'y', 0.3);
+      ease('leftUpperArm', 'z', -0.42);
+      ease('leftUpperArm', 'x', -2.25 - Math.sin(pose.elapsed * 16) * 0.22);
+      ease('leftLowerArm', 'y', -0.3);
+    } else {
+      // 'ready' — athletic triple-threat shooting pocket holding basketball in front of chest
+      const sway = Math.sin(pose.elapsed * 2.4) * 0.015;
+      drop = 0.05 + sway;
+      ease('spine', 'x', 0.14);
+      ease('head', 'x', -0.2);
+      ease('leftUpperLeg', 'x', -0.22);
+      ease('rightUpperLeg', 'x', -0.12);
+      ease('leftLowerLeg', 'x', 0.34);
+      ease('rightLowerLeg', 'x', 0.26);
+      ease('rightUpperArm', 'z', 1.06);
+      ease('rightUpperArm', 'x', -1.24);
+      ease('rightLowerArm', 'y', 1.04);
+      ease('leftUpperArm', 'z', -1.06);
+      ease('leftUpperArm', 'x', -1.16);
+      ease('leftLowerArm', 'y', -1.04);
+    }
+
+    this.dropY += (drop - this.dropY) * lerp;
+    this.vrm.scene.position.y = this.baseY;
+    this.poseGroup.position.set(0, -this.dropY + jumpLift, 0);
+    this.poseGroup.rotation.set(0, 0, 0);
+    this.root.scale.set(1, 1, 1);
+
+    this.updateFace(dt, mood);
+    this.vrm.update(dt);
+  }
+
+  /** 读取真实手部骨骼世界坐标，用于把篮球稳稳贴合在 VRM 角色手掌之间 */
+  getBasketballHandPos(out: THREE.Vector3, mode: 'dribble' | 'shoot', elapsed: number): THREE.Vector3 {
+    this.root.updateMatrixWorld(true);
+    const rHand = this.humanoid.getRawBoneNode('rightHand');
+    const lHand = this.humanoid.getRawBoneNode('leftHand');
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.root.quaternion);
+
+    if (mode === 'dribble') {
+      const bounce = Math.abs(Math.sin(elapsed * 5.2));
+      if (rHand) {
+        rHand.getWorldPosition(out);
+        out.y = this.root.position.y + 0.15 + bounce * 0.72;
+        out.addScaledVector(forward, 0.08);
+        return out;
+      }
+    } else if (rHand && lHand) {
+      const tmpL = new THREE.Vector3();
+      rHand.getWorldPosition(out);
+      lHand.getWorldPosition(tmpL);
+      out.lerp(tmpL, 0.45);
+      out.addScaledVector(forward, 0.08);
+      out.y += 0.05;
+      return out;
+    }
+    return out.set(
+      this.root.position.x + forward.x * 0.36,
+      this.root.position.y + (mode === 'dribble' ? 0.15 + Math.abs(Math.sin(elapsed * 5.2)) * 0.72 : 1.18),
+      this.root.position.z + forward.z * 0.36,
+    );
   }
 
   private updateFace(dt: number, mood: ResidentMoodCue): void {

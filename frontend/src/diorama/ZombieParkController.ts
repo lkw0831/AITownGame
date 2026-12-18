@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DIORAMA_ZOMBIE_PARK } from '@aitown/shared';
 import { SIDEWALK_Y } from './dioramaInfrastructure';
+import type { ArcadeTimeMode } from './dioramaPalette';
 import {
   ZombieSoundFx,
   buildZombieSanctuaryMesh,
@@ -26,6 +27,7 @@ export interface ZombieDamagePopup {
 
 export interface ZombieDefenseHudSnapshot {
   phase: ZombieDefensePhase;
+  skyMode: ArcadeTimeMode;
   wave: number;
   remainingInWave: number;
   score: number;
@@ -237,6 +239,7 @@ export class ZombieParkController {
   // Defense mode state
   private defenseMode = false;
   private phase: ZombieDefensePhase = 'ready';
+  private skyMode: ArcadeTimeMode = 'community';
   private onHudUpdate: ((hud: ZombieDefenseHudSnapshot) => void) | null = null;
 
   private wave = 1;
@@ -518,6 +521,7 @@ export class ZombieParkController {
     this.onHudUpdate = onHudUpdate;
     this.defenseMode = true;
     this.phase = 'ready';
+    this.skyMode = 'community';
 
     this.camera.fov = 52;
     this.camera.near = 0.4;
@@ -544,6 +548,11 @@ export class ZombieParkController {
     this.bossUnit.active = false;
     this.bossUnit.rig.root.visible = false;
     this.units.forEach((u, i) => this.placeUnitAmbient(u, i));
+  }
+
+  setSkyMode(mode: ArcadeTimeMode): void {
+    this.skyMode = mode;
+    this.emitHud();
   }
 
   startDefenseRun(): void {
@@ -1913,6 +1922,7 @@ export class ZombieParkController {
     const aliveInField = this.allActiveCombatUnits().length;
     this.onHudUpdate({
       phase: this.phase,
+      skyMode: this.skyMode,
       wave: this.wave,
       remainingInWave: aliveInField + this.waveQueue.length,
       score: this.score,

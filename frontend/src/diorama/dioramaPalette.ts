@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type DioramaTimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
+export type ArcadeTimeMode = 'community' | DioramaTimeOfDay;
 export type DioramaWeather = 'clear' | 'puddles' | 'rain';
 
 /** Current wall-clock hour in Chengdu (UTC+8), independent of the viewer's local timezone. */

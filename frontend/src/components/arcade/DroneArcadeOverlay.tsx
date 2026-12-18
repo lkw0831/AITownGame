@@ -20,9 +20,9 @@ import type {
   DroneCourseId,
   DroneHudSnapshot,
   DroneMode,
-  DroneSkyPreset,
 } from '../../diorama/DroneController.js';
-import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
+import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 interface DroneStageApi {
   startDroneMode: (onHud: (hud: DroneHudSnapshot) => void) => void;
@@ -31,7 +31,7 @@ interface DroneStageApi {
   setDroneCourse: (course: DroneCourseId) => void;
   startDroneRun: (mode: DroneMode) => void;
   toggleDronePause: () => void;
-  setDroneSkyPreset: (preset: DroneSkyPreset) => void;
+  setDroneSkyMode: (mode: ArcadeTimeMode) => void;
   toggleDroneCameraView: () => void;
   requestDroneMouseControl: () => void;
 }
@@ -45,18 +45,11 @@ interface DroneArcadeOverlayProps {
   onClose: () => void;
 }
 
-const SKY_PRESETS: Array<{ id: DroneSkyPreset; label: string }> = [
-  { id: 'day', label: '蔚蓝晴空' },
-  { id: 'dusk', label: '落日晚霞' },
-  { id: 'night', label: '赛博夜景' },
-  { id: 'rain', label: '细雨霓虹' },
-];
-
 const INITIAL_HUD: DroneHudSnapshot = {
   mode: 'ring_rush',
   course: 'fat8',
   phase: 'ready',
-  skyPreset: 'day',
+  skyMode: 'community',
   cameraView: 'third',
   pointerLocked: false,
   score: 0,
@@ -677,21 +670,10 @@ export function DroneArcadeOverlay({
           {/* Sky Preset + View + Top 1 */}
           <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] text-slate-400">天色：</span>
-              {SKY_PRESETS.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => stage?.setDroneSkyPreset(s.id)}
-                  className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition ${
-                    hud.skyPreset === s.id
-                      ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200'
-                      : 'bg-slate-900/70 border-slate-700/80 text-slate-300 hover:border-slate-500'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
+              <ArcadeTimeSelector
+                value={hud.skyMode}
+                onChange={(m) => stage?.setDroneSkyMode(m)}
+              />
               <button
                 type="button"
                 onClick={() => stage?.toggleDroneCameraView()}

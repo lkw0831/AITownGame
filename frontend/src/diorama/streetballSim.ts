@@ -1,7 +1,20 @@
-export type StreetballMode = 'shootout_60s' | 'duel_easy' | 'duel_medium' | 'duel_hard';
+export type StreetballMode =
+  | 'shootout_60s'
+  | 'three_point_contest'
+  | 'duel_easy'
+  | 'duel_medium'
+  | 'duel_hard';
+export type DuelMode = 'duel_easy' | 'duel_medium' | 'duel_hard';
 export type StreetballPhase = 'lobby' | 'playing' | 'finished';
-export type StreetballSkyMode = 'community' | 'dusk' | 'night';
 export type StreetballCameraMode = 'side' | 'oblique';
+export type ContestBallStatus = 'pending' | 'money_pending' | 'hit' | 'money_hit' | 'miss';
+
+export function isDuelMode(mode: StreetballMode): mode is DuelMode {
+  return mode === 'duel_easy' || mode === 'duel_medium' || mode === 'duel_hard';
+}
+
+export const THREE_POINT_CONTEST_DURATION = 70;
+export const THREE_POINT_CONTEST_MAX_SCORE = 34;
 
 export const COURT_W = 960;
 export const COURT_H = 560;
@@ -25,19 +38,45 @@ export interface SpotSpec {
   label: string;
   x: number;
   points: number;
-  /** Slight horizontal wing angle around east hoop (rad, <= 0.32 keeps camera clear of fence & board plane aligned). */
+  /** Horizontal wing angle around east hoop in radians (positive = north side z < cz, negative = south side z > cz). */
   wingAngle: number;
 }
 
 export const SPOTS: readonly SpotSpec[] = [
-  { label: '近距中投', x: 515, points: 2, wingAngle: 0.14 },
+  { label: '近距中投', x: 515, points: 2, wingAngle: 0.38 },
   { label: '罚球弧顶', x: 425, points: 2, wingAngle: 0 },
-  { label: '左翼三分', x: 325, points: 3, wingAngle: 0.30 },
-  { label: '弧顶三分', x: 245, points: 3, wingAngle: -0.06 },
-  { label: 'Logo 超远', x: 155, points: 4, wingAngle: 0.12 },
+  { label: '北翼三分', x: 305, points: 3, wingAngle: 0.64 },
+  { label: '南翼三分', x: 268, points: 3, wingAngle: -0.56 },
+  { label: 'Logo 超远', x: 168, points: 4, wingAngle: 0.22 },
 ];
 
-export type DuelMode = Exclude<StreetballMode, 'shootout_60s'>;
+/** NBA Three-Point Contest: 5 full-arc racks (North Corner -> North Wing -> Top -> South Wing -> South Corner). */
+export const THREE_POINT_RACKS: readonly SpotSpec[] = [
+  { label: '北底角', x: 268, points: 1, wingAngle: 1.13 },
+  { label: '北侧 45°', x: 256, points: 1, wingAngle: 0.59 },
+  { label: '弧顶三分', x: 245, points: 1, wingAngle: 0 },
+  { label: '南侧 45°', x: 256, points: 1, wingAngle: -0.56 },
+  { label: '南底角', x: 268, points: 1, wingAngle: -1.08 },
+];
+
+export function getActiveSpots(mode: StreetballMode): readonly SpotSpec[] {
+  return mode === 'three_point_contest' ? THREE_POINT_RACKS : SPOTS;
+}
+
+export function getActiveSpot(s: StreetballSimState): SpotSpec {
+  const spots = getActiveSpots(s.mode);
+  return spots[s.spotIdx] ?? spots[0];
+}
+
+export function isNextBallMoneyball(s: StreetballSimState): boolean {
+  if (s.mode === 'three_point_contest') {
+    return s.contestRackIdx === s.moneyRackIdx || s.contestBallInRack === 4;
+  }
+  if (s.mode === 'shootout_60s') {
+    return (s.shotsTaken + 1) % 5 === 0;
+  }
+  return false;
+}
 
 export interface RivalSpec {
   name: string;
@@ -145,6 +184,11 @@ export interface StreetballSimState {
   maxStreak: number;
   spotIdx: number;
   wind: number;
+  // Three-Point Contest state (5 racks x 5 balls = 25 balls, 1 player-chosen full moneyball rack)
+  moneyRackIdx: number;
+  contestRackIdx: number;
+  contestBallInRack: number;
+  contestResults: ContestBallStatus[];
   // Duel turn state
   duelRound: number; // 1..5, >5 sudden death
   duelTurn: 'player' | 'rival';
@@ -166,7 +210,6 @@ export interface StreetballSimState {
   ballScored: boolean;
   ballAge: number;
   ballWingAngle: number;
-  ballTrail: Array<{ x: number; y: number }>;
   // Aiming (drag or spacebar)
   dragOrigin: { x: number; y: number } | null;
   dragCurrent: { x: number; y: number } | null;
@@ -190,14 +233,27 @@ export interface StreetballSimState {
   callouts: StreetballCallout[];
 }
 
-export function createInitialSim(mode: StreetballMode): StreetballSimState {
+function buildInitialContestResults(moneyRackIdx: number): ContestBallStatus[] {
+  const out: ContestBallStatus[] = [];
+  for (let rack = 0; rack < 5; rack++) {
+    for (let b = 0; b < 5; b++) {
+      out.push(rack === moneyRackIdx || b === 4 ? 'money_pending' : 'pending');
+    }
+  }
+  return out;
+}
+
+export function createInitialSim(mode: StreetballMode, moneyRackIdx = 4): StreetballSimState {
+  const clampedMoneyRack = Math.max(0, Math.min(4, Math.floor(moneyRackIdx)));
+  const isContest = mode === 'three_point_contest';
+  const duration = isContest ? THREE_POINT_CONTEST_DURATION : 60;
   return {
     phase: 'lobby',
     mode,
     elapsed: 0,
     startedAt: 0,
-    timeLeft: 60,
-    lastWholeSec: 60,
+    timeLeft: duration,
+    lastWholeSec: duration,
     score: 0,
     rivalScore: 0,
     shotsTaken: 0,
@@ -205,8 +261,12 @@ export function createInitialSim(mode: StreetballMode): StreetballSimState {
     swishes: 0,
     streak: 0,
     maxStreak: 0,
-    spotIdx: 1,
+    spotIdx: isContest ? 0 : 1,
     wind: 0.12,
+    moneyRackIdx: clampedMoneyRack,
+    contestRackIdx: 0,
+    contestBallInRack: 0,
+    contestResults: buildInitialContestResults(clampedMoneyRack),
     duelRound: 1,
     duelTurn: 'player',
     playerRoundResults: [null, null, null, null, null],
@@ -226,7 +286,6 @@ export function createInitialSim(mode: StreetballMode): StreetballSimState {
     ballScored: false,
     ballAge: 0,
     ballWingAngle: 0,
-    ballTrail: [],
     dragOrigin: null,
     dragCurrent: null,
     spaceHolding: false,
@@ -317,12 +376,12 @@ export function buildAimPreview(
   return pts;
 }
 
-export function startSimGame(mode: StreetballMode): StreetballSimState {
-  const next = createInitialSim(mode);
+export function startSimGame(mode: StreetballMode, moneyRackIdx = 4): StreetballSimState {
+  const next = createInitialSim(mode, moneyRackIdx);
   next.phase = 'playing';
   next.startedAt = Date.now();
-  next.spotIdx = mode === 'shootout_60s' ? 1 : 2;
-  next.wind = Number(((Math.random() - 0.5) * 0.7).toFixed(2));
+  next.spotIdx = mode === 'three_point_contest' ? 0 : mode === 'shootout_60s' ? 1 : 2;
+  next.wind = Number(((Math.random() - 0.5) * (mode === 'three_point_contest' ? 0.55 : 0.7)).toFixed(2));
   return next;
 }
 
@@ -354,11 +413,11 @@ export function launchSimBall(
   events: StreetballSimEvent[],
 ): boolean {
   if (s.ballActive || s.phase !== 'playing') return false;
-  const spot = SPOTS[s.spotIdx];
+  const spot = getActiveSpot(s);
   const startX = spot.x + 24;
   const startY = GROUND_Y - 82;
-  const isMoney = !isRival && s.mode === 'shootout_60s' && (s.shotsTaken + 1) % 5 === 0;
-  const isOnFire = !isRival && s.streak >= 3;
+  const isMoney = !isRival && isNextBallMoneyball(s);
+  const isOnFire = !isRival && s.mode !== 'three_point_contest' && s.streak >= 3;
 
   s.ballActive = true;
   s.ballX = startX;
@@ -374,7 +433,6 @@ export function launchSimBall(
   s.ballScored = false;
   s.ballAge = 0;
   s.ballWingAngle = spot.wingAngle;
-  s.ballTrail = [];
   s.shooterJump = 0.02;
   if (!isRival) {
     s.shotsTaken += 1;
@@ -390,16 +448,39 @@ function finishSimGame(s: StreetballSimState, events: StreetballSimEvent[]): voi
   s.dragOrigin = null;
   s.dragCurrent = null;
   events.push({ kind: 'buzzer' });
-  const isDuel = s.mode !== 'shootout_60s';
+  const isDuel = isDuelMode(s.mode);
   const playerWon = isDuel && s.score > s.rivalScore;
-  if (playerWon || (!isDuel && s.score >= 20)) {
+  if (playerWon || (!isDuel && s.score >= (s.mode === 'three_point_contest' ? 18 : 20))) {
     events.push({ kind: 'cheer' });
   }
   events.push({ kind: 'finished' });
 }
 
 function resolveShot(s: StreetballSimState, made: boolean, events: StreetballSimEvent[]): void {
-  const isDuel = s.mode !== 'shootout_60s';
+  if (s.mode === 'three_point_contest') {
+    if (!made) s.streak = 0;
+    const flatIdx = s.contestRackIdx * 5 + s.contestBallInRack;
+    if (flatIdx >= 0 && flatIdx < s.contestResults.length) {
+      s.contestResults[flatIdx] = made ? (s.ballMoneyball ? 'money_hit' : 'hit') : 'miss';
+    }
+    s.contestBallInRack += 1;
+    if (s.contestBallInRack >= 5) {
+      s.contestBallInRack = 0;
+      s.contestRackIdx += 1;
+      if (s.contestRackIdx >= THREE_POINT_RACKS.length) {
+        finishSimGame(s, events);
+        return;
+      }
+      s.spotIdx = s.contestRackIdx;
+      s.wind = Number(Math.max(-0.7, Math.min(0.7, (Math.random() - 0.5) * 1.1)).toFixed(2));
+    }
+    if (s.timeLeft <= 0) {
+      finishSimGame(s, events);
+    }
+    return;
+  }
+
+  const isDuel = isDuelMode(s.mode);
   if (!isDuel) {
     if (!made) s.streak = 0;
     if (s.shotsTaken % 2 === 0) {
@@ -445,7 +526,7 @@ export function stepStreetballSim(s: StreetballSimState, dt: number): Streetball
     }
   }
 
-  if (s.phase === 'playing' && s.mode === 'shootout_60s') {
+  if (s.phase === 'playing' && (s.mode === 'shootout_60s' || s.mode === 'three_point_contest')) {
     s.timeLeft = Math.max(0, s.timeLeft - dt);
     const whole = Math.ceil(s.timeLeft);
     if (whole !== s.lastWholeSec) {
@@ -457,11 +538,11 @@ export function stepStreetballSim(s: StreetballSimState, dt: number): Streetball
     }
   }
 
-  if (s.phase === 'playing' && s.mode !== 'shootout_60s' && s.duelTurn === 'rival' && !s.ballActive) {
+  if (s.phase === 'playing' && isDuelMode(s.mode) && s.duelTurn === 'rival' && !s.ballActive) {
     s.rivalWaitTimer -= dt;
     if (s.rivalWaitTimer <= 0) {
       const rival = RIVALS[s.mode];
-      const spot = SPOTS[s.spotIdx];
+      const spot = getActiveSpot(s);
       const idealT = 0.92 + ((RIM_X - spot.x) / 680) * 0.28;
       const ideal = solveShotVelocity(spot.x + 24, GROUND_Y - 82, s.wind, idealT);
       const willMake = Math.random() < rival.accuracy;
@@ -543,8 +624,8 @@ export function stepStreetballSim(s: StreetballSimState, dt: number): Streetball
         s.ballX < RIM_RIGHT_X - 4
       ) {
         s.ballScored = true;
-        const isRival = s.mode !== 'shootout_60s' && s.duelTurn === 'rival';
-        const spot = SPOTS[s.spotIdx];
+        const isRival = isDuelMode(s.mode) && s.duelTurn === 'rival';
+        const spot = getActiveSpot(s);
         const isSwish = !s.ballTouchedRim && !s.ballTouchedBoard;
         const isBank = !s.ballTouchedRim && s.ballTouchedBoard;
 
@@ -566,30 +647,40 @@ export function stepStreetballSim(s: StreetballSimState, dt: number): Streetball
           s.maxStreak = Math.max(s.maxStreak, s.streak);
           if (isSwish) s.swishes += 1;
 
-          let pts = spot.points;
-          if (isSwish) pts += 1;
-          if (s.ballMoneyball) pts *= 2;
-          if (s.ballOnFire) pts = Math.round(pts * 1.5);
+          let pts: number;
+          if (s.mode === 'three_point_contest') {
+            // Strict NBA 3-Point Contest scoring: 1pt normal, 2pt moneyball (max 34)
+            pts = s.ballMoneyball ? 2 : 1;
+          } else {
+            pts = spot.points;
+            if (isSwish) pts += 1;
+            if (s.ballMoneyball) pts *= 2;
+            if (s.ballOnFire) pts = Math.round(pts * 1.5);
+          }
           s.score += pts;
 
           if (isSwish) {
             pushCallout(
               s,
               s.ballMoneyball ? `花球空心 +${pts}!` : `空心 SWISH +${pts}`,
-              s.streak >= 3 ? '#fb923c' : '#fde047',
+              s.ballMoneyball ? '#fde047' : s.streak >= 3 ? '#fb923c' : '#fde047',
               RIM_X - 28,
               RIM_Y - 38,
-              s.streak >= 3 ? `🔥 ${s.streak} 连中手感发烫` : undefined,
+              s.streak >= 3 ? `${s.streak} 连中` : undefined,
             );
             events.push({
               kind: 'swish',
               isRival: false,
               points: pts,
-              onFire: s.streak >= 3,
+              onFire: s.mode !== 'three_point_contest' && s.streak >= 3,
               moneyball: s.ballMoneyball,
             });
           } else {
-            pushCallout(s, isBank ? `漂亮打板 +${pts}` : `命中 +${pts}`, '#86efac');
+            pushCallout(
+              s,
+              s.ballMoneyball ? `花球命中 +${pts}` : isBank ? `漂亮打板 +${pts}` : `命中 +${pts}`,
+              s.ballMoneyball ? '#fde047' : '#86efac',
+            );
             events.push({ kind: 'score', isRival: false, points: pts });
           }
 
@@ -612,9 +703,6 @@ export function stepStreetballSim(s: StreetballSimState, dt: number): Streetball
       }
     }
 
-    s.ballTrail.push({ x: s.ballX, y: s.ballY });
-    if (s.ballTrail.length > (s.ballOnFire ? 18 : 11)) s.ballTrail.shift();
-
     const outOfBounds = s.ballX > COURT_W + 40 || s.ballX < -40 || s.ballAge > 2.85;
     const settledOnFloor = s.ballAge > 0.75 && s.ballY > GROUND_Y - BALL_R - 4 && Math.abs(s.ballVy) < 90;
     const finishedMake = s.ballScored && s.ballY > RIM_Y + 135;
@@ -622,7 +710,7 @@ export function stepStreetballSim(s: StreetballSimState, dt: number): Streetball
     if (outOfBounds || settledOnFloor || finishedMake) {
       const made = s.ballScored;
       s.ballActive = false;
-      if (!made && !(s.mode !== 'shootout_60s' && s.duelTurn === 'rival')) {
+      if (!made && !(isDuelMode(s.mode) && s.duelTurn === 'rival')) {
         pushCallout(s, s.ballTouchedRim ? '差一点打铁' : '偏出篮筐', '#94a3b8', RIM_X - 30, RIM_Y - 24);
         events.push({ kind: 'miss' });
       }

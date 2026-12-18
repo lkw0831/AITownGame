@@ -1,26 +1,36 @@
 import * as THREE from 'three';
-import type { DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
+import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
 import { StreetballAudio } from '../components/arcade/streetballAudio.js';
+import {
+  VRM_STREETBALL_PLAYERS,
+  VrmFigure,
+  type VrmBasketballPose,
+  type VrmStreetballPlayerId,
+} from '../engine/vrmFigure.js';
 import {
   COURT_H,
   COURT_W,
   GROUND_Y,
   RIM_X,
   RIVALS,
-  SPOTS,
+  THREE_POINT_CONTEST_MAX_SCORE,
+  THREE_POINT_RACKS,
   buildAimPreview,
   computeDragVelocity,
   computeSpaceVelocity,
   createInitialSim,
+  getActiveSpot,
+  isDuelMode,
+  isNextBallMoneyball,
   launchSimBall,
   startSimGame,
   stepStreetballSim,
+  type ContestBallStatus,
   type DuelMode,
   type StreetballCameraMode,
   type StreetballMode,
   type StreetballPhase,
   type StreetballSimState,
-  type StreetballSkyMode,
 } from './streetballSim.js';
 import {
   COURT_CZ,
@@ -28,15 +38,16 @@ import {
   HERO_BALL_R,
   HERO_RIM_X,
   HERO_RIM_Y,
+  RIVAL_VRM_URLS,
   SIM_SCALE,
+  createBallRack,
   createBasketballMesh,
   createCourtEffects,
   createHeroHoop,
-  createStreetballPlayer,
+  type BallRackHandle,
   type BasketballMeshHandle,
   type CourtEffectsHandle,
   type HeroHoopHandle,
-  type StreetballPlayerHandle,
 } from './basketballAssets.js';
 
 export interface BasketballProjectedCallout {
@@ -52,8 +63,14 @@ export interface BasketballProjectedCallout {
 export interface BasketballHudSnapshot {
   phase: StreetballPhase;
   mode: StreetballMode;
-  skyMode: StreetballSkyMode;
+  skyMode: ArcadeTimeMode;
   cameraMode: StreetballCameraMode;
+  playerVrmId: VrmStreetballPlayerId;
+  moneyRackIdx: number;
+  contestRackIdx: number;
+  contestBallInRack: number;
+  contestResults: ContestBallStatus[];
+  contestMaxScore: number;
   muted: boolean;
   score: number;
   rivalScore: number;
@@ -90,7 +107,8 @@ export interface BasketballControllerOptions {
   onCloseRequest: () => void;
 }
 
-const LAUNCH_HAND_Y_OFFSET = 0.56;
+const LAUNCH_HAND_Y_OFFSET = 0.54;
+const DUEL_MODES: readonly DuelMode[] = ['duel_easy', 'duel_medium', 'duel_hard'];
 
 export class BasketballController {
   private readonly scene: THREE.Scene;
@@ -107,15 +125,22 @@ export class BasketballController {
   private readonly hoop: HeroHoopHandle;
   private readonly ballMesh: BasketballMeshHandle;
   private readonly effects: CourtEffectsHandle;
-  private readonly playerAvatar: StreetballPlayerHandle;
-  private readonly rivalAvatars: Record<DuelMode, StreetballPlayerHandle>;
+  private readonly racksGroup = new THREE.Group();
+  private readonly ballRacks: BallRackHandle[] = [];
   private readonly audio: StreetballAudio;
 
-  private sim: StreetballSimState = createInitialSim('shootout_60s');
-  private skyMode: StreetballSkyMode = 'community';
+  // High-detail VRM skeletal avatars
+  private playerVrmId: VrmStreetballPlayerId = 'male';
+  private playerVrm: VrmFigure | null = null;
+  private playerVrmLoadToken = 0;
+  private readonly rivalVrms: Partial<Record<DuelMode, VrmFigure>> = {};
+
+  private sim: StreetballSimState = createInitialSim('shootout_60s', 4);
+  private moneyRackIdx = 4;
+  private skyMode: ArcadeTimeMode = 'community';
   private cameraMode: StreetballCameraMode = 'side';
 
-  // Smooth visual motion state (decoupled from physics so 60s transitions never lock input!)
+  // Smooth visual motion state (decoupled from physics so transitions never lock input)
   private entryBlend = 0;
   private readonly entryStartPos = new THREE.Vector3();
   private readonly entryStartLook = new THREE.Vector3();
@@ -127,9 +152,8 @@ export class BasketballController {
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpVec2 = new THREE.Vector3();
   private readonly tmpAimPts: Array<{ x: number; y: number; z: number }> = [];
-  private readonly tmpTrailPts: Array<{ x: number; y: number; z: number }> = [];
 
-  // Screen drag state (in raw client coords for crisp overlay line)
+  // Screen drag state (raw client coords for crisp overlay line)
   private dragPointerId: number | null = null;
   private dragScreenOrigin: { x: number; y: number } | null = null;
   private dragScreenCurrent: { x: number; y: number } | null = null;
@@ -151,18 +175,22 @@ export class BasketballController {
     this.hoop = createHeroHoop();
     this.ballMesh = createBasketballMesh();
     this.effects = createCourtEffects();
-    this.playerAvatar = createStreetballPlayer('player');
-    this.rivalAvatars = {
-      duel_easy: createStreetballPlayer('duel_easy'),
-      duel_medium: createStreetballPlayer('duel_medium'),
-      duel_hard: createStreetballPlayer('duel_hard'),
-    };
 
-    this.root.add(this.hoop.group, this.ballMesh.group, this.effects.group, this.playerAvatar.root);
-    for (const r of Object.values(this.rivalAvatars)) {
-      r.root.visible = false;
-      this.root.add(r.root);
+    // Build 5 realistic 3D ball racks positioned along the 3-point arc for Three-Point Contest
+    for (const rackSpot of THREE_POINT_RACKS) {
+      const rack = createBallRack(this.ballMesh.matNormal, this.ballMesh.matMoney);
+      const pos = this.mapPlaneToWorld(rackSpot.x, GROUND_Y, rackSpot.wingAngle, new THREE.Vector3());
+      const cos = Math.cos(rackSpot.wingAngle);
+      const sin = Math.sin(rackSpot.wingAngle);
+      // Place rack cleanly beside the shooter's right-back side (along the arc, clear of shooting line)
+      rack.group.position.set(pos.x - cos * 0.42 - sin * 0.85, COURT_FLOOR_Y, pos.z - sin * 0.42 + cos * 0.85);
+      rack.group.rotation.y = Math.atan2(HERO_RIM_X - rack.group.position.x, COURT_CZ - rack.group.position.z);
+      this.racksGroup.add(rack.group);
+      this.ballRacks.push(rack);
     }
+    this.racksGroup.visible = false;
+
+    this.root.add(this.hoop.group, this.ballMesh.group, this.effects.group, this.racksGroup);
     this.scene.add(this.root);
 
     // Snapshot entry camera for smooth 0.45s glide into B5 court
@@ -171,11 +199,10 @@ export class BasketballController {
     this.entryStartLook.copy(this.camera.position).addScaledVector(this.tmpVec, 14);
 
     // Initialize positions at default lobby spot
-    const spot = SPOTS[this.sim.spotIdx];
+    const spot = getActiveSpot(this.sim);
     this.visualWingAngle = spot.wingAngle;
     this.mapPlaneToWorld(spot.x, GROUND_Y, spot.wingAngle, this.playerVisualPos);
     this.playerVisualPos.y = COURT_FLOOR_Y;
-    this.playerAvatar.root.position.copy(this.playerVisualPos);
     this.computeRivalSidelinePos(spot.x, spot.wingAngle, this.rivalVisualPos);
     this.camCurrentPos.copy(this.entryStartPos);
     this.camCurrentLook.copy(this.entryStartLook);
@@ -184,8 +211,56 @@ export class BasketballController {
     this.camera.near = 0.25;
     this.camera.updateProjectionMatrix();
 
+    // Load VRM player & preload 1v1 rival VRMs from local cache
+    this.loadPlayerVrm(this.playerVrmId);
+    this.preloadRivalVrms();
+
     this.bindInputs();
     this.emitHud();
+  }
+
+  private loadPlayerVrm(id: VrmStreetballPlayerId): void {
+    const spec = VRM_STREETBALL_PLAYERS.find((p) => p.id === id) ?? VRM_STREETBALL_PLAYERS[0];
+    const token = ++this.playerVrmLoadToken;
+    VrmFigure.load(spec.url, 1.74)
+      .then((fig) => {
+        if (this.destroyed || token !== this.playerVrmLoadToken) {
+          fig.dispose();
+          return;
+        }
+        if (this.playerVrm) {
+          this.root.remove(this.playerVrm.root);
+          this.playerVrm.dispose();
+        }
+        this.playerVrm = fig;
+        fig.root.position.copy(this.playerVisualPos);
+        fig.root.rotation.y = Math.atan2(HERO_RIM_X - this.playerVisualPos.x, COURT_CZ - this.playerVisualPos.z);
+        this.root.add(fig.root);
+        fig.updateBasketball(0.016, { mode: this.sim.phase === 'lobby' ? 'dribble' : 'ready', elapsed: this.sim.elapsed });
+      })
+      .catch(() => {
+        // Keep active gracefully if VRM fails to load
+      });
+  }
+
+  private preloadRivalVrms(): void {
+    for (const mode of DUEL_MODES) {
+      const cfg = RIVAL_VRM_URLS[mode];
+      VrmFigure.load(cfg.url, cfg.heightM)
+        .then((fig) => {
+          if (this.destroyed) {
+            fig.dispose();
+            return;
+          }
+          this.rivalVrms[mode] = fig;
+          fig.root.visible = this.sim.phase !== 'lobby' && this.sim.mode === mode;
+          fig.root.position.copy(this.rivalVisualPos);
+          this.root.add(fig.root);
+        })
+        .catch(() => {
+          // Ignore individual preload failures
+        });
+    }
   }
 
   /** Map 2D physics plane (x, y) at given wingAngle into B5 court 3D world space. */
@@ -197,24 +272,23 @@ export class BasketballController {
     const wz = COURT_CZ - distFromRim * sin;
     let wy = COURT_FLOOR_Y + (GROUND_Y - y2d) * SIM_SCALE;
     if (launchBlendT >= 0) {
-      // Smoothly lift initial release from 2D waist-height anchor up to 3D shooter fingertips without altering rim/floor physics!
       wy += LAUNCH_HAND_Y_OFFSET * Math.exp(-launchBlendT * 13);
     }
     return out.set(wx, wy, wz);
   }
 
   private computeRivalSidelinePos(spotX: number, wingAngle: number, out: THREE.Vector3): THREE.Vector3 {
-    // Waiting duel opponent stands cleanly to the north-back side of the shooter, visible in camera frame!
     const base = this.mapPlaneToWorld(spotX - 75, GROUND_Y, wingAngle, out);
     const cos = Math.cos(wingAngle);
     const sin = Math.sin(wingAngle);
-    base.x += sin * 2.4;
-    base.z -= cos * 2.4;
+    // Stand slightly behind and north of shooter, clamped inside court fence
+    base.x = THREE.MathUtils.clamp(base.x + sin * 2.2, -37.5, -7.2);
+    base.z = THREE.MathUtils.clamp(base.z - cos * 2.2, -33.2, -11.8);
     base.y = COURT_FLOOR_Y;
     return base;
   }
 
-  /** Convert pointer drag in screen pixels into virtual 960x560 coordinates (viewport-height normalized so feel is identical on any monitor!). */
+  /** Convert pointer drag in screen pixels into virtual 960x560 coordinates (viewport-height normalized). */
   private screenDeltaToVirtualDrag(
     origin: { x: number; y: number },
     cur: { x: number; y: number },
@@ -233,7 +307,7 @@ export class BasketballController {
   private readonly onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     if (this.sim.phase !== 'playing' || this.sim.ballActive) return;
-    if (this.sim.mode !== 'shootout_60s' && this.sim.duelTurn !== 'player') return;
+    if (isDuelMode(this.sim.mode) && this.sim.duelTurn !== 'player') return;
     this.dragPointerId = e.pointerId;
     try {
       this.domElement.setPointerCapture(e.pointerId);
@@ -288,7 +362,7 @@ export class BasketballController {
     if (e.code === 'Space') {
       e.preventDefault();
       if (this.sim.phase !== 'playing' || this.sim.ballActive) return;
-      if (this.sim.mode !== 'shootout_60s' && this.sim.duelTurn !== 'player') return;
+      if (isDuelMode(this.sim.mode) && this.sim.duelTurn !== 'player') return;
       if (!this.sim.spaceHolding) {
         this.sim.spaceHolding = true;
         this.sim.spaceCharge = 0.08;
@@ -301,7 +375,8 @@ export class BasketballController {
     if (e.code === 'Space') {
       if (!this.sim.spaceHolding) return;
       this.sim.spaceHolding = false;
-      const vel = computeSpaceVelocity(this.sim.spaceCharge, SPOTS[this.sim.spotIdx].x, this.sim.wind);
+      const spot = getActiveSpot(this.sim);
+      const vel = computeSpaceVelocity(this.sim.spaceCharge, spot.x, this.sim.wind);
       this.sim.spaceCharge = 0;
       const events: ReturnType<typeof stepStreetballSim> = [];
       if (launchSimBall(this.sim, vel.vx, vel.vy, false, events)) {
@@ -329,46 +404,70 @@ export class BasketballController {
     window.removeEventListener('keyup', this.onKeyUp);
   }
 
-  startGame(mode: StreetballMode): void {
-    this.sim = startSimGame(mode);
+  setPlayerVrm(id: VrmStreetballPlayerId): void {
+    if (this.playerVrmId === id && this.playerVrm) return;
+    this.playerVrmId = id;
+    this.loadPlayerVrm(id);
+    this.emitHud();
+  }
+
+  setMoneyRack(rackIdx: number): void {
+    this.moneyRackIdx = Math.max(0, Math.min(4, Math.floor(rackIdx)));
+    if (this.sim.phase === 'lobby') {
+      this.sim = createInitialSim(this.sim.mode, this.moneyRackIdx);
+    }
+    this.emitHud();
+  }
+
+  previewLobbyMode(mode: StreetballMode): void {
+    if (this.sim.phase !== 'lobby') return;
+    this.sim = createInitialSim(mode, this.moneyRackIdx);
+    this.emitHud();
+  }
+
+  startGame(mode: StreetballMode, moneyRackIdx = this.moneyRackIdx): void {
+    this.moneyRackIdx = Math.max(0, Math.min(4, Math.floor(moneyRackIdx)));
+    this.sim = startSimGame(mode, this.moneyRackIdx);
     this.dragPointerId = null;
     this.dragScreenOrigin = null;
     this.dragScreenCurrent = null;
 
-    // Show/hide duel rival
-    for (const [k, avatar] of Object.entries(this.rivalAvatars)) {
-      avatar.root.visible = k === mode;
+    for (const [k, vrm] of Object.entries(this.rivalVrms)) {
+      if (vrm) vrm.root.visible = k === mode;
     }
 
-    const spot = SPOTS[this.sim.spotIdx];
-    if (mode !== 'shootout_60s') {
+    const spot = getActiveSpot(this.sim);
+    if (isDuelMode(mode)) {
       this.computeRivalSidelinePos(spot.x, spot.wingAngle, this.rivalVisualPos);
-      this.rivalAvatars[mode].root.position.copy(this.rivalVisualPos);
+      const r = this.rivalVrms[mode];
+      if (r) r.root.position.copy(this.rivalVisualPos);
     }
 
     const label =
-      mode === 'shootout_60s'
-        ? '正在街角球场打 60 秒三分赛'
-        : `正在和${RIVALS[mode].name} 1v1 斗牛`;
+      mode === 'three_point_contest'
+        ? '正在街角球场打 NBA 三分球大赛'
+        : mode === 'shootout_60s'
+          ? '正在街角球场打 60 秒三分狂潮'
+          : `正在和${RIVALS[mode].name} 1v1 斗牛`;
     this.onActivityUpdate(label, 0);
     this.emitHud();
   }
 
   returnToLobby(): void {
-    this.sim = createInitialSim(this.sim.mode);
-    for (const avatar of Object.values(this.rivalAvatars)) avatar.root.visible = false;
+    this.sim = createInitialSim(this.sim.mode, this.moneyRackIdx);
+    for (const vrm of Object.values(this.rivalVrms)) {
+      if (vrm) vrm.root.visible = false;
+    }
     this.emitHud();
   }
 
-  setSkyMode(mode: StreetballSkyMode): void {
+  setSkyMode(mode: ArcadeTimeMode): void {
     this.skyMode = mode;
     if (mode === 'community') {
       const c = this.getCommunityAtmosphere();
       this.onApplyAtmosphere(c.time, c.weather);
-    } else if (mode === 'dusk') {
-      this.onApplyAtmosphere('dusk', 'clear');
     } else {
-      this.onApplyAtmosphere('night', 'clear');
+      this.onApplyAtmosphere(mode, 'clear');
     }
     this.emitHud();
   }
@@ -401,19 +500,9 @@ export class BasketballController {
           break;
         case 'swish':
           this.audio.playSwish(Boolean(ev.onFire), Boolean(ev.moneyball));
-          this.effects.spawnBurst(HERO_RIM_X, HERO_RIM_Y + 0.08, COURT_CZ, 0xfbbf24, 24, 'confetti');
-          this.effects.triggerSwishRing(ev.onFire ? 0xf97316 : 0xfde047);
           break;
         case 'score':
           this.audio.playScore();
-          this.effects.spawnBurst(
-            HERO_RIM_X,
-            HERO_RIM_Y + 0.06,
-            COURT_CZ,
-            ev.isRival ? 0xf87171 : 0x34d399,
-            14,
-            'spark',
-          );
           break;
         case 'bounce':
           this.audio.playBounce(ev.intensity ?? 0.5);
@@ -428,12 +517,35 @@ export class BasketballController {
           this.audio.playCrowdCheer();
           break;
         case 'streak3':
-          this.onActivityUpdate(`球场 ${ev.streak ?? 3} 连中手感发烫 🔥`, ev.streak);
+          this.onActivityUpdate(`球场 ${ev.streak ?? 3} 连中手感发烫`, ev.streak);
           break;
         case 'finished':
         case 'miss':
           break;
       }
+    }
+  }
+
+  private syncContestRacks(): void {
+    const s = this.sim;
+    const showRacks = s.mode === 'three_point_contest';
+    this.racksGroup.visible = showRacks;
+    if (!showRacks) return;
+
+    for (let i = 0; i < this.ballRacks.length; i++) {
+      let remaining: number;
+      if (s.phase === 'lobby') {
+        remaining = 5;
+      } else if (i < s.contestRackIdx) {
+        remaining = 0;
+      } else if (i > s.contestRackIdx) {
+        remaining = 5;
+      } else {
+        // Active rack: subtract balls already resolved PLUS the 1 ball currently held or in flight
+        const inHandOrAir = s.phase === 'playing' ? 1 : 0;
+        remaining = Math.max(0, 5 - s.contestBallInRack - inHandOrAir);
+      }
+      this.ballRacks[i].syncBalls(remaining, i === this.moneyRackIdx, s.phase === 'playing' && i === s.contestRackIdx);
     }
   }
 
@@ -444,38 +556,28 @@ export class BasketballController {
     if (events.length > 0) this.handleSimEvents(events);
 
     const s = this.sim;
-    const spot = SPOTS[s.spotIdx];
-    const isDuel = s.mode !== 'shootout_60s';
+    const spot = getActiveSpot(s);
+    const isDuel = isDuelMode(s.mode);
     const isRivalTurn = isDuel && s.duelTurn === 'rival';
-    const activeRival = isDuel ? this.rivalAvatars[s.mode as DuelMode] : null;
+    const activeRival = isDuel ? (this.rivalVrms[s.mode as DuelMode] ?? null) : null;
 
-    // 1. Smooth wing-angle orbit (~0.3s, never blocks input!)
+    // 1. Smooth wing-angle orbit around hoop
     const targetWing = s.ballActive ? s.ballWingAngle : spot.wingAngle;
-    const wingLerp = Math.min(1, clampedDt * 9.5);
+    const wingLerp = Math.min(1, clampedDt * 8.5);
     this.visualWingAngle += (targetWing - this.visualWingAngle) * wingLerp;
 
-    // 2. Player & Duel Rival positioning + jump-shot/dribble/jog animation
+    // 2. Player & Duel Rival positioning + VRM basketball skeletal animation
     const spotWorld = this.mapPlaneToWorld(spot.x, GROUND_Y, spot.wingAngle, this.tmpVec);
     spotWorld.y = COURT_FLOOR_Y;
     const sidelineWorld = this.computeRivalSidelinePos(spot.x, spot.wingAngle, this.tmpVec2);
 
     const playerTarget = isRivalTurn ? sidelineWorld : spotWorld;
     const rivalTarget = isRivalTurn ? spotWorld : sidelineWorld;
-    const moveK = Math.min(1, clampedDt * 8.5);
+    const moveK = Math.min(1, clampedDt * 8.2);
     const playerMoveDist = this.playerVisualPos.distanceTo(playerTarget);
     this.playerVisualPos.lerp(playerTarget, moveK);
-    this.playerAvatar.root.position.copy(this.playerVisualPos);
 
-    // Face hoop (or jog direction while swapping)
     const faceHoopYaw = (pos: THREE.Vector3) => Math.atan2(HERO_RIM_X - pos.x, COURT_CZ - pos.z);
-    if (playerMoveDist > 0.28) {
-      this.playerAvatar.root.rotation.y = Math.atan2(
-        playerTarget.x - this.playerVisualPos.x,
-        playerTarget.z - this.playerVisualPos.z,
-      );
-    } else {
-      this.playerAvatar.root.rotation.y = faceHoopYaw(this.playerVisualPos);
-    }
 
     // Compute aiming preview & charge intensity
     let charge = 0;
@@ -500,62 +602,71 @@ export class BasketballController {
       }
     }
 
-    const activeShooter = isRivalTurn && activeRival ? activeRival : this.playerAvatar;
-    if (s.phase === 'lobby') {
-      this.playerAvatar.setPose('dribble', { elapsed });
-    } else if (!isRivalTurn) {
-      if (playerMoveDist > 0.35 && !s.ballActive && charge <= 0.01) {
-        this.playerAvatar.setPose('jog', { elapsed });
-      } else if (s.shooterJump > 0.01) {
-        this.playerAvatar.setPose('jump', { elapsed, jumpT: s.shooterJump });
-      } else if (s.shooterCelebrate > 0.05 && !s.ballActive) {
-        this.playerAvatar.setPose('celebrate', { elapsed, celebrateT: s.shooterCelebrate });
-      } else if (charge > 0.01) {
-        this.playerAvatar.setPose('charge', { elapsed, charge });
+    if (this.playerVrm) {
+      this.playerVrm.root.position.copy(this.playerVisualPos);
+      this.playerVrm.root.rotation.y =
+        playerMoveDist > 0.28
+          ? Math.atan2(playerTarget.x - this.playerVisualPos.x, playerTarget.z - this.playerVisualPos.z)
+          : faceHoopYaw(this.playerVisualPos);
+
+      let playerPose: VrmBasketballPose;
+      if (s.phase === 'lobby') {
+        playerPose = { mode: 'dribble', elapsed };
+      } else if (!isRivalTurn) {
+        if (playerMoveDist > 0.35 && !s.ballActive && charge <= 0.01) {
+          playerPose = { mode: 'jog', elapsed };
+        } else if (s.shooterJump > 0.01) {
+          playerPose = { mode: 'jump', elapsed, jumpT: s.shooterJump };
+        } else if (s.ballActive) {
+          playerPose = { mode: 'followThrough', elapsed };
+        } else if (s.shooterCelebrate > 0.05 && !s.ballActive) {
+          playerPose = { mode: 'celebrate', elapsed, celebrateT: s.shooterCelebrate };
+        } else if (charge > 0.01) {
+          playerPose = { mode: 'charge', elapsed, charge };
+        } else {
+          playerPose = { mode: 'ready', elapsed };
+        }
+      } else if (playerMoveDist > 0.35) {
+        playerPose = { mode: 'jog', elapsed };
       } else {
-        this.playerAvatar.setPose('ready', { elapsed });
+        playerPose = { mode: 'watch', elapsed, cheer: 0 };
       }
-    } else {
-      if (playerMoveDist > 0.35) {
-        this.playerAvatar.setPose('jog', { elapsed });
-      } else {
-        this.playerAvatar.setPose('watch', { elapsed, cheer: 0 });
-      }
+      this.playerVrm.updateBasketball(clampedDt, playerPose);
     }
 
     if (activeRival) {
       const rivalMoveDist = this.rivalVisualPos.distanceTo(rivalTarget);
       this.rivalVisualPos.lerp(rivalTarget, moveK);
       activeRival.root.position.copy(this.rivalVisualPos);
-      if (rivalMoveDist > 0.28) {
-        activeRival.root.rotation.y = Math.atan2(
-          rivalTarget.x - this.rivalVisualPos.x,
-          rivalTarget.z - this.rivalVisualPos.z,
-        );
-      } else {
-        activeRival.root.rotation.y = faceHoopYaw(this.rivalVisualPos);
-      }
+      activeRival.root.rotation.y =
+        rivalMoveDist > 0.28
+          ? Math.atan2(rivalTarget.x - this.rivalVisualPos.x, rivalTarget.z - this.rivalVisualPos.z)
+          : faceHoopYaw(this.rivalVisualPos);
 
+      let rivalPose: VrmBasketballPose;
       if (isRivalTurn) {
         if (rivalMoveDist > 0.35 && !s.ballActive) {
-          activeRival.setPose('jog', { elapsed });
+          rivalPose = { mode: 'jog', elapsed };
         } else if (s.shooterJump > 0.01) {
-          activeRival.setPose('jump', { elapsed, jumpT: s.shooterJump });
+          rivalPose = { mode: 'jump', elapsed, jumpT: s.shooterJump };
+        } else if (s.ballActive) {
+          rivalPose = { mode: 'followThrough', elapsed };
         } else if (!s.ballActive && s.rivalWaitTimer > 0 && s.rivalWaitTimer < 0.45) {
-          activeRival.setPose('charge', { elapsed, charge: 1 - s.rivalWaitTimer / 0.45 });
+          rivalPose = { mode: 'charge', elapsed, charge: 1 - s.rivalWaitTimer / 0.45 };
         } else {
-          activeRival.setPose('ready', { elapsed });
+          rivalPose = { mode: 'ready', elapsed };
         }
       } else if (rivalMoveDist > 0.35) {
-        activeRival.setPose('jog', { elapsed });
+        rivalPose = { mode: 'jog', elapsed };
       } else {
-        activeRival.setPose('watch', { elapsed, cheer: s.crowdCheer * 0.4 });
+        rivalPose = { mode: 'watch', elapsed, cheer: s.crowdCheer * 0.4 };
       }
+      activeRival.updateBasketball(clampedDt, rivalPose);
     }
 
-    // 3. 3D Basketball skin, flight position, trail & On-Fire flame puffs
-    const nextIsMoney = !isRivalTurn && s.mode === 'shootout_60s' && (s.shotsTaken + 1) % 5 === 0;
-    const isOnFire = !isRivalTurn && s.streak >= 3;
+    // 3. 3D Basketball skin, flight/hand position & 3-Point Contest ball racks
+    const nextIsMoney = !isRivalTurn && isNextBallMoneyball(s);
+    const isOnFire = !isRivalTurn && s.mode !== 'three_point_contest' && s.streak >= 3;
     const activeSkin = s.ballActive
       ? s.ballMoneyball
         ? 'moneyball'
@@ -569,32 +680,23 @@ export class BasketballController {
           : 'normal';
     this.ballMesh.setSkin(activeSkin);
 
+    const activeVrm = isRivalTurn && activeRival ? activeRival : this.playerVrm;
     if (s.ballActive) {
       const bw = this.mapPlaneToWorld(s.ballX, s.ballY, s.ballWingAngle, this.tmpVec, s.ballAge);
       bw.y = Math.max(COURT_FLOOR_Y + HERO_BALL_R, bw.y);
       this.ballMesh.setWorldPos(bw.x, bw.y, bw.z, s.ballRot, s.ballWingAngle);
-
-      if (s.ballOnFire && Math.random() < 0.72) {
-        this.effects.spawnBurst(bw.x, bw.y, bw.z, Math.random() < 0.5 ? 0xfb923c : 0xfde047, 1, 'flame');
-      }
-
-      this.tmpTrailPts.length = 0;
-      const trailLen = s.ballTrail.length;
-      for (let i = 0; i < trailLen; i++) {
-        const tp = s.ballTrail[i];
-        const ageEst = Math.max(0, s.ballAge - (trailLen - 1 - i) * 0.016);
-        const tw = this.mapPlaneToWorld(tp.x, tp.y, s.ballWingAngle, new THREE.Vector3(), ageEst);
-        this.tmpTrailPts.push({ x: tw.x, y: tw.y, z: tw.z });
-      }
-      this.effects.updateTrail(this.tmpTrailPts, activeSkin);
-    } else {
+    } else if (activeVrm) {
       const holdMode = s.phase === 'lobby' ? 'dribble' : 'shoot';
-      const holdPos = activeShooter.getBallHoldWorldPos(this.tmpVec, holdMode, elapsed);
+      const holdPos = activeVrm.getBasketballHandPos(this.tmpVec, holdMode, elapsed);
       this.ballMesh.setWorldPos(holdPos.x, holdPos.y, holdPos.z, elapsed * (holdMode === 'dribble' ? 5 : 0.4), spot.wingAngle);
-      this.effects.updateTrail([], activeSkin);
+    } else {
+      const fallback = this.mapPlaneToWorld(spot.x + 24, GROUND_Y - 82, spot.wingAngle, this.tmpVec, 0);
+      this.ballMesh.setWorldPos(fallback.x, fallback.y, fallback.z, 0, spot.wingAngle);
     }
 
-    // 4. Hero Hoop, Aim Beads, Spot Ring, Wind Ribbons, Floodlights & Particles
+    this.syncContestRacks();
+
+    // 4. Hero Hoop, Aim Beads & Night Floodlight
     this.hoop.update({
       netSwing: s.netSwing,
       netStretch: s.netStretch,
@@ -605,16 +707,12 @@ export class BasketballController {
       elapsed,
     });
     this.effects.updateAimPreview(this.tmpAimPts, activeSkin);
-    this.effects.updateSpotRing(spotWorld.x, spotWorld.z, activeSkin, elapsed, s.phase !== 'finished');
-    this.effects.updateWindRibbons(s.wind, clampedDt, elapsed);
     this.effects.updateFloodlights(nightFactor);
-    this.effects.stepParticles(clampedDt);
 
-    // 5. Camera choreography:
-    //    - 0.45s smooth entry glide from community view into B5 court
-    //    - Aiming phase: strictly rock-solid (zero drift!)
-    //    - Ball flight: gentle 15% pan toward hoop + subtle swish micro-shake (no slow-mo!)
-    //    - 'C' key toggles classic side broadcast 3D <-> oblique 45° streetball angle
+    // 5. Full-Arc Anti-Occlusion Camera Choreography (Q7):
+    //    - North side & top-of-key (wingAngle >= 0): perpendicular side broadcast strictly inside court
+    //    - South side (wingAngle < 0): smoothly deflect camera orbit west of backboard (x <= -7.6) and
+    //      inside south fence (z <= -11.15) so shooter stays on LEFT, rim stays on RIGHT, zero occlusion!
     this.entryBlend = Math.min(1, this.entryBlend + clampedDt / 0.45);
     const smoothEntry = 1 - Math.pow(1 - this.entryBlend, 3);
 
@@ -624,25 +722,40 @@ export class BasketballController {
     const midX = HERO_RIM_X - halfDist * cos;
     const midZ = COURT_CZ - halfDist * sin;
 
-    // Camera distance scales gently with shot distance so shooter + hoop always frame cleanly
-    const baseDist = THREE.MathUtils.clamp(9.4 + halfDist * 0.62, 10.2, 12.1);
+    const baseDist = THREE.MathUtils.clamp(9.2 + halfDist * 0.6, 9.8, 11.8);
     const desiredCamPos = this.tmpVec;
     const desiredLook = this.tmpVec2;
 
     if (this.cameraMode === 'side') {
-      // Classic broadcast side 3D (~9° slight rear-south perspective for rich depth, clear of south fence z=-10.5)
-      const sideX = -sin * baseDist - cos * 1.45;
-      const sideZ = cos * baseDist - sin * 1.45;
-      desiredCamPos.set(midX + sideX, 2.75, Math.min(-11.2, midZ + sideZ));
-      desiredLook.set(midX + cos * 0.55, 2.28, midZ + sin * 0.55);
+      if (this.visualWingAngle >= 0) {
+        // North side to top-of-key: pure side-broadcast sweeping cleanly across mid-court
+        const sideX = -sin * baseDist - cos * 1.25;
+        const sideZ = cos * baseDist - sin * 1.25;
+        desiredCamPos.set(
+          THREE.MathUtils.clamp(midX + sideX, -36.5, -7.6),
+          2.85 + Math.abs(this.visualWingAngle) * 0.14,
+          THREE.MathUtils.clamp(midZ + sideZ, -33.2, -11.15),
+        );
+      } else {
+        // South wing & South corner: hold behind-right of shooter inside court & west of backboard
+        const southFrac = THREE.MathUtils.clamp(-this.visualWingAngle / 1.08, 0, 1);
+        const camX = THREE.MathUtils.lerp(midX - 1.25, -8.35, southFrac);
+        const camZ = THREE.MathUtils.lerp(Math.min(-11.2, midZ + baseDist), -11.15, southFrac);
+        desiredCamPos.set(Math.min(-7.6, camX), 2.85 + southFrac * 0.25, Math.min(-11.15, camZ));
+      }
+      desiredLook.set(midX + cos * 0.45, 2.32, midZ + sin * 0.45);
     } else {
-      // Oblique 45° streetball camera behind shooter's right-south shoulder
-      const obDist = baseDist * 0.94;
-      const obAngle = this.visualWingAngle + 0.64; // ~37° oblique swing toward rear-south
-      const ox = -Math.sin(obAngle) * obDist - Math.cos(this.visualWingAngle) * 2.2;
-      const oz = Math.cos(obAngle) * obDist - Math.sin(this.visualWingAngle) * 2.2;
-      desiredCamPos.set(midX + ox, 3.05, Math.min(-11.1, midZ + oz));
-      desiredLook.set(HERO_RIM_X - cos * 1.6, 2.45, COURT_CZ - sin * 1.6);
+      // Oblique streetball camera behind shooter's right-south shoulder, strictly inside court fence
+      const obDist = baseDist * 0.9;
+      const obAngle = Math.max(-0.18, this.visualWingAngle + 0.58);
+      const ox = -Math.sin(obAngle) * obDist - cos * 2.1;
+      const oz = Math.cos(obAngle) * obDist - sin * 2.1;
+      desiredCamPos.set(
+        THREE.MathUtils.clamp(midX + ox, -36.5, -7.6),
+        3.08,
+        THREE.MathUtils.clamp(midZ + oz, -33.2, -11.15),
+      );
+      desiredLook.set(HERO_RIM_X - cos * 1.4, 2.45, COURT_CZ - sin * 1.4);
     }
 
     // Subtle 15% flight pan toward hoop while ball is airborne
@@ -657,14 +770,14 @@ export class BasketballController {
       this.camCurrentPos.lerpVectors(this.entryStartPos, desiredCamPos, smoothEntry);
       this.camCurrentLook.lerpVectors(this.entryStartLook, desiredLook, smoothEntry);
     } else {
-      const camLerp = Math.min(1, clampedDt * 8.5);
+      const camLerp = Math.min(1, clampedDt * 8.2);
       this.camCurrentPos.lerp(desiredCamPos, camLerp);
       this.camCurrentLook.lerp(desiredLook, camLerp);
     }
 
     this.camera.position.copy(this.camCurrentPos);
     if (s.shake > 0.01) {
-      const mag = s.shake * 0.11;
+      const mag = s.shake * 0.1;
       this.camera.position.x += (Math.random() - 0.5) * mag;
       this.camera.position.y += (Math.random() - 0.5) * mag;
     }
@@ -681,13 +794,9 @@ export class BasketballController {
       showChargeArc,
     );
 
-    // Emit HUD snapshot at ~30Hz (or immediately on events/dragging/callouts)
     this.hudEmitAccum += clampedDt;
     const needsFastHud =
-      events.length > 0 ||
-      this.dragScreenOrigin !== null ||
-      s.callouts.length > 0 ||
-      s.spaceHolding;
+      events.length > 0 || this.dragScreenOrigin !== null || s.callouts.length > 0 || s.spaceHolding;
     if (needsFastHud || this.hudEmitAccum >= 0.08) {
       this.hudEmitAccum = 0;
       this.emitHud();
@@ -705,13 +814,12 @@ export class BasketballController {
 
   private emitHud(): void {
     const s = this.sim;
-    const spot = SPOTS[s.spotIdx];
-    const isDuel = s.mode !== 'shootout_60s';
+    const spot = getActiveSpot(s);
+    const isDuel = isDuelMode(s.mode);
     const isRivalTurn = isDuel && s.duelTurn === 'rival';
     const rival = isDuel ? RIVALS[s.mode as DuelMode] : null;
-    const nextIsMoney = !isRivalTurn && s.mode === 'shootout_60s' && (s.shotsTaken + 1) % 5 === 0;
+    const nextIsMoney = !isRivalTurn && isNextBallMoneyball(s);
 
-    // Project floating callouts from 3D rim space to crisp screen percentages
     const callouts: BasketballProjectedCallout[] = [];
     for (const c of s.callouts) {
       const progress = 1 - c.life / c.maxLife;
@@ -730,12 +838,11 @@ export class BasketballController {
       });
     }
 
-    // Project active shooter name tag cleanly beneath their feet
     const activePos = isRivalTurn ? this.rivalVisualPos : this.playerVisualPos;
     const tagProj = this.projectToPct(new THREE.Vector3(activePos.x, COURT_FLOOR_Y - 0.08, activePos.z));
     const shooterTag = tagProj
       ? {
-          label: isRivalTurn && rival ? `${rival.name} #${rival.number}` : `${this.displayName.slice(0, 6)} #23`,
+          label: isRivalTurn && rival ? rival.name : this.displayName.slice(0, 8),
           isRival: isRivalTurn,
           xPct: tagProj.xPct,
           yPct: tagProj.yPct,
@@ -757,6 +864,12 @@ export class BasketballController {
       mode: s.mode,
       skyMode: this.skyMode,
       cameraMode: this.cameraMode,
+      playerVrmId: this.playerVrmId,
+      moneyRackIdx: this.moneyRackIdx,
+      contestRackIdx: s.contestRackIdx,
+      contestBallInRack: s.contestBallInRack,
+      contestResults: [...s.contestResults],
+      contestMaxScore: THREE_POINT_CONTEST_MAX_SCORE,
       muted: this.audio.muted,
       score: s.score,
       rivalScore: s.rivalScore,
@@ -766,7 +879,7 @@ export class BasketballController {
       spotLabel: spot.label,
       spotPoints: spot.points,
       moneyball: nextIsMoney,
-      onFire: !isRivalTurn && s.streak >= 3,
+      onFire: !isRivalTurn && s.mode !== 'three_point_contest' && s.streak >= 3,
       duelRound: s.duelRound,
       duelTurn: s.duelTurn,
       playerDots: [...s.playerRoundResults],
@@ -791,7 +904,8 @@ export class BasketballController {
     this.hoop.dispose();
     this.ballMesh.dispose();
     this.effects.dispose();
-    this.playerAvatar.dispose();
-    for (const r of Object.values(this.rivalAvatars)) r.dispose();
+    for (const rack of this.ballRacks) rack.dispose();
+    this.playerVrm?.dispose();
+    for (const r of Object.values(this.rivalVrms)) r?.dispose();
   }
 }

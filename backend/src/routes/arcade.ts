@@ -103,6 +103,9 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
       if (modeKey === 'shootout_60s') {
         score = Math.min(120, score);
         earnedCash = score === 0 ? (durationSec >= 15 ? 4 : 0) : Math.min(55, Math.max(6, Math.round(score * 0.8 + streak * 1.5)));
+      } else if (modeKey === 'three_point_contest') {
+        score = Math.min(34, score);
+        earnedCash = score === 0 ? (durationSec >= 15 ? 4 : 0) : Math.min(55, Math.max(8, Math.round(score * 1.45 + streak * 1.2)));
       } else if (modeKey === 'duel_easy' || modeKey === 'duel_medium' || modeKey === 'duel_hard') {
         score = Math.min(30, score);
         const tierWin = modeKey === 'duel_hard' ? 48 : modeKey === 'duel_medium' ? 32 : 18;

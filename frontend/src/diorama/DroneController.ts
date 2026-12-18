@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { dioramaColliderAabb, dioramaCollidersOfKind } from '@aitown/shared';
-import type { DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
+import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
 import {
   DroneAssets,
   DroneRibbonTrail,
@@ -12,7 +12,6 @@ import {
 export type DroneMode = 'ring_rush' | 'dogfight';
 export type DroneCourseId = 'fat8' | 'grand_circle';
 type DronePhase = 'ready' | 'running' | 'paused' | 'gameover';
-export type DroneSkyPreset = 'day' | 'dusk' | 'night' | 'rain';
 type DroneCameraView = 'third' | 'fpv';
 
 interface DroneCallout {
@@ -44,7 +43,7 @@ export interface DroneHudSnapshot {
   mode: DroneMode;
   course: DroneCourseId;
   phase: DronePhase;
-  skyPreset: DroneSkyPreset;
+  skyMode: ArcadeTimeMode;
   cameraView: DroneCameraView;
   pointerLocked: boolean;
   score: number;
@@ -262,6 +261,7 @@ export interface DroneControllerHooks {
   domElement: HTMLElement;
   onHudUpdate: (hud: DroneHudSnapshot) => void;
   onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
+  getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
 }
 
 export class DroneController {
@@ -293,7 +293,7 @@ export class DroneController {
   private mode: DroneMode = 'ring_rush';
   private course: DroneCourseId = 'fat8';
   private phase: DronePhase = 'ready';
-  private skyPreset: DroneSkyPreset = 'day';
+  private skyMode: ArcadeTimeMode = 'community';
   private cameraView: DroneCameraView = 'third';
   private pointerLocked = false;
 
@@ -397,7 +397,7 @@ export class DroneController {
       this.nextGuideBeads.push(bead);
     }
 
-    this.applySkyPreset(this.skyPreset);
+    this.applySkyMode(this.skyMode);
     this.resetToReady(this.mode);
     this.bindEvents();
   }
@@ -433,16 +433,13 @@ export class DroneController {
 
   setMode(mode: DroneMode): void {
     this.mode = mode;
-    // Q6=A: Cyber Night default preview for Dogfight; Vivid Azure Day for Ring Rush!
-    this.skyPreset = mode === 'dogfight' ? 'night' : 'day';
-    this.applySkyPreset(this.skyPreset);
     if (this.phase === 'ready') this.resetToReady(mode);
     else this.startRun(mode);
   }
 
-  setSkyPreset(preset: DroneSkyPreset): void {
-    this.skyPreset = preset;
-    this.applySkyPreset(preset);
+  setSkyMode(mode: ArcadeTimeMode): void {
+    this.skyMode = mode;
+    this.applySkyMode(mode);
     this.emitHud();
   }
 
@@ -471,19 +468,14 @@ export class DroneController {
     }
   }
 
-  private applySkyPreset(preset: DroneSkyPreset): void {
-    if (preset === 'day') {
-      this.assets.skyDome.setTime('day');
-      this.hooks.onApplyAtmosphere('day', 'clear');
-    } else if (preset === 'dusk') {
-      this.assets.skyDome.setTime('dusk');
-      this.hooks.onApplyAtmosphere('dusk', 'clear');
-    } else if (preset === 'night') {
-      this.assets.skyDome.setTime('night');
-      this.hooks.onApplyAtmosphere('night', 'clear');
+  private applySkyMode(mode: ArcadeTimeMode): void {
+    if (mode === 'community') {
+      const base = this.hooks.getCommunityAtmosphere();
+      this.assets.skyDome.setTime(base.time);
+      this.hooks.onApplyAtmosphere(base.time, base.weather);
     } else {
-      this.assets.skyDome.setTime('night');
-      this.hooks.onApplyAtmosphere('night', 'rain');
+      this.assets.skyDome.setTime(mode);
+      this.hooks.onApplyAtmosphere(mode, 'clear');
     }
   }
 
@@ -1816,7 +1808,7 @@ export class DroneController {
       mode: this.mode,
       course: this.course,
       phase: this.phase,
-      skyPreset: this.skyPreset,
+      skyMode: this.skyMode,
       cameraView: this.cameraView,
       pointerLocked: this.pointerLocked,
       score: Math.floor(this.score),

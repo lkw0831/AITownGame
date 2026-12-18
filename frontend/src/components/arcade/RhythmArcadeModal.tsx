@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import type { ArcadeLeaderboardEntry, ArcadeSubmitResponse, ArcadeVenueId } from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
-import type { DioramaTimeOfDay, DioramaWeather } from '../../diorama/dioramaPalette.js';
+import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from '../../diorama/dioramaPalette.js';
+import { ArcadeTimeSelector } from './arcadeOverlayUi';
 import { RhythmAudioEngine } from './rhythmAudio.js';
 import {
   buildChart,
@@ -107,8 +108,10 @@ export function RhythmArcadeModal({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<RhythmAudioEngine | null>(null);
-  const atmoRef = useRef({ timeOfDay, weather });
-  atmoRef.current = { timeOfDay, weather };
+  const [timeMode, setTimeMode] = useState<ArcadeTimeMode>('community');
+  const effectiveTime: DioramaTimeOfDay = timeMode === 'community' ? timeOfDay : timeMode;
+  const atmoRef = useRef({ timeOfDay: effectiveTime, weather });
+  atmoRef.current = { timeOfDay: effectiveTime, weather };
 
   const [selectedTrack, setSelectedTrack] = useState<RhythmTrackSpec>(tracks[0]);
   const [difficulty, setDifficulty] = useState<RhythmDifficulty>('normal');
@@ -526,6 +529,7 @@ export function RhythmArcadeModal({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <ArcadeTimeSelector value={timeMode} onChange={setTimeMode} />
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-200 font-semibold whitespace-nowrap">
               <Coins className="w-3.5 h-3.5 text-amber-300" />¥{pocketCash}
             </span>

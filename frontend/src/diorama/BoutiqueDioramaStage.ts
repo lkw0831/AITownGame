@@ -36,6 +36,7 @@ import {
   LIGHTING_PRESETS,
   createDioramaTextures,
   createSkyReflectionEquirect,
+  type ArcadeTimeMode,
   type DioramaTextureSet,
   type DioramaTimeOfDay,
   type DioramaWeather,
@@ -60,27 +61,25 @@ import { createSkyCoasterLandmark, type SkyCoasterLandmark } from './kartAssets'
 import {
   ParkourController,
   type ParkourHudSnapshot,
-  type ParkourSkyMode,
   type VrmParkourRunnerId,
 } from './ParkourController';
 import {
   BasketballController,
   type BasketballHudSnapshot,
 } from './BasketballController';
-import type { StreetballMode, StreetballSkyMode } from './streetballSim';
+import type { StreetballMode } from './streetballSim';
+import type { VrmStreetballPlayerId } from '../engine/vrmFigure';
 import {
   DroneController,
   type DroneCourseId,
   type DroneHudSnapshot,
   type DroneMode,
-  type DroneSkyPreset,
 } from './DroneController';
 import {
   KartController,
   type KartHudSnapshot,
   type KartMultiplayerCallbacks,
   type KartPresetId,
-  type KartSkyMode,
   type VrmKartDriverId,
 } from './KartController';
 import {
@@ -238,6 +237,7 @@ export class BoutiqueDioramaStage {
   private readonly skyCoaster: SkyCoasterLandmark;
   private readonly kartShadowPos = new THREE.Vector3();
   private zombiePark: ZombieParkController;
+  private zombieSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private readonly zombieSpectatorBuf: Array<{ x: number; z: number }> = [];
   private arcadeBeacons: Array<{ ring: THREE.Mesh; sprite: THREE.Sprite; baseY: number }> = [];
   private colliderDebug: THREE.LineSegments | null = null;
@@ -984,15 +984,27 @@ export class BoutiqueDioramaStage {
     }
   }
 
-  startBasketballGame(mode: StreetballMode): void {
-    this.basketball?.startGame(mode);
+  startBasketballGame(mode: StreetballMode, moneyRackIdx?: number): void {
+    this.basketball?.startGame(mode, moneyRackIdx);
+  }
+
+  setBasketballPlayerVrm(id: VrmStreetballPlayerId): void {
+    this.basketball?.setPlayerVrm(id);
+  }
+
+  setBasketballMoneyRack(rackIdx: number): void {
+    this.basketball?.setMoneyRack(rackIdx);
+  }
+
+  previewBasketballMode(mode: StreetballMode): void {
+    this.basketball?.previewLobbyMode(mode);
   }
 
   returnBasketballLobby(): void {
     this.basketball?.returnToLobby();
   }
 
-  setBasketballSkyMode(mode: StreetballSkyMode): void {
+  setBasketballSkyMode(mode: ArcadeTimeMode): void {
     this.basketball?.setSkyMode(mode);
   }
 
@@ -1027,6 +1039,7 @@ export class BoutiqueDioramaStage {
   }
 
   startZombieDefenseMode(onHudUpdate: (hud: ZombieDefenseHudSnapshot) => void): void {
+    this.zombieSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
     this.setZombieWorldIsolation(true);
     this.zombiePark.enterDefenseMode(onHudUpdate);
   }
@@ -1034,6 +1047,24 @@ export class BoutiqueDioramaStage {
   stopZombieDefenseMode(): void {
     this.zombiePark.exitDefenseMode();
     this.setZombieWorldIsolation(false);
+    if (this.zombieSavedAtmo) {
+      const saved = this.zombieSavedAtmo;
+      this.zombieSavedAtmo = null;
+      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
+        this.applyAtmosphere(saved.time, saved.weather);
+      }
+    }
+  }
+
+  setZombieSkyMode(mode: ArcadeTimeMode): void {
+    this.zombiePark.setSkyMode(mode);
+    const target =
+      mode === 'community'
+        ? (this.zombieSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather })
+        : { time: mode, weather: 'clear' as DioramaWeather };
+    if (target.time !== this.activeTime || target.weather !== this.activeWeather) {
+      this.applyAtmosphere(target.time, target.weather);
+    }
   }
 
   startZombieDefenseRun(): void {
@@ -1126,7 +1157,7 @@ export class BoutiqueDioramaStage {
     this.parkour?.togglePause();
   }
 
-  setParkourSkyMode(mode: ParkourSkyMode): void {
+  setParkourSkyMode(mode: ArcadeTimeMode): void {
     this.parkour?.setSkyMode(mode);
   }
 
@@ -1176,6 +1207,8 @@ export class BoutiqueDioramaStage {
           this.applyAtmosphere(time, weather);
         }
       },
+      getCommunityAtmosphere: () =>
+        this.droneSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
     });
   }
 
@@ -1209,8 +1242,8 @@ export class BoutiqueDioramaStage {
     this.drone?.togglePause();
   }
 
-  setDroneSkyPreset(preset: DroneSkyPreset): void {
-    this.drone?.setSkyPreset(preset);
+  setDroneSkyMode(mode: ArcadeTimeMode): void {
+    this.drone?.setSkyMode(mode);
   }
 
   toggleDroneCameraView(): void {
@@ -1312,7 +1345,7 @@ export class BoutiqueDioramaStage {
     this.kart?.setDriver(driverId);
   }
 
-  setKartSkyMode(mode: KartSkyMode): void {
+  setKartSkyMode(mode: ArcadeTimeMode): void {
     this.kart?.setSkyMode(mode);
   }
 
@@ -2101,8 +2134,8 @@ export class BoutiqueDioramaStage {
       return;
     }
 
-    // Auto-sync live 1:1 Chengdu real-time lighting every 30s when in 'auto'
-    if (this.timeOverride === 'auto' && nowMs - this.lastTimeCheck > 30_000) {
+    // Auto-sync live 1:1 Chengdu real-time lighting every 30s when in 'auto' (skip while Zombie Defense manages its own time)
+    if (this.timeOverride === 'auto' && !this.zombieSavedAtmo && nowMs - this.lastTimeCheck > 30_000) {
       this.lastTimeCheck = nowMs;
       const auto = this.resolveAutoTime();
       if (auto !== this.activeTime) this.applyAtmosphere(auto, this.activeWeather);

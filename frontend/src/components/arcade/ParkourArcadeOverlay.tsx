@@ -15,18 +15,18 @@ import type { ArcadeLeaderboardEntry } from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
 import type {
   ParkourHudSnapshot,
-  ParkourSkyMode,
   VrmParkourRunnerId,
 } from '../../diorama/ParkourController.js';
+import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
 import { VRM_PARKOUR_RUNNERS } from '../../engine/vrmFigure.js';
-import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 interface ParkourStageApi {
   startParkourMode: (onHud: (hud: ParkourHudSnapshot) => void) => void;
   stopParkourMode: () => void;
   startParkourRun: () => void;
   toggleParkourPause: () => void;
-  setParkourSkyMode: (mode: ParkourSkyMode) => void;
+  setParkourSkyMode: (mode: ArcadeTimeMode) => void;
   setParkourRunner: (id: VrmParkourRunnerId) => void;
 }
 
@@ -38,13 +38,6 @@ interface ParkourArcadeOverlayProps {
   onToast: (msg: string) => void;
   onClose: () => void;
 }
-
-const SKY_OPTIONS: Array<{ id: ParkourSkyMode; label: string }> = [
-  { id: 'cycle', label: '环城昼夜巡演' },
-  { id: 'community', label: '跟随社区' },
-  { id: 'night', label: '赛博夜景' },
-  { id: 'dawn', label: '清晨暖阳' },
-];
 
 const INITIAL_HUD: ParkourHudSnapshot = {
   phase: 'ready',
@@ -60,7 +53,7 @@ const INITIAL_HUD: ParkourHudSnapshot = {
   nearMissCount: 0,
   durationSec: 0,
   stumbleWarn: false,
-  skyMode: 'cycle',
+  skyMode: 'community',
   runnerId: 'shino',
   magnetSec: 0,
   boardSec: 0,
@@ -169,7 +162,7 @@ export function ParkourArcadeOverlay({
     stage?.startParkourRun();
   };
 
-  const handleSkyChange = (mode: ParkourSkyMode) => {
+  const handleSkyChange = (mode: ArcadeTimeMode) => {
     stage?.setParkourSkyMode(mode);
   };
 
@@ -364,21 +357,7 @@ export function ParkourArcadeOverlay({
                   {r.label}
                 </button>
               ))}
-              <span className="text-[11px] text-slate-400 ml-2">天色：</span>
-              {SKY_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => handleSkyChange(opt.id)}
-                  className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition ${
-                    hud.skyMode === opt.id
-                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                      : 'bg-slate-900/70 border-slate-700/80 text-slate-300 hover:border-slate-500'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              <ArcadeTimeSelector value={hud.skyMode} onChange={handleSkyChange} className="ml-1" />
             </div>
 
             <ArcadeTopScoreStrip leader={leaderboard[0]} />

@@ -273,12 +273,26 @@ export function renderRhythmScene(ctx: CanvasRenderingContext2D, s: RhythmSceneS
   ctx.restore();
 }
 
+const PLAZA_SKY_STOPS: Record<DioramaTimeOfDay, [string, string, string]> = {
+  dawn: ['#312e81', '#fb923c', '#431407'],
+  day: ['#0284c7', '#7dd3fc', '#92400e'],
+  dusk: ['#4c1d95', '#ea580c', '#292524'],
+  night: ['#1b0b28', '#4a1238', '#1c1917'],
+};
+
+const CONCERT_SKY_STOPS: Record<DioramaTimeOfDay, { stops: [string, string, string]; starAlpha: number; rayColor: string }> = {
+  dawn: { stops: ['#1e3a8a', '#c084fc', '#9a3412'], starAlpha: 0.2, rayColor: 'rgba(253, 186, 116, 0.26)' },
+  day: { stops: ['#0369a1', '#38bdf8', '#1e3a8a'], starAlpha: 0, rayColor: 'rgba(254, 249, 195, 0.26)' },
+  dusk: { stops: ['#1e1b4b', '#9d174d', '#9a3412'], starAlpha: 0.45, rayColor: 'rgba(251, 146, 60, 0.28)' },
+  night: { stops: ['#070b1e', '#1e1b4b', '#0f172a'], starAlpha: 1, rayColor: 'rgba(56, 189, 248, 0.22)' },
+};
+
 function drawPlazaDanceBackdrop(ctx: CanvasRenderingContext2D, s: RhythmSceneState, pulse: number): void {
-  const night = s.timeOfDay === 'night' || s.timeOfDay === 'dusk';
+  const [c0, c1, c2] = PLAZA_SKY_STOPS[s.timeOfDay];
   const bg = ctx.createLinearGradient(0, 0, 0, STAGE_H);
-  bg.addColorStop(0, night ? '#1b0b28' : '#7c2d12');
-  bg.addColorStop(0.55, night ? '#4a1238' : '#b45309');
-  bg.addColorStop(1, '#1c1917');
+  bg.addColorStop(0, c0);
+  bg.addColorStop(0.55, c1);
+  bg.addColorStop(1, c2);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
@@ -376,31 +390,34 @@ function drawPlazaDanceBackdrop(ctx: CanvasRenderingContext2D, s: RhythmSceneSta
 }
 
 function drawConcertFolkBackdrop(ctx: CanvasRenderingContext2D, s: RhythmSceneState, pulse: number): void {
+  const theme = CONCERT_SKY_STOPS[s.timeOfDay];
   const bg = ctx.createLinearGradient(0, 0, 0, STAGE_H);
-  bg.addColorStop(0, '#070b1e');
-  bg.addColorStop(0.58, '#1e1b4b');
-  bg.addColorStop(1, '#0f172a');
+  bg.addColorStop(0, theme.stops[0]);
+  bg.addColorStop(0.58, theme.stops[1]);
+  bg.addColorStop(1, theme.stops[2]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
-  // Twinkling starry sky
-  ctx.fillStyle = '#fef9c3';
-  for (let i = 0; i < 42; i++) {
-    const sx = (i * 193 + 27) % STAGE_W;
-    const sy = (i * 71 + 18) % 280;
-    ctx.globalAlpha = 0.25 + 0.65 * (0.5 + 0.5 * Math.sin(s.elapsed * 2.2 + i));
-    ctx.beginPath();
-    ctx.arc(sx, sy, i % 4 === 0 ? 1.8 : 1.1, 0, Math.PI * 2);
-    ctx.fill();
+  // Twinkling starry sky (scales smoothly with time of day)
+  if (theme.starAlpha > 0) {
+    ctx.fillStyle = '#fef9c3';
+    for (let i = 0; i < 42; i++) {
+      const sx = (i * 193 + 27) % STAGE_W;
+      const sy = (i * 71 + 18) % 280;
+      ctx.globalAlpha = theme.starAlpha * (0.25 + 0.65 * (0.5 + 0.5 * Math.sin(s.elapsed * 2.2 + i)));
+      ctx.beginPath();
+      ctx.arc(sx, sy, i % 4 === 0 ? 1.8 : 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
-  ctx.globalAlpha = 1;
 
   // Sweeping Concert Hall Spotlights on both wings
   for (let side = 0; side < 2; side++) {
     const bx = side === 0 ? 90 : STAGE_W - 90;
     const sway = Math.sin(s.elapsed * 0.9 + side * 2) * 55;
     const cone = ctx.createLinearGradient(bx, 0, bx + sway, STAGE_H);
-    cone.addColorStop(0, s.feverActive ? 'rgba(192, 132, 252, 0.34)' : 'rgba(56, 189, 248, 0.22)');
+    cone.addColorStop(0, s.feverActive ? 'rgba(192, 132, 252, 0.34)' : theme.rayColor);
     cone.addColorStop(1, 'rgba(56, 189, 248, 0)');
     ctx.fillStyle = cone;
     ctx.beginPath();

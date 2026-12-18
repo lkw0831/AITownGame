@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import type { ArcadeLeaderboardEntry, ArcadeSubmitResponse } from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
-import type { DioramaTimeOfDay, DioramaWeather } from '../../diorama/dioramaPalette.js';
+import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from '../../diorama/dioramaPalette.js';
+import { ArcadeTimeSelector } from './arcadeOverlayUi';
 import { FishingAudio } from './fishingAudio.js';
 import {
   LAKE_H,
@@ -185,8 +186,10 @@ export function FishingArcadeModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<FishingAudio | null>(null);
   const simRef = useRef<FishSim>(createInitialFishSim());
-  const atmoRef = useRef({ timeOfDay, weather });
-  atmoRef.current = { timeOfDay, weather };
+  const [timeMode, setTimeMode] = useState<ArcadeTimeMode>('community');
+  const effectiveTime: DioramaTimeOfDay = timeMode === 'community' ? timeOfDay : timeMode;
+  const atmoRef = useRef({ timeOfDay: effectiveTime, weather });
+  atmoRef.current = { timeOfDay: effectiveTime, weather };
 
   const [uiPhase, setUiPhase] = useState<FishingPhase>('idle');
   const [muted, setMuted] = useState(false);
@@ -675,6 +678,7 @@ export function FishingArcadeModal({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <ArcadeTimeSelector value={timeMode} onChange={setTimeMode} />
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-200 font-semibold whitespace-nowrap">
               <Coins className="w-3.5 h-3.5 text-amber-300" />¥{pocketCash}
             </span>

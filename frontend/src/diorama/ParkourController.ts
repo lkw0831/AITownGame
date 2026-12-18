@@ -6,11 +6,10 @@ import {
   type VrmParkourPose,
   type VrmParkourRunnerId,
 } from '../engine/vrmFigure.js';
-import type { DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
+import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
 import { ParkourAssets, type ParkourPowerupKind } from './parkourAssets.js';
 
 type ParkourPhase = 'ready' | 'running' | 'paused' | 'gameover';
-export type ParkourSkyMode = 'community' | 'cycle' | 'night' | 'dawn';
 export type { ParkourPowerupKind, VrmParkourRunnerId };
 
 interface ParkourCallout {
@@ -33,7 +32,7 @@ export interface ParkourHudSnapshot {
   nearMissCount: number;
   durationSec: number;
   stumbleWarn: boolean;
-  skyMode: ParkourSkyMode;
+  skyMode: ArcadeTimeMode;
   runnerId: VrmParkourRunnerId;
   magnetSec: number;
   boardSec: number;
@@ -339,8 +338,7 @@ export class ParkourController {
   private disposed = false;
 
   private phase: ParkourPhase = 'ready';
-  private skyMode: ParkourSkyMode = 'cycle';
-  private activeCycleStage = -1;
+  private skyMode: ArcadeTimeMode = 'community';
 
   // Runner kinematics along 2,046.5m Grand Pinwheel circuit
   private runS = START_S_OFFSET;
@@ -502,9 +500,8 @@ export class ParkourController {
     this.root.add(inst);
   }
 
-  setSkyMode(mode: ParkourSkyMode): void {
+  setSkyMode(mode: ArcadeTimeMode): void {
     this.skyMode = mode;
-    this.activeCycleStage = -1;
     this.syncSkyAtmosphere();
     this.emitHud();
   }
@@ -518,25 +515,9 @@ export class ParkourController {
     if (this.skyMode === 'community') {
       const base = this.hooks.getCommunityAtmosphere();
       this.applySkyAndAtmo(base.time, base.weather);
-      return;
+    } else {
+      this.applySkyAndAtmo(this.skyMode, 'clear');
     }
-    if (this.skyMode === 'night') {
-      this.applySkyAndAtmo('night', 'clear');
-      return;
-    }
-    if (this.skyMode === 'dawn') {
-      this.applySkyAndAtmo('dawn', 'clear');
-      return;
-    }
-    // Progressive Tour every 500m across the 2,046m Grand Pinwheel (Azure Day -> Golden Dusk -> Starry Neon Night -> Rainy Night!)
-    const distM = Math.max(0, this.runS - this.startS);
-    const stage = Math.floor(distM / 500) % 4;
-    if (stage === this.activeCycleStage) return;
-    this.activeCycleStage = stage;
-    if (stage === 0) this.applySkyAndAtmo('day', 'clear');
-    else if (stage === 1) this.applySkyAndAtmo('dusk', 'clear');
-    else if (stage === 2) this.applySkyAndAtmo('night', 'clear');
-    else this.applySkyAndAtmo('night', 'rain');
   }
 
   startRun(): void {
@@ -586,7 +567,6 @@ export class ParkourController {
     this.calloutTimer = 0;
     this.spawnedUntilS = START_S_OFFSET + 28;
     this.phase = 'running';
-    this.activeCycleStage = -1;
     this.syncSkyAtmosphere();
     this.ensureAheadSpawned();
     this.snapCameraAndAvatar();
@@ -615,7 +595,6 @@ export class ParkourController {
     this.nearMissCount = 0;
     this.durationSec = 0;
     this.phase = 'ready';
-    this.activeCycleStage = -1;
     this.syncSkyAtmosphere();
     this.spawnedUntilS = START_S_OFFSET + 24;
     this.ensureAheadSpawned();
@@ -1123,9 +1102,6 @@ export class ParkourController {
     this.runS += ds;
     const boostMul = this.boostTimer > 0 ? 2 : 1;
     this.score += ds * 2.2 * this.combo * boostMul;
-
-    // Progressive sky atmosphere shift every 500m in 'cycle' mode
-    if (this.skyMode === 'cycle') this.syncSkyAtmosphere();
 
     const newLap = Math.floor((this.runS - this.startS) / PARKOUR_LAP_LENGTH_M) + 1;
     if (newLap > this.lap) {
