@@ -14,6 +14,7 @@ export interface InfrastructureHandle {
   group: THREE.Group;
   puddleSpots: Array<{ x: number; z: number; rx: number; rz: number }>;
   courtLampPositions: Array<[number, number, number]>;
+  setEastHoopVisible: (visible: boolean) => void;
   update: (elapsed: number, dt: number) => void;
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
   dispose: () => void;
@@ -601,40 +602,55 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   );
   const netMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f5f2ea', roughness: 0.85, wireframe: true }));
   const hoopXs = dioramaCollidersOfKind('hoop').map((c) => c.x);
+  // Keep east hoop in its own toggleable group so Live-World 3D Streetball can swap in the interactive hero hoop seamlessly
+  const eastHoopRaw = new THREE.Group();
+  const eastHoopGroup = new THREE.Group();
+  eastHoopGroup.userData.noMerge = true;
+  root.add(eastHoopGroup);
   for (const side of [-1, 1] as const) {
     const baseX = hoopXs[side === -1 ? 0 : 1];
     const dir = -side;
-    addBox(0.58, 0.95, 0.58, baseX, 0.68, courtCz, metalDarkMat);
-    addBox(0.18, 3.7, 0.18, baseX, 2.05, courtCz, metalDarkMat);
-    addBox(1.5, 0.16, 0.16, baseX + dir * 0.75, 3.66, courtCz, metalDarkMat);
+    const targetStatic = side === 1 ? eastHoopRaw : staticRaw;
+    const targetRoot = side === 1 ? eastHoopGroup : root;
+    const addHoopBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      targetStatic.add(m);
+    };
+    addHoopBox(0.58, 0.95, 0.58, baseX, 0.68, courtCz, metalDarkMat);
+    addHoopBox(0.18, 3.7, 0.18, baseX, 2.05, courtCz, metalDarkMat);
+    addHoopBox(1.5, 0.16, 0.16, baseX + dir * 0.75, 3.66, courtCz, metalDarkMat);
     const brace = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.08), metalDarkMat);
     brace.position.set(baseX + dir * 0.48, 3.22, courtCz);
     brace.rotation.z = dir * 0.65;
     brace.castShadow = true;
-    staticRaw.add(brace);
+    targetStatic.add(brace);
 
     const boardX = baseX + dir * 1.48;
     const board = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.18, 1.9), acrylicMat);
     board.position.set(boardX, 3.66, courtCz);
     board.castShadow = true;
     board.userData.noMerge = true;
-    root.add(board);
-    addBox(0.08, 0.07, 1.94, boardX, 4.25, courtCz, whiteMat);
-    addBox(0.08, 0.07, 1.94, boardX, 3.07, courtCz, whiteMat);
-    addBox(0.08, 1.22, 0.07, boardX, 3.66, courtCz - 0.94, whiteMat);
-    addBox(0.08, 1.22, 0.07, boardX, 3.66, courtCz + 0.94, whiteMat);
+    targetRoot.add(board);
+    addHoopBox(0.08, 0.07, 1.94, boardX, 4.25, courtCz, whiteMat);
+    addHoopBox(0.08, 0.07, 1.94, boardX, 3.07, courtCz, whiteMat);
+    addHoopBox(0.08, 1.22, 0.07, boardX, 3.66, courtCz - 0.94, whiteMat);
+    addHoopBox(0.08, 1.22, 0.07, boardX, 3.66, courtCz + 0.94, whiteMat);
 
     const rimX = boardX + dir * 0.36;
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 8, 18), orangeRimMat);
     rim.rotation.x = Math.PI / 2;
     rim.position.set(rimX, 3.26, courtCz);
     rim.castShadow = true;
-    staticRaw.add(rim);
+    targetStatic.add(rim);
     const net = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.13, 0.44, 10, 3, true), netMat);
     net.position.set(rimX, 3.02, courtCz);
     net.userData.noMerge = true;
-    root.add(net);
+    targetRoot.add(net);
   }
+  eastHoopGroup.add(mergeGroupByMaterial(eastHoopRaw));
   // Court benches
   for (const b of dioramaCollidersOfKind('courtBench')) {
     const bx = b.x;
@@ -838,6 +854,9 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     group: root,
     puddleSpots,
     courtLampPositions,
+    setEastHoopVisible: (visible: boolean) => {
+      eastHoopGroup.visible = visible;
+    },
     update: (_elapsed: number, _dt: number) => {},
     applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => {
       const wet = weather === 'puddles' || weather === 'rain';

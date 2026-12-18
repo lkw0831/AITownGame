@@ -54,7 +54,7 @@ import {
   updatePhoneGroup,
 } from './api.js';
 import { AuthGate } from './components/AuthGate.js';
-import { BasketballArcadeModal } from './components/arcade/BasketballArcadeModal.js';
+import { BasketballArcadeOverlay } from './components/arcade/BasketballArcadeOverlay.js';
 import { CinemaArcadeModal } from './components/arcade/CinemaArcadeModal.js';
 import { DroneArcadeOverlay } from './components/arcade/DroneArcadeOverlay.js';
 import { FishingArcadeModal } from './components/arcade/FishingArcadeModal.js';
@@ -1563,7 +1563,18 @@ export function App() {
           },
         };
         if (activeArcadeVenue === 'basketball') {
-          return <BasketballArcadeModal {...commonProps} displayName={account.displayName} />;
+          return (
+            <BasketballArcadeOverlay
+              token={token}
+              displayName={account.displayName}
+              pocketCash={commonProps.pocketCash}
+              stage={stageRef.current}
+              onPocketCashChange={commonProps.onPocketCashChange}
+              onActivityUpdate={commonProps.onActivityUpdate}
+              onToast={showToast}
+              onClose={commonProps.onClose}
+            />
+          );
         }
         if (activeArcadeVenue === 'fishing') {
           return <FishingArcadeModal {...commonProps} displayName={account.displayName} />;

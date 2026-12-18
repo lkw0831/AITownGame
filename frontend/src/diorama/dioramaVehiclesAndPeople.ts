@@ -32,6 +32,8 @@ export interface StreetLife300mHandle {
     camY?: number;
     camZ?: number;
     courtOccupied?: boolean;
+    courtLiveView?: boolean;
+    courtCheer?: number;
   }) => void;
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
   dispose: () => void;
@@ -1468,7 +1470,7 @@ export function buildVehiclesAndPeople(
 
   return {
     group: root,
-    update: ({ elapsed, dt, focusX, focusZ, camX, camY, camZ, courtOccupied }) => {
+    update: ({ elapsed, dt, focusX, focusZ, camX, camY, camZ, courtOccupied, courtLiveView, courtCheer = 0 }) => {
       const vrmRefX = camX ?? focusX;
       const vrmRefY = camY ?? 22;
       const vrmRefZ = camZ ?? focusZ;
@@ -1661,9 +1663,18 @@ export function buildVehiclesAndPeople(
           if (!c.active) continue;
           const myBallerSlot = ballerSlotIdx++;
           if (courtOccupied) {
-            // Step cleanly to the south sideline and watch the player's game
-            c.courtTargetX = -29 + myBallerSlot * 4.2;
-            c.courtTargetZ = -6.8;
+            if (courtLiveView) {
+              // Line up along north sideline inside fence facing south so they cheer right in camera view!
+              c.courtTargetX = -15.4 + myBallerSlot * 2.45;
+              c.courtTargetZ = -32.6;
+              if (courtCheer > 0.2 && c.jumpT <= 0 && Math.random() < 0.25) {
+                c.jumpT = 0.45;
+              }
+            } else {
+              // Step cleanly to the south sideline and watch the player's game
+              c.courtTargetX = -29 + myBallerSlot * 4.2;
+              c.courtTargetZ = -6.8;
+            }
           } else {
             c.courtRetargetIn -= dt;
             if (c.courtRetargetIn <= 0) {
@@ -1682,7 +1693,7 @@ export function buildVehiclesAndPeople(
             c.group.position.z += (dz / dist) * step;
             c.group.rotation.y = Math.atan2(dx, dz);
           } else if (courtOccupied) {
-            c.group.rotation.y = Math.PI;
+            c.group.rotation.y = courtLiveView ? 0 : Math.PI;
           } else {
             // Face the basketball!
             c.group.rotation.y = Math.atan2(
@@ -1704,7 +1715,8 @@ export function buildVehiclesAndPeople(
             c.group.position.y = c.baseY;
           }
 
-          if (poseVrm(c, dt, vrmRefX, vrmRefY, vrmRefZ, running, true, jumping)) continue;
+          const cheering = Boolean(courtLiveView && courtCheer > 0.15);
+          if (poseVrm(c, dt, vrmRefX, vrmRefY, vrmRefZ, running, true, jumping || cheering)) continue;
 
           if (running) {
             const swing = Math.sin(elapsed * 9.0 + c.phase) * 0.65;

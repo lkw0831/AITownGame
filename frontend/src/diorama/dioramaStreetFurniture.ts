@@ -128,7 +128,7 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     g.add(backGlass);
 
     localBox(1.85, 2.35, 0.22, 1.55, 1.42, -0.55, metalDark);
-    const adTex = createSignTexture(stopName, 'K1路 · 16路 · 社区微巴', '#1a3652', '#fff4d6', '#5eb3e6');
+    const adTex = createSignTexture(stopName, 'K1路 · 16路 · 社区微巴', '#1a3652', '#fff4d6', '#5eb3e6', 1.66 / 1.95);
     ownedTextures.push(adTex);
     const adMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -317,8 +317,8 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     pole.castShadow = true;
     staticRaw.add(pole);
 
-    const tA = createSignTexture(nameA, 'EAST-WEST AVE', '#1f5494', '#ffffff', '#c7e0fa');
-    const tB = createSignTexture(nameB, 'NORTH-SOUTH ST', '#1f5494', '#ffffff', '#c7e0fa');
+    const tA = createSignTexture(nameA, 'EAST-WEST AVE', '#1f5494', '#ffffff', '#c7e0fa', 1.45 / 0.4);
+    const tB = createSignTexture(nameB, 'NORTH-SOUTH ST', '#1f5494', '#ffffff', '#c7e0fa', 1.45 / 0.4);
     ownedTextures.push(tA, tB);
     const mA = trackMat(new THREE.MeshStandardMaterial({ map: tA, roughness: 0.4 }));
     const mB = trackMat(new THREE.MeshStandardMaterial({ map: tB, roughness: 0.4 }));
@@ -339,7 +339,7 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     addShadowBox(g, 0.1, 2.35, 0.1, 1.1, 1.18, 0, metalDark);
     addShadowBox(g, 2.4, 0.16, 0.42, 0, 2.4, 0, metalDark);
     staticRaw.add(g);
-    const mapTex = createSignTexture('成都烟火社区导览', '商圈 · 音乐厅 · 美食街 · 公园', '#243547', '#f7e9c8', '#d9a959');
+    const mapTex = createSignTexture('成都烟火社区导览', '商圈 · 音乐厅 · 美食街 · 公园', '#243547', '#f7e9c8', '#d9a959', 2.1 / 1.35);
     ownedTextures.push(mapTex);
     const mapMat = trackMat(
       new THREE.MeshStandardMaterial({

@@ -12,10 +12,11 @@ export const HONOR_BILLBOARD_WORLD = { x: -16, y: 16.25, z: -88.58, w: 31.6, h: 
 export const HONOR_PLAZA_INTERACT_WORLD = { x: -16, z: -84.5, radiusM: 12.5 } as const;
 const FOUNTAIN_CENTER = { x: -14.5, z: 24.0 } as const;
 
-const BILLBOARD_W = 1024;
-const BILLBOARD_H = 384;
-const BANNER_W = 1024;
-const BANNER_H = 200;
+// Exact 1:1 square-pixel canvas ratios matching 31.6×10.9m billboard (2.899:1) and 14.5×2.9m banner (5.0:1)
+const BILLBOARD_W = 1536;
+const BILLBOARD_H = 530;
+const BANNER_W = 1280;
+const BANNER_H = 256;
 const FIREWORK_POOL = 280;
 const FIREWORK_COLORS = ['#fbbf24', '#fb7185', '#22d3ee', '#34d399', '#c084fc', '#fb923c', '#fde047'] as const;
 
@@ -184,7 +185,7 @@ export class HonorCelebrationSystem {
     this.billboardCtx = this.billboardCanvas.getContext('2d')!;
     this.billboardTex = new THREE.CanvasTexture(this.billboardCanvas);
     this.billboardTex.colorSpace = THREE.SRGBColorSpace;
-    this.billboardTex.anisotropy = 8;
+    this.billboardTex.anisotropy = 16;
     this.billboardMat = new THREE.MeshBasicMaterial({
       map: this.billboardTex,
       toneMapped: false,
@@ -417,28 +418,28 @@ export class HonorCelebrationSystem {
     bctx.textAlign = 'center';
     bctx.textBaseline = 'middle';
     bctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-    bctx.shadowBlur = 8;
-    bctx.font = '900 54px "PingFang SC", "Microsoft YaHei", sans-serif';
+    bctx.shadowBlur = 10;
+    bctx.font = '900 68px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
     bctx.fillStyle = '#fef9c3';
     const headline = truncateText(
       bctx,
       `🎉 恭喜【${event.displayName}】刷新「${event.shortTitle}」纪录！`,
-      BANNER_W - 80,
+      BANNER_W - 96,
     );
-    bctx.fillText(headline, BANNER_W / 2, 78);
+    bctx.fillText(headline, BANNER_W / 2, 98);
 
-    bctx.font = '700 38px "PingFang SC", "Microsoft YaHei", sans-serif';
+    bctx.font = '800 48px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
     bctx.fillStyle = '#fde047';
     const subline = truncateText(
       bctx,
       `${event.icon} 历史最佳：${event.metricLabel}   ·   成都玉林社区荣耀巡游 🏆`,
-      BANNER_W - 80,
+      BANNER_W - 96,
     );
-    bctx.fillText(subline, BANNER_W / 2, 142);
+    bctx.fillText(subline, BANNER_W / 2, 180);
 
     const bannerTex = new THREE.CanvasTexture(bannerCanvas);
     bannerTex.colorSpace = THREE.SRGBColorSpace;
-    bannerTex.anisotropy = 4;
+    bannerTex.anisotropy = 8;
     const bannerMat = new THREE.MeshBasicMaterial({
       map: bannerTex,
       side: THREE.DoubleSide,
@@ -684,7 +685,7 @@ export class HonorCelebrationSystem {
     const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 7.5);
 
     // Rich crimson-gold radial backdrop
-    const grad = ctx.createRadialGradient(BILLBOARD_W / 2, BILLBOARD_H * 0.45, 40, BILLBOARD_W / 2, BILLBOARD_H / 2, 620);
+    const grad = ctx.createRadialGradient(BILLBOARD_W / 2, BILLBOARD_H * 0.45, 60, BILLBOARD_W / 2, BILLBOARD_H / 2, 900);
     grad.addColorStop(0, '#b91c1c');
     grad.addColorStop(0.55, '#7f1d1d');
     grad.addColorStop(1, '#290a0a');
@@ -692,59 +693,59 @@ export class HonorCelebrationSystem {
     ctx.fillRect(0, 0, BILLBOARD_W, BILLBOARD_H);
 
     // Animated golden confetti sparkles on the LED matrix
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 42; i++) {
       const seed = i * 97.3;
-      const sx = ((seed * 13.7 + elapsedSec * (40 + (i % 5) * 14)) % (BILLBOARD_W + 40)) - 20;
-      const sy = ((seed * 7.1 + elapsedSec * (55 + (i % 4) * 18)) % (BILLBOARD_H + 30)) - 15;
+      const sx = ((seed * 18.7 + elapsedSec * (60 + (i % 5) * 20)) % (BILLBOARD_W + 60)) - 30;
+      const sy = ((seed * 9.5 + elapsedSec * (78 + (i % 4) * 24)) % (BILLBOARD_H + 40)) - 20;
       ctx.fillStyle = i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#fbbf24' : '#fb7185';
       ctx.globalAlpha = 0.55 + 0.35 * Math.sin(elapsedSec * 6 + i);
-      ctx.fillRect(sx, sy, i % 2 === 0 ? 10 : 7, 6);
+      ctx.fillRect(sx, sy, i % 2 === 0 ? 14 : 10, 8);
     }
     ctx.globalAlpha = 1;
 
     // Pulsing double gold frame
     ctx.strokeStyle = pulse > 0.5 ? '#fde047' : '#f59e0b';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(10, 10, BILLBOARD_W - 20, BILLBOARD_H - 20);
+    ctx.lineWidth = 10;
+    ctx.strokeRect(14, 14, BILLBOARD_W - 28, BILLBOARD_H - 28);
     ctx.strokeStyle = 'rgba(254, 240, 138, 0.5)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(22, 22, BILLBOARD_W - 44, BILLBOARD_H - 44);
+    ctx.lineWidth = 3;
+    ctx.strokeRect(30, 30, BILLBOARD_W - 60, BILLBOARD_H - 60);
 
     // Top festive ribbon
-    drawRoundedRect(ctx, 180, 30, BILLBOARD_W - 360, 48, 24);
+    drawRoundedRect(ctx, 250, 42, BILLBOARD_W - 500, 66, 33);
     ctx.fillStyle = '#f59e0b';
     ctx.fill();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 28px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = '900 38px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
     ctx.fillStyle = '#450a0a';
-    ctx.fillText('🎊 全城号外 · 刷新社区历史最高纪录！ 🎊', BILLBOARD_W / 2, 55);
+    ctx.fillText('🎊 全城号外 · 刷新社区历史最高纪录！ 🎊', BILLBOARD_W / 2, 76);
 
     // Main Hero Champion + Score
     ctx.shadowColor = 'rgba(0,0,0,0.6)';
-    ctx.shadowBlur = 12;
-    ctx.font = '900 66px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.shadowBlur = 16;
+    ctx.font = '900 92px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
     ctx.fillStyle = '#fef9c3';
-    const heroLine = truncateText(ctx, `🏆 ${ev.displayName} 🏆`, BILLBOARD_W - 120);
-    ctx.fillText(heroLine, BILLBOARD_W / 2, 146);
+    const heroLine = truncateText(ctx, `🏆 ${ev.displayName} 🏆`, BILLBOARD_W - 160);
+    ctx.fillText(heroLine, BILLBOARD_W / 2, 198);
 
     // Slot badge + Giant score pill
-    drawRoundedRect(ctx, 110, 198, BILLBOARD_W - 220, 74, 18);
-    ctx.fillStyle = 'rgba(24, 9, 9, 0.72)';
+    drawRoundedRect(ctx, 150, 272, BILLBOARD_W - 300, 102, 24);
+    ctx.fillStyle = 'rgba(24, 9, 9, 0.74)';
     ctx.fill();
     ctx.strokeStyle = ev.accentHex;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 4;
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    ctx.font = '800 38px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = '800 52px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
     ctx.fillStyle = '#fde047';
     const scoreLine = truncateText(
       ctx,
       `${ev.icon} ${ev.slotTitle}   ·   ${ev.metricLabel}`,
-      BILLBOARD_W - 260,
+      BILLBOARD_W - 350,
     );
-    ctx.fillText(scoreLine, BILLBOARD_W / 2, 236);
+    ctx.fillText(scoreLine, BILLBOARD_W / 2, 324);
 
     // Narrative subtitle
     const subText =
@@ -753,18 +754,18 @@ export class HonorCelebrationSystem {
         : ev.prevChampionName === ev.displayName
           ? '自我超越再创巅峰，稳坐社区历史榜首宝座！'
           : '首登社区历史榜首，树立全新玉林街区标杆！';
-    ctx.font = '700 24px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = '700 34px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
     ctx.fillStyle = '#fecaca';
-    ctx.fillText(truncateText(ctx, subText, BILLBOARD_W - 100), BILLBOARD_W / 2, 308);
+    ctx.fillText(truncateText(ctx, subText, BILLBOARD_W - 140), BILLBOARD_W / 2, 424);
 
     // Countdown progress bar at bottom
-    const barX = 64;
-    const barY = 344;
-    const barW = BILLBOARD_W - 128;
+    const barX = 92;
+    const barY = 474;
+    const barW = BILLBOARD_W - 184;
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillRect(barX, barY, barW, 12);
+    ctx.fillRect(barX, barY, barW, 16);
     ctx.fillStyle = '#fde047';
-    ctx.fillRect(barX, barY, barW * (1 - progress), 12);
+    ctx.fillRect(barX, barY, barW * (1 - progress), 16);
   }
 
   private drawRegularRotationScreen(ctx: CanvasRenderingContext2D, nowMs: number): void {
@@ -778,14 +779,14 @@ export class HonorCelebrationSystem {
 
     // Subtle LED scanlines
     ctx.fillStyle = 'rgba(255,255,255,0.025)';
-    for (let y = 0; y < BILLBOARD_H; y += 6) {
+    for (let y = 0; y < BILLBOARD_H; y += 8) {
       ctx.fillRect(0, y, BILLBOARD_W, 2);
     }
 
     // Outer gold accent border
     ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(6, 6, BILLBOARD_W - 12, BILLBOARD_H - 12);
+    ctx.lineWidth = 7;
+    ctx.strokeRect(8, 8, BILLBOARD_W - 16, BILLBOARD_H - 16);
 
     // Top Header Bar
     const hdrGrad = ctx.createLinearGradient(0, 0, BILLBOARD_W, 0);
@@ -793,24 +794,24 @@ export class HonorCelebrationSystem {
     hdrGrad.addColorStop(0.5, '#78350f');
     hdrGrad.addColorStop(1, '#1e293b');
     ctx.fillStyle = hdrGrad;
-    ctx.fillRect(10, 10, BILLBOARD_W - 20, 54);
+    ctx.fillRect(14, 14, BILLBOARD_W - 28, 74);
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = '900 28px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = '900 40px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
     ctx.fillStyle = '#fde68a';
-    ctx.fillText('★ 成都·玉林社区 荣耀巨幕 · 全城历史榜首', 28, 37);
+    ctx.fillText('★ 成都·玉林社区 荣耀巨幕 · 全城历史榜首', 38, 51);
 
     // Page indicator dots (4 pages covering 11 slots: 3+3+3+2)
     const totalPages = Math.ceil(HONOR_BOARD_SLOTS.length / 3);
     const pageIdx = Math.floor(nowMs / 6500) % totalPages;
     ctx.textAlign = 'right';
-    ctx.font = '600 18px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillText('点击巨幕查看完整总榜', BILLBOARD_W - 116, 37);
+    ctx.font = '700 26px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText('点击巨幕查看完整总榜', BILLBOARD_W - 166, 51);
     for (let p = 0; p < totalPages; p++) {
       ctx.beginPath();
-      ctx.arc(BILLBOARD_W - 90 + p * 22, 37, p === pageIdx ? 6 : 4, 0, Math.PI * 2);
+      ctx.arc(BILLBOARD_W - 128 + p * 30, 51, p === pageIdx ? 8 : 5.5, 0, Math.PI * 2);
       ctx.fillStyle = p === pageIdx ? '#fbbf24' : '#475569';
       ctx.fill();
     }
@@ -819,72 +820,72 @@ export class HonorCelebrationSystem {
     const slotMap = new Map(this.slots.map((s) => [s.slotId, s]));
     const pageSpecs = HONOR_BOARD_SLOTS.slice(pageIdx * 3, pageIdx * 3 + 3);
     const cardCount = pageSpecs.length;
-    const gap = 18;
-    const padX = 24;
+    const gap = 26;
+    const padX = 34;
     const cardW = (BILLBOARD_W - padX * 2 - gap * (cardCount - 1)) / cardCount;
-    const cardY = 78;
-    const cardH = 236;
+    const cardY = 106;
+    const cardH = 328;
 
     pageSpecs.forEach((spec, i) => {
       const cx = padX + i * (cardW + gap);
       const standing = slotMap.get(spec.id);
       const champ = standing?.champion ?? null;
 
-      drawRoundedRect(ctx, cx, cardY, cardW, cardH, 16);
+      drawRoundedRect(ctx, cx, cardY, cardW, cardH, 22);
       ctx.fillStyle = champ ? 'rgba(30, 41, 59, 0.92)' : 'rgba(15, 23, 42, 0.85)';
       ctx.fill();
       ctx.strokeStyle = champ ? spec.accentHex : 'rgba(148, 163, 184, 0.35)';
-      ctx.lineWidth = champ ? 3 : 2;
+      ctx.lineWidth = champ ? 4 : 2.5;
       ctx.stroke();
 
       // Top color accent strip
-      drawRoundedRect(ctx, cx + 14, cardY + 12, cardW - 28, 6, 3);
+      drawRoundedRect(ctx, cx + 20, cardY + 16, cardW - 40, 8, 4);
       ctx.fillStyle = spec.accentHex;
       ctx.fill();
 
       // Venue + slot title
       ctx.textAlign = 'left';
-      ctx.font = '800 24px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = '800 34px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
       ctx.fillStyle = '#f8fafc';
-      ctx.fillText(truncateText(ctx, `${spec.icon} ${spec.shortTitle}`, cardW - 32), cx + 18, cardY + 48);
+      ctx.fillText(truncateText(ctx, `${spec.icon} ${spec.shortTitle}`, cardW - 44), cx + 24, cardY + 66);
 
-      ctx.font = '600 16px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText(spec.venueName, cx + 18, cardY + 76);
+      ctx.font = '700 23px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(spec.venueName, cx + 24, cardY + 106);
 
       if (champ) {
-        ctx.font = '700 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
         ctx.fillStyle = '#fbbf24';
-        ctx.fillText('👑 当前历史榜首', cx + 18, cardY + 112);
+        ctx.fillText('👑 当前历史榜首', cx + 24, cardY + 154);
 
-        ctx.font = '900 36px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = '900 50px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
         ctx.fillStyle = '#fef9c3';
-        ctx.fillText(truncateText(ctx, champ.displayName, cardW - 36), cx + 18, cardY + 154);
+        ctx.fillText(truncateText(ctx, champ.displayName, cardW - 48), cx + 24, cardY + 212);
 
-        drawRoundedRect(ctx, cx + 16, cardY + 180, cardW - 32, 42, 10);
+        drawRoundedRect(ctx, cx + 22, cardY + 250, cardW - 44, 58, 14);
         ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
         ctx.fill();
-        ctx.font = '800 24px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = '800 34px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
         ctx.fillStyle = '#fde047';
         ctx.textAlign = 'center';
-        ctx.fillText(truncateText(ctx, champ.metricLabel, cardW - 48), cx + cardW / 2, cardY + 202);
+        ctx.fillText(truncateText(ctx, champ.metricLabel, cardW - 64), cx + cardW / 2, cardY + 280);
       } else {
         ctx.textAlign = 'center';
-        ctx.font = '800 30px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = '800 42px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
         ctx.fillStyle = '#38bdf8';
-        ctx.fillText('✨ 虚位以待 ✨', cx + cardW / 2, cardY + 146);
+        ctx.fillText('✨ 虚位以待 ✨', cx + cardW / 2, cardY + 202);
 
-        ctx.font = '600 18px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillText('快来刷榜，赢全城礼花与无人机巡游！', cx + cardW / 2, cardY + 190);
+        ctx.font = '700 25px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText('快来刷榜，赢全城礼花与无人机巡游！', cx + cardW / 2, cardY + 264);
       }
     });
 
     // Bottom scrolling red-gold marquee ticker
     ctx.fillStyle = '#7f1d1d';
-    ctx.fillRect(10, BILLBOARD_H - 54, BILLBOARD_W - 20, 44);
+    ctx.fillRect(14, BILLBOARD_H - 74, BILLBOARD_W - 28, 60);
     ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(10, BILLBOARD_H - 56, BILLBOARD_W - 20, 3);
+    ctx.fillRect(14, BILLBOARD_H - 78, BILLBOARD_W - 28, 4);
 
     const tickerParts: string[] = [];
     for (const spec of HONOR_BOARD_SLOTS) {
@@ -900,16 +901,16 @@ export class HonorCelebrationSystem {
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(16, BILLBOARD_H - 54, BILLBOARD_W - 32, 44);
+    ctx.rect(22, BILLBOARD_H - 74, BILLBOARD_W - 44, 60);
     ctx.clip();
-    ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = '800 32px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
     ctx.fillStyle = '#fef08a';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const textW = Math.max(400, ctx.measureText(tickerText).width);
-    const x0 = 16 - (this.marqueeOffsetPx % textW);
-    ctx.fillText(tickerText, x0, BILLBOARD_H - 32);
-    ctx.fillText(tickerText, x0 + textW, BILLBOARD_H - 32);
+    const textW = Math.max(600, ctx.measureText(tickerText).width);
+    const x0 = 22 - ((this.marqueeOffsetPx * 1.5) % textW);
+    ctx.fillText(tickerText, x0, BILLBOARD_H - 44);
+    ctx.fillText(tickerText, x0 + textW, BILLBOARD_H - 44);
     ctx.restore();
   }
 

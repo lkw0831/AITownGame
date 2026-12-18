@@ -64,6 +64,11 @@ import {
   type VrmParkourRunnerId,
 } from './ParkourController';
 import {
+  BasketballController,
+  type BasketballHudSnapshot,
+} from './BasketballController';
+import type { StreetballMode, StreetballSkyMode } from './streetballSim';
+import {
   DroneController,
   type DroneCourseId,
   type DroneHudSnapshot,
@@ -221,6 +226,8 @@ export class BoutiqueDioramaStage {
 
   // Atmosphere & Perf
   private selfArcadeVenue: ArcadeVenueId | null = null;
+  private basketball: BasketballController | null = null;
+  private basketballSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private parkour: ParkourController | null = null;
   private parkourSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private drone: DroneController | null = null;
@@ -836,13 +843,18 @@ export class BoutiqueDioramaStage {
 
   setSelfArcadeVenue(venueId: ArcadeVenueId | null): void {
     const wasActive = this.selfArcadeVenue !== null;
+    const wasBasketball = this.selfArcadeVenue === 'basketball';
     const wasParkour = this.selfArcadeVenue === 'parkour';
     const wasDrone = this.selfArcadeVenue === 'drone';
     const wasKart = this.selfArcadeVenue === 'kart';
     const wasZombie = this.selfArcadeVenue === 'zombie';
     this.selfArcadeVenue = venueId;
     const isLiveStage =
-      venueId === 'parkour' || venueId === 'drone' || venueId === 'kart' || venueId === 'zombie';
+      venueId === 'basketball' ||
+      venueId === 'parkour' ||
+      venueId === 'drone' ||
+      venueId === 'kart' ||
+      venueId === 'zombie';
     this.honor.setLiveStageHidden(isLiveStage);
     this.honor.setSoundEnabled(!this.audioMuted && venueId === null);
     if (venueId) {
@@ -853,11 +865,12 @@ export class BoutiqueDioramaStage {
       this.seatedSlotId = null;
       this.seatedSlotLabel = null;
       this.selfAvatar.setSeated(false);
-      if (venueId === 'parkour' || venueId === 'drone' || venueId === 'kart' || venueId === 'zombie') {
+      if (isLiveStage) {
         // Native 3D Real-Scene Arcade: keep 60fps WebGL running on the live Chengdu diorama!
         this.renderer.domElement.style.visibility = 'visible';
         if (this.fpsEl) this.fpsEl.style.display = 'none';
-        if (venueId === 'parkour') this.setParkourWorldIsolation(true);
+        if (venueId === 'basketball') this.setBasketballWorldIsolation(true);
+        else if (venueId === 'parkour') this.setParkourWorldIsolation(true);
         else if (venueId === 'kart') this.setKartWorldIsolation(true);
         else if (venueId === 'zombie') this.setZombieWorldIsolation(true);
         else this.setDroneWorldIsolation(true);
@@ -875,6 +888,10 @@ export class BoutiqueDioramaStage {
       this.renderer.domElement.style.visibility = 'hidden';
       if (this.fpsEl) this.fpsEl.style.display = 'none';
     } else if (wasActive && !this.destroyed) {
+      if (wasBasketball || this.basketball) {
+        this.stopBasketballMode();
+        this.setBasketballWorldIsolation(false);
+      }
       if (wasParkour || this.parkour) {
         this.stopParkourMode();
         this.setParkourWorldIsolation(false);
@@ -898,6 +915,93 @@ export class BoutiqueDioramaStage {
         this.rafId = requestAnimationFrame(this.tick);
       }
     }
+  }
+
+  private setBasketballWorldIsolation(active: boolean): void {
+    this.selfAvatar.root.visible = !active;
+    this.selfRing.visible = !active;
+    this.hoverRing.visible = false;
+    this.destMarker.visible = false;
+    this.infra.setEastHoopVisible(!active);
+    this.renderer.domElement.style.cursor = active ? 'crosshair' : 'grab';
+    for (const ent of this.residents.values()) ent.avatar.setNameplateVisible(!active);
+    for (const ent of this.remotePlayers.values()) ent.avatar.setNameplateVisible(!active);
+    for (const b of this.arcadeBeacons) {
+      b.ring.visible = !active;
+      b.sprite.visible = !active;
+    }
+    if (!active) {
+      this.camera.fov = 34;
+      this.camera.near = 1.5;
+      this.camera.far = CAMERA_FAR;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      const wp = this.mapToWorld(this.playerX, this.playerY);
+      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
+      this.desiredTarget.set(wp.x, 0.5, wp.z);
+      this.syncCamera(1);
+    }
+  }
+
+  startBasketballMode(opts: {
+    displayName: string;
+    onHudUpdate: (hud: BasketballHudSnapshot) => void;
+    onActivityUpdate: (label: string, streak?: number) => void;
+    onCloseRequest: () => void;
+  }): void {
+    this.stopBasketballMode();
+    this.basketballSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
+    this.setBasketballWorldIsolation(true);
+    this.basketball = new BasketballController({
+      scene: this.scene,
+      camera: this.camera,
+      domElement: this.renderer.domElement,
+      displayName: opts.displayName,
+      onHudUpdate: opts.onHudUpdate,
+      onActivityUpdate: opts.onActivityUpdate,
+      onCloseRequest: opts.onCloseRequest,
+      onApplyAtmosphere: (time, weather) => {
+        if (time !== this.activeTime || weather !== this.activeWeather) {
+          this.applyAtmosphere(time, weather);
+        }
+      },
+      getCommunityAtmosphere: () =>
+        this.basketballSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+    });
+  }
+
+  stopBasketballMode(): void {
+    if (this.basketball) {
+      this.basketball.dispose();
+      this.basketball = null;
+    }
+    if (this.basketballSavedAtmo) {
+      const saved = this.basketballSavedAtmo;
+      this.basketballSavedAtmo = null;
+      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
+        this.applyAtmosphere(saved.time, saved.weather);
+      }
+    }
+  }
+
+  startBasketballGame(mode: StreetballMode): void {
+    this.basketball?.startGame(mode);
+  }
+
+  returnBasketballLobby(): void {
+    this.basketball?.returnToLobby();
+  }
+
+  setBasketballSkyMode(mode: StreetballSkyMode): void {
+    this.basketball?.setSkyMode(mode);
+  }
+
+  toggleBasketballCamera(): void {
+    this.basketball?.toggleCameraMode();
+  }
+
+  setBasketballMuted(muted: boolean): void {
+    this.basketball?.setMuted(muted);
   }
 
   private setZombieWorldIsolation(active: boolean): void {
@@ -1480,7 +1584,7 @@ export class BoutiqueDioramaStage {
     const el = this.renderer.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
+      if (this.basketball || this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (e.button !== 0) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.lastPointer = { x: e.clientX, y: e.clientY };
@@ -1490,7 +1594,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
+      if (this.basketball || this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (this.draggingMode === 'none') {
         const beacon = this.pickArcadeBeaconAtClient(e.clientX, e.clientY);
         if (beacon) {
@@ -1531,7 +1635,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
+      if (this.basketball || this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       if (e.button !== 0) return;
       const wasClick = !this.pointerMoved;
       this.draggingMode = 'none';
@@ -1586,7 +1690,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
+      if (this.basketball || this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       e.preventDefault();
       this.markInteracting();
       this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.0011), MIN_DIST, MAX_DIST);
@@ -1843,6 +1947,51 @@ export class BoutiqueDioramaStage {
 
     const nightFactor = this.activeTime === 'night' ? 1 : this.activeTime === 'dusk' ? 0.6 : this.activeTime === 'dawn' ? 0.25 : 0;
 
+    if (this.basketball) {
+      this.basketball.update(dt, elapsed, nightFactor);
+      this.blocks.update(elapsed);
+      this.honor.update(dt, elapsed);
+      this.life.update({
+        elapsed,
+        dt,
+        focusX: -10,
+        focusZ: -22.5,
+        camX: this.camera.position.x,
+        camY: this.camera.position.y,
+        camZ: this.camera.position.z,
+        courtOccupied: true,
+        courtLiveView: true,
+        courtCheer: this.basketball.getCrowdCheer(),
+      });
+
+      // Keep crisp local shadow frustum over B5 east half-court (on-demand refresh only)
+      const preset = LIGHTING_PRESETS[this.activeTime];
+      const span = 28;
+      if (Math.abs(this.sunLight.shadow.camera.right - span) > 4) {
+        this.sunLight.shadow.camera.left = -span;
+        this.sunLight.shadow.camera.right = span;
+        this.sunLight.shadow.camera.top = span;
+        this.sunLight.shadow.camera.bottom = -span;
+        this.sunLight.shadow.camera.updateProjectionMatrix();
+        this.shadowDirty = true;
+      }
+      this.sunLight.position.set(
+        -10 + preset.sunPos[0] * 1.2,
+        preset.sunPos[1] * 1.2,
+        -22.5 + preset.sunPos[2] * 1.2,
+      );
+      this.sunLight.target.position.set(-10, 0, -22.5);
+      this.sunLight.target.updateMatrixWorld();
+      if (this.shadowDirty || this.lastShadowTarget.distanceTo(this.sunLight.target.position) > 6) {
+        this.shadowDirty = false;
+        this.lastShadowTarget.copy(this.sunLight.target.position);
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     if (this.zombiePark.isDefenseActive()) {
       this.zombiePark.update(dt, elapsed, [], nightFactor);
       this.blocks.update(elapsed);
@@ -2094,6 +2243,7 @@ export class BoutiqueDioramaStage {
 
   destroy(): void {
     this.destroyed = true;
+    this.stopBasketballMode();
     this.stopParkourMode();
     this.stopDroneMode();
     this.stopKartMode();

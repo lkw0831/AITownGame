@@ -377,7 +377,7 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     const isEastWest = Math.abs(Math.sin(rotY)) > 0.7;
     addBox(isEastWest ? 0.26 : w + 0.22, h + 0.2, isEastWest ? w + 0.22 : 0.26, x, y, z, matFrame);
 
-    const tex = createSignTexture(title, subtitle, bgColor, textColor, borderColor);
+    const tex = createSignTexture(title, subtitle, bgColor, textColor, borderColor, w / Math.max(0.2, h));
     ownedTextures.push(tex);
     const mat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -828,24 +828,29 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     for (let rx = -22; rx <= -6; rx += 4.0) addBox(0.22, 14.2, 0.34, mx + rx, GY + 7.2, mz + 24.18, matFrame);
     for (let rz = -18; rz <= 18; rz += 4.5) addBox(0.34, 14.2, 0.22, mx - 25.18, GY + 7.2, mz + rz, matFrame);
 
+    // 2F curved glass entrance atrium neatly capped below the cantilevered LED crown (y=9.6m, zero clipping!)
     const atrGlass = new THREE.Mesh(
-      new THREE.CylinderGeometry(11.5, 11.5, 14.2, 18, 1, false, -Math.PI * 0.38, Math.PI * 0.76),
+      new THREE.CylinderGeometry(11.5, 11.5, 9.2, 18, 1, false, -Math.PI * 0.38, Math.PI * 0.76),
       matStorefrontGlass,
     );
-    atrGlass.position.set(mx + 6, GY + 7.2, mz + 16);
+    atrGlass.position.set(mx + 6, GY + 4.7, mz + 16);
     curPass.add(atrGlass);
     for (let a = -0.34; a <= 0.35; a += 0.17) {
       const ang = a * Math.PI;
-      addBox(0.24, 14.4, 0.24, mx + 6 + Math.sin(ang) * 11.6, GY + 7.2, mz + 16 + Math.cos(ang) * 11.6, matFrame);
+      addBox(0.24, 9.4, 0.24, mx + 6 + Math.sin(ang) * 11.6, GY + 4.7, mz + 16 + Math.cos(ang) * 11.6, matFrame);
     }
-    for (const fy of [4.8, 9.4]) {
-      const deck = new THREE.Mesh(
-        new THREE.CylinderGeometry(10.6, 10.6, 0.36, 16, 1, false, -Math.PI * 0.36, Math.PI * 0.72),
-        matInteriorWall,
-      );
-      deck.position.set(mx + 6, GY + fy, mz + 16);
-      curRaw.add(deck);
-    }
+    const atrMidDeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(10.6, 10.6, 0.36, 16, 1, false, -Math.PI * 0.36, Math.PI * 0.72),
+      matInteriorWall,
+    );
+    atrMidDeck.position.set(mx + 6, GY + 4.8, mz + 16);
+    curRaw.add(atrMidDeck);
+    const atrRoofCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(11.8, 11.8, 0.42, 18, 1, false, -Math.PI * 0.39, Math.PI * 0.78),
+      matMallGold,
+    );
+    atrRoofCap.position.set(mx + 6, GY + 9.45, mz + 16);
+    curRaw.add(atrRoofCap);
     addBox(1.8, 0.35, 9.2, mx + 6, GY + 4.8, mz + 21, matCinemaAccent, true, true, 0, 0.52, 0);
 
     // 成都春熙/太古里风：万象汇南立面冠顶香槟金悬挑巨幕架构 (y=10.5..22.0m 越过前方蛋糕坊, 承托 31.6×10.9m 荣耀巨幕)
@@ -866,12 +871,12 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     }
     addBox(34.0, 0.18, 0.22, mx, billY - 6.08, billZ + 1.52, matNeonPink, false, false);
     addBox(34.0, 0.18, 0.22, mx, billY + 6.08, billZ + 1.25, matNeonCyan, false, false);
-    // Elevated MixC crown signboard above the Honor Billboard
-    for (const px of [-7.5, 7.5]) {
+    // Elevated MixC crown signboard above the Honor Billboard (stately 18.0×2.6m with exact 1:1 pixel ratio)
+    for (const px of [-7.0, 7.0]) {
       addBox(0.36, 2.2, 0.36, mx + px, billY + 7.45, billZ + 0.35, matFrame);
     }
-    addBox(20.6, 2.7, 0.55, mx, billY + 8.0, billZ + 0.35, matCinemaAccent);
-    addSignboard('锦城万象汇 · 蓉城荣耀之眼', 'MIXC · COMMUNITY HONOR BILLBOARD', '#1d2433', '#fce7b8', '#e5b869', 19.6, 2.2, mx, billY + 8.0, billZ + 0.68, 0);
+    addBox(19.0, 3.0, 0.55, mx, billY + 8.2, billZ + 0.35, matCinemaAccent);
+    addSignboard('锦城万象汇 · 蓉城荣耀之眼', 'MIXC · COMMUNITY HONOR BILLBOARD', '#1d2433', '#fce7b8', '#e5b869', 18.0, 2.6, mx, billY + 8.2, billZ + 0.68, 0);
     for (let cx = -30; cx <= -6; cx += 6) addBox(3.8, 2.2, 3.8, cx, GY + 22.0, mz - 14, matAcUnit);
 
     // 太平洋 IMAX 电影院

@@ -318,11 +318,13 @@ export function createSkyReflectionEquirect(time: DioramaTimeOfDay): THREE.Canva
   return tex;
 }
 
-/** Procedural illustrated miniature movie poster (replaces flat colored rectangles on Cinema!) */
+/** Procedural illustrated miniature movie poster (2.9×3.55m -> exact 360×440 ratio) */
 export function createMoviePosterTexture(idx: number): THREE.CanvasTexture {
+  const W = 360;
+  const H = 440;
   const c = document.createElement('canvas');
-  c.width = 180;
-  c.height = 240;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d')!;
   const themes = [
     { top: '#1d2d4f', bot: '#d95b43', accent: '#ffe18a', title: '星际归途', sub: 'IMAX 3D' },
@@ -331,45 +333,50 @@ export function createMoviePosterTexture(idx: number): THREE.CanvasTexture {
     { top: '#2b1d47', bot: '#9e5294', accent: '#ffd4f0', title: '霓虹舞者', sub: '4K 巨幕' },
   ];
   const th = themes[idx % themes.length];
-  const g = ctx.createLinearGradient(0, 0, 0, 240);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, th.top);
   g.addColorStop(1, th.bot);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 180, 240);
+  ctx.fillRect(0, 0, W, H);
 
   // Luminous moon/planet orb + dramatic cityscape/mountain silhouette
   ctx.fillStyle = th.accent;
   ctx.globalAlpha = 0.85;
   ctx.beginPath();
-  ctx.arc(90 + (idx % 2 === 0 ? -18 : 22), 78, 34, 0, Math.PI * 2);
+  ctx.arc(W * 0.5 + (idx % 2 === 0 ? -36 : 44), 144, 64, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  ctx.fillStyle = 'rgba(12,16,24,0.82)';
+  ctx.fillStyle = 'rgba(12,16,24,0.84)';
   ctx.beginPath();
-  ctx.moveTo(0, 178);
-  ctx.lineTo(28, 134);
-  ctx.lineTo(54, 154);
-  ctx.lineTo(90, 114);
-  ctx.lineTo(126, 148);
-  ctx.lineTo(154, 126);
-  ctx.lineTo(180, 168);
-  ctx.lineTo(180, 240);
-  ctx.lineTo(0, 240);
+  ctx.moveTo(0, 326);
+  ctx.lineTo(56, 246);
+  ctx.lineTo(108, 282);
+  ctx.lineTo(180, 208);
+  ctx.lineTo(252, 272);
+  ctx.lineTo(308, 232);
+  ctx.lineTo(W, 308);
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
   ctx.closePath();
   ctx.fill();
 
   // Crisp title typography at bottom
-  ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
-  ctx.font = '700 28px "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText(th.title, 90, 198);
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 54px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
+  ctx.fillText(th.title, W / 2, 358);
+  ctx.shadowBlur = 0;
   ctx.fillStyle = th.accent;
-  ctx.font = '600 13px sans-serif';
-  ctx.fillText(th.sub, 90, 222);
+  ctx.font = '700 24px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(th.sub, W / 2, 404);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -630,50 +637,100 @@ function createRadialTexture(inner: string, mid: string, outer: string): THREE.C
   return tex;
 }
 
-/** Auto-fit crisp backlit signboard canvas (never clips text at edges!) */
+/** Auto-fit crisp backlit signboard canvas matched to the exact 3D panel aspect ratio (zero stretching!). */
 export function createSignTexture(
   title: string,
   subtitle: string,
   bgColor: string,
   textColor: string,
   borderColor: string,
+  aspectRatio = 3.2,
 ): THREE.CanvasTexture {
+  const ar = THREE.MathUtils.clamp(aspectRatio, 0.7, 9.5);
+  const isPortrait = ar < 1.3;
+  const H = isPortrait ? 440 : 240;
+  const W = Math.min(2048, Math.max(256, Math.round(H * ar)));
+
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 160;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = bgColor;
-  ctx.fillRect(0, 0, 512, 160);
+  ctx.fillRect(0, 0, W, H);
 
+  const inset = Math.round(Math.min(W, H) * 0.055);
   ctx.strokeStyle = borderColor;
-  ctx.lineWidth = 8;
-  ctx.strokeRect(10, 10, 492, 140);
+  ctx.lineWidth = Math.max(6, Math.round(Math.min(W, H) * 0.036));
+  ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2);
 
-  ctx.fillStyle = textColor;
+  const padX = Math.max(36, Math.round(W * 0.06));
+  const maxTextW = W - padX * 2;
+
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  let fontSize = 56;
-  ctx.font = `700 ${fontSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
-  while (ctx.measureText(title).width > 452 && fontSize > 26) {
-    fontSize -= 4;
-    ctx.font = `700 ${fontSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
-  }
-  ctx.fillText(title, 256, subtitle ? 66 : 82);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.shadowBlur = 6;
+  ctx.fillStyle = textColor;
 
-  if (subtitle) {
-    let subSize = 24;
-    ctx.font = `600 ${subSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    while (ctx.measureText(subtitle).width > 448 && subSize > 14) {
-      subSize -= 2;
-      ctx.font = `600 ${subSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+  if (isPortrait) {
+    // Portrait lightbox layout (e.g. bus shelters): bold station badge + divider + route lines
+    let fontSize = 68;
+    ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+    while (ctx.measureText(title).width > maxTextW && fontSize > 30) {
+      fontSize -= 3;
+      ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
     }
-    ctx.globalAlpha = 0.88;
-    ctx.fillText(subtitle, 256, 120);
-    ctx.globalAlpha = 1;
+    ctx.fillText(title, W / 2, subtitle ? H * 0.36 : H * 0.5);
+
+    if (subtitle) {
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = borderColor;
+      ctx.fillRect(padX + 16, H * 0.51, maxTextW - 32, 4);
+
+      const parts = subtitle.split(/\s*·\s*/).filter(Boolean);
+      const lines =
+        parts.length >= 3 ? [`${parts[0]} · ${parts[1]}`, parts.slice(2).join(' · ')] : [subtitle];
+      let subSize = 32;
+      ctx.font = `700 ${subSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+      const widest = () => Math.max(...lines.map((l) => ctx.measureText(l).width));
+      while (widest() > maxTextW && subSize > 18) {
+        subSize -= 2;
+        ctx.font = `700 ${subSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+      }
+      ctx.fillStyle = textColor;
+      ctx.globalAlpha = 0.92;
+      lines.forEach((line, idx) => {
+        const ly = lines.length === 1 ? H * 0.68 : H * 0.63 + idx * (subSize + 14);
+        ctx.fillText(line, W / 2, ly);
+      });
+      ctx.globalAlpha = 1;
+    }
+  } else {
+    let fontSize = subtitle ? Math.round(H * 0.42) : Math.round(H * 0.54);
+    ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+    while (ctx.measureText(title).width > maxTextW && fontSize > 28) {
+      fontSize -= 4;
+      ctx.font = `800 ${fontSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+    }
+    ctx.fillText(title, W / 2, subtitle ? H * 0.39 : H * 0.52);
+
+    if (subtitle) {
+      ctx.shadowBlur = 0;
+      let subSize = Math.round(H * 0.19);
+      ctx.font = `700 ${subSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+      while (ctx.measureText(subtitle).width > maxTextW && subSize > 18) {
+        subSize -= 2;
+        ctx.font = `700 ${subSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+      }
+      ctx.globalAlpha = 0.9;
+      ctx.fillText(subtitle, W / 2, H * 0.74);
+      ctx.globalAlpha = 1;
+    }
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 

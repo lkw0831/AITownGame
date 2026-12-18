@@ -3,14 +3,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { DEFAULT_RESIDENTS, type ResidentAppearance } from '@aitown/shared';
 
 type HairStyle = 'short' | 'messy' | 'buzz' | 'bob' | 'bun' | 'lowTail' | 'highTail' | 'long';
-type TopKind = 'tee' | 'shirt' | 'jacket' | 'sweater' | 'coat';
+type TopKind = 'tee' | 'jersey' | 'shirt' | 'jacket' | 'sweater' | 'coat';
 type BottomKind = 'trousers' | 'shorts' | 'skirt' | 'dress';
 type ShoeKind = 'sneaker' | 'leather' | 'flat';
 type BagKind = 'shoulder' | 'backpack';
 type Accessory = 'glasses' | 'hat' | 'scarf' | 'bag' | 'headphones' | 'badge' | 'headband';
 export type Build = 'slim' | 'normal' | 'sturdy' | 'child';
 
-interface HumanSpec {
+export interface HumanSpec {
   heightScale: number;
   build: Build;
   female: boolean;
@@ -368,13 +368,23 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
     );
   }
 
-  const collarTube = spec.top === 'sweater' ? 0.024 : spec.top === 'tee' ? 0.011 : 0.015;
+  const collarTube = spec.top === 'sweater' ? 0.024 : spec.top === 'tee' || spec.top === 'jersey' ? 0.011 : 0.015;
   bodyPart.add(
-    topMat,
+    spec.top === 'jersey' ? accentMat : topMat,
     new THREE.TorusGeometry(neckR * 1.3, collarTube, 8, seg(16)),
     [0, spec.top === 'sweater' ? 0.578 : 0.562, 0],
     [Math.PI / 2, 0, 0],
   );
+  if (spec.top === 'jersey') {
+    for (const s of [-1, 1]) {
+      bodyPart.add(
+        accentMat,
+        new THREE.TorusGeometry(0.068, 0.009, 6, seg(12)),
+        [s * (shoulderR + 0.004), 0.455, 0],
+        [0, Math.PI / 2, 0],
+      );
+    }
+  }
   if (spec.hood) {
     bodyPart.add(
       topMat,
@@ -420,19 +430,20 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
   bodyPart.build(body, receive);
 
   // ── 腿：髋/膝双枢轴，关节处用球体遮住接缝 ──
-  const legMat = spec.bottom === 'trousers' || spec.bottom === 'shorts' ? bottomMat : skin;
+  const bareLegShorts = spec.bottom === 'shorts' && spec.top === 'jersey';
+  const legMat = spec.bottom === 'trousers' || (spec.bottom === 'shorts' && !bareLegShorts) ? bottomMat : skin;
   const makeLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
     hip.position.set(side * hipR * 0.52, -0.02, 0);
     body.add(hip);
     const thigh = new Part();
-    thigh.add(legMat, new THREE.SphereGeometry(0.084, seg(12), seg(8)));
+    thigh.add(bareLegShorts ? bottomMat : legMat, new THREE.SphereGeometry(0.084, seg(12), seg(8)));
     thigh.add(legMat, new THREE.CylinderGeometry(0.084, 0.066, thighLen, seg(12)), [0, -thighLen / 2, 0]);
     if (spec.bottom === 'shorts') {
       thigh.add(
         bottomMat,
-        new THREE.CylinderGeometry(0.094, 0.088, thighLen * 0.55, seg(12)),
-        [0, -thighLen * 0.275, 0],
+        new THREE.CylinderGeometry(0.094, 0.088, thighLen * (bareLegShorts ? 0.72 : 0.55), seg(12)),
+        [0, -thighLen * (bareLegShorts ? 0.34 : 0.275), 0],
       );
     }
     thigh.build(hip, receive);
@@ -443,6 +454,9 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
     const shin = new Part();
     shin.add(legMat, new THREE.SphereGeometry(0.066, seg(12), seg(8)));
     shin.add(legMat, new THREE.CylinderGeometry(0.064, 0.05, shinLen, seg(12)), [0, -shinLen / 2, 0]);
+    if (bareLegShorts) {
+      shin.add(sharedMat('cloth', 0xf8fafc), new THREE.CylinderGeometry(0.056, 0.052, shinLen * 0.34, seg(10)), [0, -shinLen * 0.83, 0]);
+    }
     if (spec.shoes === 'sneaker') {
       shin.add(shoeMat, new THREE.SphereGeometry(1, seg(12), seg(8)), [0, groundY + 0.042, 0.035], [0, 0, 0], [0.052, 0.042, 0.125]);
       shin.add(soleMat, new THREE.BoxGeometry(0.104, 0.024, 0.256), [0, groundY + 0.012, 0.035]);
@@ -460,8 +474,8 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
   const right = makeLeg(1);
 
   // ── 手臂：肩/肘双枢轴 ──
-  const sleeve = { tee: 0.008, shirt: 0.006, jacket: 0.01, sweater: 0.014, coat: 0.016 }[spec.top];
-  const longSleeve = spec.top !== 'tee';
+  const sleeve = { tee: 0.008, jersey: 0, shirt: 0.006, jacket: 0.01, sweater: 0.014, coat: 0.016 }[spec.top];
+  const longSleeve = spec.top !== 'tee' && spec.top !== 'jersey';
   const upperLen = 0.29;
   const foreLen = 0.26;
   const makeArm = (side: -1 | 1) => {
@@ -469,12 +483,14 @@ export function buildHumanFigure(spec: HumanSpec): HumanFigure {
     shoulder.position.set(side * (shoulderR + 0.03), 0.455, 0);
     body.add(shoulder);
     const upper = new Part();
-    upper.add(topMat, new THREE.SphereGeometry(0.052 + sleeve * 0.5, seg(12), seg(8)));
+    upper.add(spec.top === 'jersey' ? skin : topMat, new THREE.SphereGeometry(0.052 + sleeve * 0.5, seg(12), seg(8)));
     if (longSleeve) {
       upper.add(topMat, new THREE.CylinderGeometry(0.05 + sleeve, 0.044 + sleeve, upperLen, seg(10)), [0, -upperLen / 2, 0]);
     } else {
       upper.add(skin, new THREE.CylinderGeometry(0.048, 0.043, upperLen, seg(10)), [0, -upperLen / 2, 0]);
-      upper.add(topMat, new THREE.CylinderGeometry(0.057, 0.054, upperLen * 0.48, seg(10)), [0, -upperLen * 0.24, 0]);
+      if (spec.top === 'tee') {
+        upper.add(topMat, new THREE.CylinderGeometry(0.057, 0.054, upperLen * 0.48, seg(10)), [0, -upperLen * 0.24, 0]);
+      }
     }
     upper.build(shoulder, receive);
 
