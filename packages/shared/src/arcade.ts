@@ -353,3 +353,223 @@ export interface KartRoomInvite {
   maxPlayers: typeof KART_MP_MAX_PLAYERS;
   createdAt: number;
 }
+
+// =============================================================================
+// 社区荣耀巨幕 & 破纪录庆典（11 个核心硬核榜位 + 延迟同步全服庆典协议）
+// =============================================================================
+
+export type HonorSlotId =
+  | 'basketball_shootout'
+  | 'basketball_duel_hard'
+  | 'fishing_weight'
+  | 'rhythm_plaza_hard'
+  | 'rhythm_concert_hard'
+  | 'parkour_loop'
+  | 'drone_ring_rush'
+  | 'drone_dogfight'
+  | 'kart_pinwheel'
+  | 'kart_coaster'
+  | 'zombie_siege';
+
+export interface HonorBoardSlotSpec {
+  id: HonorSlotId;
+  venueId: ArcadeVenueId;
+  gameId: ArcadeGameId;
+  modeKeys: readonly string[];
+  title: string;
+  shortTitle: string;
+  venueName: string;
+  icon: string;
+  accentHex: string;
+  minRecordScore: number;
+}
+
+export const HONOR_BILLBOARD_DURATION_MS = 45_000;
+export const HONOR_FIREWORKS_DURATION_MS = 25_000;
+export const HONOR_DRONE_DURATION_MS = 60_000;
+export const HONOR_PENDING_TTL_MS = 5 * 60_000;
+
+export const HONOR_BOARD_SLOTS: readonly HonorBoardSlotSpec[] = [
+  {
+    id: 'basketball_shootout',
+    venueId: 'basketball',
+    gameId: 'basketball',
+    modeKeys: ['shootout_60s'],
+    title: '街角球场 · 60秒投篮王',
+    shortTitle: '60秒投篮王',
+    venueName: 'B5 街角篮球场',
+    icon: '🏀',
+    accentHex: '#f97316',
+    minRecordScore: 12,
+  },
+  {
+    id: 'basketball_duel_hard',
+    venueId: 'basketball',
+    gameId: 'basketball',
+    modeKeys: ['duel_hard'],
+    title: '街角球场 · 困难斗牛王',
+    shortTitle: '困难斗牛王',
+    venueName: 'B5 街角篮球场',
+    icon: '🔥',
+    accentHex: '#fb923c',
+    minRecordScore: 12,
+  },
+  {
+    id: 'fishing_weight',
+    venueId: 'fishing',
+    gameId: 'fishing',
+    modeKeys: ['catch_weight'],
+    title: '滨水钓鱼 · 巨物鱼王',
+    shortTitle: '滨水巨物鱼王',
+    venueName: 'B9 滨水栈道钓位',
+    icon: '🎣',
+    accentHex: '#0ea5e9',
+    minRecordScore: 1500,
+  },
+  {
+    id: 'rhythm_plaza_hard',
+    venueId: 'rhythm_plaza',
+    gameId: 'rhythm',
+    modeKeys: ['plaza_disco_hard', 'plaza_swing_hard', 'plaza_suona_hard'],
+    title: '夜市坝坝舞 · 困难舞王',
+    shortTitle: '夜市困难舞王',
+    venueName: 'B5 口袋公园',
+    icon: '💃',
+    accentHex: '#ec4899',
+    minRecordScore: 500_000,
+  },
+  {
+    id: 'rhythm_concert_hard',
+    venueId: 'rhythm_concert',
+    gameId: 'rhythm',
+    modeKeys: ['concert_breeze_hard', 'concert_rain_piano_hard', 'concert_starlight_hard'],
+    title: '蓉城民谣夜 · 困难琴王',
+    shortTitle: '民谣困难琴王',
+    venueName: 'B3 音乐厅广场',
+    icon: '🎵',
+    accentHex: '#a855f7',
+    minRecordScore: 500_000,
+  },
+  {
+    id: 'parkour_loop',
+    venueId: 'parkour',
+    gameId: 'parkour',
+    modeKeys: ['endless_loop'],
+    title: '街区跑酷 · 疾行榜首',
+    shortTitle: '街区跑酷榜首',
+    venueName: 'B5 北大街跑酷',
+    icon: '🏃',
+    accentHex: '#10b981',
+    minRecordScore: 1500,
+  },
+  {
+    id: 'drone_ring_rush',
+    venueId: 'drone',
+    gameId: 'drone',
+    modeKeys: ['ring_rush'],
+    title: '高空穿越机 · 穿环竞速王',
+    shortTitle: '穿环竞速王',
+    venueName: 'B5 穿越机坪',
+    icon: '🛸',
+    accentHex: '#06b6d4',
+    minRecordScore: 1500,
+  },
+  {
+    id: 'drone_dogfight',
+    venueId: 'drone',
+    gameId: 'drone',
+    modeKeys: ['dogfight'],
+    title: '高空穿越机 · 云端狗斗王',
+    shortTitle: '云端狗斗王',
+    venueName: 'B5 穿越机坪',
+    icon: '⚡',
+    accentHex: '#38bdf8',
+    minRecordScore: 1500,
+  },
+  {
+    id: 'kart_pinwheel',
+    venueId: 'kart',
+    gameId: 'kart',
+    modeKeys: ['pinwheel_1lap'],
+    title: '蓉城卡丁车 · 大风车最速',
+    shortTitle: '大风车最速',
+    venueName: 'B5 北大街发车区',
+    icon: '🏎️',
+    accentHex: '#f59e0b',
+    minRecordScore: 450_000,
+  },
+  {
+    id: 'kart_coaster',
+    venueId: 'kart',
+    gameId: 'kart',
+    modeKeys: ['coaster_1lap'],
+    title: '蓉城卡丁车 · 锦官云霄最速',
+    shortTitle: '锦官云霄最速',
+    venueName: 'B5 北大街发车区',
+    icon: '🎢',
+    accentHex: '#eab308',
+    minRecordScore: 450_000,
+  },
+  {
+    id: 'zombie_siege',
+    venueId: 'zombie',
+    gameId: 'zombie',
+    modeKeys: ['watchtower_siege'],
+    title: '古园守望 · 护园战神',
+    shortTitle: '古园护园战神',
+    venueName: 'B2 远古丧尸园',
+    icon: '🧟',
+    accentHex: '#84cc16',
+    minRecordScore: 1500,
+  },
+] as const;
+
+export function matchHonorBoardSlot(gameId: ArcadeGameId, modeKey: string): HonorBoardSlotSpec | undefined {
+  return HONOR_BOARD_SLOTS.find((s) => s.gameId === gameId && s.modeKeys.includes(modeKey));
+}
+
+export interface HonorChampionSlot {
+  slotId: HonorSlotId;
+  champion: ArcadeLeaderboardEntry | null;
+  top3: ArcadeLeaderboardEntry[];
+}
+
+export interface HonorPersonalBestEntry {
+  score: number;
+  metricLabel: string;
+}
+
+export interface RecordCelebrationEvent {
+  id: string;
+  slotId: HonorSlotId;
+  venueId: ArcadeVenueId;
+  gameId: ArcadeGameId;
+  slotTitle: string;
+  shortTitle: string;
+  icon: string;
+  accentHex: string;
+  accountId: string;
+  displayName: string;
+  score: number;
+  metricLabel: string;
+  prevRecordScore: number;
+  prevChampionName: string | null;
+  startedAt: number;
+  billboardDurationMs: number;
+  fireworksDurationMs: number;
+  droneDurationMs: number;
+  droneLane: 0 | 1;
+}
+
+export interface HonorWorldState {
+  slots: HonorChampionSlot[];
+  activeCelebration: RecordCelebrationEvent | null;
+  activeDrones: RecordCelebrationEvent[];
+  serverNowMs: number;
+}
+
+export interface HonorBoardResponse {
+  ok: boolean;
+  slots: HonorChampionSlot[];
+  personalBests: Partial<Record<HonorSlotId, HonorPersonalBestEntry>>;
+}

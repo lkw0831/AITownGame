@@ -1,15 +1,19 @@
 /** TownDatabase — arcade scores/leaderboards and cinema catalog. */
 import type { TownDatabase } from '../db.js';
-import type {
-  ArcadeGameId,
-  ArcadeLeaderboardEntry,
-  CinemaEpisodeItem,
-  CinemaMediaItem,
-  CinemaMediaKind,
-  KartGhostReplayData,
-  KartGhostSampleTuple,
-  KartModeKey,
-  KartPresetIdShared,
+import {
+  HONOR_BOARD_SLOTS,
+  type ArcadeGameId,
+  type ArcadeLeaderboardEntry,
+  type CinemaEpisodeItem,
+  type CinemaMediaItem,
+  type CinemaMediaKind,
+  type HonorChampionSlot,
+  type HonorPersonalBestEntry,
+  type HonorSlotId,
+  type KartGhostReplayData,
+  type KartGhostSampleTuple,
+  type KartModeKey,
+  type KartPresetIdShared,
 } from '@aitown/shared';
 
 interface GhostRow {
@@ -117,6 +121,94 @@ export const arcadeCinemaMethods = {
       earnedCash: r.earned_cash,
       createdAt: r.created_at,
     }));
+  },
+
+  getHonorSlotTop(
+    this: TownDatabase,
+    gameId: ArcadeGameId,
+    modeKeys: readonly string[],
+    minScore: number,
+    limit = 3,
+  ): ArcadeLeaderboardEntry[] {
+    if (modeKeys.length === 0) return [];
+    const ph = modeKeys.map(() => '?').join(', ');
+    const rows = this
+      .stmt(
+        `SELECT s.account_id, s.display_name, s.score, s.metric_label, s.earned_cash, s.created_at
+         FROM arcade_scores s
+         INNER JOIN (
+           SELECT account_id, MAX(score) AS max_score
+           FROM arcade_scores
+           WHERE game_id = ? AND mode_key IN (${ph}) AND score >= ?
+           GROUP BY account_id
+         ) best
+           ON s.account_id = best.account_id AND s.score = best.max_score
+         WHERE s.game_id = ? AND s.mode_key IN (${ph}) AND s.score >= ?
+         GROUP BY s.account_id
+         ORDER BY s.score DESC, s.created_at ASC
+         LIMIT ?`,
+      )
+      .all(
+        gameId,
+        ...modeKeys,
+        minScore,
+        gameId,
+        ...modeKeys,
+        minScore,
+        Math.max(1, Math.min(10, limit)),
+      ) as Array<{
+      account_id: string;
+      display_name: string;
+      score: number;
+      metric_label: string;
+      earned_cash: number;
+      created_at: number;
+    }>;
+    return rows.map((r, idx) => ({
+      rank: idx + 1,
+      accountId: r.account_id,
+      displayName: r.display_name,
+      score: r.score,
+      metricLabel: r.metric_label,
+      earnedCash: r.earned_cash,
+      createdAt: r.created_at,
+    }));
+  },
+
+  getHonorBoardSlots(this: TownDatabase): HonorChampionSlot[] {
+    return HONOR_BOARD_SLOTS.map((slot) => {
+      const top3 = this.getHonorSlotTop(slot.gameId, slot.modeKeys, slot.minRecordScore, 3);
+      return {
+        slotId: slot.id,
+        champion: top3[0] ?? null,
+        top3,
+      };
+    });
+  },
+
+  getHonorPersonalBests(
+    this: TownDatabase,
+    accountId: string,
+  ): Partial<Record<HonorSlotId, HonorPersonalBestEntry>> {
+    const out: Partial<Record<HonorSlotId, HonorPersonalBestEntry>> = {};
+    for (const slot of HONOR_BOARD_SLOTS) {
+      const ph = slot.modeKeys.map(() => '?').join(', ');
+      const row = this
+        .stmt(
+          `SELECT score, metric_label
+           FROM arcade_scores
+           WHERE account_id = ? AND game_id = ? AND mode_key IN (${ph})
+           ORDER BY score DESC, created_at ASC
+           LIMIT 1`,
+        )
+        .get(accountId, slot.gameId, ...slot.modeKeys) as
+        | { score: number; metric_label: string }
+        | undefined;
+      if (row) {
+        out[slot.id] = { score: row.score, metricLabel: row.metric_label };
+      }
+    }
+    return out;
   },
 
   upsertArcadeGhostIfBest(

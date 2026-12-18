@@ -813,7 +813,7 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     const mz = -114;
     addContactAO(mx, mz, 52, 52);
     addBox(50, 14.5, 48, mx, GY + 7.25, mz, matMallWall);
-    addBox(38, 4.2, 36, mx - 4, GY + 16.6, mz - 4, matMallWall);
+    addBox(44, 6.4, 38, mx, GY + 17.7, mz - 3, matMallWall);
     for (const fy of [5.0, 9.6, 14.5]) {
       addBox(50.8, 0.48, 48.8, mx, GY + fy, mz, matMallGold);
     }
@@ -847,9 +847,32 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       curRaw.add(deck);
     }
     addBox(1.8, 0.35, 9.2, mx + 6, GY + 4.8, mz + 21, matCinemaAccent, true, true, 0, 0.52, 0);
-    addBox(18.0, 3.6, 0.65, mx - 6, GY + 16.4, mz + 23.9, matCinemaAccent);
-    addSignboard('锦城万象汇 · MIXC', '潮流购物 · 品质生活中心', '#262b36', '#fce7b8', '#d9a959', 16.5, 3.0, mx - 6, GY + 16.4, mz + 24.35, 0);
-    for (let cx = -30; cx <= -6; cx += 6) addBox(3.8, 2.2, 3.8, cx, GY + 19.6, mz - 12, matAcUnit);
+
+    // 成都春熙/太古里风：万象汇南立面冠顶香槟金悬挑巨幕架构 (y=10.5..22.0m 越过前方蛋糕坊, 承托 31.6×10.9m 荣耀巨幕)
+    const billY = 16.25;
+    const billZ = mz + 24.65; // -89.35
+    addBox(34.6, 12.6, 1.3, mx, billY, billZ, matMallGold);
+    addBox(32.6, 11.4, 0.45, mx, billY, billZ + 0.52, matCinemaAccent);
+    // Sweeping cantilevered lower soffit deck & structural truss ribs
+    addBox(36.2, 0.65, 2.4, mx, billY - 6.35, billZ + 0.35, matMallGold);
+    addBox(36.2, 0.55, 2.0, mx, billY + 6.35, billZ + 0.25, matMallGold);
+    for (const sx of [-13.5, -4.5, 4.5, 13.5]) {
+      addBox(0.55, 1.8, 2.2, mx + sx, billY - 7.1, billZ - 0.35, matFrame);
+    }
+    // Twin vertical architectural light fins & warm neon edge trims flanking the giant screen
+    for (const side of [-1, 1]) {
+      addBox(0.95, 13.4, 1.8, mx + side * 17.4, billY, billZ + 0.25, matCinemaAccent);
+      addBox(0.24, 12.6, 0.24, mx + side * 17.95, billY, billZ + 1.05, matNeonCyan, false, false);
+    }
+    addBox(34.0, 0.18, 0.22, mx, billY - 6.08, billZ + 1.52, matNeonPink, false, false);
+    addBox(34.0, 0.18, 0.22, mx, billY + 6.08, billZ + 1.25, matNeonCyan, false, false);
+    // Elevated MixC crown signboard above the Honor Billboard
+    for (const px of [-7.5, 7.5]) {
+      addBox(0.36, 2.2, 0.36, mx + px, billY + 7.45, billZ + 0.35, matFrame);
+    }
+    addBox(20.6, 2.7, 0.55, mx, billY + 8.0, billZ + 0.35, matCinemaAccent);
+    addSignboard('锦城万象汇 · 蓉城荣耀之眼', 'MIXC · COMMUNITY HONOR BILLBOARD', '#1d2433', '#fce7b8', '#e5b869', 19.6, 2.2, mx, billY + 8.0, billZ + 0.68, 0);
+    for (let cx = -30; cx <= -6; cx += 6) addBox(3.8, 2.2, 3.8, cx, GY + 22.0, mz - 14, matAcUnit);
 
     // 太平洋 IMAX 电影院
     const cx = 28;

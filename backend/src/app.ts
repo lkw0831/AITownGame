@@ -9,7 +9,7 @@ import type { LlmConfig } from './llmClient.js';
 import { createDioramaTownMap } from '@aitown/shared';
 import type { StreetNotesService } from './notesService.js';
 import { OpenListCinemaService } from './openlistCinema.js';
-import { TownRealtime, type PhoneNotifier } from './realtime.js';
+import { TownRealtime, type HonorRecordInput, type PhoneNotifier } from './realtime.js';
 import type { ResidentEngine } from './residentEngine.js';
 import { createWriteGuard } from './security.js';
 import type { UrlReaderFn } from './urlReader.js';
@@ -69,6 +69,7 @@ export interface AppOptions {
   phoneNotifier?: PhoneNotifier;
   getResidentEngine?: () => ResidentEngine | null;
   getNotes?: () => StreetNotesService | null;
+  onHonorScoreRecorded?: (input: HonorRecordInput) => void;
 }
 
 function createApp(options: AppOptions) {
@@ -179,6 +180,7 @@ export async function createTownServer(options: AppOptions): Promise<{
     getResidentEngine: () => realtimeRef?.residents ?? null,
     getNotes: () => realtimeRef?.notes ?? null,
     getLlmClient: () => realtimeRef?.residents.getLlmClient() ?? null,
+    onHonorScoreRecorded: (input) => realtimeRef?.handleHonorScoreRecorded(input),
   });
 
   const httpServer = http.createServer(app);

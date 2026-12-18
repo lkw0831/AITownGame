@@ -17,6 +17,7 @@ export type NearAction =
   | { kind: 'slot'; slot: InteractionSlot; label: string }
   | { kind: 'resident'; resident: ResidentSnapshot; label: string }
   | { kind: 'arcade'; venueId: ArcadeVenueId; label: string }
+  | { kind: 'honor'; label: string }
   | { kind: 'bulletin'; label: string }
   | { kind: 'stand'; label: string }
   | null;
@@ -41,5 +42,6 @@ export interface StageCallbacks {
   onStandRequest?: () => void;
   onResidentInteract?: (resident: ResidentSnapshot) => void;
   onOpenArcade?: (venueId: ArcadeVenueId) => void;
+  onOpenHonorBoard?: () => void;
   onOpenBulletinBoard?: () => void;
 }

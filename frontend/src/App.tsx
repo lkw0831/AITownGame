@@ -7,6 +7,8 @@ import {
   DIORAMA_ZOMBIE_PARK,
   PUBLIC_GROUP_ID,
   createDioramaTownMap,
+  getArcadeVenue,
+  getArcadeVenueMapPos,
   type AccountProfile,
   type ArcadeVenueId,
   type ChatMessage,
@@ -15,6 +17,8 @@ import {
   type DeliveryReceivedPayload,
   type FamiliarityLabel,
   type Gender,
+  type HonorChampionSlot,
+  type HonorWorldState,
   type InteractionSlot,
   type KartRoomInvite,
   type NowShowingMovie,
@@ -24,6 +28,7 @@ import {
   type PhoneThread,
   type PhoneTypingEvent,
   type PlayerSnapshot,
+  type RecordCelebrationEvent,
   type ResidentSnapshot,
   type RomanceLabel,
   type StreetFeedItem,
@@ -58,6 +63,7 @@ import { ParkourArcadeOverlay } from './components/arcade/ParkourArcadeOverlay.j
 import { RhythmArcadeModal } from './components/arcade/RhythmArcadeModal.js';
 import { ZombieDefenseOverlay } from './components/arcade/ZombieDefenseOverlay.js';
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
+import { HonorBoardModal } from './components/HonorBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
 import { ResidentDebugDrawer } from './components/ResidentDebugDrawer.js';
 import { Minimap } from './components/Minimap.js';
@@ -138,6 +144,11 @@ export function App() {
   const [showResidents, setShowResidents] = useState(false);
   const [showDebugDrawer, setShowDebugDrawer] = useState(false);
   const [showBulletinBoard, setShowBulletinBoard] = useState(false);
+  const [showHonorBoard, setShowHonorBoard] = useState(false);
+  const [honorSlots, setHonorSlots] = useState<HonorChampionSlot[]>([]);
+  const honorWorldRef = useRef<HonorWorldState | null>(null);
+  const [celebrationBanner, setCelebrationBanner] = useState<RecordCelebrationEvent | null>(null);
+  const celebrationBannerTimerRef = useRef<number | null>(null);
   const [activeArcadeVenue, setActiveArcadeVenue] = useState<ArcadeVenueId | null>(null);
   const activeArcadeRef = useRef<ArcadeVenueId | null>(null);
   activeArcadeRef.current = activeArcadeVenue;
@@ -375,6 +386,9 @@ export function App() {
       onOpenBulletinBoard: () => {
         setShowBulletinBoard(true);
       },
+      onOpenHonorBoard: () => {
+        setShowHonorBoard(true);
+      },
       onBuildingRosterClick: (
         buildingId: string,
         buildingName: string,
@@ -394,6 +408,9 @@ export function App() {
       stage.setNight(isNight);
       if (cinemaMoviesRef.current.length > 0) {
         stage.setCinemaMovies(cinemaMoviesRef.current);
+      }
+      if (honorWorldRef.current) {
+        stage.hydrateHonorWorld(honorWorldRef.current);
       }
       if (account) {
         stage.setSelfProfile(account.id, account.displayName, account.outfitColor);
@@ -437,6 +454,7 @@ export function App() {
         deliveryOrders?: DeliveryOrder[];
         pendingDeliveries?: DeliveryOrder[];
         cinema?: CinemaMarqueeState;
+        honor?: HonorWorldState;
       }) => {
         setMessages([]);
         setSendingTalk(false);
@@ -475,6 +493,22 @@ export function App() {
         if (data.cinema?.movies) {
           cinemaMoviesRef.current = data.cinema.movies;
           stageRef.current?.setCinemaMovies(data.cinema.movies);
+        }
+        if (data.honor) {
+          honorWorldRef.current = data.honor;
+          setHonorSlots(data.honor.slots);
+          stageRef.current?.hydrateHonorWorld(data.honor);
+          const active = data.honor.activeCelebration;
+          if (active) {
+            const remainMs = active.billboardDurationMs - (data.honor.serverNowMs - active.startedAt);
+            if (remainMs > 800) {
+              setCelebrationBanner(active);
+              if (celebrationBannerTimerRef.current) window.clearTimeout(celebrationBannerTimerRef.current);
+              celebrationBannerTimerRef.current = window.setTimeout(() => {
+                setCelebrationBanner((cur) => (cur?.id === active.id ? null : cur));
+              }, remainMs);
+            }
+          }
         }
         if (data.residents) {
           setResidents(data.residents);
@@ -546,6 +580,42 @@ export function App() {
       cinemaMoviesRef.current = state.movies;
       stageRef.current?.setCinemaMovies(state.movies);
     });
+
+    sock.on('honor:board', (payload: { slots: HonorChampionSlot[] }) => {
+      setHonorSlots(payload.slots);
+      if (honorWorldRef.current) {
+        honorWorldRef.current = { ...honorWorldRef.current, slots: payload.slots };
+      }
+      stageRef.current?.syncHonorBoard(payload.slots);
+    });
+
+    sock.on(
+      'honor:celebration',
+      (payload: {
+        celebration: RecordCelebrationEvent;
+        activeDrones: RecordCelebrationEvent[];
+        serverNowMs: number;
+      }) => {
+        if (honorWorldRef.current) {
+          honorWorldRef.current = {
+            ...honorWorldRef.current,
+            activeCelebration: payload.celebration,
+            activeDrones: payload.activeDrones,
+            serverNowMs: payload.serverNowMs,
+          };
+        }
+        stageRef.current?.triggerHonorCelebration(
+          payload.celebration,
+          payload.activeDrones,
+          payload.serverNowMs,
+        );
+        setCelebrationBanner(payload.celebration);
+        if (celebrationBannerTimerRef.current) window.clearTimeout(celebrationBannerTimerRef.current);
+        celebrationBannerTimerRef.current = window.setTimeout(() => {
+          setCelebrationBanner((cur) => (cur?.id === payload.celebration.id ? null : cur));
+        }, payload.celebration.billboardDurationMs);
+      },
+    );
 
     sock.on('delivery:order:update', (order: DeliveryOrder) => {
       setDeliveryOrders((prev) => {
@@ -827,6 +897,12 @@ export function App() {
     setShowPhone(false);
     setShowResidents(false);
     setShowDebugDrawer(false);
+    setShowHonorBoard(false);
+    setCelebrationBanner(null);
+    if (celebrationBannerTimerRef.current) {
+      window.clearTimeout(celebrationBannerTimerRef.current);
+      celebrationBannerTimerRef.current = null;
+    }
     setChatTarget({ kind: 'nearby' });
   };
 
@@ -1262,6 +1338,56 @@ export function App() {
         />
       )}
 
+      {showHonorBoard && (
+        <HonorBoardModal
+          token={token}
+          selfAccountId={account?.id ?? null}
+          initialSlots={honorSlots}
+          onClose={() => setShowHonorBoard(false)}
+          onFlyToBillboard={() => stageRef.current?.flyToHonorCelebration()}
+          onGoToVenue={(venueId) => {
+            const venue = getArcadeVenue(venueId);
+            if (!venue) return;
+            const pos = getArcadeVenueMapPos(venue);
+            stageRef.current?.walkToTarget(pos.x, pos.y, 1);
+            showToast(`正在前往 ${venue.icon} ${venue.name}`);
+          }}
+        />
+      )}
+
+      {celebrationBanner && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 max-w-[92vw] flex items-center gap-2.5 px-4 py-2 rounded-full bg-gradient-to-r from-red-950/95 via-amber-900/95 to-red-950/95 border border-amber-300/70 shadow-2xl text-amber-100 backdrop-blur-md">
+          <span className="text-sm shrink-0">🎊</span>
+          <span className="text-xs font-bold truncate">
+            全城喜报：<span className="text-yellow-300">{celebrationBanner.displayName}</span> 刷新「
+            {celebrationBanner.icon} {celebrationBanner.shortTitle}」历史纪录（
+            <span className="text-yellow-200">{celebrationBanner.metricLabel}</span>）！
+          </span>
+          <button
+            type="button"
+            onClick={() => stageRef.current?.flyToHonorCelebration()}
+            className="shrink-0 px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold transition"
+          >
+            👀 飞镜看大屏礼花
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowHonorBoard(true)}
+            className="shrink-0 px-2 py-1 rounded-full bg-slate-900/70 hover:bg-slate-800 border border-amber-300/40 text-amber-200 text-[11px] font-semibold transition"
+          >
+            🏆 总榜
+          </button>
+          <button
+            type="button"
+            onClick={() => setCelebrationBanner(null)}
+            className="shrink-0 text-amber-200/80 hover:text-white text-xs px-1"
+            aria-label="关闭喜报"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {account && (
         <ChatPanel
           messages={messages}
@@ -1331,7 +1457,9 @@ export function App() {
               ? 'bg-amber-600/95 hover:bg-amber-500 border-amber-300'
               : nearAction.kind === 'arcade'
                 ? 'bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 border-amber-200'
-                : nearAction.kind === 'resident'
+                : nearAction.kind === 'honor'
+                  ? 'bg-gradient-to-r from-amber-600 to-yellow-500 hover:from-amber-500 hover:to-yellow-400 border-yellow-200 text-slate-950'
+                  : nearAction.kind === 'resident'
                   ? 'bg-amber-600/95 hover:bg-amber-500 border-amber-300'
                   : nearAction.kind === 'slot'
                     ? 'bg-emerald-600/95 hover:bg-emerald-500 border-emerald-300'

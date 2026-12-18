@@ -15,6 +15,7 @@ import {
   type DeliveryOrder,
   type DeliveryRecipientKind,
   type Gender,
+  type HonorBoardResponse,
   type LifeSummaryRecord,
   type OutfitColorId,
   type PhoneMessage,
@@ -565,4 +566,11 @@ export function getCinemaStreamUrl(
 export function getCinemaSubtitleUrl(episodeId: string, token: string): string {
   const qs = new URLSearchParams({ token });
   return `/api/cinema/subtitle/${encodeURIComponent(episodeId)}?${qs.toString()}`;
+}
+
+export async function fetchHonorBoard(token: string): Promise<HonorBoardResponse> {
+  return apiJson<HonorBoardResponse>('/api/arcade/honor-board', {
+    token,
+    fallbackError: '读取社区荣誉总榜失败',
+  });
 }

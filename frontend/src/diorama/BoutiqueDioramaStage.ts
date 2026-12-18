@@ -10,6 +10,8 @@ import {
   glbWorldToMap,
   type ArcadeVenueId,
   type ArcadeVenueSpec,
+  type HonorChampionSlot,
+  type HonorWorldState,
   type InteractionSlot,
   type KartGhostReplayData,
   type KartGhostUploadPayload,
@@ -19,6 +21,7 @@ import {
   type NowShowingMovie,
   type PlayerSnapshot,
   type Point,
+  type RecordCelebrationEvent,
   type ResidentSnapshot,
   type RouteStep,
   type TownMap,
@@ -49,6 +52,10 @@ import { buildAllCityBlocks, type BlocksHandle } from './dioramaBlockBuilders';
 import { buildStreetFurniture, type StreetFurnitureHandle } from './dioramaStreetFurniture';
 import { buildStaticColliderDebug } from './dioramaColliderDebug';
 import { buildVehiclesAndPeople, type StreetLife300mHandle } from './dioramaVehiclesAndPeople';
+import {
+  HONOR_PLAZA_INTERACT_WORLD,
+  HonorCelebrationSystem,
+} from './honorCelebration';
 import { createSkyCoasterLandmark, type SkyCoasterLandmark } from './kartAssets';
 import {
   ParkourController,
@@ -156,6 +163,8 @@ export class BoutiqueDioramaStage {
   private blocks: BlocksHandle;
   private furniture: StreetFurnitureHandle;
   private life: StreetLife300mHandle;
+  private honor: HonorCelebrationSystem;
+  private audioMuted = false;
 
   private hemiLight: THREE.HemisphereLight;
   private sunLight: THREE.DirectionalLight;
@@ -326,6 +335,8 @@ export class BoutiqueDioramaStage {
       this.infra.courtLampPositions,
     );
     this.scene.add(this.earth.group, this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
+    this.honor = new HonorCelebrationSystem();
+    this.scene.add(this.honor.group);
     this.skyCoaster = createSkyCoasterLandmark();
     this.scene.add(this.skyCoaster.group);
     this.zombiePark = new ZombieParkController({
@@ -530,7 +541,10 @@ export class BoutiqueDioramaStage {
     this.setLightingLock(night ? 'night' : 'auto');
   }
 
-  setAudioOptions(_muted: boolean, _volume: number): void {}
+  setAudioOptions(muted: boolean, _volume: number): void {
+    this.audioMuted = muted;
+    this.honor.setSoundEnabled(!muted && this.selfArcadeVenue === null);
+  }
 
   setRunMode(run: boolean): void {
     this.running = run;
@@ -551,6 +565,31 @@ export class BoutiqueDioramaStage {
   }
 
   setCinemaMovies(_movies: NowShowingMovie[]): void {}
+
+  hydrateHonorWorld(state: HonorWorldState): void {
+    this.honor.hydrateWorldState(state);
+  }
+
+  syncHonorBoard(slots: HonorChampionSlot[]): void {
+    this.honor.syncBoardSlots(slots);
+  }
+
+  triggerHonorCelebration(
+    event: RecordCelebrationEvent,
+    activeDrones: RecordCelebrationEvent[],
+    serverNowMs: number,
+  ): void {
+    this.honor.triggerCelebration(event, activeDrones, serverNowMs);
+  }
+
+  /** Smoothly pans & orbits camera to frame both B5 fountain fireworks and B2 MixC giant LED billboard. */
+  flyToHonorCelebration(): void {
+    this.followPlayer = false;
+    this.desiredTarget.set(-15, 9.5, -36);
+    this.desiredYaw = 0.06;
+    this.desiredPitch = 0.24;
+    this.desiredDist = 86;
+  }
 
   private upsertTrackedAvatar<TSnap extends { x: number; y: number; yawRad: number }>(
     store: Map<
@@ -802,6 +841,10 @@ export class BoutiqueDioramaStage {
     const wasKart = this.selfArcadeVenue === 'kart';
     const wasZombie = this.selfArcadeVenue === 'zombie';
     this.selfArcadeVenue = venueId;
+    const isLiveStage =
+      venueId === 'parkour' || venueId === 'drone' || venueId === 'kart' || venueId === 'zombie';
+    this.honor.setLiveStageHidden(isLiveStage);
+    this.honor.setSoundEnabled(!this.audioMuted && venueId === null);
     if (venueId) {
       this.keys.clear();
       this.route = [];
@@ -1282,6 +1325,10 @@ export class BoutiqueDioramaStage {
       this.callbacks.onOpenArcade?.(nearVenue.id);
       return;
     }
+    if (this.isNearHonorPlaza()) {
+      this.callbacks.onOpenHonorBoard?.();
+      return;
+    }
     const nearRes = this.findNearbyResident();
     if (nearRes) {
       this.callbacks.onResidentInteract?.(nearRes);
@@ -1291,6 +1338,14 @@ export class BoutiqueDioramaStage {
     if (nearSlot) {
       this.callbacks.onSitRequest?.(nearSlot.id);
     }
+  }
+
+  private isNearHonorPlaza(): boolean {
+    const wp = this.mapToWorld(this.playerX, this.playerY);
+    return (
+      Math.hypot(wp.x - HONOR_PLAZA_INTERACT_WORLD.x, wp.z - HONOR_PLAZA_INTERACT_WORLD.z) <=
+      HONOR_PLAZA_INTERACT_WORLD.radiusM
+    );
   }
 
   private findNearbyResident(): ResidentSnapshot | null {
@@ -1343,6 +1398,11 @@ export class BoutiqueDioramaStage {
           venueId: nearVenue.id,
           label: `${nearVenue.icon} ${nearVenue.actionLabel}`,
         };
+      } else if (this.isNearHonorPlaza()) {
+        nextAction = {
+          kind: 'honor',
+          label: '🏆 查看蓉城荣誉总榜',
+        };
       } else {
         const nearRes = this.findNearbyResident();
         if (nearRes) {
@@ -1360,6 +1420,14 @@ export class BoutiqueDioramaStage {
       this.lastNearActionKey = key;
       this.callbacks.onNearActionChange(nextAction);
     }
+  }
+
+  private pickHonorBillboardAtClient(clientX: number, clientY: number): boolean {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    return this.raycaster.intersectObject(this.honor.billboardHitMesh, false).length > 0;
   }
 
   private pickArcadeBeaconAtClient(clientX: number, clientY: number): ArcadeVenueSpec | null {
@@ -1430,6 +1498,11 @@ export class BoutiqueDioramaStage {
           el.style.cursor = 'pointer';
           return;
         }
+        if (this.pickHonorBillboardAtClient(e.clientX, e.clientY)) {
+          this.hoverResidentId = null;
+          el.style.cursor = 'pointer';
+          return;
+        }
         const picked = this.pickResidentAtClient(e.clientX, e.clientY);
         this.hoverResidentId = picked?.snapshot.residentId ?? null;
         el.style.cursor = picked ? 'pointer' : 'grab';
@@ -1482,6 +1555,12 @@ export class BoutiqueDioramaStage {
           };
           this.walkToTarget(mp.x, mp.y, 1);
         }
+        return;
+      }
+
+      // 0.5 Click directly on the B2 MixC giant Honor Billboard -> open full Honor Board modal!
+      if (this.pickHonorBillboardAtClient(e.clientX, e.clientY)) {
+        this.callbacks.onOpenHonorBoard?.();
         return;
       }
 
@@ -1767,6 +1846,7 @@ export class BoutiqueDioramaStage {
     if (this.zombiePark.isDefenseActive()) {
       this.zombiePark.update(dt, elapsed, [], nightFactor);
       this.blocks.update(elapsed);
+      this.honor.update(dt, elapsed);
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -1775,6 +1855,7 @@ export class BoutiqueDioramaStage {
       this.kart.update(dt, elapsed);
       this.zombiePark.update(dt, elapsed, [], nightFactor);
       this.blocks.update(elapsed);
+      this.honor.update(dt, elapsed);
 
       const kp = this.kart.getPlayerWorldPos(this.kartShadowPos);
       const preset = LIGHTING_PRESETS[this.activeTime];
@@ -1798,6 +1879,7 @@ export class BoutiqueDioramaStage {
     if (this.drone) {
       this.drone.update(dt, elapsed);
       this.blocks.update(elapsed);
+      this.honor.update(dt, elapsed);
       this.life.update({
         elapsed,
         dt,
@@ -1848,6 +1930,7 @@ export class BoutiqueDioramaStage {
       this.parkour.update(dt, elapsed);
       this.zombiePark.update(dt, elapsed, [], nightFactor);
       this.blocks.update(elapsed);
+      this.honor.update(dt, elapsed);
 
       // Keep sun shadow frustum centered around the runner on the real avenue
       const rp = this.selfAvatar.root.position;
@@ -1948,6 +2031,7 @@ export class BoutiqueDioramaStage {
 
     // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game, joggers & 30 ancient zombies!)
     this.blocks.update(elapsed);
+    this.honor.update(dt, elapsed);
     this.life.update({
       elapsed,
       dt,
@@ -2034,6 +2118,7 @@ export class BoutiqueDioramaStage {
     this.blocks.dispose();
     this.furniture.dispose();
     this.life.dispose();
+    this.honor.dispose();
     this.skyCoaster.dispose();
     this.zombiePark.dispose();
     this.textures.dispose();

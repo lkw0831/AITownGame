@@ -3,6 +3,10 @@ import { Server as SocketIOServer, type Socket } from 'socket.io';
 import {
   CHAT_NEARBY_RADIUS_PX,
   CHAT_WHISPER_RADIUS_PX,
+  HONOR_BILLBOARD_DURATION_MS,
+  HONOR_DRONE_DURATION_MS,
+  HONOR_FIREWORKS_DURATION_MS,
+  HONOR_PENDING_TTL_MS,
   INTERACT_RADIUS_PX,
   MAX_MOVE_SPEED_PX_S,
   deriveInteractionSlots,
@@ -10,11 +14,14 @@ import {
   resolveCircleMovement,
   type ArcadeVenueId,
   type CinemaMarqueeState,
+  type HonorBoardSlotSpec,
+  type HonorWorldState,
   type InteractionSlot,
   type OutfitColorId,
   type PhoneMessage,
   type PlayerArcadeActivity,
   type PlayerSnapshot,
+  type RecordCelebrationEvent,
   type ResidentSnapshot,
   type TownMap,
 } from '@aitown/shared';
@@ -35,6 +42,21 @@ interface PhoneThreadRemovedPayload {
   threadId: string;
   title: string;
   reason: 'kicked' | 'disbanded' | 'left';
+}
+
+interface PendingCelebration extends Omit<RecordCelebrationEvent, 'startedAt' | 'droneLane'> {
+  stagedAt: number;
+}
+
+export interface HonorRecordInput {
+  accountId: string;
+  displayName: string;
+  slot: HonorBoardSlotSpec;
+  score: number;
+  metricLabel: string;
+  prevRecordScore: number;
+  prevChampionName: string | null;
+  isSlotNewRecord: boolean;
 }
 
 /** REST layer -> realtime fan-out for phone threads (kept behind an interface to avoid a cycle). */
@@ -62,6 +84,10 @@ export class TownRealtime {
   private sentResidentJson = new Map<string, string>();
   private sentSlotsJson = '';
   private tickTimer: ReturnType<typeof setInterval>;
+  private pendingCelebrations = new Map<string, PendingCelebration>();
+  private activeCelebration: RecordCelebrationEvent | null = null;
+  private activeDrones: RecordCelebrationEvent[] = [];
+  private nextDroneLane: 0 | 1 = 0;
 
   /** Viewer-aware thread push: each recipient gets their own title / unread count. */
   upsertThread(threadId: string, accountIds: string[]): void {
@@ -346,6 +372,89 @@ export class TownRealtime {
     this.io.emit('cinema:marquee', state);
   }
 
+  getHonorWorldState(now = Date.now()): HonorWorldState {
+    if (this.activeCelebration && now - this.activeCelebration.startedAt >= this.activeCelebration.billboardDurationMs) {
+      this.activeCelebration = null;
+    }
+    this.activeDrones = this.activeDrones.filter((d) => now - d.startedAt < d.droneDurationMs);
+    return {
+      slots: this.db.getHonorBoardSlots(),
+      activeCelebration: this.activeCelebration,
+      activeDrones: this.activeDrones,
+      serverNowMs: now,
+    };
+  }
+
+  /** Updates the 11-slot billboard immediately; stages celebrations until protagonist exits via `arcade:leave`. */
+  handleHonorScoreRecorded(input: HonorRecordInput): void {
+    const now = Date.now();
+    this.io.emit('honor:board', {
+      slots: this.db.getHonorBoardSlots(),
+      updatedAt: now,
+    });
+    if (!input.isSlotNewRecord) return;
+
+    const candidate: PendingCelebration = {
+      id: `cel_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      slotId: input.slot.id,
+      venueId: input.slot.venueId,
+      gameId: input.slot.gameId,
+      slotTitle: input.slot.title,
+      shortTitle: input.slot.shortTitle,
+      icon: input.slot.icon,
+      accentHex: input.slot.accentHex,
+      accountId: input.accountId,
+      displayName: input.displayName,
+      score: input.score,
+      metricLabel: input.metricLabel,
+      prevRecordScore: input.prevRecordScore,
+      prevChampionName: input.prevChampionName,
+      billboardDurationMs: HONOR_BILLBOARD_DURATION_MS,
+      fireworksDurationMs: HONOR_FIREWORKS_DURATION_MS,
+      droneDurationMs: HONOR_DRONE_DURATION_MS,
+      stagedAt: now,
+    };
+
+    const player = this.players.get(input.accountId);
+    if (player && player.arcade) {
+      // Hold until protagonist returns to sandbox so everyone sees the exact same frame-synced celebration
+      this.pendingCelebrations.set(input.accountId, candidate);
+      return;
+    }
+    this.launchRecordCelebration(candidate);
+  }
+
+  private releasePendingCelebration(accountId: string): void {
+    const pending = this.pendingCelebrations.get(accountId);
+    if (!pending) return;
+    this.pendingCelebrations.delete(accountId);
+    if (Date.now() - pending.stagedAt > HONOR_PENDING_TTL_MS) return;
+    this.launchRecordCelebration(pending);
+  }
+
+  private launchRecordCelebration(pending: PendingCelebration): void {
+    const now = Date.now();
+    const droneLane: 0 | 1 = this.nextDroneLane;
+    this.nextDroneLane = droneLane === 0 ? 1 : 0;
+    const { stagedAt: _ignored, ...base } = pending;
+    const event: RecordCelebrationEvent = {
+      ...base,
+      startedAt: now,
+      droneLane,
+    };
+    this.activeCelebration = event;
+    this.activeDrones = this.activeDrones.filter((d) => now - d.startedAt < d.droneDurationMs);
+    this.activeDrones.push(event);
+    if (this.activeDrones.length > 2) {
+      this.activeDrones.shift();
+    }
+    this.io.emit('honor:celebration', {
+      celebration: event,
+      activeDrones: this.activeDrones,
+      serverNowMs: now,
+    });
+  }
+
   reloadMap(nextMap: TownMap): void {
     this.map = nextMap;
     this.rebuildSlots(nextMap);
@@ -407,6 +516,7 @@ export class TownRealtime {
 
     const existing = this.players.get(accountId);
     if (existing) {
+      this.pendingCelebrations.delete(accountId);
       this.releaseSeat(existing);
       const oldSocket = this.io.sockets.sockets.get(existing.socketId);
       if (oldSocket) {
@@ -461,6 +571,7 @@ export class TownRealtime {
       deliveryOrders: this.db.listDeliveryOrdersForAccount(accountId),
       pendingDeliveries: this.db.listUnacknowledgedDeliveriesForPlayer(accountId),
       cinema: this.getCinemaMarquee?.() ?? { movies: [], updatedAt: 0 },
+      honor: this.getHonorWorldState(),
     });
 
     socket.broadcast.emit('player:joined', {
@@ -476,6 +587,7 @@ export class TownRealtime {
     socket.on('disconnect', () => {
       const cur = this.players.get(accountId);
       if (!cur || cur.socketId !== socket.id) return;
+      this.pendingCelebrations.delete(accountId);
       this.kartRooms.leaveByAccount(accountId);
       this.db.saveAccountPosition(accountId, cur.x, cur.y, cur.floor);
       this.releaseSeat(cur);
@@ -872,6 +984,7 @@ export class TownRealtime {
       if (!cur.arcade) return;
       cur.arcade = null;
       this.dirty = true;
+      this.releasePendingCelebration(accountId);
     });
   }
 

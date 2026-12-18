@@ -3,6 +3,7 @@ import type { Express } from 'express';
 import {
   KART_SCORE_BASE_MS,
   getArcadeVenue,
+  matchHonorBoardSlot,
   type ArcadeGameId,
   type ArcadeSubmitRequest,
   type KartGhostSampleTuple,
@@ -31,6 +32,16 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
   const { options, db, requireAuthAccountId } = ctx;
 
   // === Community Arcade Venues (Authoritative Pocket Cash & Leaderboards) ===
+
+  app.get('/api/arcade/honor-board', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    res.json({
+      ok: true,
+      slots: db.getHonorBoardSlots(),
+      personalBests: db.getHonorPersonalBests(accId),
+    });
+  });
 
   app.get('/api/arcade/leaderboard', (req, res) => {
     const accId = requireAuthAccountId(req, res);
@@ -199,6 +210,10 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
     const prevBoard = db.getArcadeLeaderboard(venue.gameId, modeKey, 1);
     const prevTop = prevBoard[0]?.score ?? 0;
     const prevBest = db.getArcadePersonalBest(accId, venue.gameId, modeKey);
+    const honorSlot = matchHonorBoardSlot(venue.gameId, modeKey);
+    const prevSlotTop = honorSlot
+      ? db.getHonorSlotTop(honorSlot.gameId, honorSlot.modeKeys, honorSlot.minRecordScore, 1)[0] ?? null
+      : null;
     const metricLabel =
       typeof body.metricLabel === 'string' && body.metricLabel.trim()
         ? body.metricLabel.trim().slice(0, 48)
@@ -251,6 +266,21 @@ export function registerArcadeRoutes(app: Express, ctx: RouteContext): void {
     const isNewRecord = score > prevTop && score >= minRecordScore;
     const personalBest = Math.max(prevBest, score);
     const leaderboard = db.getArcadeLeaderboard(venue.gameId, modeKey, 10);
+
+    if (honorSlot) {
+      const prevSlotScore = prevSlotTop?.score ?? 0;
+      const isSlotNewRecord = score > prevSlotScore && score >= honorSlot.minRecordScore;
+      options.onHonorScoreRecorded?.({
+        accountId: accId,
+        displayName: account.displayName,
+        slot: honorSlot,
+        score,
+        metricLabel,
+        prevRecordScore: prevSlotScore,
+        prevChampionName: prevSlotTop?.displayName ?? null,
+        isSlotNewRecord,
+      });
+    }
 
     let highlightBroadcasted = false;
     const engine = options.getResidentEngine?.();
