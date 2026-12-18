@@ -1103,7 +1103,7 @@ export class KartAssets extends ThreeResourcePool {
     // 1. 起跑 / 终点龙门拱门 + 路面黑白格起点线（两条赛道共用北大街实景起点）
     const startSample = sampleKartTrack(startS, 0, trackId);
     const gantry = new THREE.Group();
-    gantry.position.set(startSample.x, KART_ROAD_Y, startSample.z);
+    gantry.position.set(startSample.x, startSample.y, startSample.z);
     gantry.rotation.y = startSample.yaw;
 
     const pillarGeo = this.g(new THREE.CylinderGeometry(0.28, 0.34, 6.2, 12));
@@ -1415,8 +1415,8 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
   group.name = 'sky_coaster_hologram_track';
 
   // 1. 合批 UV Atlas（单纹理 + 单 Mesh = 仅 1 Draw Call！）：
-  //    x: 0..200   = 底部透明玻璃桥面（宽 9.4m，中央按 GB 5768.3 真实比例绘制细长直行导向箭头 + 双侧蓝色路沿线）
-  //    x: 210..256 = 双侧统一蓝色透明玻璃护栏（底/顶沿鲜明海蓝导引条，中间透明玻璃）
+  //    x: 0..200   = 底部透明水晶玻璃桥面（LED 柔蓝光晕边带 + 极淡玻璃接缝分格 + 国标 GB 5768.3 细长白箭头）
+  //    x: 210..256 = 双侧统一蓝色透明玻璃护栏（微白芯柔蓝光导扶手 + 玻璃立柱分缝 + 通透玻璃面）
   const trackTex = makeCanvasTex(
     256,
     512,
@@ -1426,25 +1426,42 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
       // 左区：玻璃桥面 (x: 0..200 对应 9.4m -> 21.3 px/m；高 512 对应 22m -> 23.3 px/m)
       const dw = 200;
       const glassGrad = ctx.createLinearGradient(0, 0, dw, 0);
-      glassGrad.addColorStop(0, 'rgba(2, 132, 199, 0.34)');
-      glassGrad.addColorStop(0.12, 'rgba(14, 116, 144, 0.14)');
-      glassGrad.addColorStop(0.5, 'rgba(14, 116, 144, 0.10)');
-      glassGrad.addColorStop(0.88, 'rgba(14, 116, 144, 0.14)');
-      glassGrad.addColorStop(1, 'rgba(2, 132, 199, 0.34)');
+      glassGrad.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+      glassGrad.addColorStop(0.08, 'rgba(14, 165, 233, 0.16)');
+      glassGrad.addColorStop(0.22, 'rgba(14, 116, 144, 0.09)');
+      glassGrad.addColorStop(0.5, 'rgba(14, 116, 144, 0.06)');
+      glassGrad.addColorStop(0.78, 'rgba(14, 116, 144, 0.09)');
+      glassGrad.addColorStop(0.92, 'rgba(14, 165, 233, 0.16)');
+      glassGrad.addColorStop(1, 'rgba(56, 189, 248, 0.36)');
       ctx.fillStyle = glassGrad;
       ctx.fillRect(0, 0, dw, h);
 
-      // 左右两侧统一海蓝色路沿实线（配极细深描边，高空亮蓝天下依然清晰）
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.48)';
-      ctx.fillRect(0, 0, 9, h);
-      ctx.fillRect(dw - 9, 0, 9, h);
-      ctx.fillStyle = '#0ea5e9';
-      ctx.fillRect(2, 0, 5, h);
-      ctx.fillRect(dw - 7, 0, 5, h);
+      // 两侧嵌入式 LED 柔光蓝边带（暗底托底 + 渐变海蓝外晕 + 亮冰白细灯芯，质感柔和高级）
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+      ctx.fillRect(0, 0, 10, h);
+      ctx.fillRect(dw - 10, 0, 10, h);
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(1, 0, 7, h);
+      ctx.fillRect(dw - 8, 0, 7, h);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(3, 0, 3, h);
+      ctx.fillRect(dw - 6, 0, 3, h);
+      ctx.fillStyle = 'rgba(240, 249, 255, 0.92)';
+      ctx.fillRect(4, 0, 1.5, h);
+      ctx.fillRect(dw - 5.5, 0, 1.5, h);
 
-      // 极淡横接缝玻璃纹（每隔 22m 一条）
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
-      ctx.fillRect(9, 0, dw - 18, 2);
+      // 两侧极细辅助内道线（提升高速过弯与坡度的空间透视感）
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.36)';
+      ctx.fillRect(20, 0, 1.5, h);
+      ctx.fillRect(dw - 21.5, 0, 1.5, h);
+
+      // 每 5.5m（h/4）一条极淡水晶玻璃板接缝高光纹，给玻璃路面增加精致真实建筑感
+      for (let gy = 0; gy < h; gy += 128) {
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.16)';
+        ctx.fillRect(10, gy, dw - 20, 2);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+        ctx.fillRect(10, gy + 2, dw - 20, 1);
+      }
 
       // 路中央：按《GB 5768.3》真实城市道路标准比例绘制修长直行导向箭头
       // 真实尺寸：总长 4.8m (112px)，箭簇宽 1.05m (22px)、长 1.65m (38px)，箭杆宽 0.42m (9px)、长 3.15m (74px)
@@ -1462,36 +1479,49 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
       ctx.lineTo(cx - 4.5, headEnd);
       ctx.lineTo(cx - 11, headEnd);
       ctx.closePath();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.68)';
       ctx.stroke();
       ctx.fillStyle = '#f8fafc';
       ctx.fill();
 
       // 前后衔接标准道路细中心虚线（宽 0.16m ≈ 3.5px，每段 2.6m ≈ 60px）
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
       ctx.fillRect(cx - 2.5, 34, 5, 62);
       ctx.fillRect(cx - 2.5, 340, 5, 62);
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
       ctx.fillRect(cx - 1.75, 35, 3.5, 60);
       ctx.fillRect(cx - 1.75, 341, 3.5, 60);
       ctx.restore();
 
-      // 右区：双侧统一海蓝色透明玻璃护栏 (x: 210..256，左=底部、右=顶缘)
+      // 右区：双侧统一蓝色水晶玻璃护栏 (x: 210..256，左=底部、右=顶缘)
       const rx0 = 210;
       const rw = w - rx0;
       const railGrad = ctx.createLinearGradient(rx0, 0, w, 0);
-      railGrad.addColorStop(0, 'rgba(2, 132, 199, 0.88)');
-      railGrad.addColorStop(0.22, 'rgba(14, 165, 233, 0.14)');
-      railGrad.addColorStop(0.78, 'rgba(56, 189, 248, 0.16)');
-      railGrad.addColorStop(1, 'rgba(2, 132, 199, 0.94)');
+      railGrad.addColorStop(0, 'rgba(2, 132, 199, 0.84)');
+      railGrad.addColorStop(0.16, 'rgba(56, 189, 248, 0.24)');
+      railGrad.addColorStop(0.32, 'rgba(125, 211, 252, 0.08)');
+      railGrad.addColorStop(0.74, 'rgba(125, 211, 252, 0.11)');
+      railGrad.addColorStop(0.88, 'rgba(56, 189, 248, 0.34)');
+      railGrad.addColorStop(1, 'rgba(186, 230, 253, 0.96)');
       ctx.fillStyle = railGrad;
       ctx.fillRect(rx0, 0, rw, h);
-      // 护栏底沿 & 顶沿鲜明海蓝导引带
+
+      // 每 5.5m 一根精致玻璃护栏接缝立柱高光纹，给通透栏杆增加真实建筑节奏
+      for (let gy = 0; gy < h; gy += 128) {
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.32)';
+        ctx.fillRect(rx0 + 4, gy, rw - 8, 3);
+        ctx.fillStyle = 'rgba(2, 132, 199, 0.24)';
+        ctx.fillRect(rx0 + 4, gy + 3, rw - 8, 2);
+      }
+
+      // 护栏底沿海蓝固定槽 + 顶沿冰白芯柔蓝 LED 扶手光管
       ctx.fillStyle = '#0284c7';
-      ctx.fillRect(rx0, 0, 6, h);
+      ctx.fillRect(rx0, 0, 5, h);
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(w - 5, 0, 5, h);
+      ctx.fillStyle = '#f0f9ff';
+      ctx.fillRect(w - 2.5, 0, 2, h);
     },
     true,
   );
@@ -1538,10 +1568,8 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
     const ny = cosB;
     const nz = nd.rz * sinB;
 
-    // 贴地引道段抬高 0.06m 彻底避开与路面标线 Z-fighting
-    const baseLift = nd.y < 0.25 ? 0.06 : 0;
     const cx = nd.x;
-    const cy = nd.y + baseLift;
+    const cy = nd.y;
     const cz = nd.z;
 
     const lx = cx - rx * halfW;
@@ -1616,76 +1644,96 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
   trackMesh.renderOrder = 2;
   group.add(trackMesh);
 
-  // 3. 两侧指示灯（InstancedMesh 合批，零阴影 Pass：灯珠 1 DC + 夜间 8 面体光晕 1 DC，白天光晕关闭 = 0 DC）
-  const lampGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.24, 5);
-  const lampMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  // 3. 两侧指示灯（零阴影 Pass：纤细 LED 灯柱 InstancedMesh 1 DC + 夜间径向柔光圆晕 Points 1 DC，白天 0 DC）
+  const lampGeo = new THREE.CylinderGeometry(0.055, 0.068, 0.2, 6);
+  const lampMat = new THREE.MeshBasicMaterial({ color: '#bae6fd' });
   const lampMesh = new THREE.InstancedMesh(lampGeo, lampMat, lampEntries.length);
   lampMesh.castShadow = false;
   lampMesh.receiveShadow = false;
   lampMesh.frustumCulled = false;
 
-  const haloGeo = new THREE.OctahedronGeometry(0.42, 0);
-  const haloMat = new THREE.MeshBasicMaterial({
-    color: '#ffffff',
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const haloMesh = new THREE.InstancedMesh(haloGeo, haloMat, lampEntries.length);
-  haloMesh.castShadow = false;
-  haloMesh.receiveShadow = false;
-  haloMesh.frustumCulled = false;
-  haloMesh.renderOrder = 4;
-  haloMesh.visible = false;
+  // 真实光学径向柔光渐变圆晕贴图（中心纯白高亮 -> 冰湖青柔光 -> 外圈平滑淡隐至 0，附极淡十字星芒）
+  const haloTex = makeCanvasTex(64, 64, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const cx = w / 2;
+    const cy = h / 2;
+    const r = w / 2;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.96)');
+    grad.addColorStop(0.16, 'rgba(224, 242, 254, 0.78)');
+    grad.addColorStop(0.38, 'rgba(56, 189, 248, 0.36)');
+    grad.addColorStop(0.7, 'rgba(14, 165, 233, 0.09)');
+    grad.addColorStop(1.0, 'rgba(14, 165, 233, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
 
+    // 极柔和四向光学星芒微丝
+    const hBeam = ctx.createLinearGradient(0, cy, w, cy);
+    hBeam.addColorStop(0, 'rgba(125, 211, 252, 0)');
+    hBeam.addColorStop(0.5, 'rgba(240, 249, 255, 0.42)');
+    hBeam.addColorStop(1, 'rgba(125, 211, 252, 0)');
+    ctx.fillStyle = hBeam;
+    ctx.fillRect(4, cy - 1.2, w - 8, 2.4);
+
+    const vBeam = ctx.createLinearGradient(cx, 0, cx, h);
+    vBeam.addColorStop(0, 'rgba(125, 211, 252, 0)');
+    vBeam.addColorStop(0.5, 'rgba(240, 249, 255, 0.36)');
+    vBeam.addColorStop(1, 'rgba(125, 211, 252, 0)');
+    ctx.fillStyle = vBeam;
+    ctx.fillRect(cx - 1.2, 4, 2.4, h - 8);
+  });
+
+  const haloPositions = new Float32Array(lampEntries.length * 3);
   const upVec = new THREE.Vector3(0, 1, 0);
   const normalVec = new THREE.Vector3();
   lampEntries.forEach((entry, i) => {
     normalVec.set(entry.nx, entry.ny, entry.nz).normalize();
     _tmpQuat.setFromUnitVectors(upVec, normalVec);
-    _tmpPos.set(
-      entry.x + normalVec.x * 0.12,
-      entry.y + normalVec.y * 0.12,
-      entry.z + normalVec.z * 0.12,
-    );
+    const lx = entry.x + normalVec.x * 0.1;
+    const ly = entry.y + normalVec.y * 0.1;
+    const lz = entry.z + normalVec.z * 0.1;
+    _tmpPos.set(lx, ly, lz);
     _tmpScale.set(1, 1, 1);
     _tmpMatrix.compose(_tmpPos, _tmpQuat, _tmpScale);
     lampMesh.setMatrixAt(i, _tmpMatrix);
-    haloMesh.setMatrixAt(i, _tmpMatrix);
+    haloPositions[i * 3] = lx + normalVec.x * 0.05;
+    haloPositions[i * 3 + 1] = ly + normalVec.y * 0.05;
+    haloPositions[i * 3 + 2] = lz + normalVec.z * 0.05;
   });
   lampMesh.instanceMatrix.needsUpdate = true;
-  haloMesh.instanceMatrix.needsUpdate = true;
-  group.add(lampMesh);
-  group.add(haloMesh);
 
-  const dayColor = new THREE.Color('#bae6fd');
-  const duskBlue = new THREE.Color('#38bdf8');
-  const nightBlue = new THREE.Color('#7dd3fc');
+  const haloGeo = new THREE.BufferGeometry();
+  haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPositions, 3));
+  const haloMat = new THREE.PointsMaterial({
+    map: haloTex,
+    color: '#bae6fd',
+    size: 1.55,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const haloPoints = new THREE.Points(haloGeo, haloMat);
+  haloPoints.frustumCulled = false;
+  haloPoints.renderOrder = 4;
+  haloPoints.visible = false;
+
+  group.add(lampMesh);
+  group.add(haloPoints);
 
   const applyAtmosphere = (time: DioramaTimeOfDay, inCoasterRace = false): void => {
     const isNight = time === 'night';
     const isTwilight = time === 'dusk' || time === 'dawn';
 
-    // 玻璃基底本身已含低 alpha(0.10)，提高材质 opacity 可让双侧蓝边与国标细长箭头清晰锐利、同时底座仍保持通透玻璃
-    trackMat.opacity = inCoasterRace ? 0.94 : isNight ? 0.68 : isTwilight ? 0.58 : 0.48;
+    // 玻璃基底本身已含低 alpha(0.06..0.16)，提高材质 opacity 可让 LED 蓝边与国标细长箭头清晰锐利、同时底座仍保持通透玻璃
+    trackMat.opacity = inCoasterRace ? 0.94 : isNight ? 0.72 : isTwilight ? 0.6 : 0.48;
 
-    // 两侧指示灯：白天熄灭（冰蓝灯座，光晕关 = 0 DC），黄昏/黎明柔亮，夜晚双侧统一璀璨冰蓝星河灯带
+    // 两侧指示灯：白天熄灭（低调淡蓝灯座，光晕关 = 0 DC），黄昏/黎明柔亮，夜晚全亮径向星芒圆晕
     const lightsOn = isNight || isTwilight;
-    haloMesh.visible = lightsOn;
-    haloMat.opacity = isNight ? 0.58 : isTwilight ? 0.28 : 0;
-
-    for (let i = 0; i < lampEntries.length; i++) {
-      if (!lightsOn) {
-        lampMesh.setColorAt(i, dayColor);
-      } else {
-        const c = isNight ? nightBlue : duskBlue;
-        lampMesh.setColorAt(i, c);
-        haloMesh.setColorAt(i, c);
-      }
-    }
-    if (lampMesh.instanceColor) lampMesh.instanceColor.needsUpdate = true;
-    if (haloMesh.instanceColor) haloMesh.instanceColor.needsUpdate = true;
+    haloPoints.visible = lightsOn;
+    haloMat.opacity = isNight ? 0.92 : isTwilight ? 0.48 : 0;
+    lampMat.color.set(isNight ? '#e0f2fe' : isTwilight ? '#7dd3fc' : '#94a3b8');
   };
 
   applyAtmosphere('day', false);
@@ -1695,7 +1743,6 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
     applyAtmosphere,
     dispose: () => {
       lampMesh.dispose();
-      haloMesh.dispose();
       trackGeo.dispose();
       trackMat.dispose();
       trackTex.dispose();
@@ -1703,6 +1750,7 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
       lampMat.dispose();
       haloGeo.dispose();
       haloMat.dispose();
+      haloTex.dispose();
     },
   };
 }

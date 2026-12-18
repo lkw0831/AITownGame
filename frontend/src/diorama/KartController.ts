@@ -1394,15 +1394,15 @@ export class KartController {
     const dist = 4.6;
     const desiredX = player.x + Math.sin(ang) * dist;
     const desiredZ = player.z + Math.cos(ang) * dist;
-    const desiredY = KART_ROAD_Y + 1.68;
+    const desiredY = player.y + 1.68;
 
     if (dt <= 0) {
       this.camPos.set(desiredX, desiredY, desiredZ);
-      this.camTarget.set(player.x, KART_ROAD_Y + 0.65, player.z);
+      this.camTarget.set(player.x, player.y + 0.65, player.z);
     } else {
       const k = Math.min(1, dt * 6);
       this.camPos.lerp(this.tmpCamPos.set(desiredX, desiredY, desiredZ), k);
-      this.camTarget.lerp(this.tmpCamLook.set(player.x, KART_ROAD_Y + 0.65, player.z), k);
+      this.camTarget.lerp(this.tmpCamLook.set(player.x, player.y + 0.65, player.z), k);
     }
     this.camera.position.copy(this.camPos);
     this.camera.up.set(0, 1, 0);
@@ -1464,19 +1464,19 @@ export class KartController {
     this.camera.up.set(Math.sin(this.camRoll), Math.cos(this.camRoll), 0);
     this.camera.lookAt(this.camTarget);
 
-    // 动态 FOV（基准 54° -> 速度 63° -> 下坡超速/特技喷/氮气最高 78°）
-    const speedRatio = Math.min(1.25, Math.max(0, player.speed / 35));
-    let targetFov = 54 + speedRatio * 9;
+    // 动态 FOV（基准 54° -> 平路极速 64° -> 下坡俯冲/特技喷/氮气最高 80°）
+    const speedRatio = Math.min(1.55, Math.max(0, player.speed / 34));
+    let targetFov = 54 + speedRatio * 10;
     if (player.miniTurboTimer > 0 || player.padBoostTimer > 0 || player.draftBoostTimer > 0) {
-      targetFov += 5;
+      targetFov += 4.5;
     }
     if (player.trickBoostTimer > 0) {
-      targetFov += 8;
+      targetFov += 7;
     }
     if (player.nitroTimer > 0) {
-      targetFov += 12;
+      targetFov += 10;
     }
-    targetFov = Math.min(78, targetFov);
+    targetFov = Math.min(80, targetFov);
     this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 7);
     if (Math.abs(this.camera.fov - this.currentFov) > 0.08) {
       this.camera.fov = this.currentFov;

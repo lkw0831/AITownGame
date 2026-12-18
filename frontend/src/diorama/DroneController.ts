@@ -1641,7 +1641,7 @@ export class DroneController {
   private snapCamera(): void {
     this.hooks.camera.fov = this.cameraView === 'fpv' ? 74 : 58;
     this.hooks.camera.near = 0.2;
-    this.hooks.camera.far = 6000;
+    this.hooks.camera.far = 24000;
     this.hooks.camera.updateProjectionMatrix();
     const back = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     this.camPos.set(this.pos.x - back.x * 4.6, this.pos.y + 1.7, this.pos.z - back.z * 4.6);

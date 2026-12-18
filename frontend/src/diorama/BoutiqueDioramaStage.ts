@@ -82,7 +82,8 @@ const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
 const DEFAULT_DIST = 64;
 const MIN_DIST = 18;
-const MAX_DIST = 960;
+const MAX_DIST = 3400;
+const CAMERA_FAR = 24000;
 const MIN_PITCH = 0.26;
 const MAX_PITCH = 1.44;
 const MOVE_SYNC_INTERVAL_MS = 110;
@@ -230,7 +231,7 @@ export class BoutiqueDioramaStage {
   private activeTime: DioramaTimeOfDay = getAutoTimeOfDay();
   private activeWeather: DioramaWeather = 'clear';
   private baseBgColor = new THREE.Color(LIGHTING_PRESETS.day.bgTop);
-  private readonly spaceBgColor = new THREE.Color('#040916');
+  private readonly spaceBgColor = new THREE.Color('#020611');
   private readonly liveBgColor = new THREE.Color(LIGHTING_PRESETS.day.bgTop);
   private baseFogNear = LIGHTING_PRESETS.day.fogNear;
   private baseFogFar = LIGHTING_PRESETS.day.fogFar;
@@ -288,7 +289,7 @@ export class BoutiqueDioramaStage {
       LIGHTING_PRESETS.day.fogFar,
     );
 
-    this.camera = new THREE.PerspectiveCamera(34, w / h, 1.5, 6000);
+    this.camera = new THREE.PerspectiveCamera(34, w / h, 1.5, CAMERA_FAR);
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.pmrem.compileEquirectangularShader();
 
@@ -482,8 +483,8 @@ export class BoutiqueDioramaStage {
   }
 
   private syncSkyCoasterAppearance(): void {
-    // 平时社区实景与「锦官云霄」赛时常驻显示透明全息光轨；大风车地面赛时临时隐藏避免与北大街起跑线重叠
-    this.skyCoaster.group.visible = this.kartActiveTrack !== 'pinwheel';
+    // 空中轨道全环净空 ≥ 9m（发车台 12m），与地面道路/大风车零重叠，全天候常驻实景
+    this.skyCoaster.group.visible = true;
     this.skyCoaster.applyAtmosphere(this.activeTime, this.kartActiveTrack === 'coaster');
   }
 
@@ -1004,7 +1005,7 @@ export class BoutiqueDioramaStage {
     if (!active) {
       this.camera.fov = 34;
       this.camera.near = 1.5;
-      this.camera.far = 6000;
+      this.camera.far = CAMERA_FAR;
       this.camera.up.set(0, 1, 0);
       this.camera.updateProjectionMatrix();
       const wp = this.mapToWorld(this.playerX, this.playerY);
@@ -1509,7 +1510,7 @@ export class BoutiqueDioramaStage {
       if (this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
       e.preventDefault();
       this.markInteracting();
-      this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.00095), MIN_DIST, MAX_DIST);
+      this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.0011), MIN_DIST, MAX_DIST);
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1585,8 +1586,10 @@ export class BoutiqueDioramaStage {
     // Smoothly widen God-view FOV from 34° (street miniature) to 50° (high orbital Earth view) above dist=220m
     const zoomT = THREE.MathUtils.clamp((this.dist - 220) / (MAX_DIST - 220), 0, 1);
     const targetFov = 34 + zoomT * 16;
-    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+    const targetNear = 1.5 + THREE.MathUtils.clamp((this.dist - 450) / 1400, 0, 1) * 4.5;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05 || Math.abs(this.camera.near - targetNear) > 0.05) {
       this.camera.fov = targetFov;
+      this.camera.near = targetNear;
       this.camera.updateProjectionMatrix();
     }
 
@@ -1602,10 +1605,10 @@ export class BoutiqueDioramaStage {
 
   private updateAltitudeAtmosphere(elapsed: number): void {
     const camY = Math.max(0, this.camera.position.y);
-    const altT = THREE.MathUtils.clamp((camY - 95) / 215, 0, 1);
+    const altT = THREE.MathUtils.clamp((camY - 140) / 480, 0, 1);
     if (this.scene.fog instanceof THREE.Fog) {
-      this.scene.fog.near = this.baseFogNear + altT * 1100;
-      this.scene.fog.far = this.baseFogFar + altT * 2600;
+      this.scene.fog.near = this.baseFogNear + altT * 4500;
+      this.scene.fog.far = this.baseFogFar + altT * 9500;
     }
     this.liveBgColor.copy(this.baseBgColor).lerp(this.spaceBgColor, altT);
     this.scene.background = this.liveBgColor;

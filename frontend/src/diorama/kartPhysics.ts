@@ -341,35 +341,37 @@ interface CoasterControlPoint {
   jumpBoost?: number;
 }
 
+const KART_COASTER_START_Y = 12.0; // 高空发车台净空 12m（彻底越过下方路口红绿灯、行道树与车辆，100% 物理自洽）
+
 const COASTER_CONTROL_POINTS: readonly CoasterControlPoint[] = [
-  { x: -105, y: KART_ROAD_Y, z: -52, streetName: '北大街 · 终点极速直道' },
-  { x: -60, y: KART_ROAD_Y, z: -52, streetName: '北大街 · 锦官云霄发车格' },
-  { x: -15, y: KART_ROAD_Y, z: -52, streetName: '北大街 · 万象汇直道' },
-  { x: 35, y: 0.4, z: -52, streetName: '北大街 · 云霄引桥起坡' },
-  { x: 85, y: 12.5, z: -52, streetName: '云霄引桥 · 急升入云' },
-  { x: 135, y: 27.5, z: -52, streetName: '万象汇高空 · 30m 攀升' },
+  { x: -105, y: KART_COASTER_START_Y, z: -52, streetName: '北大街云霄 · 终点极速直道' },
+  { x: -60, y: KART_COASTER_START_Y, z: -52, streetName: '北大街云霄 · 12m 高空发车台' },
+  { x: -15, y: KART_COASTER_START_Y, z: -52, streetName: '北大街云霄 · 万象汇直道' },
+  { x: 35, y: 13.5, z: -52, streetName: '北大街云霄 · 高空爬坡入口' },
+  { x: 85, y: 20.5, z: -52, streetName: '云霄引桥 · 急升入云' },
+  { x: 135, y: 30.0, z: -52, streetName: '万象汇高空 · 30m 攀升' },
   { x: 164, y: 35.5, z: -72, streetName: '东外环云顶 · 入弯俯瞰' },
   { x: 154, y: 37.5, z: -124, streetName: '音乐厅云顶 · 侧倾大弯' },
   { x: 104, y: 36.5, z: -148, streetName: '北外环云霄 · 高空观景环' },
   { x: 58, y: 32.0, z: -118, streetName: '东大街高架 · 折返入口' },
   { x: 52, y: 23.0, z: -56, streetName: '东大街高架 · 极速俯冲' },
-  { x: 52, y: 12.5, z: 16, streetName: '东大街高架 · 冲向滨水湖' },
-  { x: 76, y: 8.2, z: 82, streetName: '滨水公园 · 掠水高架弯' },
-  { x: 124, y: 8.6, z: 124, streetName: '滨水大湖 · 8m 贴水极速' },
-  { x: 128, y: 13.0, z: 154, streetName: '南外环 · 驼峰引桥' },
-  { x: 82, y: 19.2, z: 156, streetName: '南畔一号驼峰 · 腾空跳台', jumpBoost: 1.0 },
-  { x: 30, y: 10.2, z: 156, streetName: '南畔落差谷底 · 冲刺直道' },
-  { x: -24, y: 21.6, z: 156, streetName: '南畔二号驼峰 · 腾空跳台', jumpBoost: 1.08 },
-  { x: -82, y: 12.0, z: 156, streetName: '南巷花园 · 高空谷底' },
+  { x: 52, y: 13.5, z: 16, streetName: '东大街高架 · 冲向滨水湖' },
+  { x: 76, y: 9.0, z: 82, streetName: '滨水公园 · 掠水高架弯' },
+  { x: 124, y: 9.0, z: 124, streetName: '滨水大湖 · 9m 贴水极速' },
+  { x: 128, y: 13.5, z: 154, streetName: '南外环 · 驼峰引桥' },
+  { x: 82, y: 19.5, z: 156, streetName: '南畔一号驼峰 · 腾空跳台', jumpBoost: 1.0 },
+  { x: 30, y: 11.0, z: 156, streetName: '南畔落差谷底 · 冲刺直道' },
+  { x: -24, y: 21.8, z: 156, streetName: '南畔二号驼峰 · 腾空跳台', jumpBoost: 1.08 },
+  { x: -82, y: 12.5, z: 156, streetName: '南巷花园 · 高空谷底' },
   { x: -140, y: 21.0, z: 140, streetName: '西南云阶 · 螺旋起攀' },
   { x: -158, y: 32.5, z: 80, streetName: '西外环云顶 · 33m 高架' },
   { x: -134, y: 41.0, z: 16, streetName: '锦官之巅 · 41m 云端回环' },
   { x: -76, y: 42.0, z: -16, streetName: '锦官之巅 · 42m 全城全景弯' },
   { x: -54, y: 38.2, z: -88, streetName: '中轴云桥 · 凌空飞跃台', jumpBoost: 0.92 },
-  { x: -92, y: 33.0, z: -144, streetName: '西北云顶 · 侧倾大回环' },
-  { x: -146, y: 23.5, z: -140, streetName: '西北云霄 · 终极俯冲口' },
-  { x: -156, y: 11.0, z: -94, streetName: '西外环 · 40m 极速大俯冲' },
-  { x: -144, y: 1.8, z: -56, streetName: '北大街 · 落地并线冲刺' },
+  { x: -92, y: 33.5, z: -144, streetName: '西北云顶 · 侧倾大回环' },
+  { x: -146, y: 26.5, z: -140, streetName: '西北云霄 · 终极俯冲口' },
+  { x: -156, y: 17.5, z: -94, streetName: '西外环 · 30m 极速大俯冲' },
+  { x: -144, y: 12.4, z: -56, streetName: '北大街云霄 · 并线冲刺' },
 ];
 
 export interface CoasterLutNode {
@@ -425,9 +427,9 @@ function buildCoasterCircuit(): CoasterCircuitData {
     for (let k = 0; k < subPerSpan; k++) {
       const t = k / subPerSpan;
       const x = catmullRom(p0.x, p1.x, p2.x, p3.x, t);
-      const y = Math.max(KART_ROAD_Y, catmullRom(p0.y, p1.y, p2.y, p3.y, t));
+      const y = Math.max(8.5, catmullRom(p0.y, p1.y, p2.y, p3.y, t));
       const z = catmullRom(p0.z, p1.z, p2.z, p3.z, t);
-      // 发车区平直段强锁地面高度与直线对齐
+      // 发车区平直段锁定高空发车台高度与直线对齐
       const inStartFlat = i === 0 || i === 1;
       const jumpBoost =
         p1.jumpBoost && t < 0.24
@@ -437,7 +439,7 @@ function buildCoasterCircuit(): CoasterCircuitData {
             : 0;
       dense.push({
         x,
-        y: inStartFlat ? KART_ROAD_Y : y,
+        y: inStartFlat ? KART_COASTER_START_Y : y,
         z: inStartFlat ? -52 : z,
         streetName: t < 0.5 ? p1.streetName : p2.streetName,
         jumpBoost,
@@ -1411,7 +1413,6 @@ function stepSingleKartSubstep(
       const targetSlip = -racer.driftDir * (0.34 + 0.12 * Math.max(0, inward));
       racer.slipAngle += (targetSlip - racer.slipAngle) * Math.min(1, dt * 11);
 
-      racer.speed *= 1 - 0.08 * dt;
       racer.driftCharge += dt * (0.78 + 0.52 * Math.max(0, inward)) * preset.chargeRate;
 
       const nextTier: DriftTier =
@@ -1439,7 +1440,11 @@ function stepSingleKartSubstep(
     racer.slipAngle *= Math.exp(-12 * dt);
   }
 
-  // 计算目标极速、各类加速叠加与纵坡重力影响
+  // =========================================================================
+  // 真实牛顿纵向动力学（参考 SuperTuxKart / Bullet / Godot VehicleBody 力平衡）：
+  //   dv/dt = a_engine + a_boost + a_gravity(slope) - a_aero(v^2) - a_roll - a_brake
+  // 绝不在超速时用硬天花板反踩刹车：下坡/加速获得的余速仅靠自然风阻与滚阻平滑衰减。
+  // =========================================================================
   const mt = racer.miniTurboTimer > 0 ? racer.miniTurboBonus : 0;
   const n2o = racer.nitroTimer > 0 ? 10.5 : 0;
   const pad = racer.padBoostTimer > 0 ? 7.5 : 0;
@@ -1448,41 +1453,66 @@ function stepSingleKartSubstep(
   const primaryBoost = Math.max(mt, n2o, pad, draft, trick);
   const secondarySum = mt + n2o + pad + draft + trick - primaryBoost;
   const boostBonus = primaryBoost + 0.35 * secondarySum;
-
-  // 上坡温和阻力 / 下坡重力冲刺（大风车 pitch=0 无影响；锦官云霄俯冲飙破 170 km/h）
-  const slopeSin = Math.sin(racer.pitch);
-  const slopeCapBonus = slopeSin < 0 ? -slopeSin * 24 : -slopeSin * 6.5;
-
-  let capSpeed = Math.min(54.0, preset.maxSpeed * paceMul + boostBonus + slopeCapBonus);
-  if (racer.onCurb && !racer.airborne) capSpeed *= 0.88;
-  if (racer.spinoutPenalty > 0) capSpeed *= 0.45;
-  if (racer.finished) capSpeed = 14;
-
-  // 油门 / 刹车 / 滑行积分
   const boosting = primaryBoost > 0;
-  if (input.throttle && !racer.finished) {
-    if (racer.speed < capSpeed) {
-      const ratio = clamp01(Math.max(0, racer.speed) / Math.max(1, capSpeed));
-      const slopePush = slopeSin < 0 ? -slopeSin * 20 : -slopeSin * 7.5;
-      const push = Math.max(3, preset.accel * (1 - 0.55 * ratio) + (boosting ? 28 : 0) + slopePush);
-      racer.speed = Math.min(capSpeed, racer.speed + push * dt);
-    } else {
-      racer.speed = Math.max(capSpeed, racer.speed - 11 * dt);
+
+  const v = racer.speed;
+  const absV = Math.abs(v);
+  const grounded = !racer.airborne;
+
+  // 1. 空气阻力（二次方 v^2）+ 轮胎滚动阻力 + 漂移侧偏微阻（仅地面大风车红白路肩有额外滚阻，高空玻璃面无路肩惩罚）
+  const aeroDragCoeff = 0.0024;
+  const baseRollResist = grounded ? 1.15 : 0;
+  const curbResist = grounded && trackId === 'pinwheel' && racer.onCurb ? 2.2 : 0;
+  const driftResist = grounded && racer.drifting ? 0.045 * absV : 0;
+  const totalDrag = aeroDragCoeff * v * absV + baseRollResist + curbResist + driftResist;
+
+  // 2. 真实重力沿坡切线分量：下坡 (pitch < 0) 为纯正重力加速度，无论油门/滑行都越溜越快；上坡平滑转势能
+  const slopeSin = Math.sin(racer.pitch);
+  const gravityAccel = grounded
+    ? slopeSin < 0
+      ? -slopeSin * 13.5
+      : -slopeSin * 9.0
+    : 0;
+
+  // 3. 发动机牵引力曲线 / 刹车 / 完赛自动巡航
+  let driveAccel = 0;
+  if (racer.finished) {
+    const cruiseTarget = 14;
+    driveAccel = v < cruiseTarget ? 5 : -(v - cruiseTarget) * 1.4;
+  } else if (input.brake) {
+    if (v > 0.35) {
+      driveAccel = grounded ? -26 : 0;
+    } else if (grounded && v > -9.0) {
+      driveAccel = -10.5;
     }
-  } else if (input.brake && !racer.finished) {
-    if (racer.speed > 0.4) {
-      racer.speed = Math.max(0, racer.speed - 28 * dt);
+  } else if (input.throttle && grounded) {
+    let targetSpeed = preset.maxSpeed * paceMul + boostBonus;
+    if (racer.spinoutPenalty > 0) targetSpeed *= 0.45;
+
+    if (v < targetSpeed) {
+      // 平路在 v = targetSpeed 时牵引力精确等于自然阻力，实现无硬墙的平滑极速平衡
+      const eqDrag = baseRollResist + aeroDragCoeff * targetSpeed * targetSpeed;
+      const ratio = clamp01(Math.max(0, v) / Math.max(1, targetSpeed));
+      const torqueCurve = eqDrag + Math.max(2.0, preset.accel - eqDrag) * Math.pow(1 - ratio, 0.82);
+      const boostPush = boosting ? 14.0 + primaryBoost * 0.9 : 0;
+      driveAccel = torqueCurve + boostPush;
     } else {
-      racer.speed = Math.max(-9, racer.speed - 12 * dt);
+      // 超过平路极速（如刚下陡坡、刚结束加速）：发动机不再反刹，仅保留极轻微维持油门，靠自然风阻平稳滑行
+      driveAccel = 0;
     }
-  } else {
-    if (racer.speed > 0) racer.speed = Math.max(0, racer.speed - 7.5 * dt);
-    else if (racer.speed < 0) racer.speed = Math.min(0, racer.speed + 10 * dt);
   }
 
-  // 推进平面坐标（沿坡面切线投影至水平速度分量，保证高坡真实路程感）
+  // 4. 合力积分（低速接近 0 时防止阻力反推导致倒滑抖动）
+  const dragSigned = absV > 0.05 ? -Math.sign(v) * totalDrag : 0;
+  let nextSpeed = v + (driveAccel + gravityAccel + dragSigned) * dt;
+  if (!input.throttle && !input.brake && Math.abs(gravityAccel) < baseRollResist && v * nextSpeed < 0) {
+    nextSpeed = 0;
+  }
+  racer.speed = clamp(nextSpeed, -9.5, 56.0);
+
+  // 推进平面坐标（沿坡面切线投影至水平速度分量，3D 合成弧长严格等于 speed * dt）
   const f = fwdOf(racer.moveYaw);
-  const horizScale = Math.max(0.84, Math.cos(racer.pitch));
+  const horizScale = Math.cos(racer.pitch);
   racer.x += f.x * racer.speed * horizScale * dt;
   racer.z += f.z * racer.speed * horizScale * dt;
   racer.wheelSpin += (racer.speed * dt) / 0.175;
@@ -1497,7 +1527,7 @@ function stepSingleKartSubstep(
   racer.trackS = proj.trackS;
   racer.lateralD = proj.lateralD;
   racer.streetName = proj.streetName;
-  racer.onCurb = Math.abs(proj.lateralD) > asphaltHalfW;
+  racer.onCurb = trackId === 'pinwheel' && Math.abs(proj.lateralD) > asphaltHalfW;
 
   // 平滑贴合高程与倾角
   const surfaceY = proj.centerY - proj.lateralD * Math.sin(proj.bankAngle);
@@ -1559,7 +1589,7 @@ function stepSingleKartSubstep(
   racer.pitch += (targetPitch - racer.pitch) * Math.min(1, dt * 14);
   racer.bankAngle += (proj.bankAngle - racer.bankAngle) * Math.min(1, dt * 10);
 
-  // 弹性护栏（高空同样全段半透明护栏兜底，绝不坠落死停）
+  // 连续物理滑动护栏（按法向撞击角 + dt 滑动摩擦扣速，彻底避免 120Hz 连乘粘墙锁死）
   if (Math.abs(proj.lateralD) > wallHalfW) {
     const wallSign = proj.lateralD > 0 ? 1 : -1;
     const cosB = Math.cos(proj.bankAngle);
@@ -1568,15 +1598,19 @@ function stepSingleKartSubstep(
     racer.lateralD = wallSign * wallHalfW;
     racer.y = proj.centerY - racer.lateralD * Math.sin(proj.bankAngle);
 
-    const tangentDot = f.x * proj.tx + f.z * proj.tz;
-    const forwardSpeed = Math.max(8, racer.speed * Math.max(0.35, tangentDot) * 0.86);
-    if (racer.speed > 8) {
-      racer.speed = forwardSpeed;
-      events.push({ type: 'wall_scrape', racerId: racer.id });
+    const tangentDot = clamp(f.x * proj.tx + f.z * proj.tz, -1, 1);
+    const impactSin = Math.sqrt(Math.max(0, 1 - tangentDot * tangentDot));
+    if (racer.speed > 6) {
+      // 垂直撞角越大损耗越多；平行轻擦仅按 dt 施加柔和滑动摩擦
+      const frictionDecay = Math.exp(-(1.35 + impactSin * 4.5) * dt);
+      racer.speed = Math.max(6, racer.speed * frictionDecay);
+      if (impactSin > 0.14) {
+        events.push({ type: 'wall_scrape', racerId: racer.id });
+      }
     }
     const yawDiff = wrapAngle(proj.yaw - racer.moveYaw);
-    racer.moveYaw = wrapAngle(racer.moveYaw + yawDiff * 0.35);
-    if (racer.drifting && Math.abs(yawDiff) > 0.38) {
+    racer.moveYaw = wrapAngle(racer.moveYaw + yawDiff * Math.min(1, dt * 16));
+    if (racer.drifting && Math.abs(yawDiff) > 0.52) {
       racer.drifting = false;
       racer.driftDir = 0;
       racer.driftCharge = 0;
