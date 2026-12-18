@@ -207,7 +207,7 @@ export class BasketballController {
     this.camCurrentPos.copy(this.entryStartPos);
     this.camCurrentLook.copy(this.entryStartLook);
 
-    this.camera.fov = 38;
+    this.camera.fov = 43;
     this.camera.near = 0.25;
     this.camera.updateProjectionMatrix();
 
@@ -722,7 +722,7 @@ export class BasketballController {
     const midX = HERO_RIM_X - halfDist * cos;
     const midZ = COURT_CZ - halfDist * sin;
 
-    const baseDist = THREE.MathUtils.clamp(9.2 + halfDist * 0.6, 9.8, 11.8);
+    const baseDist = THREE.MathUtils.clamp(10.0 + halfDist * 0.68, 10.8, 12.8);
     const desiredCamPos = this.tmpVec;
     const desiredLook = this.tmpVec2;
 
@@ -733,29 +733,29 @@ export class BasketballController {
         const sideZ = cos * baseDist - sin * 1.25;
         desiredCamPos.set(
           THREE.MathUtils.clamp(midX + sideX, -36.5, -7.6),
-          2.85 + Math.abs(this.visualWingAngle) * 0.14,
+          3.0 + Math.abs(this.visualWingAngle) * 0.14,
           THREE.MathUtils.clamp(midZ + sideZ, -33.2, -11.15),
         );
       } else {
         // South wing & South corner: hold behind-right of shooter inside court & west of backboard
-        const southFrac = THREE.MathUtils.clamp(-this.visualWingAngle / 1.08, 0, 1);
-        const camX = THREE.MathUtils.lerp(midX - 1.25, -8.35, southFrac);
-        const camZ = THREE.MathUtils.lerp(Math.min(-11.2, midZ + baseDist), -11.15, southFrac);
-        desiredCamPos.set(Math.min(-7.6, camX), 2.85 + southFrac * 0.25, Math.min(-11.15, camZ));
+        const southFrac = THREE.MathUtils.clamp(-this.visualWingAngle / 1.11, 0, 1);
+        const camX = THREE.MathUtils.lerp(midX - 1.25, -8.75, southFrac);
+        const camZ = THREE.MathUtils.lerp(Math.min(-11.2, midZ + baseDist), -11.1, southFrac);
+        desiredCamPos.set(Math.min(-7.8, camX), 3.05 + southFrac * 0.22, Math.min(-11.1, camZ));
       }
-      desiredLook.set(midX + cos * 0.45, 2.32, midZ + sin * 0.45);
+      desiredLook.set(midX + cos * 0.55, 2.66, midZ + sin * 0.55);
     } else {
       // Oblique streetball camera behind shooter's right-south shoulder, strictly inside court fence
-      const obDist = baseDist * 0.9;
+      const obDist = baseDist * 0.92;
       const obAngle = Math.max(-0.18, this.visualWingAngle + 0.58);
       const ox = -Math.sin(obAngle) * obDist - cos * 2.1;
       const oz = Math.cos(obAngle) * obDist - sin * 2.1;
       desiredCamPos.set(
         THREE.MathUtils.clamp(midX + ox, -36.5, -7.6),
-        3.08,
+        3.25,
         THREE.MathUtils.clamp(midZ + oz, -33.2, -11.15),
       );
-      desiredLook.set(HERO_RIM_X - cos * 1.4, 2.45, COURT_CZ - sin * 1.4);
+      desiredLook.set(HERO_RIM_X - cos * 1.4, 2.75, COURT_CZ - sin * 1.4);
     }
 
     // Subtle 15% flight pan toward hoop while ball is airborne

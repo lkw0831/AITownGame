@@ -121,7 +121,7 @@ function createBasketballCourtTexture(): THREE.CanvasTexture {
   ctx.fillStyle = DIORAMA_COLORS.courtApron;
   ctx.fillRect(0, 0, w, h);
 
-  const padX = 52;
+  const padX = 48;
   const padY = 44;
   const cw = w - padX * 2;
   const ch = h - padY * 2;
@@ -138,8 +138,12 @@ function createBasketballCourtTexture(): THREE.CanvasTexture {
     ctx.fillRect(padX + rand() * cw, padY + rand() * ch, 2.5, 2.5);
   }
 
-  const keyW = cw * 0.195;
-  const keyH = ch * 0.34;
+  // Real-scale FIBA markings aligned to the 3D hoop center (HERO_RIM_X = -6.22m on 36m x 24m slab)
+  const pxPerMX = w / DIORAMA_COURT.w;
+  const pxPerMZ = h / DIORAMA_COURT.d;
+  const hoopInset = 1.03 * pxPerMX; // aligns hoopX directly underneath 3D east hoop
+  const keyW = hoopInset + 4.18 * pxPerMX; // free-throw line exactly 4.18m from hoop center
+  const keyH = 4.66 * pxPerMZ;
   const keyY = padY + (ch - keyH) / 2;
   ctx.fillStyle = DIORAMA_COLORS.courtTerracotta;
   ctx.fillRect(padX, keyY, keyW, keyH);
@@ -147,7 +151,7 @@ function createBasketballCourtTexture(): THREE.CanvasTexture {
 
   const cx = w / 2;
   const cy = h / 2;
-  const centerR = ch * 0.13;
+  const centerR = 2.1 * pxPerMZ;
   ctx.beginPath();
   ctx.arc(cx, cy, centerR, 0, Math.PI * 2);
   ctx.fill();
@@ -165,14 +169,13 @@ function createBasketballCourtTexture(): THREE.CanvasTexture {
   ctx.arc(cx, cy, centerR, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Standard symmetric FIBA-style keys, free-throw circles, restricted arcs & seamless 3-point lines
+  // Symmetric FIBA-scale keys, free-throw circles, restricted arcs & 3-point arc (5.80m radius / 5.15m corner)
   const ftR = keyH / 2;
-  const threeDy = ch * 0.415;
-  const threeR = ch * 0.435;
+  const threeR = 5.8 * pxPerMX;
+  const threeDy = 5.15 * pxPerMZ;
   const threeDx = Math.sqrt(threeR * threeR - threeDy * threeDy);
   const threeAlpha = Math.asin(threeDy / threeR);
-  const hoopInset = cw * 0.048; // matches 3D rim position inside baseline
-  const raR = keyH * 0.24;
+  const raR = 1.25 * pxPerMZ;
 
   for (const side of [-1, 1] as const) {
     const isLeft = side === -1;

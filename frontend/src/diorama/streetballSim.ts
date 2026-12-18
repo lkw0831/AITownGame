@@ -43,20 +43,20 @@ export interface SpotSpec {
 }
 
 export const SPOTS: readonly SpotSpec[] = [
-  { label: '近距中投', x: 515, points: 2, wingAngle: 0.38 },
-  { label: '罚球弧顶', x: 425, points: 2, wingAngle: 0 },
-  { label: '北翼三分', x: 305, points: 3, wingAngle: 0.64 },
-  { label: '南翼三分', x: 268, points: 3, wingAngle: -0.56 },
-  { label: 'Logo 超远', x: 168, points: 4, wingAngle: 0.22 },
+  { label: '罚球线', x: 420, points: 2, wingAngle: 0 },
+  { label: '北肘区中投', x: 372, points: 2, wingAngle: 0.52 },
+  { label: '北翼三分', x: 256, points: 3, wingAngle: 0.62 },
+  { label: '南翼三分', x: 256, points: 3, wingAngle: -0.56 },
+  { label: 'Logo 超远', x: 168, points: 4, wingAngle: 0.16 },
 ];
 
-/** NBA Three-Point Contest: 5 full-arc racks (North Corner -> North Wing -> Top -> South Wing -> South Corner). */
+/** NBA Three-Point Contest: 5 full-arc racks strictly outside the white 3-point arc. */
 export const THREE_POINT_RACKS: readonly SpotSpec[] = [
-  { label: '北底角', x: 268, points: 1, wingAngle: 1.13 },
+  { label: '北底角', x: 264, points: 1, wingAngle: 1.13 },
   { label: '北侧 45°', x: 256, points: 1, wingAngle: 0.59 },
   { label: '弧顶三分', x: 245, points: 1, wingAngle: 0 },
   { label: '南侧 45°', x: 256, points: 1, wingAngle: -0.56 },
-  { label: '南底角', x: 268, points: 1, wingAngle: -1.08 },
+  { label: '南底角', x: 264, points: 1, wingAngle: -1.11 },
 ];
 
 export function getActiveSpots(mode: StreetballMode): readonly SpotSpec[] {
