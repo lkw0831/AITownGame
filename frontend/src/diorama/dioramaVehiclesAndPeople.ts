@@ -12,6 +12,9 @@ import {
   type DioramaLightingPreset,
   type DioramaTextureSet,
   type DioramaWeather,
+  createBranchedTrunkGeometry,
+  createLeafFoliageTexture,
+  createOrganicCanopyGeometry,
   disposeThreeGroup,
   mergeGroupByMaterial,
   chengduHour,
@@ -36,6 +39,7 @@ export interface StreetLife300mHandle {
     courtCheer?: number;
   }) => void;
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
+  setDynamicActorsVisible: (visible: boolean) => void;
   dispose: () => void;
 }
 
@@ -151,7 +155,7 @@ export function buildVehiclesAndPeople(
   const plateBlueMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2c68b8', roughness: 0.4 }));
   const plateGreenMat = trackMat(new THREE.MeshStandardMaterial({ color: '#45b874', roughness: 0.4 }));
   const wireMat = trackMat(new THREE.MeshBasicMaterial({ color: '#272c35' }));
-  const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.foliageTrunk, roughness: 0.9, flatShading: true }));
+  const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: DIORAMA_COLORS.foliageTrunk, map: textures.stucco, roughness: 0.92 }));
   const pitMat = trackMat(new THREE.MeshStandardMaterial({ color: '#5b544c', roughness: 0.92 }));
   const contactMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.contactShadow, transparent: true, opacity: 0.46, depthWrite: false }));
   const lampBulbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fff5dc', emissive: '#ffbe61', emissiveIntensity: 0.0, roughness: 0.25 }));
@@ -1018,15 +1022,24 @@ export function buildVehiclesAndPeople(
     tIdx++;
   }
 
-  // Build InstancedMeshes (5 draw calls TOTAL for ALL ~130 trees!)
+  // Build InstancedMeshes (5 draw calls TOTAL for ALL ~130 lush organic trees!)
   const nTrees = treeSpots.length;
-  const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.24, 2.35, 7));
-  const lobe1Geo = trackGeo(new THREE.IcosahedronGeometry(1.0, 1));
-  const lobe2Geo = trackGeo(new THREE.DodecahedronGeometry(0.76, 0));
-  const shadowPlaneGeo = trackGeo(new THREE.PlaneGeometry(4.2, 4.2));
+  const leafMaps = createLeafFoliageTexture();
+  const trunkGeo = trackGeo(createBranchedTrunkGeometry(0.15, 0.25, 2.55));
+  const lobe1Geo = trackGeo(createOrganicCanopyGeometry(1.05, 2, 1.3));
+  const lobe2Geo = trackGeo(createOrganicCanopyGeometry(0.84, 2, 2.9));
+  const shadowPlaneGeo = trackGeo(new THREE.PlaneGeometry(4.4, 4.4));
   shadowPlaneGeo.rotateX(-Math.PI / 2);
 
-  const instFoliageMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, flatShading: true }));
+  const instFoliageMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: leafMaps.map,
+      bumpMap: leafMaps.bumpMap,
+      bumpScale: 0.14,
+      roughness: 0.85,
+    }),
+  );
   const imTrunks = new THREE.InstancedMesh(trunkGeo, trunkMat, nTrees);
   imTrunks.castShadow = true;
   imTrunks.receiveShadow = true;
@@ -1049,7 +1062,7 @@ export function buildVehiclesAndPeople(
     const baseY = sp.yBase + trunkH * 0.92;
     tmpColor.set(sp.color);
 
-    dummy.position.set(sp.x, sp.yBase + trunkH / 2, sp.z);
+    dummy.position.set(sp.x, sp.yBase, sp.z);
     dummy.rotation.set(0, i * 0.7, 0);
     dummy.scale.set(s, s, s);
     dummy.updateMatrix();
@@ -1941,6 +1954,11 @@ export function buildVehiclesAndPeople(
       beamMat.opacity = beamOn ? Math.min(0.15, preset.lampGlow * 0.11) : 0;
       beamLensMat.opacity = beamOn ? Math.min(0.65, preset.lampGlow * 0.45) : 0;
       for (const b of beams) b.pivot.visible = beamOn;
+    },
+    setDynamicActorsVisible: (visible: boolean) => {
+      for (const v of movingVehicles) v.group.visible = visible;
+      for (const c of citizens) c.group.visible = visible ? c.active : false;
+      bballMesh.visible = visible;
     },
     dispose: () => {
       disposed = true;

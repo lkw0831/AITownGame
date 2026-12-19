@@ -380,7 +380,7 @@ export function BreakoutOverlay({
               </span>
             </div>
             <div className="text-[10px] text-slate-400">
-              右键开镜 · R 换弹 · F 推击 · Shift+C 滑铲 · ESC 暂停
+              右键/F 开镜 · R 换弹 · V 推击 · Ctrl/C 蹲伏 · Shift+C 滑铲 · ESC 暂停
             </div>
           </div>
         </>
@@ -397,7 +397,7 @@ export function BreakoutOverlay({
                 </div>
                 <h2 className="text-2xl font-black tracking-tight text-white">🎯 社畜突围 · 玉林天台撤离</h2>
                 <p className="text-xs text-slate-300 mt-1">
-                  自 B9 东南角外环路出发，限时 <b>5 分钟</b> 孤身杀穿 393m 沦陷街区，搭乘 B1 <b>天府观光电梯</b> 登顶 40m 停机坪坚守 30 秒乘直升机撤离！
+                  自 B9 东南角外环路出发，限时 <b>6 分钟</b> 孤身杀穿 393m 沦陷街区，搭乘 B1 <b>天府观光电梯</b> 登顶 40m 停机坪坚守 30 秒乘直升机撤离！
                 </p>
               </div>
               <button
@@ -416,16 +416,16 @@ export function BreakoutOverlay({
                   <div><b>1</b> MK18 突击步枪（红点全息）</div>
                   <div><b>2</b> M870 霰弹枪（近战轰尸）</div>
                   <div><b>3</b> M110 狙击步枪（高倍光学镜）</div>
-                  <div><b>G</b> 破片手雷 · <b>F</b> 枪托推击</div>
+                  <div><b>G</b> 破片手雷 · <b>V</b> 枪托推击</div>
                 </div>
               </div>
               <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
                 <div className="font-bold text-cyan-300 mb-1">操作手感与战术要点</div>
                 <div className="text-slate-300 space-y-0.5 text-[11px]">
                   <div><b>WASD / Shift / Space</b> 冲刺跳跃</div>
-                  <div><b>Shift + C</b> 战术滑铲 · <b>右键</b> 开镜</div>
-                  <div><b>枪声会引来古尸</b>，可诱发三方混战</div>
-                  <div><b>爆头击杀</b>瞬间回甲，脱战呼吸回血</div>
+                  <div><b>Ctrl 按住 / C 切换</b> 蹲伏 · <b>Shift+C</b> 滑铲</div>
+                  <div><b>鼠标右键 / F 键</b> 开镜瞄准</div>
+                  <div><b>爆头击杀</b>回满护甲，脱战 3 秒呼吸回血</div>
                 </div>
               </div>
             </div>

@@ -919,3 +919,109 @@ export function disposeThreeGroup(
   }
   if (textures) for (const t of textures) t.dispose();
 }
+
+/** Smooth organic leafy canopy cluster (320-face displaced icosahedron — zero boxy facets up close in FPS!). */
+export function createOrganicCanopyGeometry(radius: number, detail = 2, seed = 1.7): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(radius, detail);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const len = v.length() || 1;
+    const nx = v.x / len;
+    const ny = v.y / len;
+    const nz = v.z / len;
+    const puff =
+      1 +
+      0.13 * Math.sin(nx * 3.8 + seed) * Math.cos(nz * 3.5 - seed * 0.7) +
+      0.08 * Math.sin(ny * 4.6 + nx * 2.9 + seed * 1.3) +
+      0.05 * Math.cos(nz * 5.2 - ny * 3.4);
+    // Slightly fuller horizontal crown, gently flattened underside
+    const yMul = ny < -0.25 ? 0.86 : 1.0;
+    pos.setXYZ(i, v.x * puff, v.y * puff * yMul, v.z * puff);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Tapered trunk with flared root base + 3 spreading upper boughs merged into 1 Draw-Call-friendly geometry. */
+export function createBranchedTrunkGeometry(topR: number, botR: number, height: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const main = new THREE.CylinderGeometry(topR, botR * 1.18, height, 10, 2);
+  main.translate(0, height * 0.5, 0);
+  parts.push(main);
+
+  // 3 forked upper boughs angled upward into the leafy canopy
+  const boughLen = height * 0.46;
+  for (let i = 0; i < 3; i++) {
+    const ang = (i * Math.PI * 2) / 3 + 0.4;
+    const b = new THREE.CylinderGeometry(topR * 0.42, topR * 0.74, boughLen, 7);
+    b.translate(0, boughLen * 0.5, 0);
+    b.rotateZ(0.46 + (i % 2) * 0.08);
+    b.rotateY(ang);
+    b.translate(0, height * 0.72, 0);
+    parts.push(b);
+  }
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  if (!merged) return new THREE.CylinderGeometry(topR, botR, height, 10);
+  merged.computeVertexNormals();
+  return merged;
+}
+
+/** Procedural dappled foliage texture (high-detail leaf silhouettes for close-up FPS immersion). */
+export function createLeafFoliageTexture(): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
+  const size = 256;
+  const cMap = document.createElement('canvas');
+  const cBump = document.createElement('canvas');
+  cMap.width = cBump.width = size;
+  cMap.height = cBump.height = size;
+  const ctxC = cMap.getContext('2d')!;
+  const ctxB = cBump.getContext('2d')!;
+
+  ctxC.fillStyle = '#cfcfcf';
+  ctxC.fillRect(0, 0, size, size);
+  ctxB.fillStyle = '#707070';
+  ctxB.fillRect(0, 0, size, size);
+
+  let s = 4821;
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) | 0;
+    return ((s >>> 0) % 10000) / 10000;
+  };
+  for (let i = 0; i < 620; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const rx = 5 + rnd() * 10;
+    const ry = 3 + rnd() * 5.5;
+    const rot = rnd() * Math.PI;
+    const shade = Math.round(165 + rnd() * 90);
+    ctxC.save();
+    ctxC.translate(x, y);
+    ctxC.rotate(rot);
+    ctxC.fillStyle = `rgb(${shade},${shade},${shade})`;
+    ctxC.beginPath();
+    ctxC.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctxC.fill();
+    ctxC.restore();
+
+    const b = Math.round(70 + rnd() * 165);
+    ctxB.save();
+    ctxB.translate(x, y);
+    ctxB.rotate(rot);
+    ctxB.fillStyle = `rgb(${b},${b},${b})`;
+    ctxB.beginPath();
+    ctxB.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctxB.fill();
+    ctxB.restore();
+  }
+
+  const map = new THREE.CanvasTexture(cMap);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(3, 3);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const bumpMap = new THREE.CanvasTexture(cBump);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(3, 3);
+  return { map, bumpMap };
+}

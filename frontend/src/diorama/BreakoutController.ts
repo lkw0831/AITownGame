@@ -130,7 +130,10 @@ interface EnemyUnit {
   hitFlash: number;
   staggerTimer: number;
   muzzleTimer: number;
-  deathTimer: number;
+  deathAge: number;
+  deathRoll: number;
+  corpseSettled: boolean;
+  bloodPool: THREE.Mesh | null;
   animPhase: number;
   onRoof: boolean;
   coverX: number | null;
@@ -241,7 +244,7 @@ function buildStaticCityBvh(roots: THREE.Object3D[], extraMeshes: THREE.Mesh[]):
 
 const SPAWN_X = 152.0;
 const SPAWN_Z = 152.0;
-const MATCH_TIME_SEC = 300;
+const MATCH_TIME_SEC = 360;
 const HELI_HOLD_SEC = 30;
 const FRAG_COOLDOWN_SEC = 12;
 const PLAYER_RADIUS = 0.44;
@@ -250,6 +253,8 @@ const CROUCH_EYE_Y = 1.04;
 const SLIDE_EYE_Y = 0.78;
 const BASE_FOV = 74;
 const MAX_ACTIVE_ENEMIES = 28;
+const MAX_PERSISTENT_CORPSES = 36;
+const CORPSE_VISIBLE_RANGE_M = 85;
 
 // Tactical cover points derived once from real street props (parked cars, bus shelters, benches, planters)
 const STREET_COVERS: Array<{ x: number; z: number }> = DIORAMA_COLLIDERS.filter(
@@ -410,6 +415,8 @@ export class BreakoutController {
   private pitch = 0.06;
   private eyeY = STAND_EYE_Y;
   private crouching = false;
+  private crouchHold = false;
+  private crouchToggle = false;
   private slideTimer = 0;
   private slideDirX = 0;
   private slideDirZ = 0;
@@ -437,6 +444,8 @@ export class BreakoutController {
   private recoilYawOff = 0;
   private spreadBloom = 0;
   private ads = false;
+  private adsMouse = false;
+  private adsKey = false;
   private triggerHeld = false;
   private semiLocked = false;
   private fragCd = 0;
@@ -500,6 +509,13 @@ export class BreakoutController {
   private readonly dustMat = new THREE.MeshBasicMaterial({ color: '#9ca3af', transparent: true, opacity: 0.72 });
   private readonly ichorMat = new THREE.MeshBasicMaterial({ color: '#7c2d12' });
   private readonly toxicMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 3.2, 0.5) });
+  private readonly bloodPoolGeo = new THREE.CircleGeometry(0.72, 12);
+  private readonly bloodPoolMat = new THREE.MeshBasicMaterial({
+    color: '#450a0a',
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
 
   // Input state
   private readonly keys = new Set<string>();
@@ -524,6 +540,7 @@ export class BreakoutController {
     this.opts.scene.add(this.root);
 
     this.tracerGeo.rotateX(Math.PI / 2);
+    this.bloodPoolGeo.rotateX(-Math.PI / 2);
     this.zombieAssets = createZombieSharedResources();
     this.bvh = buildStaticCityBvh(opts.staticWorldRoots, opts.towerLift.staticColliderMeshes);
 
@@ -743,6 +760,8 @@ export class BreakoutController {
     this.pitch = 0.05;
     this.eyeY = STAND_EYE_Y;
     this.crouching = false;
+    this.crouchHold = false;
+    this.crouchToggle = false;
     this.slideTimer = 0;
 
     this.hp = this.maxHp;
@@ -761,6 +780,8 @@ export class BreakoutController {
     this.fireCd = 0;
     this.reloadTimer = 0;
     this.ads = false;
+    this.adsMouse = false;
+    this.adsKey = false;
     this.triggerHeld = false;
     this.semiLocked = false;
     this.fragCd = 0;
@@ -799,6 +820,9 @@ export class BreakoutController {
       this.phase = 'paused';
       this.triggerHeld = false;
       this.ads = false;
+      this.adsMouse = false;
+      this.adsKey = false;
+      this.crouchHold = false;
       this.releasePointerLock();
       this.audio.setLiftHum(false, 0);
       this.audio.setHeliRotor(false, 200);
@@ -830,6 +854,9 @@ export class BreakoutController {
       if (!locked) {
         this.triggerHeld = false;
         this.ads = false;
+        this.adsMouse = false;
+        this.adsKey = false;
+        this.crouchHold = false;
         if (this.phase === 'playing') {
           // Pressing ESC releases pointer lock -> auto-pause cleanly so mouse returns for UI
           this.phase = 'paused';
@@ -859,6 +886,7 @@ export class BreakoutController {
         this.triggerHeld = true;
         this.semiLocked = false;
       } else if (e.button === 2) {
+        this.adsMouse = true;
         this.ads = true;
       }
     };
@@ -868,7 +896,8 @@ export class BreakoutController {
         this.triggerHeld = false;
         this.semiLocked = false;
       } else if (e.button === 2) {
-        this.ads = false;
+        this.adsMouse = false;
+        this.ads = this.adsKey;
       }
     };
 
@@ -887,6 +916,7 @@ export class BreakoutController {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return; // Prevents OS key-repeat crouch/ADS oscillation!
       const code = e.code;
       const k = e.key.toLowerCase();
       if (code === 'KeyP' && (this.phase === 'playing' || this.phase === 'paused')) {
@@ -900,9 +930,23 @@ export class BreakoutController {
       else if (code === 'Digit3') this.switchWeapon('dmr');
       else if (code === 'KeyR') this.startReload();
       else if (code === 'KeyG') this.throwFrag();
-      else if (code === 'KeyF') this.triggerMelee();
+      else if (code === 'KeyF') {
+        // Toggle ADS / Scope magnification cleanly via F key (in addition to Right-Click hold)
+        this.adsKey = !this.adsKey;
+        this.ads = this.adsMouse || this.adsKey;
+      } else if (code === 'KeyV') this.triggerMelee();
       else if (code === 'KeyE') this.tryInteractLift();
-      else if (code === 'KeyC' || code === 'ControlLeft') {
+      else if (code === 'ControlLeft' || code === 'ControlRight') {
+        const speedHoriz = Math.hypot(this.pvx, this.pvz);
+        if (this.grounded && this.slideTimer <= 0 && this.keys.has('shift') && speedHoriz > 5.8 && this.stage !== 'lift_ride') {
+          this.slideTimer = 0.56;
+          this.slideDirX = this.pvx / speedHoriz;
+          this.slideDirZ = this.pvz / speedHoriz;
+          this.audio.playSlide();
+        }
+        this.crouchHold = true;
+        this.crouching = true;
+      } else if (code === 'KeyC') {
         const speedHoriz = Math.hypot(this.pvx, this.pvz);
         if (this.grounded && this.slideTimer <= 0 && this.keys.has('shift') && speedHoriz > 5.8 && this.stage !== 'lift_ride') {
           this.slideTimer = 0.56;
@@ -910,18 +954,24 @@ export class BreakoutController {
           this.slideDirZ = this.pvz / speedHoriz;
           this.audio.playSlide();
         } else {
-          this.crouching = !this.crouching;
+          this.crouchToggle = !this.crouchToggle;
+          this.crouching = this.crouchHold || this.crouchToggle;
         }
       } else if (code === 'Space' && this.grounded && this.stage !== 'lift_ride') {
         e.preventDefault();
         this.pvy = 6.6;
         this.grounded = false;
-        this.crouching = false;
+        this.crouchToggle = false;
+        this.crouching = this.crouchHold;
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       this.keys.delete(e.key.toLowerCase());
+      if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+        this.crouchHold = false;
+        this.crouching = this.crouchToggle;
+      }
     };
 
     document.addEventListener('pointerlockchange', onPointerLockChange);
@@ -951,6 +1001,8 @@ export class BreakoutController {
     this.reloadTimer = 0;
     this.fireCd = 0.24;
     this.semiLocked = false;
+    this.adsKey = false;
+    this.ads = this.adsMouse;
     this.viewmodel.setWeapon(id);
     this.audio.playUiConfirm(520);
   }
@@ -961,6 +1013,7 @@ export class BreakoutController {
     this.reloadDuration = spec.reloadSec;
     this.reloadTimer = spec.reloadSec;
     this.reloadMidPlayed = false;
+    this.adsKey = false;
     this.ads = false;
     this.audio.playReload('start');
   }
@@ -1088,10 +1141,10 @@ export class BreakoutController {
     this.updateFrags(safeDt);
     this.updateFx(safeDt);
 
-    // Health regeneration (COD-style: 4s out of combat -> smooth regen)
+    // Health regeneration (COD-style: 3.0s out of combat -> brisk regen)
     this.timeSinceHit += safeDt;
-    if (this.timeSinceHit > 4.0 && this.hp < this.maxHp) {
-      this.hp = Math.min(this.maxHp, this.hp + 18 * safeDt);
+    if (this.timeSinceHit > 3.0 && this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + 25 * safeDt);
     }
 
     // Decay HUD & screen effects
@@ -1560,8 +1613,24 @@ export class BreakoutController {
 
     if (e.hp <= 0) {
       e.state = 'dead';
-      e.deathTimer = 2.8;
+      e.deathAge = 0;
+      e.deathRoll = (Math.random() - 0.5) * 0.55;
+      e.corpseSettled = false;
       if (e.mercRig?.laserLine) e.mercRig.laserLine.visible = false;
+      // Disable shadow casting on fallen corpse immediately to save 100% CSM shadow passes!
+      const deadRoot = e.zombieRig?.root ?? e.mercRig?.root;
+      if (deadRoot) {
+        deadRoot.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) obj.castShadow = false;
+        });
+      }
+      // Subtle battlefield blood/ichor pool underneath the fallen body
+      const pool = new THREE.Mesh(this.bloodPoolGeo, this.bloodPoolMat);
+      pool.position.set(e.x, e.y + 0.035, e.z);
+      pool.scale.setScalar(0.25);
+      this.root.add(pool);
+      e.bloodPool = pool;
+      this.enforceCorpseBudget();
       this.kills++;
       this.streak++;
       if (this.streak > this.maxStreak) this.maxStreak = this.streak;
@@ -1569,8 +1638,8 @@ export class BreakoutController {
       if (e.faction === 'zombie') this.zombieKills++;
       else this.mercKills++;
 
-      // Reward aggressive crisp gunplay with instant Tactical Armor recharge
-      this.armor = Math.min(this.maxArmor, this.armor + (headshot ? 14 : 5));
+      // Reward aggressive crisp gunplay with generous Tactical Armor recharge
+      this.armor = Math.min(this.maxArmor, this.armor + (headshot ? 20 : 8));
       const basePts =
         e.faction === 'merc'
           ? e.mercKind === 'shield'
@@ -1647,9 +1716,9 @@ export class BreakoutController {
       // Final rooftop pressure waves rushing from the skybridge entrance!
       this.roofWaveTimer -= dt;
       if (this.roofWaveTimer <= 0 && this.heliHoldSec > 4) {
-        this.roofWaveTimer = 7.2;
+        this.roofWaveTimer = 9.5;
         this.spawnEnemy('zombie', 'runner', TOWER_LIFT.shaftX + (Math.random() - 0.5) * 2, TOWER_LIFT.boardRoofZ - 1.5, true);
-        this.spawnEnemy('merc', Math.random() < 0.35 ? 'shield' : 'assault', TOWER_LIFT.shaftX, TOWER_LIFT.boardRoofZ - 2.5, true);
+        this.spawnEnemy('merc', Math.random() < 0.28 ? 'shield' : 'assault', TOWER_LIFT.shaftX, TOWER_LIFT.boardRoofZ - 2.5, true);
       }
 
       if (this.heliHoldSec <= 0) {
@@ -1784,7 +1853,10 @@ export class BreakoutController {
       hitFlash: 0,
       staggerTimer: 0,
       muzzleTimer: 0,
-      deathTimer: 0,
+      deathAge: 0,
+      deathRoll: 0,
+      corpseSettled: false,
+      bloodPool: null,
       animPhase: Math.random() * Math.PI * 2,
       onRoof,
       coverX,
@@ -1827,23 +1899,28 @@ export class BreakoutController {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
 
-      // Death tumble & cleanup
+      // Persistent battlefield corpse: smooth 0.45s fall, then 0-CPU rest + 85m distance cull
       if (e.state === 'dead') {
-        e.deathTimer -= dt;
         const rigRoot = e.zombieRig?.root ?? e.mercRig?.root;
-        if (rigRoot) {
-          const fall = THREE.MathUtils.clamp((2.8 - e.deathTimer) * 3.4, 0, 1);
-          rigRoot.rotation.x = -fall * Math.PI * 0.48;
-          rigRoot.position.y = e.y + (1 - fall) * 0.08;
-        }
-        if (e.deathTimer <= 0) {
-          if (e.zombieRig) this.root.remove(e.zombieRig.root);
-          if (e.mercRig) {
-            this.root.remove(e.mercRig.root);
-            if (e.mercRig.laserLine) this.root.remove(e.mercRig.laserLine);
+        if (!e.corpseSettled) {
+          e.deathAge += dt;
+          const fall = THREE.MathUtils.clamp(e.deathAge / 0.42, 0, 1);
+          const ease = 1 - (1 - fall) * (1 - fall);
+          if (rigRoot) {
+            rigRoot.rotation.x = -ease * Math.PI * 0.48;
+            rigRoot.rotation.z = ease * e.deathRoll;
+            rigRoot.position.y = e.y + (1 - ease) * 0.12 + 0.1;
           }
-          this.enemies.splice(i, 1);
+          if (e.bloodPool) {
+            e.bloodPool.scale.setScalar(0.25 + ease * 0.85);
+          }
+          if (fall >= 1) e.corpseSettled = true;
         }
+        // Distance cull distant settled corpses so GPU Draw Calls stay tiny even with 36 bodies on map
+        const distSq = (e.x - this.px) * (e.x - this.px) + (e.z - this.pz) * (e.z - this.pz);
+        const vis = distSq < CORPSE_VISIBLE_RANGE_M * CORPSE_VISIBLE_RANGE_M;
+        if (rigRoot) rigRoot.visible = vis;
+        if (e.bloodPool) e.bloodPool.visible = vis;
         continue;
       }
 
@@ -1864,7 +1941,7 @@ export class BreakoutController {
         e.vz *= Math.max(0, 1 - dt * 6);
         e.x += e.vx * dt;
         e.z += e.vz * dt;
-        this.syncEnemyVisual(e, dt, 0);
+        this.syncEnemyVisual(e, dt, 0, 0);
         continue;
       }
 
@@ -1902,30 +1979,30 @@ export class BreakoutController {
 
       if (e.state === 'patrol') {
         e.animPhase += dt * 2.2;
-        this.syncEnemyVisual(e, dt, 0);
+        this.syncEnemyVisual(e, dt, 0, 0);
         continue;
       }
 
+      const prevX = e.x;
+      const prevZ = e.z;
       const dx = targetX - e.x;
       const dz = targetZ - e.z;
       const dist = Math.max(0.01, Math.hypot(dx, dz));
       e.yaw = Math.atan2(dx, dz);
 
-      let moveSpeed = 0;
       if (e.faction === 'zombie') {
         // Sprinting melee pursuit
         if (dist > 1.45) {
           e.x += (dx / dist) * e.speed * dt;
           e.z += (dz / dist) * e.speed * dt;
-          moveSpeed = e.speed;
         }
         e.attackCd -= dt;
         if (dist <= 1.95 && Math.abs(targetY - e.y) < 2.2 && e.attackCd <= 0) {
-          e.attackCd = e.zombieKind === 'brute' ? 1.35 : 0.95;
+          e.attackCd = e.zombieKind === 'brute' ? 1.5 : 1.15;
           if (targetEnemy) {
             this.damageEnemy(targetEnemy, 28, false, new THREE.Vector3(targetEnemy.x, targetEnemy.y + 1.1, targetEnemy.z));
           } else {
-            this.damagePlayer(e.zombieKind === 'brute' ? 22 : 12, e.x, e.z);
+            this.damagePlayer(e.zombieKind === 'brute' ? 13 : 7, e.x, e.z);
           }
         }
       } else {
@@ -1957,7 +2034,6 @@ export class BreakoutController {
         }
         e.x += mx * dt;
         e.z += mz * dt;
-        moveSpeed = Math.hypot(mx, mz);
 
         // Sniper crimson laser warning beam
         if (e.mercRig?.laserLine) {
@@ -1980,12 +2056,12 @@ export class BreakoutController {
         e.attackCd -= dt;
         if (playerVisible && e.attackCd <= 0) {
           if (e.mercKind === 'sniper') {
-            e.attackCd = 2.6 + Math.random() * 0.8;
+            e.attackCd = 3.1 + Math.random() * 0.9;
             this.fireEnemyShot(e, true);
           } else {
-            e.burstLeft = e.mercKind === 'shield' ? 2 : 3;
+            e.burstLeft = 2;
             e.burstTimer = 0;
-            e.attackCd = 1.6 + Math.random() * 0.9;
+            e.attackCd = 1.9 + Math.random() * 1.0;
           }
         }
         if (e.burstLeft > 0) {
@@ -2021,8 +2097,47 @@ export class BreakoutController {
         e.y = getDioramaGroundY(e.x, e.z);
       }
 
+      // Compute true ground displacement decomposed into forward & strafe velocities (zero ice-skating!)
+      const actualVx = (e.x - prevX) / Math.max(0.001, dt);
+      const actualVz = (e.z - prevZ) / Math.max(0.001, dt);
+      const fwdX = Math.sin(e.yaw);
+      const fwdZ = Math.cos(e.yaw);
+      const rightX = Math.cos(e.yaw);
+      const rightZ = -Math.sin(e.yaw);
+      const fwdSpd = actualVx * fwdX + actualVz * fwdZ;
+      const strafeSpd = actualVx * rightX + actualVz * rightZ;
+
       void elapsed;
-      this.syncEnemyVisual(e, dt, moveSpeed);
+      this.syncEnemyVisual(e, dt, fwdSpd, strafeSpd);
+    }
+  }
+
+  private enforceCorpseBudget(): void {
+    let deadCount = 0;
+    for (const u of this.enemies) if (u.state === 'dead') deadCount++;
+    if (deadCount <= MAX_PERSISTENT_CORPSES) return;
+    // Recycle oldest settled corpse farthest behind the player
+    let oldestIdx = -1;
+    let bestScore = -1;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const u = this.enemies[i];
+      if (u.state !== 'dead') continue;
+      const d = Math.hypot(u.x - this.px, u.z - this.pz);
+      const score = d + u.deathAge * 4;
+      if (score > bestScore) {
+        bestScore = score;
+        oldestIdx = i;
+      }
+    }
+    if (oldestIdx >= 0) {
+      const dead = this.enemies[oldestIdx];
+      if (dead.zombieRig) this.root.remove(dead.zombieRig.root);
+      if (dead.mercRig) {
+        this.root.remove(dead.mercRig.root);
+        if (dead.mercRig.laserLine) this.root.remove(dead.mercRig.laserLine);
+      }
+      if (dead.bloodPool) this.root.remove(dead.bloodPool);
+      this.enemies.splice(oldestIdx, 1);
     }
   }
 
@@ -2047,10 +2162,10 @@ export class BreakoutController {
     this.spawnTracer(start, aimPt, false);
 
     const hitChance = isSniper
-      ? THREE.MathUtils.clamp(0.55 - playerMove * 0.04, 0.18, 0.55)
-      : THREE.MathUtils.clamp(0.32 - playerMove * 0.025, 0.08, 0.32);
+      ? THREE.MathUtils.clamp(0.32 - playerMove * 0.03, 0.10, 0.32)
+      : THREE.MathUtils.clamp(0.20 - playerMove * 0.02, 0.06, 0.20);
     if (Math.random() < hitChance && this.stage !== 'boarding') {
-      this.damagePlayer(isSniper ? 26 : 8, e.x, e.z);
+      this.damagePlayer(isSniper ? 15 : 5, e.x, e.z);
     }
   }
 
@@ -2081,26 +2196,69 @@ export class BreakoutController {
     }
   }
 
-  private syncEnemyVisual(e: EnemyUnit, dt: number, moveSpeed: number): void {
-    e.animPhase += dt * (moveSpeed > 0.3 ? moveSpeed * 2.2 : 1.8);
-    const stride = moveSpeed > 0.3 ? Math.sin(e.animPhase) : 0;
+  private syncEnemyVisual(e: EnemyUnit, dt: number, fwdSpd: number, strafeSpd: number): void {
+    const moveSpeed = Math.hypot(fwdSpd, strafeSpd);
+    const moving = moveSpeed > 0.22;
+    e.animPhase += dt * (moving ? 3.2 + moveSpeed * 2.1 : 2.0);
+    const s = Math.sin(e.animPhase);
+    const c = Math.cos(e.animPhase);
+    const amp = THREE.MathUtils.clamp(moveSpeed / 3.4, 0, 1.15);
 
     if (e.zombieRig) {
       const r = e.zombieRig;
       r.root.position.set(e.x, e.y, e.z);
       r.root.rotation.y = e.yaw;
-      r.leftLegPivot.rotation.x = stride * 0.72;
-      r.rightLegPivot.rotation.x = -stride * 0.72;
-      r.leftArmPivot.rotation.x = -1.15 + stride * 0.28;
-      r.rightArmPivot.rotation.x = -1.15 - stride * 0.28;
-      r.bodyPivot.rotation.x = moveSpeed > 0.3 ? 0.22 : 0.08;
+      if (moving) {
+        const stride = s * 0.92 * amp;
+        r.leftLegPivot.rotation.x = stride;
+        r.rightLegPivot.rotation.x = -stride;
+        r.leftArmPivot.rotation.x = -1.25 + s * 0.42 * amp;
+        r.rightArmPivot.rotation.x = -1.25 - s * 0.42 * amp;
+        r.bodyPivot.rotation.x = 0.26 * amp;
+        r.bodyPivot.rotation.z = c * 0.14 * amp; // Aggressive lurching zombie sway
+        r.headPivot.rotation.z = -c * 0.16 * amp;
+        r.jawPivot.rotation.x = 0.15 + Math.abs(s) * 0.25;
+      } else {
+        r.leftLegPivot.rotation.x *= 0.85;
+        r.rightLegPivot.rotation.x *= 0.85;
+        r.bodyPivot.rotation.z = Math.sin(e.animPhase) * 0.05;
+      }
     } else if (e.mercRig) {
       const r = e.mercRig;
       r.root.position.set(e.x, e.y, e.z);
       r.root.rotation.y = e.yaw;
-      r.leftLeg.rotation.x = stride * 0.62;
-      r.rightLeg.rotation.x = -stride * 0.62;
-      r.bodyPivot.position.y = 0.86 + Math.abs(stride) * 0.04;
+      if (moving) {
+        const fwdRatio = fwdSpd / moveSpeed;
+        const strafeRatio = strafeSpd / moveSpeed;
+        const swingL = s * amp;
+        const swingR = -s * amp;
+        // Forward/back thigh swing + prominent lateral side-stepping visible head-on!
+        r.leftLeg.rotation.x = swingL * 0.82 * (0.45 + 0.55 * Math.abs(fwdRatio)) * (fwdRatio < -0.2 ? -1 : 1);
+        r.rightLeg.rotation.x = swingR * 0.82 * (0.45 + 0.55 * Math.abs(fwdRatio)) * (fwdRatio < -0.2 ? -1 : 1);
+        r.leftLeg.rotation.z = -Math.max(0, s) * 0.42 * amp * Math.abs(strafeRatio) - 0.05;
+        r.rightLeg.rotation.z = Math.max(0, -s) * 0.42 * amp * Math.abs(strafeRatio) + 0.05;
+        // Dynamic knee flexion: bend trailing/lifted leg sharply so strides read clearly from 40m!
+        r.leftShin.rotation.x = 0.18 + Math.max(0, -s * (fwdRatio < -0.2 ? -1 : 1)) * 0.95 * amp + Math.abs(strafeRatio) * Math.max(0, s) * 0.55;
+        r.rightShin.rotation.x = 0.18 + Math.max(0, s * (fwdRatio < -0.2 ? -1 : 1)) * 0.95 * amp + Math.abs(strafeRatio) * Math.max(0, -s) * 0.55;
+        // Vertical hip bounce + tactical torso lean into strafe/sprint + weapon sway
+        r.bodyPivot.position.y = 0.84 + Math.abs(c) * 0.085 * amp;
+        r.bodyPivot.rotation.x = 0.10 * amp * Math.max(0, fwdRatio);
+        r.bodyPivot.rotation.z = -strafeRatio * 0.12 * amp + c * 0.045 * amp;
+        r.gunPivot.rotation.y = -c * 0.07 * amp;
+        r.headPivot.rotation.y = 0;
+      } else {
+        // Relaxed alert breathing & subtle patrol head scan
+        r.leftLeg.rotation.x *= 0.82;
+        r.rightLeg.rotation.x *= 0.82;
+        r.leftLeg.rotation.z *= 0.82;
+        r.rightLeg.rotation.z *= 0.82;
+        r.leftShin.rotation.x = 0.12;
+        r.rightShin.rotation.x = 0.12;
+        r.bodyPivot.position.y = 0.86 + s * 0.015;
+        r.bodyPivot.rotation.x *= 0.82;
+        r.bodyPivot.rotation.z *= 0.82;
+        r.headPivot.rotation.y = e.state === 'patrol' ? Math.sin(e.animPhase * 0.65) * 0.35 : 0;
+      }
     }
   }
 
@@ -2190,7 +2348,7 @@ export class BreakoutController {
       this.explosionCa = Math.min(1, this.explosionCa + k * 0.95);
     }
     if (dPlayer < radius) {
-      const selfDmg = Math.round((1 - dPlayer / radius) * (toxic ? 34 : 42));
+      const selfDmg = Math.round((1 - dPlayer / radius) * (toxic ? 18 : 26));
       if (selfDmg > 2) this.damagePlayer(selfDmg, x, z);
     }
 
@@ -2348,6 +2506,7 @@ export class BreakoutController {
         this.root.remove(e.mercRig.root);
         if (e.mercRig.laserLine) this.root.remove(e.mercRig.laserLine);
       }
+      if (e.bloodPool) this.root.remove(e.bloodPool);
     }
     this.enemies = [];
     for (const tr of this.tracers) this.root.remove(tr.mesh);
@@ -2479,6 +2638,8 @@ export class BreakoutController {
     this.dustMat.dispose();
     this.ichorMat.dispose();
     this.toxicMat.dispose();
+    this.bloodPoolGeo.dispose();
+    this.bloodPoolMat.dispose();
     this.opts.towerLift.setWartimeHighlight(false);
     this.opts.towerLift.resetToGround();
     this.opts.scene.remove(this.root);

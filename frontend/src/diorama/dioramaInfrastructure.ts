@@ -5,6 +5,9 @@ import {
   type DioramaLightingPreset,
   type DioramaTextureSet,
   type DioramaWeather,
+  createBranchedTrunkGeometry,
+  createLeafFoliageTexture,
+  createOrganicCanopyGeometry,
   createSignTexture,
   disposeThreeGroup,
   mergeGroupByMaterial,
@@ -341,13 +344,31 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     trackMat(new THREE.MeshStandardMaterial({ color: '#ec4899', roughness: 0.72 })),
     trackMat(new THREE.MeshStandardMaterial({ color: '#a855f7', roughness: 0.72 })),
   ];
-  const shrubGeo = new THREE.DodecahedronGeometry(0.95, 1);
-  const flowerGeo = new THREE.DodecahedronGeometry(0.32, 0);
-  const crownGeo = new THREE.DodecahedronGeometry(2.35, 1);
-  const trunkGeo = new THREE.CylinderGeometry(0.2, 0.28, 3.4, 7);
-  const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6b4c35', roughness: 0.9 }));
-  const leafLightMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4d9b58', roughness: 0.84, flatShading: true }));
-  const leafGoldMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d4a638', roughness: 0.84, flatShading: true }));
+  const leafMaps = createLeafFoliageTexture();
+  const shrubGeo = createOrganicCanopyGeometry(0.95, 2, 0.9);
+  const flowerGeo = new THREE.IcosahedronGeometry(0.30, 1);
+  const crownMainGeo = createOrganicCanopyGeometry(2.15, 2, 1.4);
+  const crownSideGeo = createOrganicCanopyGeometry(1.55, 2, 3.1);
+  const trunkGeo = createBranchedTrunkGeometry(0.20, 0.29, 3.55);
+  const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6b4c35', map: textures.stucco, roughness: 0.92 }));
+  const leafLightMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#539e5d',
+      map: leafMaps.map,
+      bumpMap: leafMaps.bumpMap,
+      bumpScale: 0.14,
+      roughness: 0.84,
+    }),
+  );
+  const leafGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#dcb044',
+      map: leafMaps.map,
+      bumpMap: leafMaps.bumpMap,
+      bumpScale: 0.14,
+      roughness: 0.84,
+    }),
+  );
 
   const buildGardenWallEdge = (axis: 'x' | 'z', sign: -1 | 1) => {
     const wallCoord = sign * 164.6;
@@ -396,17 +417,26 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
         }
       }
 
-      // Tall lush courtyard trees every 32m rising gracefully above the red-brick wall!
+      // Tall lush multi-cluster courtyard trees every 32m rising gracefully above the red-brick wall!
       if (Math.abs(u) <= 144 && (u + 160) % 32 === 0) {
         const tx = axis === 'z' ? u : sign * 163.4;
         const tz = axis === 'z' ? sign * 163.4 : u;
+        const mat = ((u + 160) / 32) % 3 === 0 ? leafGoldMat : leafLightMat;
         const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-        trunk.position.set(tx, 1.7, tz);
-        const crown = new THREE.Mesh(crownGeo, ((u + 160) / 32) % 3 === 0 ? leafGoldMat : leafLightMat);
-        crown.scale.set(1.15, 0.92, 1.15);
-        crown.position.set(tx, 4.75, tz);
-        crown.castShadow = true;
-        staticRaw.add(trunk, crown);
+        trunk.position.set(tx, 0.06, tz);
+        trunk.rotation.y = (u * 0.13) % (Math.PI * 2);
+        const c1 = new THREE.Mesh(crownMainGeo, mat);
+        c1.scale.set(1.16, 0.95, 1.16);
+        c1.position.set(tx, 5.0, tz);
+        c1.rotation.y = u * 0.21;
+        c1.castShadow = true;
+        const c2 = new THREE.Mesh(crownSideGeo, mat);
+        c2.position.set(tx + 1.25, 4.35, tz + 0.85);
+        c2.rotation.y = u * 0.37;
+        const c3 = new THREE.Mesh(crownSideGeo, mat);
+        c3.position.set(tx - 1.15, 4.5, tz - 0.78);
+        c3.rotation.y = u * 0.53;
+        staticRaw.add(trunk, c1, c2, c3);
       }
     }
   };

@@ -1399,14 +1399,14 @@ export class BoutiqueDioramaStage {
   }
 
   private setBreakoutWorldIsolation(active: boolean): void {
-    // Full community pause & hide so 100% browser CPU/GPU budget goes to 3A FPS Breakout!
+    // Full community pause: hide dynamic people/traffic while keeping permanent city assets (skyCoaster, trees, lamps, parked cars)
     this.residentRoot.visible = !active;
     this.remoteRoot.visible = !active;
-    this.life.group.visible = !active;
+    this.life.group.visible = true;
+    this.life.setDynamicActorsVisible(!active);
     this.selfAvatar.root.visible = !active;
     this.selfAvatar.setNameplateVisible(!active);
     this.selfRing.visible = !active;
-    this.skyCoaster.group.visible = !active;
     this.hoverRing.visible = false;
     this.destMarker.visible = false;
     this.renderer.domElement.style.cursor = active ? 'crosshair' : 'grab';
@@ -1425,7 +1425,6 @@ export class BoutiqueDioramaStage {
       this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
       this.desiredTarget.set(wp.x, 0.5, wp.z);
       this.syncCamera(1);
-      this.syncSkyCoasterAppearance();
       this.shadowDirty = true;
     }
   }
