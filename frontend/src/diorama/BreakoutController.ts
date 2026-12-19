@@ -8,7 +8,7 @@ import {
   pushOutOfB9Lake,
 } from '@aitown/shared';
 import { getDioramaGroundY } from './dioramaInfrastructure';
-import { LIGHTING_PRESETS, type DioramaTimeOfDay } from './dioramaPalette';
+import { LIGHTING_PRESETS, disposeThreeGroup, type DioramaTimeOfDay } from './dioramaPalette';
 import { TOWER_LIFT, type TowerSightseeingLift } from './towerLift';
 import { createZombieSharedResources, type AncientZombieRig, type ZombieSharedResources } from './zombieParkAssets';
 import { BreakoutAudio, type BreakoutWeaponId } from './breakoutAudio';
@@ -16,6 +16,9 @@ import {
   BREAKOUT_WEAPONS,
   BreakoutEnemySharedAssets,
   BreakoutViewmodel,
+  createBloodSplatterTexture,
+  createBulletHoleTexture,
+  createCombatDropMesh,
   createExtractionSmokeBeacon,
   createFlyingHelmetMesh,
   createGlowSprite,
@@ -68,7 +71,7 @@ export const BREAKOUT_DIFFICULTIES: readonly BreakoutDifficultySpec[] = [
     matchTimeSec: 420,
     regenDelaySec: 2.0,
     maxArmor: 60,
-    fragCooldownSec: 10,
+    fragCooldownSec: 6,
     mercBurstSize: 2,
     mercFireIntervalMul: 1.25,
     roofWaves: 1,
@@ -88,7 +91,7 @@ export const BREAKOUT_DIFFICULTIES: readonly BreakoutDifficultySpec[] = [
     matchTimeSec: 360,
     regenDelaySec: 3.0,
     maxArmor: 50,
-    fragCooldownSec: 12,
+    fragCooldownSec: 6,
     mercBurstSize: 2,
     mercFireIntervalMul: 1.0,
     roofWaves: 2,
@@ -108,7 +111,7 @@ export const BREAKOUT_DIFFICULTIES: readonly BreakoutDifficultySpec[] = [
     matchTimeSec: 330,
     regenDelaySec: 3.3,
     maxArmor: 50,
-    fragCooldownSec: 12,
+    fragCooldownSec: 6,
     mercBurstSize: 3,
     mercFireIntervalMul: 0.94,
     roofWaves: 2,
@@ -128,7 +131,7 @@ export const BREAKOUT_DIFFICULTIES: readonly BreakoutDifficultySpec[] = [
     matchTimeSec: 300,
     regenDelaySec: 4.0,
     maxArmor: 45,
-    fragCooldownSec: 14,
+    fragCooldownSec: 6,
     mercBurstSize: 3,
     mercFireIntervalMul: 0.88,
     roofWaves: 3,
@@ -148,7 +151,7 @@ export const BREAKOUT_DIFFICULTIES: readonly BreakoutDifficultySpec[] = [
     matchTimeSec: 300,
     regenDelaySec: 4.5,
     maxArmor: 40,
-    fragCooldownSec: 14,
+    fragCooldownSec: 6,
     mercBurstSize: 3,
     mercFireIntervalMul: 0.8,
     roofWaves: 3,
@@ -168,7 +171,7 @@ export const BREAKOUT_DIFFICULTIES: readonly BreakoutDifficultySpec[] = [
     matchTimeSec: 270,
     regenDelaySec: 5.0,
     maxArmor: 30,
-    fragCooldownSec: 15,
+    fragCooldownSec: 6,
     mercBurstSize: 4,
     mercFireIntervalMul: 0.72,
     roofWaves: 4,
@@ -214,10 +217,18 @@ export interface BreakoutHudSnapshot {
   reloadRatio: number;
   ads: boolean;
   dmrScoped: boolean;
+  opticZoomLabel: string | null;
   aimingAtEnemy: boolean;
   crosshairSpreadPx: number;
   fragCooldown: number;
   fragMaxCooldown: number;
+  fragCooking: boolean;
+  fragFuseRemaining: number;
+  fragFuseMax: number;
+  breathRatio: number;
+  holdingBreath: boolean;
+  adrenalineSec: number;
+  enemyGrenadeWarning: { deg: number; distM: number; urgency: number } | null;
   timeRemainingSec: number;
   elapsedSec: number;
   heliHoldSec: number;
@@ -300,6 +311,7 @@ interface EnemyUnit {
   deathRoll: number;
   corpseSettled: boolean;
   bloodPoolIdx: number;
+  bloodYaw: number;
   crippled: boolean;
   helmetPopped: boolean;
   backpackDetonated: boolean;
@@ -358,6 +370,21 @@ interface ShockRingFX {
   maxLife: number;
   maxR: number;
 }
+
+interface CombatDropFX {
+  kind: 'armor' | 'adrenaline';
+  x: number;
+  y: number;
+  z: number;
+  mesh: THREE.Group;
+  age: number;
+  ttl: number;
+}
+
+const FRAG_FUSE_MAX = 2.0;
+const BREATH_MAX_SEC = 3.5;
+const AR_ZOOM_HIGH_FOV = 29;
+const DMR_ZOOM_HIGH_FOV = 14;
 
 // =============================================================================
 // CACHED STATIC CITY BVH (BUILT ONCE PER SESSION, ZERO REBUILD ON REPLAY)
@@ -721,6 +748,16 @@ export class BreakoutController {
   private triggerHeld = false;
   private semiLocked = false;
   private fragCd = 0;
+  private fragCooking = false;
+  private fragCookTimer = 0;
+  private arZoomHigh = false;
+  private dmrZoomHigh = false;
+  private breathStamina = BREATH_MAX_SEC;
+  private holdingBreath = false;
+  private breathLocked = false;
+  private breathPhase = 0;
+  private adrenalineTimer = 0;
+  private lastFrameDrawCalls = 0;
   private meleeCd = 0;
 
   // Match progress & score
@@ -757,7 +794,29 @@ export class BreakoutController {
   private enemies: EnemyUnit[] = [];
   private rings: ShockRingFX[] = [];
   private flyingHelmets: FlyingHelmetFX[] = [];
+  private combatDrops: CombatDropFX[] = [];
   private carAlarm: CarAlarmState | null = null;
+
+  // Live 3D grenade cooking trajectory arc + landing indicator (0 cost when hidden!)
+  private readonly fragArcPositions = new Float32Array(26 * 3);
+  private readonly fragArcGeo = new THREE.BufferGeometry();
+  private readonly fragArcMat = new THREE.LineDashedMaterial({
+    color: '#38bdf8',
+    dashSize: 0.45,
+    gapSize: 0.25,
+    transparent: true,
+    opacity: 0.88,
+  });
+  private readonly fragArcLine: THREE.Line;
+  private readonly fragArcRingGeo = new THREE.RingGeometry(0.45, 0.65, 24);
+  private readonly fragArcRingMat = new THREE.MeshBasicMaterial({
+    color: '#38bdf8',
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  private readonly fragArcRing: THREE.Mesh;
 
   private readonly imDecals: THREE.InstancedMesh;
   private readonly imTracers: THREE.InstancedMesh;
@@ -773,24 +832,14 @@ export class BreakoutController {
   // Shared FX geometries & materials
   private readonly tracerGeo = new THREE.CylinderGeometry(0.015, 0.015, 1, 5);
   private readonly tracerMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-  private readonly decalGeo = new THREE.CircleGeometry(0.095, 8);
-  private readonly decalMat = new THREE.MeshBasicMaterial({
-    color: '#0b0e13',
-    transparent: true,
-    opacity: 0.86,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    depthWrite: false,
-  });
+  private readonly decalTex = createBulletHoleTexture();
+  private readonly decalGeo = new THREE.PlaneGeometry(0.24, 0.24);
+  private readonly decalMat: THREE.MeshBasicMaterial;
   private readonly particleGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
   private readonly particleMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-  private readonly bloodPoolGeo = new THREE.CircleGeometry(0.72, 12);
-  private readonly bloodPoolMat = new THREE.MeshBasicMaterial({
-    color: '#450a0a',
-    transparent: true,
-    opacity: 0.78,
-    depthWrite: false,
-  });
+  private readonly bloodPoolTex = createBloodSplatterTexture();
+  private readonly bloodPoolGeo = new THREE.PlaneGeometry(1.78, 1.78);
+  private readonly bloodPoolMat: THREE.MeshBasicMaterial;
   private readonly shockRingGeo = new THREE.RingGeometry(0.4, 1.0, 24);
   private readonly rooftopCrateGeo = new THREE.BoxGeometry(2.4, 1.15, 0.72);
   private readonly rooftopCrateMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7, metalness: 0.28 });
@@ -824,6 +873,32 @@ export class BreakoutController {
     this.opts = opts;
     this.root.name = 'BreakoutLiveWorldRoot';
     this.opts.scene.add(this.root);
+
+    this.decalMat = new THREE.MeshBasicMaterial({
+      map: this.decalTex,
+      transparent: true,
+      opacity: 0.92,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      depthWrite: false,
+    });
+    this.bloodPoolMat = new THREE.MeshBasicMaterial({
+      map: this.bloodPoolTex,
+      transparent: true,
+      opacity: 0.9,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      depthWrite: false,
+    });
+
+    this.fragArcGeo.setAttribute('position', new THREE.BufferAttribute(this.fragArcPositions, 3));
+    this.fragArcLine = new THREE.Line(this.fragArcGeo, this.fragArcMat);
+    this.fragArcLine.visible = false;
+    this.fragArcLine.frustumCulled = false;
+    this.fragArcRingGeo.rotateX(-Math.PI / 2);
+    this.fragArcRing = new THREE.Mesh(this.fragArcRingGeo, this.fragArcRingMat);
+    this.fragArcRing.visible = false;
+    this.root.add(this.fragArcLine, this.fragArcRing);
 
     this.tracerGeo.rotateX(Math.PI / 2);
     this.bloodPoolGeo.rotateX(-Math.PI / 2);
@@ -908,7 +983,7 @@ export class BreakoutController {
     this.applyBreakoutPixelRatio();
 
     this.bindInput();
-    this.viewmodel.setEnvironment(this.opts.scene.environment);
+    this.viewmodel.setEnvironment(this.opts.scene.environment, this.resolveActiveTime());
     this.audio.preload();
     this.positionCameraForReadyPreview();
     this.refreshShadowsOnDemand(1);
@@ -950,7 +1025,7 @@ export class BreakoutController {
   }
 
   syncTimeOfDay(): void {
-    this.viewmodel.setEnvironment(this.opts.scene.environment);
+    this.viewmodel.setEnvironment(this.opts.scene.environment, this.resolveActiveTime());
     this.shadowLastX = 9999;
     this.refreshShadowsOnDemand(1);
   }
@@ -1052,6 +1127,16 @@ export class BreakoutController {
     this.triggerHeld = false;
     this.semiLocked = false;
     this.fragCd = 0;
+    this.fragCooking = false;
+    this.fragCookTimer = 0;
+    this.fragArcLine.visible = false;
+    this.fragArcRing.visible = false;
+    this.arZoomHigh = false;
+    this.dmrZoomHigh = false;
+    this.breathStamina = BREATH_MAX_SEC;
+    this.holdingBreath = false;
+    this.breathLocked = false;
+    this.adrenalineTimer = 0;
     this.meleeCd = 0;
     this.recoilPitchOff = 0;
     this.recoilPitchVel = 0;
@@ -1154,7 +1239,9 @@ export class BreakoutController {
       if (!this.pointerLocked) return;
       const dx = THREE.MathUtils.clamp(e.movementX, -140, 140);
       const dy = THREE.MathUtils.clamp(e.movementY, -140, 140);
-      const sens = this.ads ? (this.weapon === 'dmr' ? 0.00085 : 0.00145) : 0.00215;
+      // Scale mouse sensitivity smoothly with optical FOV magnification (1.5x, 3x, 3.3x, 6x all feel silky!)
+      const fovRatio = Math.tan(THREE.MathUtils.degToRad(this.opts.camera.fov * 0.5)) / Math.tan(THREE.MathUtils.degToRad(BASE_FOV * 0.5));
+      const sens = 0.00215 * THREE.MathUtils.clamp(fovRatio, 0.22, 1.0);
       this.yaw -= dx * sens;
       this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -Math.PI * 0.46, Math.PI * 0.46);
       this.viewmodel.addLookSway(dx, dy);
@@ -1173,6 +1260,9 @@ export class BreakoutController {
       if (e.button === 0) {
         this.triggerHeld = true;
         this.semiLocked = false;
+      } else if (e.button === 1) {
+        e.preventDefault();
+        this.toggleOpticZoom();
       } else if (e.button === 2) {
         this.adsMouse = true;
         this.ads = true;
@@ -1224,7 +1314,8 @@ export class BreakoutController {
       else if (code === 'Digit2') this.switchWeapon('sg');
       else if (code === 'Digit3') this.switchWeapon('dmr');
       else if (code === 'KeyR') this.startReload();
-      else if (code === 'KeyG') this.throwFrag();
+      else if (code === 'KeyG') this.startCookFrag();
+      else if (code === 'KeyQ') this.toggleOpticZoom();
       else if (code === 'KeyF') {
         // Toggle ADS / Scope magnification cleanly via F key (in addition to Right-Click hold)
         this.adsKey = !this.adsKey;
@@ -1276,6 +1367,9 @@ export class BreakoutController {
 
     const onKeyUp = (e: KeyboardEvent) => {
       this.keys.delete(e.key.toLowerCase());
+      if (e.code === 'KeyG' && this.fragCooking) {
+        this.releaseCookedFrag();
+      }
       if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
         this.crouchHold = false;
         this.crouching = this.crouchToggle;
@@ -1318,11 +1412,24 @@ export class BreakoutController {
   private startReload(): void {
     const spec = BREAKOUT_WEAPONS[this.weapon];
     if (this.reloadTimer > 0 || this.ammo[this.weapon] >= spec.magSize) return;
-    this.reloadDuration = spec.reloadSec;
-    this.reloadTimer = spec.reloadSec;
+    const dur = spec.reloadSec * (this.adrenalineTimer > 0 ? 0.7 : 1.0);
+    this.reloadDuration = dur;
+    this.reloadTimer = dur;
     this.adsKey = false;
     this.ads = false;
     this.audio.playReloadStart(this.weapon);
+  }
+
+  private toggleOpticZoom(): void {
+    if (this.weapon === 'ar') {
+      this.arZoomHigh = !this.arZoomHigh;
+      this.audio.playOpticFlip();
+      this.emitHud();
+    } else if (this.weapon === 'dmr') {
+      this.dmrZoomHigh = !this.dmrZoomHigh;
+      this.audio.playOpticFlip();
+      this.emitHud();
+    }
   }
 
   private tryInteractLift(): void {
@@ -1353,10 +1460,25 @@ export class BreakoutController {
     }
   }
 
-  private throwFrag(): void {
-    if (this.fragCd > 0) return;
+  private startCookFrag(): void {
+    if (this.fragCd > 0 || this.fragCooking) return;
+    this.fragCooking = true;
+    this.fragCookTimer = 0;
+    this.audio.playPinPull();
+    this.emitHud();
+  }
+
+  private releaseCookedFrag(): void {
+    if (!this.fragCooking) return;
+    const fuseLeft = Math.max(0.15, FRAG_FUSE_MAX - this.fragCookTimer);
+    this.fragCooking = false;
+    this.fragCookTimer = 0;
+    this.fragArcLine.visible = false;
+    this.fragArcRing.visible = false;
     this.fragCd = getBreakoutDifficulty(this.difficulty).fragCooldownSec;
+    this.viewmodel.triggerFragThrow();
     this.audio.playFragThrow();
+
     const dir = this.tmpDir.set(0, 0, -1).applyQuaternion(this.opts.camera.quaternion).normalize();
     const origin = new THREE.Vector3(
       this.px + dir.x * 0.7,
@@ -1368,7 +1490,79 @@ export class BreakoutController {
       dir.y * 20 + 4.8,
       dir.z * 22 + this.pvz * 0.35,
     );
-    this.physics.spawnGrenade(origin, vel, 1.85);
+    this.physics.spawnGrenade(origin, vel, fuseLeft, false);
+    this.emitHud();
+  }
+
+  private updateFragCooking(dt: number): void {
+    if (!this.fragCooking) {
+      this.fragArcLine.visible = false;
+      this.fragArcRing.visible = false;
+      return;
+    }
+    this.fragCookTimer += dt;
+    // Safety auto-release at 0.15s remaining so cooking never causes accidental suicide in hand
+    if (this.fragCookTimer >= FRAG_FUSE_MAX - 0.15) {
+      this.releaseCookedFrag();
+      return;
+    }
+
+    // Project real ballistic trajectory matching Rapier gravity (-15.5 m/s^2)
+    const dir = this.tmpDir.set(0, 0, -1).applyQuaternion(this.opts.camera.quaternion).normalize();
+    let x = this.px + dir.x * 0.7;
+    let y = this.py + this.eyeY - 0.1 + dir.y * 0.5;
+    let z = this.pz + dir.z * 0.7;
+    const vx = dir.x * 22 + this.pvx * 0.35;
+    let vy = dir.y * 20 + 4.8;
+    const vz = dir.z * 22 + this.pvz * 0.35;
+    const stepDt = 0.065;
+    let landed = false;
+    let landX = x;
+    let landY = y;
+    let landZ = z;
+
+    for (let i = 0; i < 26; i++) {
+      this.fragArcPositions[i * 3] = x;
+      this.fragArcPositions[i * 3 + 1] = y;
+      this.fragArcPositions[i * 3 + 2] = z;
+      if (!landed) {
+        const nx = x + vx * stepDt;
+        const ny = y + vy * stepDt;
+        const nz = z + vz * stepDt;
+        vy -= 15.5 * stepDt;
+        const gy = getDioramaGroundY(nx, nz) + 0.08;
+        if (ny <= gy) {
+          landed = true;
+          landX = nx;
+          landY = gy;
+          landZ = nz;
+          x = landX;
+          y = landY;
+          z = landZ;
+        } else {
+          x = nx;
+          y = ny;
+          z = nz;
+          landX = x;
+          landY = y;
+          landZ = z;
+        }
+      }
+    }
+
+    const posAttr = this.fragArcGeo.getAttribute('position') as THREE.BufferAttribute;
+    posAttr.needsUpdate = true;
+    this.fragArcLine.computeLineDistances();
+
+    const ratio = this.fragCookTimer / FRAG_FUSE_MAX;
+    const colorHex = ratio > 0.72 ? '#ef4444' : ratio > 0.48 ? '#f59e0b' : '#38bdf8';
+    this.fragArcMat.color.set(colorHex);
+    this.fragArcRingMat.color.set(colorHex);
+    this.fragArcLine.visible = true;
+    this.fragArcRing.visible = true;
+    this.fragArcRing.position.set(landX, landY + 0.04, landZ);
+    const ringScale = 1 + Math.sin(this.fragCookTimer * 16) * 0.12;
+    this.fragArcRing.scale.set(ringScale, 1, ringScale);
   }
 
   private findNearestParkedCar(x: number, z: number, maxDist: number): { x: number; y: number; z: number } | null {
@@ -1591,12 +1785,16 @@ export class BreakoutController {
     this.updateWeaponsAndShooting(safeDt);
     // Re-sync camera pose & viewmodel after weapon recoil kick so visuals match the shot on the exact same frame
     this.syncCameraPose(0);
+    this.updateFragCooking(safeDt);
     this.syncViewmodel(safeDt);
+    this.viewmodel.updateWatch(this.timeRemaining, this.hp);
+    this.adrenalineTimer = Math.max(0, this.adrenalineTimer - safeDt);
     if (simDt > 0) {
       this.updateEncountersAndStages(simDt, elapsed);
       this.updateEnemies(simDt, elapsed);
       this.physics.step(simDt);
       this.updateCarAlarm(simDt);
+      this.updateCombatDrops(simDt, elapsed);
       this.updateFx(simDt);
     }
 
@@ -1660,6 +1858,7 @@ export class BreakoutController {
 
   render(): void {
     this.opts.renderer.render(this.opts.scene, this.opts.camera);
+    let totalCalls = this.opts.renderer.info.render.calls;
 
     // Anti-clipping FPS Viewmodel pass on cleared depth buffer (hidden during victory scenic cabin flight!)
     if ((this.phase === 'playing' || this.phase === 'paused') && this.stage !== 'scenic_flight') {
@@ -1667,8 +1866,10 @@ export class BreakoutController {
       this.opts.renderer.autoClear = false;
       this.opts.renderer.clearDepth();
       this.opts.renderer.render(this.viewmodel.scene, this.viewmodel.camera);
+      totalCalls += this.opts.renderer.info.render.calls;
       this.opts.renderer.autoClear = prevAutoClear;
     }
+    this.lastFrameDrawCalls = totalCalls;
   }
 
   // ===========================================================================
@@ -1749,13 +1950,15 @@ export class BreakoutController {
       this.pvx = this.slideDirX * slideSpd;
       this.pvz = this.slideDirZ * slideSpd;
     } else {
-      const targetSpd = this.ads
-        ? 3.2
-        : this.crouching
-          ? PLAYER_LOCOMOTION.crouchSpeedMps
-          : sprinting
-            ? PLAYER_LOCOMOTION.sprintSpeedMps
-            : PLAYER_LOCOMOTION.walkSpeedMps;
+      const adrenalineMul = this.adrenalineTimer > 0 ? 1.2 : 1.0;
+      const targetSpd =
+        (this.ads
+          ? 3.2
+          : this.crouching
+            ? PLAYER_LOCOMOTION.crouchSpeedMps
+            : sprinting
+              ? PLAYER_LOCOMOTION.sprintSpeedMps
+              : PLAYER_LOCOMOTION.walkSpeedMps) * adrenalineMul;
       let wishX = 0;
       let wishZ = 0;
       if (inX !== 0 || inZ !== 0) {
@@ -2081,7 +2284,22 @@ export class BreakoutController {
         hitPoint = enemyHit.point;
         if (enemyHit.shieldBlock) {
           this.spawnImpactParticles(hitPoint, this.fxSparkColor, 6, 4.5);
-          if (bestMarker === 'none') bestMarker = 'shield';
+          if (this.weapon === 'dmr') {
+            // M110 7.62mm armor-piercing round penetrates Shadow Shield viewport & staggers guard!
+            const apDmg = Math.round(spec.damage * 0.65);
+            enemyHit.enemy.staggerTimer = Math.max(enemyHit.enemy.staggerTimer, 0.55);
+            const killed = this.damageEnemy(enemyHit.enemy, apDmg, false, hitPoint, false);
+            bestMarker = killed ? 'kill' : 'hit';
+          } else if (this.weapon === 'sg' && enemyHit.dist < 14) {
+            // Close-range M870 buckshot blast knocks back & staggers Shield Heavy open!
+            enemyHit.enemy.staggerTimer = Math.max(enemyHit.enemy.staggerTimer, 0.72);
+            const push = 0.22;
+            enemyHit.enemy.x += dir.x * push;
+            enemyHit.enemy.z += dir.z * push;
+            if (bestMarker === 'none') bestMarker = 'shield';
+          } else {
+            if (bestMarker === 'none') bestMarker = 'shield';
+          }
         } else if (enemyHit.backpackHit && !enemyHit.enemy.backpackDetonated) {
           // Shooting a Shadow Grenadier's red ammo drum backpack triggers instant chain detonation!
           enemyHit.enemy.backpackDetonated = true;
@@ -2098,6 +2316,12 @@ export class BreakoutController {
           bestMarker = 'kill';
         } else {
           const dmg = Math.round(spec.damage * (enemyHit.headshot ? spec.headMul : 1));
+          // Close-range M870 buckshot adds kinetic stagger & pushback against heavy Bronze Brutes!
+          if (this.weapon === 'sg' && enemyHit.dist < 14 && enemyHit.enemy.zombieKind === 'brute') {
+            enemyHit.enemy.staggerTimer = Math.max(enemyHit.enemy.staggerTimer, 0.45);
+            enemyHit.enemy.x += dir.x * 0.16;
+            enemyHit.enemy.z += dir.z * 0.16;
+          }
           const killed = this.damageEnemy(enemyHit.enemy, dmg, enemyHit.headshot, hitPoint, enemyHit.legShot);
           if (killed) bestMarker = 'kill';
           else if (enemyHit.headshot && bestMarker !== 'kill') bestMarker = 'headshot';
@@ -2330,12 +2554,13 @@ export class BreakoutController {
           if (obj instanceof THREE.Mesh) obj.castShadow = false;
         });
       }
-      // Allocate instanced ground blood pool slot (0 extra Draw Calls!)
+      // Allocate instanced ground blood pool slot (0 extra Draw Calls, randomized organic rotation!)
       const bIdx = this.bloodCursor;
       this.bloodCursor = (this.bloodCursor + 1) % 40;
       e.bloodPoolIdx = bIdx;
+      e.bloodYaw = Math.random() * Math.PI * 2;
       this.fxDummy.position.set(e.x, e.y + 0.035, e.z);
-      this.fxDummy.rotation.set(0, 0, 0);
+      this.fxDummy.rotation.set(0, e.bloodYaw, 0);
       this.fxDummy.scale.setScalar(0.25);
       this.fxDummy.updateMatrix();
       this.imBloodPools.setMatrixAt(bIdx, this.fxDummy.matrix);
@@ -2392,6 +2617,12 @@ export class BreakoutController {
       // Explosive toxic boomer detonation damages nearby zombies/mercs/player!
       if (e.faction === 'zombie' && e.zombieKind === 'boomer') {
         this.detonateBlast(e.x, e.y + 1.0, e.z, 6.2, 65, true);
+      }
+      // Elite Combat Drops (walk-over auto-pickup: Armor Plate from Shield/Brute, Adrenaline from Grenadier)
+      if ((e.faction === 'merc' && e.mercKind === 'shield') || (e.faction === 'zombie' && e.zombieKind === 'brute')) {
+        this.spawnCombatDrop('armor', e.x, e.y, e.z);
+      } else if (e.faction === 'merc' && e.mercKind === 'grenadier') {
+        this.spawnCombatDrop('adrenaline', e.x, e.y, e.z);
       }
       return true;
     }
@@ -2772,6 +3003,7 @@ export class BreakoutController {
       deathRoll: 0,
       corpseSettled: false,
       bloodPoolIdx: -1,
+      bloodYaw: 0,
       crippled: false,
       helmetPopped: false,
       backpackDetonated: false,
@@ -2836,7 +3068,7 @@ export class BreakoutController {
           }
           if (e.bloodPoolIdx >= 0) {
             this.fxDummy.position.set(e.x, e.y + 0.035, e.z);
-            this.fxDummy.rotation.set(0, 0, 0);
+            this.fxDummy.rotation.set(0, e.bloodYaw, 0);
             this.fxDummy.scale.setScalar(vis ? 0.25 + ease * 0.85 : 0);
             this.fxDummy.updateMatrix();
             this.imBloodPools.setMatrixAt(e.bloodPoolIdx, this.fxDummy.matrix);
@@ -2850,7 +3082,7 @@ export class BreakoutController {
           if (e.bloodPoolIdx >= 0) {
             if (vis) {
               this.fxDummy.position.set(e.x, e.y + 0.035, e.z);
-              this.fxDummy.rotation.set(0, 0, 0);
+              this.fxDummy.rotation.set(0, e.bloodYaw, 0);
               this.fxDummy.scale.setScalar(1.1);
               this.fxDummy.updateMatrix();
               this.imBloodPools.setMatrixAt(e.bloodPoolIdx, this.fxDummy.matrix);
@@ -3426,11 +3658,71 @@ export class BreakoutController {
     const idx = this.decalCursor;
     this.decalCursor = (this.decalCursor + 1) % 96;
     this.fxDummy.position.copy(point).addScaledVector(normal, 0.018);
-    this.fxDummy.scale.set(1, 1, 1);
+    this.fxDummy.scale.setScalar(0.82 + Math.random() * 0.36);
     this.fxDummy.lookAt(point.x + normal.x, point.y + normal.y, point.z + normal.z);
+    this.fxDummy.rotateZ(Math.random() * Math.PI * 2);
     this.fxDummy.updateMatrix();
     this.imDecals.setMatrixAt(idx, this.fxDummy.matrix);
     this.imDecals.instanceMatrix.needsUpdate = true;
+  }
+
+  private spawnCombatDrop(kind: 'armor' | 'adrenaline', x: number, y: number, z: number): void {
+    // Cap concurrent active drops at 6 (remove oldest if full)
+    if (this.combatDrops.length >= 6) {
+      const oldest = this.combatDrops.shift()!;
+      this.root.remove(oldest.mesh);
+      disposeThreeGroup(oldest.mesh);
+    }
+    const mesh = createCombatDropMesh(kind);
+    const groundY = Math.max(y, getDioramaGroundY(x, z));
+    mesh.position.set(x, groundY + 0.52, z);
+    this.root.add(mesh);
+    this.combatDrops.push({ kind, x, y: groundY + 0.52, z, mesh, age: 0, ttl: 25 });
+  }
+
+  private updateCombatDrops(dt: number, elapsed: number): void {
+    for (let i = this.combatDrops.length - 1; i >= 0; i--) {
+      const d = this.combatDrops[i];
+      d.age += dt;
+      if (d.age >= d.ttl) {
+        this.root.remove(d.mesh);
+        disposeThreeGroup(d.mesh);
+        this.combatDrops.splice(i, 1);
+        continue;
+      }
+      d.mesh.rotation.y += dt * 2.2;
+      d.mesh.position.y = d.y + Math.sin(elapsed * 3.8 + i) * 0.11;
+
+      const dist = Math.hypot(this.px - d.x, this.pz - d.z);
+      const dy = Math.abs(this.py - (d.y - 0.52));
+      if (dist <= 2.6 && dy < 2.2) {
+        if (d.kind === 'armor') {
+          this.armor = Math.min(this.maxArmor, this.armor + 25);
+          this.audio.playPickup('armor');
+          this.killFeed.unshift({
+            id: this.nextKillFeedId++,
+            text: '🛡️ 自动拾取陶瓷护甲板 · 护甲 +25',
+            headshot: false,
+            age: 0,
+          });
+        } else {
+          this.hp = Math.min(this.maxHp, this.hp + 30);
+          this.adrenalineTimer = 5.0;
+          this.audio.playPickup('adrenaline');
+          this.killFeed.unshift({
+            id: this.nextKillFeedId++,
+            text: '⚡ 自动注射肾上腺素 · 生命+30 · 移速换弹爆发 5s！',
+            headshot: true,
+            age: 0,
+          });
+        }
+        if (this.killFeed.length > 5) this.killFeed.pop();
+        this.root.remove(d.mesh);
+        disposeThreeGroup(d.mesh);
+        this.combatDrops.splice(i, 1);
+        this.emitHud();
+      }
+    }
   }
 
   private spawnImpactParticles(pos: THREE.Vector3, color: THREE.Color, count: number, speed: number): void {
@@ -3537,9 +3829,13 @@ export class BreakoutController {
 
   private syncCameraPose(dt: number): void {
     const spec = BREAKOUT_WEAPONS[this.weapon];
+    let adsTargetFov = spec.adsFov;
+    if (this.weapon === 'ar' && this.arZoomHigh) adsTargetFov = AR_ZOOM_HIGH_FOV;
+    else if (this.weapon === 'dmr' && this.dmrZoomHigh) adsTargetFov = DMR_ZOOM_HIGH_FOV;
+
     const targetFov =
       this.ads && this.reloadTimer <= 0
-        ? spec.adsFov
+        ? adsTargetFov
         : this.slideTimer > 0
           ? PLAYER_LOCOMOTION.slideFovDeg
           : BASE_FOV;
@@ -3547,6 +3843,31 @@ export class BreakoutController {
       this.opts.camera.fov += (targetFov - this.opts.camera.fov) * Math.min(1, dt * 16);
       this.opts.camera.updateProjectionMatrix();
     }
+
+    // DMR Sniper natural subtle breath sway (~0.3 deg) + Shift Hold-Breath (3.5s rock-steady aim)
+    const dmrScoped = this.weapon === 'dmr' && this.ads && this.reloadTimer <= 0 && this.opts.camera.fov < 36;
+    if (dt > 0) {
+      this.breathPhase += dt;
+      const wantsHold = dmrScoped && this.keys.has('shift') && !this.breathLocked && this.breathStamina > 0.05;
+      if (wantsHold) {
+        if (!this.holdingBreath) this.audio.playBreathHold();
+        this.holdingBreath = true;
+        this.breathStamina = Math.max(0, this.breathStamina - dt);
+        if (this.breathStamina <= 0.01) {
+          this.holdingBreath = false;
+          this.breathLocked = true;
+        }
+      } else {
+        this.holdingBreath = false;
+        this.breathStamina = Math.min(BREATH_MAX_SEC, this.breathStamina + dt * 1.15);
+        if (this.breathLocked && this.breathStamina >= 0.75) {
+          this.breathLocked = false;
+        }
+      }
+    }
+    const swayAmp = dmrScoped && !this.holdingBreath ? (this.crouching ? 0.0028 : 0.0046) : 0;
+    const breathPitch = swayAmp * Math.sin(this.breathPhase * 1.45);
+    const breathYaw = swayAmp * 0.72 * Math.sin(this.breathPhase * 0.85 + 0.9);
 
     // Smooth FPS lateral strafe camera roll tilt (±0.022 rad, or -0.068 during tactical slide)
     if (dt > 0) {
@@ -3562,8 +3883,8 @@ export class BreakoutController {
     this.opts.camera.position.set(this.px + shakeX, this.py + this.eyeY + shakeY, this.pz);
     this.opts.camera.rotation.order = 'YXZ';
     this.opts.camera.rotation.set(
-      THREE.MathUtils.clamp(this.pitch + this.recoilPitchOff, -Math.PI * 0.48, Math.PI * 0.48),
-      this.yaw + this.recoilYawOff,
+      THREE.MathUtils.clamp(this.pitch + this.recoilPitchOff + breathPitch, -Math.PI * 0.48, Math.PI * 0.48),
+      this.yaw + this.recoilYawOff + breathYaw,
       this.strafeRoll,
     );
     this.opts.camera.updateMatrixWorld();
@@ -3578,6 +3899,7 @@ export class BreakoutController {
     const reloadProgress = this.reloadTimer > 0 ? 1 - this.reloadTimer / Math.max(0.01, this.reloadDuration) : 0;
     this.viewmodel.update(dt, {
       ads: this.ads,
+      arMagnified: this.arZoomHigh,
       sprinting,
       sliding: this.slideTimer > 0,
       moveSpeed: speed,
@@ -3639,6 +3961,15 @@ export class BreakoutController {
       r.mat.dispose();
     }
     this.rings = [];
+    for (const d of this.combatDrops) {
+      this.root.remove(d.mesh);
+      disposeThreeGroup(d.mesh);
+    }
+    this.combatDrops = [];
+    this.fragCooking = false;
+    this.fragCookTimer = 0;
+    this.fragArcLine.visible = false;
+    this.fragArcRing.visible = false;
     this.resetInstancedPools();
   }
 
@@ -3730,6 +4061,36 @@ export class BreakoutController {
       ),
     );
 
+    // Nearest threatening enemy grenade directional warning (within 14m)
+    let enemyGrenadeWarning: BreakoutHudSnapshot['enemyGrenadeWarning'] = null;
+    let nearestGrenadeD = 14;
+    for (const eg of this.physics.getActiveEnemyGrenades()) {
+      const d = Math.hypot(eg.x - this.px, eg.y - this.py, eg.z - this.pz);
+      if (d < nearestGrenadeD) {
+        nearestGrenadeD = d;
+        const gtx = eg.x - this.px;
+        const gtz = eg.z - this.pz;
+        const gFwd = gtx * fwdX + gtz * fwdZ;
+        const gRight = gtx * rightX + gtz * rightZ;
+        enemyGrenadeWarning = {
+          deg: (Math.atan2(gRight, gFwd) * 180) / Math.PI,
+          distM: Math.round(d * 10) / 10,
+          urgency: THREE.MathUtils.clamp(1 - eg.fuse / Math.max(0.2, eg.maxFuse), 0, 1),
+        };
+      }
+    }
+
+    const opticZoomLabel =
+      this.weapon === 'ar'
+        ? this.arZoomHigh
+          ? '3.0×'
+          : '1.5×'
+        : this.weapon === 'dmr'
+          ? this.dmrZoomHigh
+            ? '6.0×'
+            : '3.3×'
+          : null;
+
     this.opts.onHudUpdate({
       phase: this.phase,
       stage: this.stage,
@@ -3750,10 +4111,18 @@ export class BreakoutController {
       reloadRatio: this.reloadTimer > 0 ? 1 - this.reloadTimer / Math.max(0.01, this.reloadDuration) : 0,
       ads: this.ads,
       dmrScoped: this.weapon === 'dmr' && this.ads && this.reloadTimer <= 0 && this.opts.camera.fov < 36,
+      opticZoomLabel,
       aimingAtEnemy: this.aimingAtEnemy,
       crosshairSpreadPx: spreadPx,
       fragCooldown: this.fragCd,
       fragMaxCooldown: diff.fragCooldownSec,
+      fragCooking: this.fragCooking,
+      fragFuseRemaining: this.fragCooking ? Math.max(0, FRAG_FUSE_MAX - this.fragCookTimer) : FRAG_FUSE_MAX,
+      fragFuseMax: FRAG_FUSE_MAX,
+      breathRatio: this.breathStamina / BREATH_MAX_SEC,
+      holdingBreath: this.holdingBreath,
+      adrenalineSec: Math.ceil(this.adrenalineTimer),
+      enemyGrenadeWarning,
       timeRemainingSec: this.timeRemaining,
       elapsedSec: this.elapsedSec,
       heliHoldSec: this.heliHoldSec,
@@ -3782,7 +4151,7 @@ export class BreakoutController {
       radarBlips,
       activeAlarmSec: this.carAlarm ? Math.ceil(this.carAlarm.timer) : 0,
       renderScale: ESPORTS_SCALES[this.scaleStep],
-      drawCalls: this.opts.renderer.info.render.calls,
+      drawCalls: this.lastFrameDrawCalls,
       fps: this.realFps,
       muted: this.audio.isMuted(),
       failReason: this.failReason,
@@ -3816,12 +4185,18 @@ export class BreakoutController {
     this.imBloodPools.dispose();
     this.tracerGeo.dispose();
     this.tracerMat.dispose();
+    this.decalTex.dispose();
     this.decalGeo.dispose();
     this.decalMat.dispose();
     this.particleGeo.dispose();
     this.particleMat.dispose();
+    this.bloodPoolTex.dispose();
     this.bloodPoolGeo.dispose();
     this.bloodPoolMat.dispose();
+    this.fragArcGeo.dispose();
+    this.fragArcMat.dispose();
+    this.fragArcRingGeo.dispose();
+    this.fragArcRingMat.dispose();
     this.shockRingGeo.dispose();
     this.rooftopCrateGeo.dispose();
     this.rooftopCrateMat.dispose();

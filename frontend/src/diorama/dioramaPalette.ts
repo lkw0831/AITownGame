@@ -151,7 +151,7 @@ export const LIGHTING_PRESETS: Record<DioramaTimeOfDay, DioramaLightingPreset> =
     glassEnvIntensity: 2.5,
     exposure: 1.15,
     windowGlow: 0.0,
-    interiorGlow: 0.26,
+    interiorGlow: 0.0,
     lampGlow: 0.0,
   },
   dusk: {
@@ -176,25 +176,25 @@ export const LIGHTING_PRESETS: Record<DioramaTimeOfDay, DioramaLightingPreset> =
     lampGlow: 0.82,
   },
   night: {
-    bgTop: '#0a1222',
-    bgBottom: '#1a2844',
-    fogColor: '#131f34',
-    fogNear: 290,
-    fogFar: 660,
-    sunColor: '#84ace2',
-    sunIntensity: 0.56,
+    bgTop: '#0d182d',
+    bgBottom: '#22365c',
+    fogColor: '#1a2a47',
+    fogNear: 300,
+    fogFar: 690,
+    sunColor: '#a6c6f0',
+    sunIntensity: 0.88,
     sunPos: [-95, 110, -82],
-    hemiSky: '#324e7d',
-    hemiGround: '#1e2738',
-    hemiIntensity: 0.44,
-    fillColor: '#365588',
-    fillIntensity: 0.34,
-    envIntensity: 0.28,
-    glassEnvIntensity: 1.25,
-    exposure: 1.15,
-    windowGlow: 1.24,
-    interiorGlow: 1.24,
-    lampGlow: 1.45,
+    hemiSky: '#4e70a8',
+    hemiGround: '#3d3834',
+    hemiIntensity: 0.72,
+    fillColor: '#5c78a8',
+    fillIntensity: 0.52,
+    envIntensity: 0.44,
+    glassEnvIntensity: 1.35,
+    exposure: 1.24,
+    windowGlow: 1.65,
+    interiorGlow: 1.55,
+    lampGlow: 1.65,
   },
 };
 
@@ -867,7 +867,7 @@ export function disposeThreeGroup(
   const autoMats = materials ? null : new Set<THREE.Material>();
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments || obj instanceof THREE.Line) {
-      obj.geometry.dispose();
+      if (!obj.geometry.userData?.shared) obj.geometry.dispose();
       if (autoMats) {
         const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of ms) if (m) autoMats.add(m);

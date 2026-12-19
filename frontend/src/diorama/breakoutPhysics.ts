@@ -3,6 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { DIORAMA_COLLIDERS } from '@aitown/shared';
 import { getDioramaGroundY } from './dioramaInfrastructure';
 import { disposeThreeGroup } from './dioramaPalette';
+import { createM67GrenadeModel } from './breakoutAssets';
 
 let rapierReadyPromise: Promise<typeof RAPIER> | null = null;
 function ensureRapier(): Promise<typeof RAPIER> {
@@ -46,12 +47,22 @@ interface DynamicProp {
 
 interface PhysicsGrenade {
   fuse: number;
+  maxFuse: number;
   isEnemy: boolean;
-  mesh: THREE.Mesh;
+  mesh: THREE.Group;
   glowSprite: THREE.Sprite | null;
+  dangerRing: THREE.Mesh | null;
   body: RAPIER.RigidBody | null;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
+}
+
+export interface ActiveEnemyGrenadeInfo {
+  x: number;
+  y: number;
+  z: number;
+  fuse: number;
+  maxFuse: number;
 }
 
 /** Curated tactical red oil drum coordinates along the B9 -> B5 -> B4 -> B1 breakout gauntlet */
@@ -136,20 +147,13 @@ export class BreakoutPhysicsWorld {
   private readonly barMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.58 });
   private readonly darkMetalMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.55, metalness: 0.5 });
 
-  private readonly grenadeGeo = new THREE.SphereGeometry(0.13, 10, 8);
-  private readonly grenadeMat = new THREE.MeshStandardMaterial({
-    color: '#3f5a38',
-    emissive: '#ef4444',
-    emissiveIntensity: 0.7,
-    roughness: 0.5,
-    metalness: 0.4,
-  });
-  private readonly enemyGrenadeMat = new THREE.MeshStandardMaterial({
-    color: '#dc2626',
-    emissive: '#ff3b30',
-    emissiveIntensity: 2.2,
-    roughness: 0.35,
-    metalness: 0.45,
+  private readonly dangerRingGeo = new THREE.RingGeometry(5.9, 6.5, 36);
+  private readonly dangerRingMat = new THREE.MeshBasicMaterial({
+    color: '#ff2d20',
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+    depthWrite: false,
   });
 
   private readonly onExplosion: (ev: PhysicsExplosionEvent) => void;
@@ -162,6 +166,7 @@ export class BreakoutPhysicsWorld {
     glowTexture: THREE.Texture,
   ) {
     this.group.name = 'BreakoutRapierPhysicsProps';
+    this.dangerRingGeo.rotateX(-Math.PI / 2);
     this.onExplosion = onExplosion;
     this.glowSpriteMat = new THREE.SpriteMaterial({
       map: glowTexture,
@@ -371,20 +376,30 @@ export class BreakoutPhysicsWorld {
   }
 
   spawnGrenade(origin: THREE.Vector3, velocity: THREE.Vector3, fuseSeconds = 2.0, isEnemy = false): void {
-    const mesh = new THREE.Mesh(this.grenadeGeo, isEnemy ? this.enemyGrenadeMat : this.grenadeMat);
+    const mesh = createM67GrenadeModel(isEnemy);
+    // Slightly scale up M67 (1.28x) so cast-iron oval silhouette, yellow/red band, spoon & pin ring read crisply mid-flight
+    mesh.scale.setScalar(1.28);
     mesh.position.copy(origin);
     let glowSprite: THREE.Sprite | null = null;
+    let dangerRing: THREE.Mesh | null = null;
     if (isEnemy) {
       glowSprite = new THREE.Sprite(this.enemyGrenadeGlowMat);
-      glowSprite.scale.set(0.95, 0.95, 1);
+      glowSprite.scale.set(0.85, 0.85, 1);
       mesh.add(glowSprite);
+
+      // Pulsing 6.5m red ground blast-radius indicator so players clearly see enemy grenade threat zone!
+      dangerRing = new THREE.Mesh(this.dangerRingGeo, this.dangerRingMat);
+      dangerRing.position.set(origin.x, getDioramaGroundY(origin.x, origin.z) + 0.06, origin.z);
+      this.group.add(dangerRing);
     }
     this.group.add(mesh);
     const g: PhysicsGrenade = {
       fuse: fuseSeconds,
+      maxFuse: Math.max(0.2, fuseSeconds),
       isEnemy,
       mesh,
       glowSprite,
+      dangerRing,
       body: null,
       pos: origin.clone(),
       vel: velocity.clone(),
@@ -393,6 +408,15 @@ export class BreakoutPhysicsWorld {
       this.attachGrenadeBody(this.rapier, this.world, g);
     }
     this.grenades.push(g);
+  }
+
+  getActiveEnemyGrenades(): ActiveEnemyGrenadeInfo[] {
+    const out: ActiveEnemyGrenadeInfo[] = [];
+    for (const g of this.grenades) {
+      if (!g.isEnemy) continue;
+      out.push({ x: g.pos.x, y: g.pos.y, z: g.pos.z, fuse: g.fuse, maxFuse: g.maxFuse });
+    }
+    return out;
   }
 
   /** Analytic ray hit test against active explosive oil drums */
@@ -603,12 +627,21 @@ export class BreakoutPhysicsWorld {
       }
 
       if (g.glowSprite) {
-        const pulse = 0.72 + Math.abs(Math.sin(g.fuse * 14)) * 0.55;
+        const pulse = 0.65 + Math.abs(Math.sin(g.fuse * 14)) * 0.5;
         g.glowSprite.scale.set(pulse, pulse, 1);
+      }
+      if (g.dangerRing) {
+        const groundY = getDioramaGroundY(g.pos.x, g.pos.z);
+        g.dangerRing.position.set(g.pos.x, Math.min(g.pos.y, groundY) + 0.06, g.pos.z);
+        const urgency = 1 - THREE.MathUtils.clamp(g.fuse / g.maxFuse, 0, 1);
+        const s = 0.92 + Math.abs(Math.sin(g.fuse * (10 + urgency * 18))) * 0.1;
+        g.dangerRing.scale.set(s, 1, s);
       }
 
       if (g.fuse <= 0) {
         this.group.remove(g.mesh);
+        disposeThreeGroup(g.mesh, [this.enemyGrenadeGlowMat]);
+        if (g.dangerRing) this.group.remove(g.dangerRing);
         if (g.body && this.world) this.world.removeRigidBody(g.body);
         this.grenades.splice(i, 1);
         this.applyExplosionImpulse(g.pos.x, g.pos.y, g.pos.z, g.isEnemy ? 7.5 : 11.5, g.isEnemy ? 11 : 16);
@@ -642,8 +675,7 @@ export class BreakoutPhysicsWorld {
         this.coneStripeMat,
         this.barMat,
         this.darkMetalMat,
-        this.grenadeMat,
-        this.enemyGrenadeMat,
+        this.dangerRingMat,
         this.glowSpriteMat,
         this.enemyGrenadeGlowMat,
       ],
@@ -659,7 +691,7 @@ export class BreakoutPhysicsWorld {
         this.coneBaseGeo,
         this.barGeo,
         this.barStripeGeo,
-        this.grenadeGeo,
+        this.dangerRingGeo,
       ],
     );
   }

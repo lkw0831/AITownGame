@@ -187,6 +187,8 @@ export function App() {
     residents: ResidentSnapshot[];
     occupiedSlots: Record<string, string>;
   }>({ players: [], residents: [], occupiedSlots: {} });
+  const uiSyncLastAtRef = useRef(0);
+  const uiSyncTimerRef = useRef<number | null>(null);
   const [familiarity, setFamiliarity] = useState<Record<string, FamiliarityLabel>>({});
   const [romance, setRomance] = useState<Record<string, RomanceLabel>>({});
   const [showResidents, setShowResidents] = useState(false);
@@ -819,7 +821,18 @@ export function App() {
       },
     );
 
-    // 20Hz tick: server sends only entities whose snapshot changed; merge into the full world state
+    // 20Hz tick: 3D stage syncs immediately; React UI state throttles pure-position churn to 4Hz (250ms)
+    const flushWorldUi = () => {
+      if (uiSyncTimerRef.current !== null) {
+        window.clearTimeout(uiSyncTimerRef.current);
+        uiSyncTimerRef.current = null;
+      }
+      uiSyncLastAtRef.current = performance.now();
+      if (activeArcadeRef.current) return;
+      setRemotePlayers(worldRef.current.players);
+      setResidents(worldRef.current.residents);
+    };
+
     sock.on(
       'world:delta',
       (data: {
@@ -827,19 +840,63 @@ export function App() {
         residents: ResidentSnapshot[];
         occupiedSlots?: Record<string, string>;
       }) => {
-        const world = worldRef.current;
-        const players = mergeById(world.players, data.players, (p) => p.accountId);
-        const residentsNext = mergeById(world.residents, data.residents, (r) => r.residentId);
-        const occupiedSlots = data.occupiedSlots ?? world.occupiedSlots;
+        const prevWorld = worldRef.current;
+        const players = mergeById(prevWorld.players, data.players, (p) => p.accountId);
+        const residentsNext = mergeById(prevWorld.residents, data.residents, (r) => r.residentId);
+        const occupiedSlots = data.occupiedSlots ?? prevWorld.occupiedSlots;
         worldRef.current = { players, residents: residentsNext, occupiedSlots };
         if (activeArcadeRef.current) return;
+
         if (data.players.length > 0 || data.occupiedSlots) {
-          setRemotePlayers(players);
           stageRef.current?.syncRemotePlayers(players, occupiedSlots);
         }
         if (data.residents.length > 0) {
-          setResidents(residentsNext);
           stageRef.current?.syncResidents(residentsNext);
+        }
+
+        let uiSemanticChanged =
+          Boolean(data.occupiedSlots) ||
+          players.length !== prevWorld.players.length ||
+          residentsNext.length !== prevWorld.residents.length;
+        if (!uiSemanticChanged && data.residents.length > 0) {
+          const prevResMap = new Map(prevWorld.residents.map((r) => [r.residentId, r]));
+          for (const r of data.residents) {
+            const p = prevResMap.get(r.residentId);
+            if (
+              !p ||
+              p.activityLabel !== r.activityLabel ||
+              p.areaName !== r.areaName ||
+              p.indoors !== r.indoors ||
+              p.floor !== r.floor ||
+              p.talkingToName !== r.talkingToName ||
+              p.thinking !== r.thinking ||
+              p.moodCue !== r.moodCue ||
+              p.seatSlotId !== r.seatSlotId
+            ) {
+              uiSemanticChanged = true;
+              break;
+            }
+          }
+        }
+        if (!uiSemanticChanged && data.players.length > 0) {
+          const prevPlMap = new Map(prevWorld.players.map((p) => [p.accountId, p]));
+          for (const pl of data.players) {
+            const prev = prevPlMap.get(pl.accountId);
+            if (!prev || prev.floor !== pl.floor || prev.seatSlotId !== pl.seatSlotId || prev.arcade?.venueId !== pl.arcade?.venueId) {
+              uiSemanticChanged = true;
+              break;
+            }
+          }
+        }
+
+        const nowMs = performance.now();
+        if (uiSemanticChanged || nowMs - uiSyncLastAtRef.current >= 250) {
+          flushWorldUi();
+        } else if (uiSyncTimerRef.current === null) {
+          uiSyncTimerRef.current = window.setTimeout(
+            flushWorldUi,
+            Math.max(16, 250 - (nowMs - uiSyncLastAtRef.current)),
+          );
         }
       },
     );
@@ -1193,6 +1250,10 @@ export function App() {
     });
 
     return () => {
+      if (uiSyncTimerRef.current !== null) {
+        window.clearTimeout(uiSyncTimerRef.current);
+        uiSyncTimerRef.current = null;
+      }
       sock.disconnect();
       socketRef.current = null;
     };

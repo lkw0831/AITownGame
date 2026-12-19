@@ -32,6 +32,7 @@ import {
   mergeGroupByMaterial,
 } from './dioramaPalette';
 import { SIDEWALK_Y, getDioramaGroundY } from './dioramaInfrastructure';
+import type { ShopLightAnchor } from './dioramaBlockBuilders';
 import { buildHumanFigure, specForPasserby, type HumanFigure } from '../engine/humanFigure';
 import { VrmFigure, VRM_PASSERBY_MODELS } from '../engine/vrmFigure';
 
@@ -135,13 +136,7 @@ interface MovingVehicle {
   z: number;
   yaw: number;
   pitch: number;
-  targetX: number;
-  targetY: number;
-  targetZ: number;
-  targetYaw: number;
-  targetPitch: number;
   curSpeed: number;
-  extrapT: number;
   lastHornSeq: number;
   flashTimer: number;
   box: DioramaCollider;
@@ -171,16 +166,7 @@ interface WalkingCitizen {
   active: boolean;
   x: number;
   z: number;
-  targetX: number;
-  targetZ: number;
-  snapX: number;
-  snapZ: number;
-  snapAtMs: number;
-  vx: number;
-  vz: number;
-  extrapT: number;
   yaw: number;
-  targetYaw: number;
   moving: boolean;
   sprinting: boolean;
   jumpOffset: number;
@@ -193,6 +179,7 @@ interface WalkingCitizen {
 export function buildVehiclesAndPeople(
   textures: DioramaTextureSet,
   courtLampPositions: Array<[number, number, number]>,
+  shopLightAnchors: ShopLightAnchor[] = [],
 ): StreetLife300mHandle {
   const root = new THREE.Group();
   root.name = 'StreetLife300m';
@@ -693,13 +680,7 @@ export function buildVehiclesAndPeople(
       z: initPose.z,
       yaw: initPose.yaw,
       pitch: initPose.pitch,
-      targetX: initPose.x,
-      targetY: initPose.y,
-      targetZ: initPose.z,
-      targetYaw: initPose.yaw,
-      targetPitch: initPose.pitch,
       curSpeed: 0,
-      extrapT: 0,
       lastHornSeq: 0,
       flashTimer: 0,
       box,
@@ -1004,16 +985,7 @@ export function buildVehiclesAndPeople(
       active: sp.initialActive,
       x: initPt[0],
       z: initPt[1],
-      targetX: initPt[0],
-      targetZ: initPt[1],
-      snapX: initPt[0],
-      snapZ: initPt[1],
-      snapAtMs: 0,
-      vx: 0,
-      vz: 0,
-      extrapT: 0,
       yaw: 0,
-      targetYaw: 0,
       moving: sp.initialActive,
       sprinting: sp.speed > 2.2,
       jumpOffset: 0,
@@ -1029,7 +1001,6 @@ export function buildVehiclesAndPeople(
   bballMesh.castShadow = false;
   bballMesh.position.set(-21, GY + 1.0, -22);
   root.add(bballMesh);
-  const ballTarget = new THREE.Vector3(-21, GY + 1.0, -22);
   let ballServerVisible = true;
 
   // =========================================================================
@@ -1309,10 +1280,75 @@ export function buildVehiclesAndPeople(
     bulb.position.set(bulbX, baseY + 5.82, bulbZ);
     bulb.rotation.y = rotY;
     lampBulbsRaw.add(bulb);
-    // Strict vertical drop directly underneath LED head (diameter 9.5m, never clamped or skewed)
-    addGroundPool(bulbX, bulbZ, 9.5);
+    // Strict vertical drop directly underneath LED head (diameter 11.5m, never clamped or skewed)
+    addGroundPool(bulbX, bulbZ, 11.5);
   };
   for (const c of dioramaCollidersOfKind('streetLamp')) addStreetLamp(c.x, c.z, c.rotY);
+
+  // High-mast cantilever lamps lighting all 4 main crossroads, 8 outer-ring T-junctions & 4 outer corners
+  const addCrossroadMast = (px: number, pz: number, aimX: number, aimZ: number, poolDiam: number) => {
+    const baseY = getDioramaGroundY(px, pz);
+    const dx = aimX - px;
+    const dz = aimZ - pz;
+    const len = Math.hypot(dx, dz) || 1;
+    const nx = dx / len;
+    const nz = dz / len;
+    const rotY = Math.atan2(nx, nz);
+    const poleH = 8.0;
+    const boomLen = Math.min(4.6, len * 0.55);
+
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, poleH, 8), metalDark);
+    pole.position.set(px, baseY + poleH / 2, pz);
+    staticBatch.add(pole);
+
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, boomLen), metalDark);
+    arm.position.set(px + nx * (boomLen * 0.5), baseY + poleH - 0.08, pz + nz * (boomLen * 0.5));
+    arm.rotation.y = rotY;
+    staticBatch.add(arm);
+
+    const hx = px + nx * boomLen;
+    const hz = pz + nz * boomLen;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.18, 0.88), metalDark);
+    head.position.set(hx, baseY + poleH - 0.1, hz);
+    head.rotation.y = rotY;
+    staticBatch.add(head);
+
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.14, 0.76), lampBulbMat);
+    bulb.position.set(hx, baseY + poleH - 0.24, hz);
+    bulb.rotation.y = rotY;
+    lampBulbsRaw.add(bulb);
+
+    // Wide vertical flood pool directly beneath overhanging intersection LED head
+    addGroundPool(hx, hz, poolDiam, { intensity: 0.96 });
+  };
+
+  // 4 major crossroads: twin diagonal high-mast cantilevers bathing each intersection center
+  for (const ix of [-52, 52]) {
+    for (const iz of [-52, 52]) {
+      addCrossroadMast(ix - 7.4, iz - 7.4, ix, iz, 20.0);
+      addCrossroadMast(ix + 7.4, iz + 7.4, ix, iz, 20.0);
+    }
+  }
+  // 8 outer-ring T-junctions
+  for (const ix of [-52, 52]) {
+    addCrossroadMast(ix - 7.4, -148.6, ix, -156, 17.5);
+    addCrossroadMast(ix + 7.4, 148.6, ix, 156, 17.5);
+  }
+  for (const iz of [-52, 52]) {
+    addCrossroadMast(-148.6, iz + 7.4, -156, iz, 17.5);
+    addCrossroadMast(148.6, iz - 7.4, 156, iz, 17.5);
+  }
+  // 4 outer-ring corners
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      addCrossroadMast(sx * 148.6, sz * 148.6, sx * 156, sz * 156, 17.0);
+    }
+  }
+
+  // Storefront sidewalk spillover pools right beneath every shop's under-awning warm LED bar
+  for (const sh of shopLightAnchors) {
+    addGroundPool(sh.x, sh.z, Math.max(10.0, sh.span), { intensity: 0.9 });
+  }
 
   // B5 Basketball court corner floodlamps: projected inward strictly inside the fenced court bounds
   const courtClip: readonly [number, number, number, number] = [
@@ -1344,7 +1380,7 @@ export function buildVehiclesAndPeople(
     addGroundPool(g.x, g.curbZ + g.inDirZ * 2.2, 8.2, { intensity: 0.85 });
   }
 
-  // 烟火夜市/文化/住宅小巷高空暖光串灯（合批零额外开销）
+  // 烟火夜市/文化/住宅小巷高空暖光串灯 + 正下方连续地面暖光带（全静态合批零额外开销）
   const addFestoonRun = (x1: number, z1: number, x2: number, z2: number, count: number) => {
     const y0 = Math.max(getDioramaGroundY(x1, z1), getDioramaGroundY(x2, z2)) + 4.5;
     for (let i = 0; i <= count; i++) {
@@ -1354,6 +1390,11 @@ export function buildVehiclesAndPeople(
       bulb.position.set(x1 + (x2 - x1) * t, y0 - sag, z1 + (z2 - z1) * t);
       festiveBulbsRaw.add(bulb);
     }
+    const poolCount = Math.max(4, Math.round(Math.hypot(x2 - x1, z2 - z1) / 11));
+    for (let i = 0; i < poolCount; i++) {
+      const t = (i + 0.5) / poolCount;
+      addGroundPool(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t, 11.5, { intensity: 0.86 });
+    }
   };
   addFestoonRun(-136, 13, -70, 13, 14); // B4 农贸烟火巷
   addFestoonRun(70, -3, 138, -3, 14); // B6 火锅美食巷
@@ -1361,9 +1402,44 @@ export function buildVehiclesAndPeople(
   addFestoonRun(118, -134, 118, -74, 12); // B3 文化茶社巷
   addFestoonRun(-38, 113.5, 36, 113.5, 14); // B8 底商前广场
 
+  // 公园步道/小区中庭/广场暗角低矮庭院灯柱 + 垂直暖光斑（全静态合批 0 新增 DC）
+  const addBollardLamp = (bx: number, bz: number) => {
+    if (isInsideOpaqueStructure(bx, bz) || isInB9LakeWater(bx, bz, 0.8)) return;
+    const baseY = getDioramaGroundY(bx, bz);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.92, 6), metalDark);
+    post.position.set(bx, baseY + 0.46, bz);
+    staticBatch.add(post);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.24, 6), festiveLampMat);
+    cap.position.set(bx, baseY + 0.98, bz);
+    festiveBulbsRaw.add(cap);
+    addGroundPool(bx, bz, 10.5, { intensity: 0.82 });
+  };
+  for (const [bx, bz] of [
+    // B5 中心公园 & 喷泉广场
+    [-30, 8], [-14, 8], [-32, 24], [-14, 24], [-30, 38], [-14, 38], [4, 24], [4, 8],
+    // B9 滨水公园草坪与跑道四角
+    [72, 74], [92, 74], [114, 74], [134, 74], [72, 94], [134, 94], [72, 128], [94, 136], [118, 132], [136, 126],
+    // B7 小区院落与通道
+    [-105, 84], [-105, 118], [-64, 84], [-64, 116],
+    // B8 住宅双子楼与洋房中庭
+    [0, 74], [0, 96], [0, 112], [-28, 113], [26, 113], [42, 86],
+    // B1 写字楼雕塑广场与西侧院落
+    [-126, -74], [-88, -74], [-104, -64],
+    // B2 万象汇前广场与影院侧广场
+    [-36, -84], [4, -84], [42, -96],
+    // B3 音乐厅广场与茶社小院
+    [68, -94], [108, -94], [132, -92],
+    // B4 农贸市场 & B6 美食广场内侧
+    [-78, -22], [-78, 30], [96, -34], [136, -6],
+  ] as Array<[number, number]>) {
+    addBollardLamp(bx, bz);
+  }
+
   root.add(mergeGroupByMaterial(lampBulbsRaw));
   root.add(mergeGroupByMaterial(festiveBulbsRaw));
-  root.add(mergeGroupByMaterial(lampPoolsRaw));
+  const lampPoolsMesh = mergeGroupByMaterial(lampPoolsRaw);
+  lampPoolsMesh.visible = false;
+  root.add(lampPoolsMesh);
 
   // 10 Hero Night PointLights (0 intensity in daytime, cozy warm glow at dusk/night!)
   const nightPointLights: THREE.PointLight[] = [];
@@ -1457,9 +1533,11 @@ export function buildVehiclesAndPeople(
     }
   }
 
-  // Server snapshot sync state
+  // Server snapshot interpolation buffer (strictly monotonic playback ~125ms behind 10Hz server stream)
+  const STREET_INTERP_DELAY_S = 0.125;
+  const streetBuffer: StreetLifeSnapshot[] = [];
+  let renderServerTime = 0;
   let serverHydrated = false;
-  let serverElapsed = 0;
   let dynamicActorsVisible = true;
   let lastFocusX = 0;
   let lastFocusZ = 0;
@@ -1524,88 +1602,69 @@ export function buildVehiclesAndPeople(
     applyServerSnapshot: (snap: StreetLifeSnapshot) => {
       const firstSync = !serverHydrated;
       serverHydrated = true;
-      serverElapsed = snap.t;
 
-      const nowMs = performance.now();
+      // Reset buffer on first sync or server clock discontinuity
+      if (firstSync || (streetBuffer.length > 0 && snap.t < streetBuffer[streetBuffer.length - 1].t - 1.0)) {
+        streetBuffer.length = 0;
+        renderServerTime = Math.max(0, snap.t - STREET_INTERP_DELAY_S);
+      }
+
+      // Immediate one-shot events (horn audio + headlight double-flash)
       const nVeh = Math.min(movingVehicles.length, snap.v.length);
       for (let i = 0; i < nVeh; i++) {
         const mv = movingVehicles[i];
         const sv = snap.v[i];
-        const wasVisible = mv.visible;
-        mv.visible = sv.v === 1;
-        mv.targetX = sv.x;
-        mv.targetY = sv.y;
-        mv.targetZ = sv.z;
-        mv.targetYaw = sv.r;
-        mv.targetPitch = sv.p ?? 0;
-        mv.curSpeed = sv.s;
-        mv.extrapT = 0;
-        mv.colliderView.curSpeed = sv.s;
-        mv.colliderView.active = mv.visible && sv.y > -0.8;
-        if (firstSync || (!wasVisible && mv.visible) || Math.hypot(sv.x - mv.x, sv.z - mv.z) > 18) {
+        if (firstSync) {
+          mv.lastHornSeq = sv.h;
+        } else if (sv.h > mv.lastHornSeq) {
+          mv.lastHornSeq = sv.h;
+          mv.flashTimer = 0.45;
+          if (dynamicActorsVisible && sv.v === 1) {
+            const dist = Math.hypot(sv.x - lastFocusX, sv.z - lastFocusZ);
+            playSpatialCarHorn(mv.isBus, dist);
+          }
+        }
+      }
+
+      // Keep snapshots monotonically ordered by server timestamp
+      if (streetBuffer.length === 0 || snap.t > streetBuffer[streetBuffer.length - 1].t + 1e-4) {
+        streetBuffer.push(snap);
+        if (streetBuffer.length > 8) streetBuffer.shift();
+      } else {
+        streetBuffer[streetBuffer.length - 1] = snap;
+      }
+
+      if (firstSync) {
+        for (let i = 0; i < nVeh; i++) {
+          const mv = movingVehicles[i];
+          const sv = snap.v[i];
+          mv.visible = sv.v === 1;
           mv.x = sv.x;
           mv.y = sv.y;
           mv.z = sv.z;
           mv.yaw = sv.r;
           mv.pitch = sv.p ?? 0;
-          if (firstSync) mv.lastHornSeq = sv.h;
+          mv.curSpeed = sv.s;
+          mv.colliderView.curSpeed = sv.s;
+          mv.colliderView.active = mv.visible && sv.y > -0.8;
+          mv.group.visible = dynamicActorsVisible && mv.visible;
         }
-        if (!firstSync && sv.h > mv.lastHornSeq) {
-          mv.lastHornSeq = sv.h;
-          mv.flashTimer = 0.45;
-          if (dynamicActorsVisible && mv.visible) {
-            const dist = Math.hypot(mv.x - lastFocusX, mv.z - lastFocusZ);
-            playSpatialCarHorn(mv.isBus, dist);
-          }
-        }
-        mv.group.visible = dynamicActorsVisible && mv.visible;
-      }
-
-      const nCit = Math.min(citizens.length, snap.c.length);
-      for (let i = 0; i < nCit; i++) {
-        const c = citizens[i];
-        const sc = snap.c[i];
-        const wasActive = c.active;
-        c.active = sc.a === 1;
-        const jumpSnap = firstSync || (!wasActive && c.active) || Math.hypot(sc.x - c.x, sc.z - c.z) > 6.5;
-        if (jumpSnap || !c.snapAtMs) {
-          c.vx = 0;
-          c.vz = 0;
-        } else {
-          const dtSnap = (nowMs - c.snapAtMs) / 1000;
-          if (dtSnap >= 0.03 && dtSnap <= 0.6) {
-            const rawVx = sc.m === 1 ? (sc.x - c.snapX) / dtSnap : 0;
-            const rawVz = sc.m === 1 ? (sc.z - c.snapZ) / dtSnap : 0;
-            const spd = Math.hypot(rawVx, rawVz);
-            const clampScale = spd > 4.5 ? 4.5 / spd : 1;
-            c.vx = c.vx * 0.35 + rawVx * clampScale * 0.65;
-            c.vz = c.vz * 0.35 + rawVz * clampScale * 0.65;
-          } else {
-            c.vx = 0;
-            c.vz = 0;
-          }
-        }
-        c.snapX = sc.x;
-        c.snapZ = sc.z;
-        c.snapAtMs = nowMs;
-        c.targetX = sc.x;
-        c.targetZ = sc.z;
-        c.extrapT = 0;
-        c.targetYaw = sc.r;
-        c.moving = sc.m === 1;
-        c.sprinting = sc.f === 1;
-        c.jumpOffset = sc.j ?? 0;
-        if (jumpSnap) {
+        const nCit = Math.min(citizens.length, snap.c.length);
+        for (let i = 0; i < nCit; i++) {
+          const c = citizens[i];
+          const sc = snap.c[i];
+          c.active = sc.a === 1;
           c.x = sc.x;
           c.z = sc.z;
           c.yaw = sc.r;
+          c.moving = sc.m === 1;
+          c.sprinting = sc.f === 1;
+          c.jumpOffset = sc.j ?? 0;
+          c.group.visible = dynamicActorsVisible && c.active;
         }
-        c.group.visible = dynamicActorsVisible ? c.active : false;
+        ballServerVisible = snap.b.v === 1;
+        bballMesh.position.set(snap.b.x, snap.b.y, snap.b.z);
       }
-
-      ballServerVisible = snap.b.v === 1;
-      ballTarget.set(snap.b.x, snap.b.y, snap.b.z);
-      if (firstSync) bballMesh.position.copy(ballTarget);
     },
     getVehicleColliders: () => (dynamicActorsVisible ? vehicleColliderList : []),
     getActiveCitizenPositions: () => {
@@ -1645,9 +1704,41 @@ export function buildVehiclesAndPeople(
         }
       }
 
-      // 1. Authoritative Traffic Lights (advances smoothly between 10Hz server snapshots)
-      serverElapsed += dt;
-      const sig = getTrafficSignals(serverHydrated ? serverElapsed : elapsed);
+      // 1. Advance monotonic snapshot playback clock (gently tracks latestServerT - 125ms)
+      let snapA: StreetLifeSnapshot | null = null;
+      let snapB: StreetLifeSnapshot | null = null;
+      let interpAlpha = 0;
+      let extrapSec = 0;
+      if (streetBuffer.length > 0) {
+        const latestT = streetBuffer[streetBuffer.length - 1].t;
+        const targetT = Math.max(streetBuffer[0].t, latestT - STREET_INTERP_DELAY_S);
+        const drift = targetT - (renderServerTime + dt);
+        if (Math.abs(drift) > 0.45) {
+          renderServerTime = targetT;
+        } else {
+          // Gentle monotonic clock-rate trim (±25% max) — never reverses playback time
+          const stepRate = THREE.MathUtils.clamp(1 + drift * 2.4, 0.75, 1.25);
+          renderServerTime += dt * stepRate;
+        }
+        while (streetBuffer.length > 2 && streetBuffer[1].t <= renderServerTime) {
+          streetBuffer.shift();
+        }
+        if (streetBuffer.length >= 2 && renderServerTime <= streetBuffer[streetBuffer.length - 1].t) {
+          let idx = 0;
+          while (idx + 1 < streetBuffer.length - 1 && streetBuffer[idx + 1].t < renderServerTime) idx++;
+          snapA = streetBuffer[idx];
+          snapB = streetBuffer[idx + 1];
+          const span = Math.max(0.001, snapB.t - snapA.t);
+          interpAlpha = THREE.MathUtils.clamp((renderServerTime - snapA.t) / span, 0, 1);
+        } else {
+          snapB = streetBuffer[streetBuffer.length - 1];
+          snapA = streetBuffer.length >= 2 ? streetBuffer[streetBuffer.length - 2] : snapB;
+          interpAlpha = 1;
+          extrapSec = THREE.MathUtils.clamp(renderServerTime - snapB.t, 0, 0.16);
+        }
+      }
+
+      const sig = getTrafficSignals(serverHydrated ? renderServerTime : elapsed);
       const lensGlow = 2.6;
       matNsRed.emissiveIntensity = sig.ns === 'red' ? lensGlow : 0.0;
       matNsYel.emissiveIntensity = sig.ns === 'yellow' ? lensGlow : 0.0;
@@ -1656,26 +1747,45 @@ export function buildVehiclesAndPeople(
       matEwYel.emissiveIntensity = sig.ew === 'yellow' ? lensGlow : 0.0;
       matEwGrn.emissiveIntensity = sig.ew === 'green' ? lensGlow : 0.0;
 
-      // 2. Smooth 60fps velocity dead-reckoning for the 15 server-driven vehicles + garage barrier arms
-      const vehK = 1 - Math.exp(-15 * dt);
-      for (const mv of movingVehicles) {
+      // 2. Strictly monotonic 60/120fps snapshot interpolation for all 15 server-driven vehicles
+      for (let i = 0; i < movingVehicles.length; i++) {
+        const mv = movingVehicles[i];
+        if (snapA && snapB && i < snapA.v.length && i < snapB.v.length) {
+          const vA = snapA.v[i];
+          const vB = snapB.v[i];
+          const visA = vA.v === 1;
+          const visB = vB.v === 1;
+          mv.visible = extrapSec > 0 ? visB : visA || visB;
+          if (mv.visible) {
+            const jump = !visA || !visB || Math.hypot(vB.x - vA.x, vB.z - vA.z) > 18;
+            if (jump) {
+              const pick = visB ? vB : vA;
+              mv.x = pick.x;
+              mv.y = pick.y;
+              mv.z = pick.z;
+              mv.yaw = pick.r;
+              mv.pitch = pick.p ?? 0;
+              mv.curSpeed = pick.s;
+            } else {
+              mv.x = vA.x + (vB.x - vA.x) * interpAlpha;
+              mv.y = vA.y + (vB.y - vA.y) * interpAlpha;
+              mv.z = vA.z + (vB.z - vA.z) * interpAlpha;
+              mv.yaw = lerpAngle(vA.r, vB.r, interpAlpha);
+              mv.pitch = (vA.p ?? 0) + ((vB.p ?? 0) - (vA.p ?? 0)) * interpAlpha;
+              mv.curSpeed = vA.s + (vB.s - vA.s) * interpAlpha;
+              if (extrapSec > 0 && mv.curSpeed > 0.05) {
+                mv.x += Math.sin(mv.yaw) * mv.curSpeed * extrapSec;
+                mv.z += Math.cos(mv.yaw) * mv.curSpeed * extrapSec;
+              }
+            }
+          }
+          mv.colliderView.curSpeed = mv.curSpeed;
+        }
         if (!mv.visible) {
           mv.group.visible = false;
           mv.colliderView.active = false;
           if (mv.debugLine) mv.debugLine.visible = false;
           continue;
-        }
-        if (serverHydrated) {
-          if (mv.extrapT < 0.22 && mv.curSpeed > 0.05) {
-            mv.targetX += Math.sin(mv.targetYaw) * mv.curSpeed * dt;
-            mv.targetZ += Math.cos(mv.targetYaw) * mv.curSpeed * dt;
-            mv.extrapT += dt;
-          }
-          mv.x += (mv.targetX - mv.x) * vehK;
-          mv.y += (mv.targetY - mv.y) * vehK;
-          mv.z += (mv.targetZ - mv.z) * vehK;
-          mv.yaw = lerpAngle(mv.yaw, mv.targetYaw, vehK);
-          mv.pitch += (mv.targetPitch - mv.pitch) * vehK;
         }
         mv.group.visible = dynamicActorsVisible;
         mv.group.position.set(mv.x, mv.y, mv.z);
@@ -1718,16 +1828,54 @@ export function buildVehiclesAndPeople(
         gate.arm.rotation.z = gate.angle;
       }
 
-      // 3. Smooth 60fps interpolation of B5 Basketball & 36 Server-Driven Citizens
-      bballMesh.visible = dynamicActorsVisible && !courtOccupied && ballServerVisible;
-      if (bballMesh.visible) {
-        bballMesh.position.lerp(ballTarget, 1 - Math.exp(-16 * dt));
+      // 3. Monotonic snapshot interpolation of B5 Basketball & 36 Server-Driven Citizens
+      if (snapA && snapB) {
+        ballServerVisible = snapB.b.v === 1;
+        if (ballServerVisible) {
+          bballMesh.position.set(
+            snapA.b.x + (snapB.b.x - snapA.b.x) * interpAlpha,
+            snapA.b.y + (snapB.b.y - snapA.b.y) * interpAlpha,
+            snapA.b.z + (snapB.b.z - snapA.b.z) * interpAlpha,
+          );
+        }
       }
+      bballMesh.visible = dynamicActorsVisible && !courtOccupied && ballServerVisible;
 
-      const citBlend = 1 - Math.exp(-12 * dt);
+      const pairSpan = snapA && snapB ? Math.max(0.05, snapB.t - snapA.t) : 0.1;
       let ballerSlotIdx = 0;
-      for (const c of citizens) {
-        if (!c.active) continue;
+      for (let i = 0; i < citizens.length; i++) {
+        const c = citizens[i];
+        if (snapA && snapB && i < snapA.c.length && i < snapB.c.length) {
+          const cA = snapA.c[i];
+          const cB = snapB.c[i];
+          const actA = cA.a === 1;
+          const actB = cB.a === 1;
+          c.active = actB;
+          c.moving = cB.m === 1;
+          c.sprinting = cB.f === 1;
+          if (c.active && !(c.role === 'basketball' && courtOccupied && courtLiveView)) {
+            const jump = !actA || Math.hypot(cB.x - cA.x, cB.z - cA.z) > 6.5;
+            if (jump) {
+              c.x = cB.x;
+              c.z = cB.z;
+              c.yaw = cB.r;
+              c.jumpOffset = cB.j ?? 0;
+            } else {
+              c.x = cA.x + (cB.x - cA.x) * interpAlpha;
+              c.z = cA.z + (cB.z - cA.z) * interpAlpha;
+              c.yaw = lerpAngle(cA.r, cB.r, interpAlpha);
+              c.jumpOffset = (cA.j ?? 0) + ((cB.j ?? 0) - (cA.j ?? 0)) * interpAlpha;
+              if (extrapSec > 0 && c.moving) {
+                c.x += ((cB.x - cA.x) / pairSpan) * extrapSec;
+                c.z += ((cB.z - cA.z) / pairSpan) * extrapSec;
+              }
+            }
+          }
+        }
+        if (!c.active) {
+          c.group.visible = false;
+          continue;
+        }
 
         // Basketball mini-game live-view: local sideline cheering overrides server pickup positions
         if (c.role === 'basketball' && courtOccupied && courtLiveView) {
@@ -1775,14 +1923,6 @@ export function buildVehiclesAndPeople(
           continue;
         }
 
-        if (c.extrapT < 0.22) {
-          c.targetX += c.vx * dt;
-          c.targetZ += c.vz * dt;
-          c.extrapT += dt;
-        }
-        c.x += (c.targetX - c.x) * citBlend;
-        c.z += (c.targetZ - c.z) * citBlend;
-        c.yaw = lerpAngle(c.yaw, c.targetYaw, citBlend);
         const fy = c.role === 'passerby' ? getDioramaGroundY(c.x, c.z) : c.baseY + c.jumpOffset;
         const ddx = c.x - vrmRefX;
         const ddy = fy - vrmRefY;
@@ -1825,14 +1965,17 @@ export function buildVehiclesAndPeople(
       }
     },
     applyAtmosphere: (preset: DioramaLightingPreset) => {
-      lampBulbMat.emissiveIntensity = preset.lampGlow * 3.6;
-      festiveLampMat.emissiveIntensity = preset.lampGlow * 3.2;
-      lampPoolMat.opacity = Math.min(0.92, preset.lampGlow * 0.78);
-      headLightMat.emissiveIntensity = 0.2 + preset.lampGlow * 2.5;
-      tailLightMat.emissiveIntensity = 0.25 + preset.lampGlow * 2.3;
+      const lightsOn = preset.lampGlow > 0.01;
+      lampPoolsMesh.visible = lightsOn;
+      lampBulbMat.emissiveIntensity = lightsOn ? preset.lampGlow * 3.8 : 0;
+      festiveLampMat.emissiveIntensity = lightsOn ? preset.lampGlow * 3.5 : 0;
+      lampPoolMat.opacity = lightsOn ? Math.min(0.95, preset.lampGlow * 0.62) : 0;
+      headLightMat.emissiveIntensity = lightsOn ? preset.lampGlow * 2.8 : 0;
+      tailLightMat.emissiveIntensity = lightsOn ? preset.lampGlow * 2.5 : 0;
+      busLedMat.emissiveIntensity = lightsOn ? preset.lampGlow * 1.4 : 0;
       carGlassMat.envMapIntensity = preset.glassEnvIntensity;
-      garageSignMat.emissiveIntensity = 0.45 + preset.lampGlow * 1.4;
-      nightLightBase = preset.lampGlow * 16;
+      garageSignMat.emissiveIntensity = lightsOn ? preset.lampGlow * 1.65 : 0;
+      nightLightBase = lightsOn ? preset.lampGlow * 22 : 0;
       for (const pl of nightPointLights) {
         pl.intensity = nightLightBase;
         pl.visible = nightLightBase > 0.01;

@@ -96,7 +96,6 @@ import {
 import { TOWER_LIFT, TowerSightseeingLift } from './towerLift';
 import { createBreakoutStagingVehicle, type StagingVehicleLandmark } from './breakoutAssets';
 import { BreakoutController, type BreakoutDifficultyId, type BreakoutHudSnapshot } from './BreakoutController';
-import { RoamLocomotionAudio } from './roamAudio';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -116,17 +115,50 @@ const SEAT_NEAR_RADIUS_M = 2.6;
 const QUALITY_STEPS = [1.5, 1.25, 1.0, 0.85];
 
 
+interface AvatarInterpSample {
+  t: number;
+  x: number;
+  z: number;
+  yaw: number;
+  elev: number;
+}
+
+const AVATAR_INTERP_DELAY_S = 0.085;
+
+function sampleAvatarBuffer(samples: AvatarInterpSample[], renderT: number): {
+  x: number;
+  z: number;
+  yaw: number;
+  elev: number;
+  movingNow: boolean;
+} {
+  while (samples.length > 2 && samples[1].t <= renderT) {
+    samples.shift();
+  }
+  const last = samples[samples.length - 1];
+  if (samples.length === 1 || renderT >= last.t) {
+    return { x: last.x, z: last.z, yaw: last.yaw, elev: last.elev, movingNow: false };
+  }
+  let idx = 0;
+  while (idx + 1 < samples.length - 1 && samples[idx + 1].t < renderT) idx++;
+  const a = samples[idx];
+  const b = samples[idx + 1];
+  const span = Math.max(0.001, b.t - a.t);
+  const alpha = THREE.MathUtils.clamp((renderT - a.t) / span, 0, 1);
+  const diffYaw = Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw));
+  return {
+    x: a.x + (b.x - a.x) * alpha,
+    z: a.z + (b.z - a.z) * alpha,
+    yaw: a.yaw + diffYaw * alpha,
+    elev: a.elev + (b.elev - a.elev) * alpha,
+    movingNow: Math.hypot(b.x - a.x, b.z - a.z) > 0.004,
+  };
+}
+
 interface ResidentEntity {
   snapshot: ResidentSnapshot;
   avatar: Avatar3D;
-  targetX: number;
-  targetZ: number;
-  snapX: number;
-  snapZ: number;
-  vx: number;
-  vz: number;
-  lastSnapMs: number;
-  extrapT: number;
+  samples: AvatarInterpSample[];
   curX: number;
   curZ: number;
   yawRad: number;
@@ -135,14 +167,7 @@ interface ResidentEntity {
 interface RemotePlayerEntity {
   snapshot: PlayerSnapshot;
   avatar: Avatar3D;
-  targetX: number;
-  targetZ: number;
-  snapX: number;
-  snapZ: number;
-  vx: number;
-  vz: number;
-  lastSnapMs: number;
-  extrapT: number;
+  samples: AvatarInterpSample[];
   curX: number;
   curZ: number;
   curElev: number;
@@ -245,10 +270,8 @@ export class BoutiqueDioramaStage {
   private slideTimer = 0;
   private slideDirX = 0;
   private slideDirZ = 0;
-  private stepTimer = 0.08;
   private lastSyncedPosture: PlayerPosture = 'stand';
   private lastSyncedElev = 0;
-  private readonly roamAudio = new RoamLocomotionAudio();
 
   // Entities
   private residents = new Map<string, ResidentEntity>();
@@ -401,6 +424,7 @@ export class BoutiqueDioramaStage {
     this.life = buildVehiclesAndPeople(
       this.textures,
       this.infra.courtLampPositions,
+      this.blocks.shopLightAnchors,
     );
     this.scene.add(this.earth.group, this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
     this.honor = new HonorCelebrationSystem();
@@ -835,20 +859,15 @@ export class BoutiqueDioramaStage {
     this.desiredDist = 98;
   }
 
-  private upsertTrackedAvatar<TSnap extends { x: number; y: number; yawRad: number; moving?: boolean }>(
+  private upsertTrackedAvatar<
+    TSnap extends { x: number; y: number; yawRad: number; moving?: boolean; elevationM?: number },
+  >(
     store: Map<
       string,
       {
         snapshot: TSnap;
         avatar: Avatar3D;
-        targetX: number;
-        targetZ: number;
-        snapX: number;
-        snapZ: number;
-        vx: number;
-        vz: number;
-        lastSnapMs: number;
-        extrapT: number;
+        samples: AvatarInterpSample[];
         curX: number;
         curZ: number;
         curElev?: number;
@@ -860,52 +879,44 @@ export class BoutiqueDioramaStage {
     parent: THREE.Group,
     createAvatar: () => Avatar3D,
   ) {
-    const wp = this.mapToWorld(snap.x, snap.y);
-    const now = performance.now();
+    const nowSec = performance.now() / 1000;
+    const elev = snap.elevationM ?? 0;
     let ent = store.get(id);
     if (!ent) {
+      const wp = this.mapToWorld(snap.x, snap.y);
       const avatar = createAvatar();
-      avatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
+      avatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z) + elev, wp.z);
       parent.add(avatar.root);
       ent = {
         snapshot: snap,
         avatar,
-        targetX: wp.x,
-        targetZ: wp.z,
-        snapX: wp.x,
-        snapZ: wp.z,
-        vx: 0,
-        vz: 0,
-        lastSnapMs: now,
-        extrapT: 0,
+        samples: [{ t: nowSec, x: wp.x, z: wp.z, yaw: snap.yawRad, elev }],
         curX: wp.x,
         curZ: wp.z,
-        curElev: 0,
+        curElev: elev,
         yawRad: snap.yawRad,
       };
       store.set(id, ent);
-    } else {
-      const dtSnap = Math.max(0.035, Math.min(0.4, (now - ent.lastSnapMs) / 1000));
-      const dx = wp.x - ent.snapX;
-      const dz = wp.z - ent.snapZ;
-      const stepDist = Math.hypot(dx, dz);
-      if ((snap.moving || stepDist > 0.008) && stepDist < 12) {
-        const rawVx = THREE.MathUtils.clamp(dx / dtSnap, -12, 12);
-        const rawVz = THREE.MathUtils.clamp(dz / dtSnap, -12, 12);
-        ent.vx = ent.vx * 0.35 + rawVx * 0.65;
-        ent.vz = ent.vz * 0.35 + rawVz * 0.65;
-      } else {
-        ent.vx = 0;
-        ent.vz = 0;
-      }
+    } else if (ent.snapshot !== snap) {
+      const wp = this.mapToWorld(snap.x, snap.y);
       ent.snapshot = snap;
-      ent.snapX = wp.x;
-      ent.snapZ = wp.z;
-      ent.targetX = wp.x;
-      ent.targetZ = wp.z;
-      ent.lastSnapMs = now;
-      ent.extrapT = 0;
-      ent.yawRad = snap.yawRad;
+      const last = ent.samples[ent.samples.length - 1];
+      const jump = !last || Math.hypot(wp.x - last.x, wp.z - last.z) > 10 || nowSec - last.t > 0.65;
+      if (jump) {
+        ent.samples = [{ t: nowSec, x: wp.x, z: wp.z, yaw: snap.yawRad, elev }];
+        ent.curX = wp.x;
+        ent.curZ = wp.z;
+        ent.yawRad = snap.yawRad;
+        if (ent.curElev !== undefined) ent.curElev = elev;
+      } else if (nowSec > last.t + 0.004) {
+        ent.samples.push({ t: nowSec, x: wp.x, z: wp.z, yaw: snap.yawRad, elev });
+        if (ent.samples.length > 8) ent.samples.shift();
+      } else {
+        last.x = wp.x;
+        last.z = wp.z;
+        last.yaw = snap.yawRad;
+        last.elev = elev;
+      }
     }
     return ent;
   }
@@ -2159,7 +2170,6 @@ export class BoutiqueDioramaStage {
           this.slideTimer = PLAYER_LOCOMOTION.slideDurationSec;
           this.slideDirX = this.pvx / speedHoriz;
           this.slideDirZ = this.pvz / speedHoriz;
-          this.roamAudio.playSlide();
         }
         this.crouchHold = true;
         this.crouching = true;
@@ -2179,7 +2189,6 @@ export class BoutiqueDioramaStage {
           this.slideTimer = PLAYER_LOCOMOTION.slideDurationSec;
           this.slideDirX = this.pvx / speedHoriz;
           this.slideDirZ = this.pvz / speedHoriz;
-          this.roamAudio.playSlide();
         } else {
           this.crouchToggle = !this.crouchToggle;
           this.crouching = this.crouchHold || this.crouchToggle;
@@ -2491,23 +2500,6 @@ export class BoutiqueDioramaStage {
       return { moveX: this.pvx * dt, moveZ: this.pvz * dt, moved: Math.hypot(this.pvx, this.pvz) > 0.08 };
     };
 
-    const tickFootsteps = (): void => {
-      const horizSpd = Math.hypot(this.pvx, this.pvz);
-      if (this.grounded && this.slideTimer <= 0 && horizSpd > 1.8 && !this.seatedSlotId) {
-        this.stepTimer -= dt;
-        if (this.stepTimer <= 0) {
-          this.roamAudio.playFootstep(sprinting, this.crouching);
-          this.stepTimer = sprinting
-            ? PLAYER_LOCOMOTION.sprintStepIntervalSec
-            : this.crouching
-              ? PLAYER_LOCOMOTION.crouchStepIntervalSec
-              : PLAYER_LOCOMOTION.walkStepIntervalSec;
-        }
-      } else {
-        this.stepTimer = 0.08;
-      }
-    };
-
     const posture: PlayerPosture =
       this.slideTimer > 0
         ? 'slide'
@@ -2528,7 +2520,6 @@ export class BoutiqueDioramaStage {
         this.roofPosX = next.x;
         this.roofPosZ = next.z;
       }
-      tickFootsteps();
       const roofY = this.towerLift.getRoofWalkHeight(this.roofPosX, this.roofPosZ) ?? TOWER_LIFT.roofY;
       this.selfAvatar.root.position.set(this.roofPosX, roofY + this.playerElev, this.roofPosZ);
       this.selfRing.position.set(this.roofPosX, roofY + 0.04, this.roofPosZ);
@@ -2619,8 +2610,6 @@ export class BoutiqueDioramaStage {
     if (this.resolveDynamicCollisions(dt, hasWasd || this.waypoints.length > 0 || this.slideTimer > 0)) {
       moved = true;
     }
-
-    tickFootsteps();
 
     if (this.viewMode === 'first_person' && !moved) {
       this.playerYaw = Math.atan2(-Math.sin(this.fpYaw), -Math.cos(this.fpYaw));
@@ -2826,28 +2815,17 @@ export class BoutiqueDioramaStage {
   }
 
   private updateTrackedAvatars(dt: number, allowHover: boolean, forceViewDist?: number): void {
-    const k = 1 - Math.exp(-11 * dt);
+    const renderT = performance.now() / 1000 - AVATAR_INTERP_DELAY_S;
     let hoverShown = false;
     for (const [rid, ent] of this.residents) {
-      if (ent.extrapT < 0.22) {
-        ent.targetX += ent.vx * dt;
-        ent.targetZ += ent.vz * dt;
-        ent.extrapT += dt;
-      }
-      const dx = ent.targetX - ent.curX;
-      const dz = ent.targetZ - ent.curZ;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 14) {
-        ent.curX = ent.targetX;
-        ent.curZ = ent.targetZ;
-      } else {
-        ent.curX += dx * k;
-        ent.curZ += dz * k;
-      }
+      const pose = sampleAvatarBuffer(ent.samples, renderT);
+      ent.curX = pose.x;
+      ent.curZ = pose.z;
+      ent.yawRad = pose.yaw;
       const entY = getDioramaGroundY(ent.curX, ent.curZ);
       ent.avatar.root.position.set(ent.curX, entY, ent.curZ);
       ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
-      ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, false);
+      ent.avatar.update(dt, ent.snapshot.moving || pose.movingNow, false);
       ent.avatar.setViewDistance(
         forceViewDist ?? this.camera.position.distanceTo(ent.avatar.root.position),
       );
@@ -2860,28 +2838,15 @@ export class BoutiqueDioramaStage {
     if (allowHover && !hoverShown) this.hoverRing.visible = false;
 
     for (const ent of this.remotePlayers.values()) {
-      if (ent.extrapT < 0.22) {
-        ent.targetX += ent.vx * dt;
-        ent.targetZ += ent.vz * dt;
-        ent.extrapT += dt;
-      }
-      const dx = ent.targetX - ent.curX;
-      const dz = ent.targetZ - ent.curZ;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 14) {
-        ent.curX = ent.targetX;
-        ent.curZ = ent.targetZ;
-      } else {
-        ent.curX += dx * k;
-        ent.curZ += dz * k;
-      }
-      const elevK = 1 - Math.exp(-16 * dt);
-      const targetElev = ent.snapshot.elevationM ?? 0;
-      ent.curElev += (targetElev - ent.curElev) * elevK;
+      const pose = sampleAvatarBuffer(ent.samples, renderT);
+      ent.curX = pose.x;
+      ent.curZ = pose.z;
+      ent.curElev = pose.elev;
+      ent.yawRad = pose.yaw;
       ent.avatar.root.position.set(ent.curX, getDioramaGroundY(ent.curX, ent.curZ) + ent.curElev, ent.curZ);
       ent.avatar.setPosture(ent.snapshot.posture ?? 'stand');
       ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
-      ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, Boolean(ent.snapshot.sprinting));
+      ent.avatar.update(dt, ent.snapshot.moving || pose.movingNow, Boolean(ent.snapshot.sprinting));
       ent.avatar.setViewDistance(
         forceViewDist ?? this.camera.position.distanceTo(ent.avatar.root.position),
       );
@@ -3234,7 +3199,6 @@ export class BoutiqueDioramaStage {
     this.stopBreakoutMode();
     cancelAnimationFrame(this.rafId);
     this.unbindEvents();
-    this.roamAudio.dispose();
     this.selfAvatar.dispose();
     for (const ent of this.residents.values()) ent.avatar.dispose();
     for (const ent of this.remotePlayers.values()) ent.avatar.dispose();

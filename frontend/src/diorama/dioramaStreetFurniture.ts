@@ -356,8 +356,9 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     group: root,
     applyAtmosphere: (preset: DioramaLightingPreset) => {
       shelterGlass.envMapIntensity = preset.glassEnvIntensity;
+      const signGlow = preset.lampGlow > 0.01 ? 0.25 + preset.lampGlow * 1.35 : 0;
       for (const sm of glowingSigns) {
-        sm.emissiveIntensity = 0.28 + preset.lampGlow * 1.15;
+        sm.emissiveIntensity = signGlow;
       }
     },
     setClearcoatEnabled: (enabled: boolean) => {

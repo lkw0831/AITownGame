@@ -842,13 +842,14 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     },
     update: (_elapsed: number, _dt: number) => {},
     applyAtmosphere: (preset: DioramaLightingPreset) => {
+      const lightsOn = preset.lampGlow > 0.01;
       asphaltMat.roughness = 0.82;
       courtMat.roughness = 0.76;
       pondWaterMat.color.set(preset.lampGlow > 0.6 ? '#224557' : DIORAMA_COLORS.pondWater);
-      bulbMat.emissiveIntensity = preset.lampGlow * 2.8;
-      glassHallMat.emissiveIntensity = 0.2 + preset.interiorGlow * 1.1;
+      bulbMat.emissiveIntensity = lightsOn ? preset.lampGlow * 3.4 : 0;
+      glassHallMat.emissiveIntensity = preset.interiorGlow > 0.01 ? preset.interiorGlow * 1.45 : 0;
       glassHallMat.envMapIntensity = preset.glassEnvIntensity;
-      spSignMat.emissiveIntensity = 0.2 + preset.lampGlow * 1.1;
+      spSignMat.emissiveIntensity = lightsOn ? preset.lampGlow * 1.45 : 0;
     },
     dispose: () => disposeThreeGroup(root, ownedMaterials, ownedTextures),
   };

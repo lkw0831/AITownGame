@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { disposeThreeGroup, mergeGroupByMaterial } from './dioramaPalette';
 import type { BreakoutWeaponId } from './breakoutAudio';
@@ -152,6 +153,35 @@ function createPolymerStippleBump(): THREE.CanvasTexture {
   return tex;
 }
 
+function createEotechGlassTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Faint anti-reflective holographic blue-teal optical coating ONLY (no reticle when hip-firing!)
+  const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, size * 0.62);
+  bg.addColorStop(0, 'rgba(56, 189, 248, 0.05)');
+  bg.addColorStop(0.75, 'rgba(14, 116, 144, 0.14)');
+  bg.addColorStop(1, 'rgba(8, 51, 68, 0.28)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle diagonal specular reflection streak on uncoated edge
+  const sheen = ctx.createLinearGradient(0, 0, size, size);
+  sheen.addColorStop(0, 'rgba(224, 242, 254, 0.12)');
+  sheen.addColorStop(0.35, 'rgba(224, 242, 254, 0.0)');
+  sheen.addColorStop(1, 'rgba(56, 189, 248, 0.08)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createEotechReticleTexture(): THREE.CanvasTexture {
   const size = 256;
   const c = document.createElement('canvas');
@@ -160,27 +190,20 @@ function createEotechReticleTexture(): THREE.CanvasTexture {
   const cx = size / 2;
   const cy = size / 2;
 
-  // Faint anti-reflective holographic blue-teal lens sheen
-  const bg = ctx.createRadialGradient(cx, cy, 8, cx, cy, size * 0.55);
-  bg.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
-  bg.addColorStop(1, 'rgba(14, 116, 144, 0.24)');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, size, size);
-
-  // Classic EOTech 68-MOA outer ring with 4 cardinal ticks + crisp 1-MOA center dot
-  ctx.strokeStyle = 'rgba(255, 42, 42, 0.95)';
+  // Classic EOTech 68-MOA outer ring with 4 cardinal ticks + razor-crisp 1-MOA center dot (transparent bg)
+  ctx.strokeStyle = 'rgba(255, 42, 42, 0.96)';
   ctx.shadowColor = '#ff1e1e';
-  ctx.shadowBlur = 10;
-  ctx.lineWidth = 5;
+  ctx.shadowBlur = 9;
+  ctx.lineWidth = 4.5;
   ctx.beginPath();
-  ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 48, 0, Math.PI * 2);
   ctx.stroke();
 
   const ticks: Array<[number, number, number, number]> = [
-    [cx, cy - 66, cx, cy - 42],
-    [cx, cy + 42, cx, cy + 66],
-    [cx - 66, cy, cx - 42, cy],
-    [cx + 42, cy, cx + 66, cy],
+    [cx, cy - 62, cx, cy - 39],
+    [cx, cy + 39, cx, cy + 62],
+    [cx - 62, cy, cx - 39, cy],
+    [cx + 39, cy, cx + 62, cy],
   ];
   for (const [x1, y1, x2, y2] of ticks) {
     ctx.beginPath();
@@ -191,12 +214,247 @@ function createEotechReticleTexture(): THREE.CanvasTexture {
 
   ctx.fillStyle = '#ff3b30';
   ctx.beginPath();
-  ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 4.4, 0, Math.PI * 2);
   ctx.fill();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** Procedural irregular organic blood splatter alpha texture (replaces flat solid red circles!). */
+export function createBloodSplatterTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size / 2;
+  const cy = size / 2;
+
+  let s = 4207;
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) | 0;
+    return ((s >>> 0) % 10000) / 10000;
+  };
+
+  // Multi-lobe irregular pool silhouette
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.beginPath();
+  const lobes = 28;
+  for (let i = 0; i <= lobes; i++) {
+    const a = (i / lobes) * Math.PI * 2;
+    const wobble = 0.56 + 0.22 * Math.sin(a * 3 + 0.7) + 0.14 * Math.cos(a * 5 - 1.1) + (rnd() - 0.5) * 0.22;
+    const r = size * 0.34 * wobble;
+    const px = Math.cos(a) * r;
+    const py = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  const grad = ctx.createRadialGradient(-8, -6, 6, 0, 0, size * 0.38);
+  grad.addColorStop(0, 'rgba(54, 4, 6, 0.94)');
+  grad.addColorStop(0.55, 'rgba(92, 10, 14, 0.84)');
+  grad.addColorStop(0.84, 'rgba(118, 16, 20, 0.55)');
+  grad.addColorStop(1, 'rgba(110, 14, 18, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Satellite organic splatter streaks & droplets around pool perimeter
+  for (let i = 0; i < 34; i++) {
+    const a = rnd() * Math.PI * 2;
+    const dist = size * (0.20 + rnd() * 0.24);
+    const rx = 2.5 + rnd() * 9.5;
+    const ry = rx * (0.45 + rnd() * 0.75);
+    ctx.save();
+    ctx.rotate(a);
+    ctx.fillStyle = `rgba(${72 + Math.floor(rnd() * 42)}, ${7 + Math.floor(rnd() * 8)}, ${10 + Math.floor(rnd() * 8)}, ${0.42 + rnd() * 0.45})`;
+    ctx.beginPath();
+    ctx.ellipse(dist, (rnd() - 0.5) * 14, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Procedural chipped concrete bullet-impact crater with soot halo & micro-cracks. */
+export function createBulletHoleTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Soft outer concrete dust & scorch halo
+  const dust = ctx.createRadialGradient(cx, cy, 8, cx, cy, 56);
+  dust.addColorStop(0, 'rgba(15, 18, 24, 0.92)');
+  dust.addColorStop(0.32, 'rgba(55, 62, 72, 0.68)');
+  dust.addColorStop(0.62, 'rgba(148, 154, 162, 0.34)');
+  dust.addColorStop(1, 'rgba(148, 154, 162, 0.0)');
+  ctx.fillStyle = dust;
+  ctx.fillRect(0, 0, size, size);
+
+  // Radial fracture cracks
+  ctx.strokeStyle = 'rgba(20, 24, 30, 0.62)';
+  ctx.lineWidth = 1.6;
+  const angles = [0.2, 1.05, 1.95, 2.85, 3.65, 4.55, 5.45];
+  for (let i = 0; i < angles.length; i++) {
+    const a = angles[i];
+    const len = 24 + (i % 3) * 11;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 10, cy + Math.sin(a) * 10);
+    ctx.lineTo(cx + Math.cos(a + 0.08) * (len * 0.55), cy + Math.sin(a + 0.08) * (len * 0.55));
+    ctx.lineTo(cx + Math.cos(a - 0.05) * len, cy + Math.sin(a - 0.05) * len);
+    ctx.stroke();
+  }
+
+  // Irregular dark inner crater with chipped pale rim
+  ctx.strokeStyle = 'rgba(195, 198, 202, 0.55)';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#07090d';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 13.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Realistic cast-iron M67 fragmentation grenade model (body, HE stripe, threaded fuze, spoon lever, pull ring). */
+export function createM67GrenadeModel(isEnemy: boolean): THREE.Group {
+  const g = new THREE.Group();
+
+  // Machined/cast oval M67 iron shell (Lathe profile along Y)
+  const shellPts: THREE.Vector2[] = [
+    new THREE.Vector2(0.001, -0.095),
+    new THREE.Vector2(0.048, -0.088),
+    new THREE.Vector2(0.084, -0.056),
+    new THREE.Vector2(0.096, 0.0),
+    new THREE.Vector2(0.088, 0.052),
+    new THREE.Vector2(0.056, 0.084),
+    new THREE.Vector2(0.032, 0.095),
+    new THREE.Vector2(0.032, 0.118), // Threaded fuze neck
+    new THREE.Vector2(0.001, 0.118),
+  ];
+  const bodyGeo = new THREE.LatheGeometry(shellPts, 18);
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: isEnemy ? '#451a1a' : '#3b4d34',
+    emissive: isEnemy ? '#dc2626' : '#000000',
+    emissiveIntensity: isEnemy ? 0.55 : 0,
+    roughness: 0.64,
+    metalness: 0.38,
+  });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  g.add(body);
+
+  // High-explosive identification shoulder band (classic US M67 yellow / hostile glowing crimson)
+  const bandGeo = new THREE.CylinderGeometry(0.075, 0.086, 0.022, 18, 1, true);
+  const bandMat = new THREE.MeshStandardMaterial({
+    color: isEnemy ? '#ff3b30' : '#eab308',
+    emissive: isEnemy ? '#ff2d20' : '#ca8a04',
+    emissiveIntensity: isEnemy ? 1.85 : 0.25,
+    roughness: 0.42,
+    metalness: 0.2,
+    side: THREE.DoubleSide,
+  });
+  const band = new THREE.Mesh(bandGeo, bandMat);
+  band.position.y = 0.058;
+  g.add(band);
+
+  // Steel M213 striker head & fuze cap
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: '#94a3b8',
+    roughness: 0.32,
+    metalness: 0.82,
+  });
+  const fuzeCap = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.034, 0.034, 14), steelMat);
+  fuzeCap.position.y = 0.128;
+  g.add(fuzeCap);
+
+  // Curved steel safety spoon (lever) hugging the right side of the body
+  const spoonMat = new THREE.MeshStandardMaterial({
+    color: isEnemy ? '#7f1d1d' : '#2f3d29',
+    roughness: 0.46,
+    metalness: 0.62,
+  });
+  const spoonTop = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.014, 0.032), spoonMat);
+  spoonTop.position.set(0.028, 0.144, 0);
+  const spoonArm = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.148, 0.030), spoonMat);
+  spoonArm.position.set(0.098, 0.058, 0);
+  spoonArm.rotation.z = 0.24;
+  const spoonTail = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.072, 0.028), spoonMat);
+  spoonTail.position.set(0.114, -0.042, 0);
+  spoonTail.rotation.z = -0.18;
+  g.add(spoonTop, spoonArm, spoonTail);
+
+  // Silver safety pull-pin ring jutting from opposite side of fuze
+  const pinRing = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.0045, 6, 14), steelMat);
+  pinRing.position.set(-0.044, 0.128, 0.008);
+  pinRing.rotation.y = 0.45;
+  g.add(pinRing);
+
+  return g;
+}
+
+/** Auto-pickup Elite Combat Drop visual (blue ceramic armor plate or golden adrenaline injector). */
+export function createCombatDropMesh(kind: 'armor' | 'adrenaline'): THREE.Group {
+  const g = new THREE.Group();
+  const accentHex = kind === 'armor' ? '#38bdf8' : '#fbbf24';
+
+  if (kind === 'armor') {
+    // Beveled tactical SAPI ceramic armor plate
+    const plateMat = new THREE.MeshStandardMaterial({
+      color: '#1d4ed8',
+      emissive: '#0284c7',
+      emissiveIntensity: 0.55,
+      roughness: 0.36,
+      metalness: 0.45,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: '#e0f2fe',
+      emissive: '#38bdf8',
+      emissiveIntensity: 0.9,
+      roughness: 0.28,
+      metalness: 0.5,
+    });
+    const plate = new THREE.Mesh(createBeveledBlock(0.38, 0.46, 0.085, 0.022), plateMat);
+    const barH = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.045, 0.098), trimMat);
+    const barV = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.18, 0.098), trimMat);
+    g.add(plate, barH, barV);
+  } else {
+    // Military adrenaline combat autoinjector
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: '#d97706',
+      emissive: '#f59e0b',
+      emissiveIntensity: 0.65,
+      roughness: 0.3,
+      metalness: 0.68,
+    });
+    const serumMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+    const capMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.42, metalness: 0.6 });
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.44, 12), bodyMat);
+    const serum = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 12), serumMat);
+    const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.08, 12), capMat);
+    capTop.position.y = 0.22;
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.042, 0.1, 10), capMat);
+    tip.position.y = -0.25;
+    g.add(barrel, serum, capTop, tip);
+    g.rotation.z = 0.42;
+  }
+
+  const glow = createGlowSprite(getSharedGlowTexture(), accentHex, 1.35, 0.72);
+  g.add(glow);
+  return g;
 }
 
 function createScopeGlassTexture(): THREE.CanvasTexture {
@@ -241,29 +499,56 @@ function createScopeGlassTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createTacticalWatchTexture(): THREE.CanvasTexture {
+interface LiveTacticalWatch {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  texture: THREE.CanvasTexture;
+  lastKey: string;
+}
+
+function createLiveTacticalWatch(): LiveTacticalWatch {
   const size = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#090d14';
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const watch: LiveTacticalWatch = { canvas, ctx, texture, lastKey: '' };
+  drawTacticalWatchFace(watch, 360, 100);
+  return watch;
+}
+
+function drawTacticalWatchFace(watch: LiveTacticalWatch, remainingSec: number, hp: number): void {
+  const sec = Math.max(0, Math.ceil(remainingSec));
+  const bpm = Math.round(THREE.MathUtils.clamp(84 + (100 - hp) * 0.72, 80, 162));
+  const key = `${sec}:${Math.round(bpm / 3)}`;
+  if (key === watch.lastKey) return;
+  watch.lastKey = key;
+
+  const { ctx } = watch;
+  const size = 128;
+  const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+  const ss = String(sec % 60).padStart(2, '0');
+  const lowHp = hp <= 40;
+
+  ctx.fillStyle = '#070b12';
   ctx.fillRect(0, 0, size, size);
-  ctx.strokeStyle = '#38bdf8';
+  ctx.strokeStyle = lowHp ? '#ef4444' : '#0284c7';
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.arc(64, 64, 54, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = '#22d3ee';
-  ctx.font = 'bold 28px monospace';
+
+  ctx.fillStyle = sec <= 45 ? '#fb7185' : '#38bdf8';
+  ctx.font = 'bold 27px monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('04:58', 64, 58);
-  ctx.fillStyle = '#f97316';
-  ctx.font = 'bold 14px monospace';
-  ctx.fillText('BPM 118', 64, 88);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  ctx.fillText(`${mm}:${ss}`, 64, 56);
+
+  ctx.fillStyle = lowHp ? '#f87171' : '#f59e0b';
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText(`♥ ${bpm}`, 64, 88);
+  watch.texture.needsUpdate = true;
 }
 
 /** Creates a chamfered/beveled hard-surface block via ExtrudeGeometry (kills flat Lego box edges!). */
@@ -385,6 +670,219 @@ export const BREAKOUT_WEAPONS: Record<BreakoutWeaponId, WeaponSpec> = {
   },
 };
 
+// =============================================================================
+// 1.5 SCULPTED ANATOMICAL FPS HANDS (MIT W3C/WebXR 25-BONE GLB, POSED & BAKED ONCE)
+// =============================================================================
+
+interface BakedFpsHands {
+  left: THREE.BufferGeometry;
+  right: THREE.BufferGeometry;
+}
+
+let cachedFpsHandsPromise: Promise<BakedFpsHands> | null = null;
+
+function buildHandBasisQuaternion(
+  yForearmHint: readonly [number, number, number],
+  xPalmHint: readonly [number, number, number],
+): THREE.Quaternion {
+  const yDir = new THREE.Vector3(...yForearmHint).normalize();
+  const xTmp = new THREE.Vector3(...xPalmHint).normalize();
+  const zDir = new THREE.Vector3().crossVectors(xTmp, yDir).normalize();
+  const xDir = new THREE.Vector3().crossVectors(yDir, zDir).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xDir, yDir, zDir));
+}
+
+const LEFT_HAND_BASIS_Q = buildHandBasisQuaternion([-0.45, -0.45, 0.77], [0.65, 0.76, 0.0]);
+const RIGHT_HAND_BASIS_Q = buildHandBasisQuaternion([0.24, -0.34, 0.91], [0.95, 0.25, -0.18]);
+
+function poseAndBakeGlbHand(
+  sceneRoot: THREE.Object3D,
+  side: 'left' | 'right',
+  curls: Record<'index' | 'middle' | 'ring' | 'pinky', readonly [number, number, number]>,
+  thumbPose:
+    | { kind: 'rifleForward'; basisQ: THREE.Quaternion; fwd: readonly [number, number, number]; tuck: readonly [number, number, number] }
+    | { kind: 'grip'; angles: readonly [number, number, number] },
+): THREE.BufferGeometry {
+  let skinned: THREE.SkinnedMesh | null = null;
+  sceneRoot.traverse((obj) => {
+    if (!skinned && obj instanceof THREE.SkinnedMesh) skinned = obj;
+  });
+  if (!skinned) {
+    throw new Error(`fps_hand_${side}.glb missing SkinnedMesh`);
+  }
+  const mesh = skinned as THREE.SkinnedMesh;
+  const boneMap = new Map<string, THREE.Bone>();
+  for (const b of mesh.skeleton.bones) boneMap.set(b.name, b);
+
+  // 1. Paint full-finger Mechanix M-Pact tactical combat glove vertex colors (matte charcoal + carbon armor + suede palm)
+  // Keeping the entire GLB mesh continuous glove eliminates any jagged triangle sawtooth at the wrist or glowing pink tips!
+  const srcGeo = mesh.geometry;
+  const posAttr = srcGeo.getAttribute('position') as THREE.BufferAttribute;
+  const skinIdxAttr = srcGeo.getAttribute('skinIndex') as THREE.BufferAttribute;
+  const skinWAttr = srcGeo.getAttribute('skinWeight') as THREE.BufferAttribute;
+  const vCount = posAttr.count;
+  const colors = new Float32Array(vCount * 3);
+
+  const gloveBack = new THREE.Color('#272d36');
+  const gloveKnuckle = new THREE.Color('#141820');
+  const glovePalm = new THREE.Color('#4d4035');
+  const gloveTipPad = new THREE.Color('#3c332b');
+  const tmpCol = new THREE.Color();
+  const sign = side === 'left' ? 1 : -1;
+
+  for (let i = 0; i < vCount; i++) {
+    let bestK = 0;
+    let bestW = skinWAttr.getX(i);
+    const w1 = skinWAttr.getY(i);
+    const w2 = skinWAttr.getZ(i);
+    const w3 = skinWAttr.getW(i);
+    if (w1 > bestW) { bestW = w1; bestK = 1; }
+    if (w2 > bestW) { bestW = w2; bestK = 2; }
+    if (w3 > bestW) { bestK = 3; }
+    const boneIdx =
+      bestK === 0 ? skinIdxAttr.getX(i)
+      : bestK === 1 ? skinIdxAttr.getY(i)
+      : bestK === 2 ? skinIdxAttr.getZ(i)
+      : skinIdxAttr.getW(i);
+    const bName = mesh.skeleton.bones[boneIdx]?.name ?? '';
+    const vx = posAttr.getX(i);
+    const vy = posAttr.getY(i);
+
+    const isPalmSide = side === 'left' ? vx > -0.024 : vx < 0.024;
+    const isBackKnuckle = (side === 'left' ? vx < -0.034 : vx > 0.034) && vy > -0.052 && vy < 0.014;
+    const isTip = bName.includes('distal') || bName.includes('tip');
+
+    if (isBackKnuckle) {
+      tmpCol.copy(gloveKnuckle);
+    } else if (isTip) {
+      // Matte dark synthetic leather fingertip pad (non-reflective, never glows at night)
+      tmpCol.copy(isPalmSide ? gloveTipPad : gloveBack).lerp(gloveKnuckle, 0.25);
+    } else if (isPalmSide && vy < 0.046 && vy > -0.048) {
+      tmpCol.copy(glovePalm);
+    } else {
+      tmpCol.copy(gloveBack);
+    }
+    if (bName.includes('proximal') && !isPalmSide && vy < -0.038) {
+      tmpCol.lerp(gloveKnuckle, 0.55);
+    }
+    colors[i * 3] = tmpCol.r;
+    colors[i * 3 + 1] = tmpCol.g;
+    colors[i * 3 + 2] = tmpCol.b;
+  }
+
+  // 2. Pose the 25 flat WebXR bones around each joint's true pivot
+  const rotateChain = (chain: readonly string[], angles: readonly number[], axis: THREE.Vector3) => {
+    const q = new THREE.Quaternion();
+    const p0 = new THREE.Vector3();
+    for (let k = 0; k < angles.length; k++) {
+      const pivot = boneMap.get(chain[k]);
+      if (!pivot || Math.abs(angles[k]) < 1e-5) continue;
+      q.setFromAxisAngle(axis, angles[k]);
+      p0.copy(pivot.position);
+      for (let m = k; m < chain.length; m++) {
+        const b = boneMap.get(chain[m]);
+        if (!b) continue;
+        b.position.sub(p0).applyQuaternion(q).add(p0);
+        b.quaternion.premultiply(q);
+      }
+    }
+  };
+
+  const curlAxis = new THREE.Vector3(0, 0, sign);
+  for (const f of ['index', 'middle', 'ring', 'pinky'] as const) {
+    rotateChain(
+      [
+        `${f}-finger-phalanx-proximal`,
+        `${f}-finger-phalanx-intermediate`,
+        `${f}-finger-phalanx-distal`,
+        `${f}-finger-tip`,
+      ],
+      curls[f],
+      curlAxis,
+    );
+  }
+  const thumbChain = ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'];
+  if (thumbPose.kind === 'rifleForward') {
+    const invQ = thumbPose.basisQ.clone().invert();
+    const pitchForwardAxis = new THREE.Vector3(-1, 0, 0).applyQuaternion(invQ).normalize();
+    const tuckInwardAxis = new THREE.Vector3(0, -1, 0).applyQuaternion(invQ).normalize();
+    rotateChain(thumbChain, thumbPose.fwd, pitchForwardAxis);
+    rotateChain(thumbChain, thumbPose.tuck, tuckInwardAxis);
+  } else {
+    rotateChain(thumbChain, thumbPose.angles, new THREE.Vector3(0.2 * sign, 0.25, 0.94 * sign).normalize());
+  }
+
+  // 3. Bake skinned pose into a crisp zero-overhead static BufferGeometry (1 DC, smooth normals!)
+  sceneRoot.updateMatrixWorld(true);
+  mesh.skeleton.update();
+
+  const bakedPositions = new Float32Array(vCount * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < vCount; i++) {
+    v.fromBufferAttribute(posAttr, i);
+    mesh.applyBoneTransform(i, v);
+    bakedPositions[i * 3] = v.x;
+    bakedPositions[i * 3 + 1] = v.y;
+    bakedPositions[i * 3 + 2] = v.z;
+  }
+
+  const baked = new THREE.BufferGeometry();
+  baked.setAttribute('position', new THREE.BufferAttribute(bakedPositions, 3));
+  const uvAttr = srcGeo.getAttribute('uv');
+  if (uvAttr) baked.setAttribute('uv', uvAttr.clone());
+  baked.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (srcGeo.index) baked.setIndex(srcGeo.index.clone());
+  baked.computeVertexNormals();
+  baked.userData.shared = true;
+  return baked;
+}
+
+function getCachedSculptedHands(): Promise<BakedFpsHands> {
+  if (cachedFpsHandsPromise) return cachedFpsHandsPromise;
+  const loader = new GLTFLoader();
+  cachedFpsHandsPromise = Promise.all([
+    loader.loadAsync('/assets/models/fps_hand_left.glb'),
+    loader.loadAsync('/assets/models/fps_hand_right.glb'),
+  ])
+    .then(([leftGltf, rightGltf]) => {
+      const left = poseAndBakeGlbHand(
+        leftGltf.scene,
+        'left',
+        {
+          index: [0.74, 0.94, 0.50],
+          middle: [0.78, 0.98, 0.52],
+          ring: [0.82, 1.02, 0.54],
+          pinky: [0.86, 1.02, 0.54],
+        },
+        {
+          kind: 'rifleForward',
+          basisQ: LEFT_HAND_BASIS_Q,
+          fwd: [0.65, 0.25, 0.15],
+          tuck: [0.22, 0.18, 0.15],
+        },
+      );
+      const right = poseAndBakeGlbHand(
+        rightGltf.scene,
+        'right',
+        {
+          index: [0.16, 0.28, 0.24],
+          middle: [0.96, 1.16, 0.65],
+          ring: [0.99, 1.18, 0.65],
+          pinky: [1.02, 1.18, 0.65],
+        },
+        { kind: 'grip', angles: [0.22, 0.32, 0.22] },
+      );
+      disposeThreeGroup(leftGltf.scene);
+      disposeThreeGroup(rightGltf.scene);
+      return { left, right };
+    })
+    .catch((err) => {
+      cachedFpsHandsPromise = null;
+      throw err;
+    });
+  return cachedFpsHandsPromise;
+}
+
 interface BuiltWeaponRig {
   group: THREE.Group;
   mag: THREE.Object3D;
@@ -412,6 +910,10 @@ export class BreakoutViewmodel {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(52, 16 / 9, 0.02, 8);
   private readonly rigRoot = new THREE.Group();
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly keyLight: THREE.DirectionalLight;
+  private readonly rimLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.DirectionalLight;
   private readonly muzzleLight: THREE.PointLight;
   private readonly weapons: Record<BreakoutWeaponId, BuiltWeaponRig>;
   private readonly shells: EjectedShell[] = [];
@@ -419,9 +921,13 @@ export class BreakoutViewmodel {
   private readonly shellGeoRed = new THREE.CylinderGeometry(0.0095, 0.0095, 0.044, 8);
   private readonly shellMatBrass: THREE.MeshStandardMaterial;
   private readonly shellMatRed: THREE.MeshStandardMaterial;
+  private readonly eotechReticleMat: THREE.MeshBasicMaterial;
+  private readonly arMagnifierPivot: THREE.Group;
+  private readonly liveWatch: LiveTacticalWatch;
 
   private activeId: BreakoutWeaponId = 'ar';
   private flashTimer = 0;
+  private disposed = false;
 
   // Procedural spring animation states
   private swayX = 0;
@@ -430,21 +936,22 @@ export class BreakoutViewmodel {
   private kickPitch = 0;
   private pumpCycle = 0;
   private adsBlend = 0;
+  private magnifierBlend = 0;
   private sprintBlend = 0;
   private equipDrop = 0;
   private meleeSwing = 0;
   private walkPhase = 0;
 
   constructor() {
-    // Crisp 3-point studio lighting + sky/ground fill so machined bevels gleam even in alleys
-    const hemi = new THREE.HemisphereLight('#f1f5f9', '#334155', 1.25);
-    const key = new THREE.DirectionalLight('#fff8eb', 2.6);
-    key.position.set(1.6, 2.8, 2.2);
-    const rim = new THREE.DirectionalLight('#7dd3fc', 1.45);
-    rim.position.set(-2.2, 1.4, -1.2);
-    const fill = new THREE.DirectionalLight('#cbd5e1', 0.85);
-    fill.position.set(0.4, -0.8, 1.8);
-    this.scene.add(hemi, key, rim, fill);
+    // Crisp 3-point studio lighting + sky/ground fill (auto-dimmed at dusk/night so hands & gun never glow!)
+    this.hemiLight = new THREE.HemisphereLight('#f1f5f9', '#334155', 1.05);
+    this.keyLight = new THREE.DirectionalLight('#fff8eb', 2.05);
+    this.keyLight.position.set(1.6, 2.8, 2.2);
+    this.rimLight = new THREE.DirectionalLight('#7dd3fc', 1.15);
+    this.rimLight.position.set(-2.2, 1.4, -1.2);
+    this.fillLight = new THREE.DirectionalLight('#cbd5e1', 0.65);
+    this.fillLight.position.set(0.4, -0.8, 1.8);
+    this.scene.add(this.hemiLight, this.keyLight, this.rimLight, this.fillLight);
 
     this.muzzleLight = new THREE.PointLight('#ff9d3b', 0, 3.2);
     this.rigRoot.add(this.muzzleLight);
@@ -456,9 +963,10 @@ export class BreakoutViewmodel {
     const fdeMaps = createBrushedMetalMaps('#a48e6f', 0.11);
     const steelMaps = createBrushedMetalMaps('#9aa4b2', 0.18);
     const stippleBump = createPolymerStippleBump();
-    const eotechTex = createEotechReticleTexture();
+    const eotechGlassTex = createEotechGlassTexture();
+    const eotechReticleTex = createEotechReticleTexture();
     const scopeTex = createScopeGlassTexture();
-    const watchTex = createTacticalWatchTexture();
+    this.liveWatch = createLiveTacticalWatch();
 
     const gunmetal = new THREE.MeshStandardMaterial({
       map: metalMaps.map,
@@ -512,25 +1020,39 @@ export class BreakoutViewmodel {
       roughness: 0.35,
       metalness: 0.55,
     });
-    const gloveMat = new THREE.MeshStandardMaterial({
-      color: '#343b46',
+    const handGloveMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
       bumpMap: stippleBump,
-      bumpScale: 0.0025,
-      roughness: 0.78,
-      metalness: 0.08,
+      bumpScale: 0.0018,
+      roughness: 0.86,
+      metalness: 0.05,
+      envMapIntensity: 0.48,
+    });
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: '#ba8567',
+      roughness: 0.84,
+      metalness: 0.02,
+      envMapIntensity: 0.35,
     });
     const knuckleMat = new THREE.MeshStandardMaterial({
-      color: '#1e242e',
-      roughness: 0.34,
-      metalness: 0.55,
-      envMapIntensity: 1.2,
+      color: '#1b2028',
+      roughness: 0.38,
+      metalness: 0.45,
+      envMapIntensity: 1.1,
     });
     const sleeveMat = new THREE.MeshStandardMaterial({
-      color: '#435166',
+      color: '#34413c',
       bumpMap: stippleBump,
-      bumpScale: 0.0016,
-      roughness: 0.84,
-      metalness: 0.06,
+      bumpScale: 0.0022,
+      roughness: 0.86,
+      metalness: 0.05,
+    });
+    const sleeveCuffMat = new THREE.MeshStandardMaterial({
+      color: '#293430',
+      bumpMap: stippleBump,
+      bumpScale: 0.0025,
+      roughness: 0.88,
+      metalness: 0.04,
     });
     const peqOlive = new THREE.MeshStandardMaterial({
       color: '#6b6755',
@@ -539,10 +1061,18 @@ export class BreakoutViewmodel {
     });
     const tritiumGreen = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2.8, 0.8) });
     const laserLensMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
-    const eotechLensMat = new THREE.MeshBasicMaterial({
-      map: eotechTex,
+    const eotechGlassMat = new THREE.MeshBasicMaterial({
+      map: eotechGlassTex,
       transparent: true,
       depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.eotechReticleMat = new THREE.MeshBasicMaterial({
+      map: eotechReticleTex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
     const scopeGlassMat = new THREE.MeshBasicMaterial({
@@ -551,7 +1081,7 @@ export class BreakoutViewmodel {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const watchFaceMat = new THREE.MeshBasicMaterial({ map: watchTex });
+    const watchFaceMat = new THREE.MeshBasicMaterial({ map: this.liveWatch.texture });
 
     this.shellMatBrass = new THREE.MeshStandardMaterial({
       color: '#e0b354',
@@ -625,82 +1155,103 @@ export class BreakoutViewmodel {
       return g;
     };
 
-    /** Sculpted tactical gloved hands: contoured palm, 4 curled fingers, thumb wrap, carbon knuckles & wrist watch. */
+    const leftHandBasisQ = LEFT_HAND_BASIS_Q;
+    const rightHandBasisQ = RIGHT_HAND_BASIS_Q;
+    const pendingHandMounts: Array<{ mount: THREE.Group; side: 'left' | 'right' }> = [];
+
+    /**
+     * Builds anatomically proportioned oval forearm + bare wrist + rolled combat sleeve + slim 36mm tactical watch,
+     * paired with the 2,314-triangle MIT sculpted 5-finger GLB hand mounted inside the exact wrist socket.
+     */
     const buildSculptedHands = (
       parent: THREE.Group,
       leftZ: number,
       rightZ: number,
-      leftY = -0.022,
-    ): THREE.Group => {
+      leftY = 0.0,
+    ): { leftHand: THREE.Group; rightHand: THREE.Group } => {
+      const buildForearmOnWrist = (
+        mount: THREE.Group,
+        side: 'left' | 'right',
+        withWatch: boolean,
+      ) => {
+        // Exact wrist opening of fps_hand_left.glb / fps_hand_right.glb:
+        // oval cross-section 3.76cm (X) x 5.26cm (Z) centered at y = +0.070, forearm extending along +Y
+        const wx = side === 'left' ? -0.0378 : 0.0395;
+        const wz = side === 'left' ? 0.0091 : 0.0102;
+        const arm = new THREE.Group();
+        arm.position.set(wx, 0.07, wz);
+
+        // 1. Matte black Velcro glove wrist cuff cleanly overlapping the GLB glove rim (zero sawtooth!)
+        const gloveCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.0274, 0.0268, 0.026, 18), knuckleMat);
+        gloveCuff.scale.set(0.79, 1, 1.07);
+        gloveCuff.position.y = 0.002;
+        arm.add(gloveCuff);
+
+        // 2. Natural proportioned bare skin wrist & lower forearm (5.8cm exposed between glove & rolled sleeve)
+        const bareWrist = new THREE.Mesh(new THREE.CylinderGeometry(0.0298, 0.0242, 0.068, 16), skinMat);
+        bareWrist.scale.set(0.76, 1, 1.03);
+        bareWrist.position.y = 0.038;
+        arm.add(bareWrist);
+
+        // 3. Slim 36mm metallic tactical chronograph watch seated cleanly on upper-radial bare wrist (left only)
+        if (withWatch) {
+          const watchStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.0272, 0.0268, 0.015, 18), knuckleMat);
+          watchStrap.scale.set(0.78, 1, 1.05);
+          watchStrap.position.y = 0.029;
+          const watchPivot = new THREE.Group();
+          watchPivot.position.set(-0.009, 0.029, -0.026);
+          watchPivot.rotation.set(-Math.PI * 0.5, 0.34, 0.16);
+          const watchCase = new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0175, 0.0065, 18), gunmetal);
+          const watchBezel = new THREE.Mesh(new THREE.TorusGeometry(0.0152, 0.0018, 6, 18), darkSteel);
+          watchBezel.rotation.x = Math.PI / 2;
+          watchBezel.position.y = 0.0034;
+          const watchFace = new THREE.Mesh(new THREE.CircleGeometry(0.014, 18), watchFaceMat);
+          watchFace.rotation.x = -Math.PI / 2;
+          watchFace.position.y = 0.0038;
+          watchPivot.add(watchCase, watchBezel, watchFace);
+          arm.add(watchStrap, watchPivot);
+        }
+
+        // 4. Rolled-up combat shirt cuff + slim tapered tactical forearm sleeve (no chunky cylinder!)
+        const cuffRoll = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.0072, 10, 18), sleeveCuffMat);
+        cuffRoll.rotation.x = Math.PI / 2;
+        cuffRoll.scale.set(0.80, 1.04, 1.25);
+        cuffRoll.position.y = 0.072;
+
+        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.0325, 0.27, 16), sleeveMat);
+        sleeve.scale.set(0.81, 1, 1.03);
+        sleeve.position.y = 0.205;
+
+        const foldRing = new THREE.Mesh(new THREE.TorusGeometry(0.0345, 0.0042, 8, 16), sleeveCuffMat);
+        foldRing.rotation.x = Math.PI / 2;
+        foldRing.scale.set(0.81, 1.03, 1.0);
+        foldRing.position.y = 0.112;
+
+        arm.add(cuffRoll, sleeve, foldRing);
+        mount.add(arm);
+      };
+
       // --- Right trigger hand ---
       const rHand = new THREE.Group();
-      rHand.position.set(0.006, -0.068, rightZ);
-      addBevel(rHand, 0.056, 0.062, 0.072, 0.008, 0.0, 0.014, gloveMat, 0.012);
-      // Carbon knuckle guard on back of hand
-      addBevel(rHand, 0.018, 0.042, 0.048, 0.036, 0.008, 0.006, knuckleMat, 0.004);
-      // Trigger finger resting cleanly on trigger + 3 wrapped fingers
-      for (let i = 0; i < 3; i++) {
-        const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.0085, 0.032, 4, 8), gloveMat);
-        f.rotation.z = Math.PI / 2;
-        f.position.set(-0.004, -0.008 - i * 0.017, -0.012 + i * 0.004);
-        rHand.add(f);
-      }
-      const rThumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.03, 4, 8), gloveMat);
-      rThumb.rotation.set(0.3, 0, -0.6);
-      rThumb.position.set(-0.022, 0.022, -0.005);
-      rHand.add(rThumb);
-      // Wrist cuff & angled tactical forearm
-      const rCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, 0.042, 12), knuckleMat);
-      rCuff.rotation.set(Math.PI * 0.44, 0, -0.18);
-      rCuff.position.set(0.028, -0.024, 0.068);
-      const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.041, 0.052, 0.34, 12), sleeveMat);
-      rArm.rotation.set(Math.PI * 0.44, 0, -0.2);
-      rArm.position.set(0.088, -0.105, 0.21);
-      rHand.add(rCuff, rArm);
+      rHand.name = 'fpsHandMount';
+      rHand.position.set(0.008, -0.052, rightZ + 0.033);
+      rHand.quaternion.copy(rightHandBasisQ);
+      rHand.scale.setScalar(1.04);
+      buildForearmOnWrist(rHand, 'right', false);
+      pendingHandMounts.push({ mount: rHand, side: 'right' });
       parent.add(rHand);
 
-      // --- Left support hand (C-clamp grip + realistic top-of-wrist tactical chronograph) ---
+      // --- Left support hand (C-clamp / angled under-handguard grip) ---
       const lHand = new THREE.Group();
-      lHand.position.set(-0.014, leftY, leftZ);
-      // Palm cupping underside of handguard
-      addBevel(lHand, 0.056, 0.036, 0.072, 0.004, -0.02, 0.0, gloveMat, 0.01);
-      // Sculpted fingers wrapping up the right side of the rail
-      for (let i = 0; i < 4; i++) {
-        const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.0082, 0.03, 4, 8), gloveMat);
-        f.rotation.z = 0.28;
-        f.position.set(0.032, -0.002, -0.024 + i * 0.016);
-        lHand.add(f);
-      }
-      // Thumb wrapping up the left side in modern C-clamp posture
-      const lThumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.0095, 0.034, 4, 8), gloveMat);
-      lThumb.rotation.set(0.42, 0.25, -0.65);
-      lThumb.position.set(-0.024, 0.016, -0.01);
-      // Carbon knuckle armor across left side
-      addBevel(lHand, 0.014, 0.034, 0.056, -0.026, -0.01, -0.002, knuckleMat, 0.004);
-      // Wrist cuff & angled forearm
-      const lWrist = new THREE.Group();
-      lWrist.position.set(-0.046, -0.028, 0.065);
-      lWrist.rotation.set(0.32, 0.56, 0.34);
-      const lCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.038, 0.04, 12), knuckleMat);
-      lCuff.rotation.x = Math.PI / 2;
-      const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.05, 0.38, 12), sleeveMat);
-      lArm.rotation.x = Math.PI / 2;
-      lArm.position.set(0, -0.005, 0.19);
-      // Sleek round metallic tactical watch seated naturally on top-inner wrist (visible while holding rifle!)
-      const watchStrap = new THREE.Mesh(new THREE.TorusGeometry(0.037, 0.005, 8, 18), knuckleMat);
-      watchStrap.position.set(0, 0, -0.006);
-      const watchCase = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.021, 0.009, 16), gunmetal);
-      watchCase.position.set(0.008, 0.037, -0.006);
-      watchCase.rotation.z = -0.22;
-      const watchFace = new THREE.Mesh(new THREE.CircleGeometry(0.0155, 16), watchFaceMat);
-      watchFace.rotation.x = -Math.PI / 2;
-      watchFace.rotation.y = 0.22;
-      watchFace.position.set(0.009, 0.0425, -0.006);
-      lWrist.add(lCuff, lArm, watchStrap, watchCase, watchFace);
-
-      lHand.add(lThumb, lWrist);
+      lHand.name = 'fpsHandMount';
+      lHand.position.set(-0.018, leftY, leftZ);
+      lHand.quaternion.copy(leftHandBasisQ);
+      lHand.scale.setScalar(1.05);
+      buildForearmOnWrist(lHand, 'left', true);
+      pendingHandMounts.push({ mount: lHand, side: 'left' });
       parent.add(lHand);
-      return lHand;
+
+      return { leftHand: lHand, rightHand: rHand };
     };
 
     // =========================================================================
@@ -785,11 +1336,40 @@ export class BreakoutViewmodel {
     const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.006, 10), stainless);
     turret.rotation.z = Math.PI / 2;
     turret.position.set(0.024, 0.034, 0.004);
-    // Real EOTech holographic glass with circle-dot reticle centered at local y = 0.070 + 0.044 = 0.114
-    const eoGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.033, 0.035), eotechLensMat);
+    // Transparent anti-reflective glass ALWAYS visible; collimated 68-MOA red reticle fades in ONLY when eye aligns in ADS!
+    const eoGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.033, 0.035), eotechGlassMat);
     eoGlass.position.set(0, 0.044, 0.008);
-    eo.add(turret, eoGlass);
+    const eoReticle = new THREE.Mesh(new THREE.PlaneGeometry(0.032, 0.032), this.eotechReticleMat);
+    eoReticle.position.set(0, 0.044, 0.006);
+    eo.add(turret, eoGlass, eoReticle);
     arGroup.add(eo);
+
+    // EOTech G33 Flip-to-Side 3x Tactical Magnifier behind EXPS3 (flips upright on Q / Middle-Click!)
+    this.arMagnifierPivot = new THREE.Group();
+    this.arMagnifierPivot.name = 'arMagnifierPivot';
+    this.arMagnifierPivot.position.set(0.014, 0.072, 0.068);
+    this.arMagnifierPivot.rotation.z = -1.34; // Folded cleanly to the right side at 1.5x default
+    const magMount = new THREE.Mesh(createBeveledBlock(0.022, 0.028, 0.036, 0.002), darkSteel);
+    magMount.position.set(-0.014, 0.014, 0);
+    const magTube = new THREE.Mesh(
+      createMachinedBarrel(
+        [
+          [0.0155, 0.0],
+          [0.0165, 0.022],
+          [0.014, 0.034],
+          [0.014, 0.056],
+          [0.0185, 0.068],
+          [0.0185, 0.088],
+        ],
+        14,
+      ),
+      gunmetal,
+    );
+    magTube.position.set(-0.014, 0.042, 0.044);
+    const magGlass = new THREE.Mesh(new THREE.CircleGeometry(0.0145, 14), eotechGlassMat);
+    magGlass.position.set(-0.014, 0.042, 0.045);
+    this.arMagnifierPivot.add(magMount, magTube, magGlass);
+    arGroup.add(this.arMagnifierPivot);
 
     // Ergonomic stippled pistol grip + trigger guard + buffer tube + SOPMOD buttstock
     const arGrip = addBevel(arGroup, 0.032, 0.105, 0.042, 0, -0.064, 0.095, polymer, 0.006);
@@ -817,7 +1397,7 @@ export class BreakoutViewmodel {
     const arFlash = makeFlash(1.0);
     arFlash.position.set(0, 0.034, -0.66);
     arGroup.add(arFlash);
-    buildSculptedHands(arGroup, -0.245, 0.095, -0.012);
+    const arHands = buildSculptedHands(arGroup, -0.245, 0.095, -0.002);
 
     // =========================================================================
     // WEAPON 2: M870 TACTICAL PUMP SHOTGUN (SG)
@@ -909,7 +1489,8 @@ export class BreakoutViewmodel {
     const sgFlash = makeFlash(1.65);
     sgFlash.position.set(0, 0.040, -0.71);
     sgGroup.add(sgFlash);
-    const sgLeftHand = buildSculptedHands(sgGroup, -0.295, 0.138, -0.014);
+    const sgHands = buildSculptedHands(sgGroup, -0.295, 0.138, -0.004);
+    const sgLeftHand = sgHands.leftHand;
 
     // =========================================================================
     // WEAPON 3: M110 SASS PRECISION MARKSMAN RIFLE (DMR)
@@ -1011,7 +1592,7 @@ export class BreakoutViewmodel {
     const dmrFlash = makeFlash(1.1);
     dmrFlash.position.set(0, 0.034, -0.92);
     dmrGroup.add(dmrFlash);
-    buildSculptedHands(dmrGroup, -0.265, 0.102, -0.012);
+    const dmrHands = buildSculptedHands(dmrGroup, -0.265, 0.102, -0.002);
 
     /** Merge all static meshes inside a weapon group by material (~110 DCs -> ~10 DCs, 0 visual loss!). */
     const optimizeWeaponGroup = (
@@ -1021,8 +1602,13 @@ export class BreakoutViewmodel {
       for (const node of dynamicNodes) rawGroup.remove(node);
       const merged = mergeGroupByMaterial(rawGroup, { disposeSources: true });
       for (const node of dynamicNodes) {
-        // Also merge multi-mesh dynamic sub-groups (e.g. ribbed mag, pump forend, left hand)
-        if (node instanceof THREE.Group && node.children.length > 2 && node.name !== 'muzzleFlash') {
+        // Also merge multi-mesh dynamic sub-groups (e.g. ribbed mag, pump forend) while preserving hand mounts
+        if (
+          node instanceof THREE.Group &&
+          node.children.length > 2 &&
+          node.name !== 'muzzleFlash' &&
+          node.name !== 'fpsHandMount'
+        ) {
           const savedPos = node.position.clone();
           const savedRot = node.rotation.clone();
           node.position.set(0, 0, 0);
@@ -1041,9 +1627,30 @@ export class BreakoutViewmodel {
     arFlash.name = 'muzzleFlash';
     sgFlash.name = 'muzzleFlash';
     dmrFlash.name = 'muzzleFlash';
-    const optArGroup = optimizeWeaponGroup(arGroup, [arMag, arBolt, arFlash]);
-    const optSgGroup = optimizeWeaponGroup(sgGroup, [sgMag, sgPump, sgLeftHand, sgFlash]);
-    const optDmrGroup = optimizeWeaponGroup(dmrGroup, [dmrMag, dmrBolt, dmrFlash]);
+    const optArGroup = optimizeWeaponGroup(arGroup, [
+      arMag,
+      arBolt,
+      arFlash,
+      this.arMagnifierPivot,
+      arHands.leftHand,
+      arHands.rightHand,
+    ]);
+    const optSgGroup = optimizeWeaponGroup(sgGroup, [sgMag, sgPump, sgLeftHand, sgHands.rightHand, sgFlash]);
+    const optDmrGroup = optimizeWeaponGroup(dmrGroup, [dmrMag, dmrBolt, dmrFlash, dmrHands.leftHand, dmrHands.rightHand]);
+
+    // Mount baked 2,314-triangle artist-sculpted GLB hands into all 3 weapon rigs (~5ms local cached load)
+    void getCachedSculptedHands()
+      .then((hands) => {
+        if (this.disposed) return;
+        for (const entry of pendingHandMounts) {
+          const handMesh = new THREE.Mesh(entry.side === 'left' ? hands.left : hands.right, handGloveMat);
+          handMesh.frustumCulled = false;
+          entry.mount.add(handMesh);
+        }
+      })
+      .catch((err) => {
+        console.warn('[BreakoutViewmodel] Failed to load sculpted FPS hand GLB:', err);
+      });
 
     this.weapons = {
       ar: {
@@ -1087,9 +1694,28 @@ export class BreakoutViewmodel {
     }
   }
 
-  /** Sync main stage PMREM sky/ground IBL onto the viewmodel scene so metal PBR gleams realistically! */
-  setEnvironment(env: THREE.Texture | null): void {
+  /** Sync main stage PMREM sky/ground IBL + time-of-day brightness onto the viewmodel scene! */
+  setEnvironment(env: THREE.Texture | null, time: 'day' | 'dawn' | 'dusk' | 'night' = 'day'): void {
     this.scene.environment = env;
+    if (time === 'night') {
+      this.hemiLight.intensity = 0.42;
+      this.keyLight.intensity = 0.72;
+      this.keyLight.color.set('#b8d0f0');
+      this.rimLight.intensity = 0.55;
+      this.fillLight.intensity = 0.28;
+    } else if (time === 'dusk' || time === 'dawn') {
+      this.hemiLight.intensity = 0.72;
+      this.keyLight.intensity = 1.38;
+      this.keyLight.color.set('#ffd6a5');
+      this.rimLight.intensity = 0.82;
+      this.fillLight.intensity = 0.45;
+    } else {
+      this.hemiLight.intensity = 1.05;
+      this.keyLight.intensity = 2.05;
+      this.keyLight.color.set('#fff8eb');
+      this.rimLight.intensity = 1.15;
+      this.fillLight.intensity = 0.65;
+    }
   }
 
   setAspect(aspect: number): void {
@@ -1153,10 +1779,21 @@ export class BreakoutViewmodel {
     this.rigRoot.visible = !hidden;
   }
 
+  /** Sync live countdown & pulse BPM onto left-wrist tactical chronograph (max 1 canvas draw/sec). */
+  updateWatch(remainingSec: number, hp: number): void {
+    drawTacticalWatchFace(this.liveWatch, remainingSec, hp);
+  }
+
+  /** Subtle weapon dip gesture when throwing a frag grenade. */
+  triggerFragThrow(): void {
+    this.equipDrop = Math.max(this.equipDrop, 0.62);
+  }
+
   update(
     dt: number,
     opts: {
       ads: boolean;
+      arMagnified?: boolean;
       sprinting: boolean;
       sliding: boolean;
       moveSpeed: number;
@@ -1193,6 +1830,17 @@ export class BreakoutViewmodel {
 
     const targetAds = opts.ads && opts.reloadProgress === 0 ? 1 : 0;
     this.adsBlend += (targetAds - this.adsBlend) * Math.min(1, dt * 15);
+    // Physically accurate collimated holographic reticle: invisible at hip-fire angles, crisp only along ADS axis!
+    this.eotechReticleMat.opacity =
+      this.activeId === 'ar' ? THREE.MathUtils.smoothstep(this.adsBlend, 0.42, 0.86) : 0;
+
+    // Flip-to-Side G33 3x Magnifier animation on MK18
+    const targetMag = opts.arMagnified ? 1 : 0;
+    this.magnifierBlend += (targetMag - this.magnifierBlend) * Math.min(1, dt * 14);
+    // Hide the rear magnifier housing cleanly once fully flipped up & ADS zoomed so the lens never occludes the target
+    this.arMagnifierPivot.rotation.z = THREE.MathUtils.lerp(-1.34, 0, this.magnifierBlend);
+    this.arMagnifierPivot.visible = !(this.activeId === 'ar' && this.magnifierBlend > 0.72 && this.adsBlend > 0.78);
+
     const targetSprint = opts.sprinting && !opts.ads && opts.reloadProgress === 0 ? 1 : 0;
     this.sprintBlend += (targetSprint - this.sprintBlend) * Math.min(1, dt * 11);
     this.equipDrop = Math.max(0, this.equipDrop - dt * 3.8);
@@ -1206,7 +1854,7 @@ export class BreakoutViewmodel {
 
     const moveFactor = THREE.MathUtils.clamp(opts.moveSpeed / 7.2, 0, 1.25);
     this.walkPhase += dt * (opts.sprinting ? 12.5 : moveFactor > 0.08 ? 8.2 : 1.7);
-    const bobScale = (1 - this.adsBlend * 0.85) * (moveFactor > 0.08 ? 0.011 * moveFactor : 0.002);
+    const bobScale = (1 - this.adsBlend * 0.94) * (moveFactor > 0.08 ? 0.011 * moveFactor : 0.002);
     const bobX = Math.cos(this.walkPhase) * bobScale;
     const bobY = Math.abs(Math.sin(this.walkPhase)) * bobScale * 0.85;
 
@@ -1239,14 +1887,14 @@ export class BreakoutViewmodel {
     const slideTilt = opts.sliding ? 0.24 : 0;
 
     this.rigRoot.position.set(
-      px + bobX + this.swayX * (1 - this.adsBlend * 0.72) - this.sprintBlend * 0.055 - meleeArc * 0.15,
-      py - bobY + this.swayY * (1 - this.adsBlend * 0.72) - this.sprintBlend * 0.05 - this.equipDrop * 0.25 - reloadTilt * 0.075,
+      px + bobX + this.swayX * (1 - this.adsBlend * 0.92) - this.sprintBlend * 0.055 - meleeArc * 0.15,
+      py - bobY + this.swayY * (1 - this.adsBlend * 0.92) - this.sprintBlend * 0.05 - this.equipDrop * 0.25 - reloadTilt * 0.075,
       pz + this.kickZ - meleeArc * 0.17,
     );
     this.rigRoot.rotation.set(
-      this.kickPitch - this.sprintBlend * 0.15 - this.equipDrop * 0.55 + reloadTilt * 0.22 - meleeArc * 0.28,
+      this.kickPitch * (1 - this.adsBlend * 0.45) - this.sprintBlend * 0.15 - this.equipDrop * 0.55 + reloadTilt * 0.22 - meleeArc * 0.28,
       this.sprintBlend * 0.5 + meleeArc * 0.68,
-      -this.sprintBlend * 0.18 - reloadTilt * 0.36 - slideTilt + this.swayX * 1.4,
+      -this.sprintBlend * 0.18 - reloadTilt * 0.36 - slideTilt + this.swayX * (1 - this.adsBlend * 0.85) * 1.4,
     );
   }
 
@@ -1265,6 +1913,7 @@ export class BreakoutViewmodel {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const sh of this.shells) this.scene.remove(sh.mesh);
     this.shells.length = 0;
     this.shellGeoBrass.dispose();

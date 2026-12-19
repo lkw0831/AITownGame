@@ -97,6 +97,8 @@ export class TownRealtime {
   private sentResidentJson = new Map<string, string>();
   private sentSlotsJson = '';
   private tickTimer: ReturnType<typeof setInterval>;
+  private lastTickAtMs = Date.now();
+  private readonly residentTickEnabled: boolean;
   private readonly streetLife = new StreetLifeEngine();
   private streetTickCount = 0;
   private idleSweepTickCount = 0;
@@ -253,6 +255,7 @@ export class TownRealtime {
       () => this.players.values(),
     );
 
+    this.residentTickEnabled = !options.disableResidentTimers;
     this.residents = new ResidentEngine({
       dataDir: options.dataDir,
       db,
@@ -261,7 +264,7 @@ export class TownRealtime {
       webSearch: options.webSearch,
       urlReader: options.urlReader,
       phoneTypingDelayMs: options.phoneTypingDelayMs,
-      disableTimers: options.disableResidentTimers,
+      disableTimers: true,
       hooks: {
         findFreeSlot: (prefixOrLandmarkId, floor, refX, refY) => {
           let best: InteractionSlot | null = null;
@@ -439,14 +442,16 @@ export class TownRealtime {
 
     this.io.on('connection', (socket) => this.handleConnection(socket));
 
-    // 20Hz simulation & snapshot loop (0 CPU / 0 packets when nobody is online)
+    // Single lockstep 20Hz simulation & snapshot loop (0 CPU / 0 packets when nobody is online)
     this.tickTimer = setInterval(() => {
+      const now = Date.now();
+      const realDt = Math.max(0.01, Math.min(0.15, (now - this.lastTickAtMs) / 1000));
+      this.lastTickAtMs = now;
       if (this.players.size === 0) return;
 
-      // Step unified server traffic lights, 15 vehicles & 36 ambient citizens at 20Hz, broadcast at 10Hz
       this.idleSweepTickCount = (this.idleSweepTickCount + 1) % 20;
       if (this.idleSweepTickCount === 0) {
-        this.sweepIdlePlayers(Date.now());
+        this.sweepIdlePlayers(now);
       }
 
       this.pedProbeBuf.length = 0;
@@ -463,7 +468,10 @@ export class TownRealtime {
         const m = mapToGlbMeters(this.map, r.x, r.y);
         this.pedProbeBuf.push({ x: m.u, z: m.w, isPlayer: false });
       }
-      this.streetLife.step(0.05, this.pedProbeBuf, courtOccupied);
+      this.streetLife.step(realDt, this.pedProbeBuf, courtOccupied);
+      if (this.residentTickEnabled) {
+        this.residents.step(now);
+      }
       this.streetTickCount = (this.streetTickCount + 1) % 2;
       if (this.streetTickCount === 0) {
         this.io.emit('world:street', this.streetLife.getSnapshot());

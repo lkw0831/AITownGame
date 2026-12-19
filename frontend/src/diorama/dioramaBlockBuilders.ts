@@ -10,8 +10,15 @@ import {
 } from './dioramaPalette';
 import { SIDEWALK_Y } from './dioramaInfrastructure';
 
+export interface ShopLightAnchor {
+  x: number;
+  z: number;
+  span: number;
+}
+
 export interface BlocksHandle {
   group: THREE.Group;
+  shopLightAnchors: ShopLightAnchor[];
   update: (elapsed: number) => void;
   applyAtmosphere: (preset: DioramaLightingPreset) => void;
   setBreakoutCulling: (px: number, pz: number, fwdX: number, fwdZ: number, highAlt: boolean) => void;
@@ -212,14 +219,17 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     }),
   );
 
-  const matLanternGlow = trackMat(new THREE.MeshStandardMaterial({ color: '#d42219', emissive: '#ff361c', emissiveIntensity: 0.45, roughness: 0.42 }));
-  const matStringBulb = trackMat(new THREE.MeshStandardMaterial({ color: '#fff3d1', emissive: '#ffc76e', emissiveIntensity: 0.25, roughness: 0.28 }));
-  const matVendScreen = trackMat(new THREE.MeshStandardMaterial({ color: '#e8f3fa', emissive: '#bfe3ff', emissiveIntensity: 0.38, roughness: 0.2 }));
-  const matNeonPink = trackMat(new THREE.MeshStandardMaterial({ color: '#f06a9b', emissive: '#ff5291', emissiveIntensity: 0.65, roughness: 0.3 }));
-  const matNeonCyan = trackMat(new THREE.MeshStandardMaterial({ color: '#5cc8e6', emissive: '#47c8f0', emissiveIntensity: 0.65, roughness: 0.3 }));
+  const matLanternGlow = trackMat(new THREE.MeshStandardMaterial({ color: '#d42219', emissive: '#ff361c', emissiveIntensity: 0, roughness: 0.42 }));
+  const matStringBulb = trackMat(new THREE.MeshStandardMaterial({ color: '#fff3d1', emissive: '#ffc76e', emissiveIntensity: 0, roughness: 0.28 }));
+  const matVendScreen = trackMat(new THREE.MeshStandardMaterial({ color: '#e8f3fa', emissive: '#bfe3ff', emissiveIntensity: 0, roughness: 0.2 }));
+  const matNeonPink = trackMat(new THREE.MeshStandardMaterial({ color: '#f06a9b', emissive: '#ff5291', emissiveIntensity: 0, roughness: 0.3 }));
+  const matNeonCyan = trackMat(new THREE.MeshStandardMaterial({ color: '#5cc8e6', emissive: '#47c8f0', emissiveIntensity: 0, roughness: 0.3 }));
+  const matContourGlow = trackMat(new THREE.MeshStandardMaterial({ color: '#d4c094', emissive: '#ffd078', emissiveIntensity: 0, roughness: 0.35, metalness: 0.2 }));
+  const matShopStripGlow = trackMat(new THREE.MeshStandardMaterial({ color: '#ebe4d6', emissive: '#ffd280', emissiveIntensity: 0, roughness: 0.28 }));
   const aoMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.contactShadow, transparent: true, opacity: 0.42, depthWrite: false }));
   const blockSectors: Array<{ holder: THREE.Group; cx: number; cz: number; r: number; isLandmark: boolean }> = [];
   const shopInteriors: Array<{ group: THREE.Group; cx: number; cz: number }> = [];
+  const shopLightAnchors: ShopLightAnchor[] = [];
   const clearcoatMats = [matMirror, matOfficeGlass, matWindowGlassPane, matStorefrontGlass];
 
   let curRaw = new THREE.Group();
@@ -298,6 +308,15 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     curAo.add(tightAo);
   };
 
+  const addContourRing = (cx: number, y: number, cz: number, w: number, d: number) => {
+    const t = 0.16;
+    const h = 0.2;
+    addBox(w + t, h, t, cx, y, cz + d / 2 + t * 0.5, matContourGlow, false, false);
+    addBox(w + t, h, t, cx, y, cz - d / 2 - t * 0.5, matContourGlow, false, false);
+    addBox(t, h, d + t, cx + w / 2 + t * 0.5, y, cz, matContourGlow, false, false);
+    addBox(t, h, d + t, cx - w / 2 - t * 0.5, y, cz, matContourGlow, false, false);
+  };
+
   /**
    * Architectural 3D Recessed See-Through Window:
    * - Deep 24cm outer jamb/lintel/sill frame catching sunlight & shadows
@@ -311,11 +330,11 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     w: number,
     h: number,
     facing: 'N' | 'S' | 'E' | 'W',
-    litBias = 0.65,
+    litBias = 0.88,
   ) => {
     winCounter++;
     const roll = ((winCounter * 37) % 100) / 100;
-    const roomMat = roll < litBias ? matWindowRoomWarm : matWindowRoomSoft;
+    const roomMat = roll < Math.max(0.86, litBias) ? matWindowRoomWarm : matWindowRoomSoft;
     const isZ = facing === 'N' || facing === 'S';
     const s = facing === 'S' || facing === 'E' ? 1 : -1;
 
@@ -740,8 +759,15 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       addRoofDetails(cx - (isZ ? 0 : s * 1.3), GY + totalH + 0.15, cz - (isZ ? s * 1.3 : 0), w * 0.7, d * 0.7, shopSeq + 5);
     }
 
-    // Striped awning + 2F see-through recessed windows (+ occasional projecting flower balcony!)
+    // Striped awning + under-awning warm shopfront LED strip + 2F see-through recessed windows
     addStripedAwning(fx + (isZ ? 0 : s * 0.12), GY + 3.65, fz + (isZ ? s * 0.12 : 0), faceLen - 1.8, 1.75, facing, awningMat);
+    if (isZ) {
+      addBox(faceLen - 2.0, 0.12, 0.16, cx, GY + 3.45, fz + s * 0.42, matShopStripGlow, false, false);
+      shopLightAnchors.push({ x: cx, z: fz + s * 2.2, span: Math.min(faceLen + 1.5, 16) });
+    } else {
+      addBox(0.16, 0.12, faceLen - 2.0, fx + s * 0.42, GY + 3.45, cz, matShopStripGlow, false, false);
+      shopLightAnchors.push({ x: fx + s * 2.2, z: cz, span: Math.min(faceLen + 1.5, 16) });
+    }
 
     const wCount = Math.max(2, Math.floor((faceLen - 3) / 4.2));
     const winFaceCoord = isTerrace ? (isZ ? fz - s * 2.6 : fx - s * 2.6) : isZ ? fz : fx;
@@ -793,6 +819,8 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     addIndoorPerson(tx - 6, GY + 0.14, tz + 19.6, matGoodsBlue, false);
     addIndoorPerson(tx + 5, GY + 0.14, tz + 19.6, matGoodsRed, false);
     addBox(16.0, 0.48, 5.2, tx, GY + 5.6, tz + 21.2, matCinemaAccent);
+    addBox(15.2, 0.12, 0.16, tx, GY + 5.34, tz + 23.6, matShopStripGlow, false, false);
+    shopLightAnchors.push({ x: tx, z: tz + 22.8, span: 15 });
     addSignboard('天府科创中心 · TOWER', '5A 现代写字楼 / 共享办公', '#1b2c3d', '#f2f7fc', '#5fa8db', 11.0, 1.8, tx, GY + 6.9, tz + 19.3, 0);
 
     const mainH = 38.5;
@@ -811,6 +839,9 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       addBox(14.6, 0.42, 22.6, tx + 14, GY + fy, tz + 4, matOfficeFrame);
     }
     addBox(29.0, 1.4, 27.0, tx - 5, GY + mainH + 0.7, tz - 3, matOfficeFrame);
+    addContourRing(tx - 5, GY + mainH + 1.38, tz - 3, 29.0, 27.0);
+    addContourRing(tx + 14, GY + 26.25, tz + 4, 14.5, 22.5);
+    addContourRing(tx, GY + 10.65, tz, 42.2, 38.2);
     const heliPad = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.2, 0.4, 20), matRoofSlate);
     heliPad.position.set(tx - 5, GY + mainH + 1.5, tz - 3);
     heliPad.receiveShadow = true;
@@ -860,6 +891,10 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     for (const fy of [5.0, 9.6, 14.5]) {
       addBox(50.8, 0.48, 48.8, mx, GY + fy, mz, matMallGold);
     }
+    addContourRing(mx, GY + 14.8, mz, 50.8, 48.8);
+    addContourRing(mx, GY + 20.95, mz - 3, 44.2, 38.2);
+    shopLightAnchors.push({ x: mx + 6, z: mz + 28.5, span: 16 });
+    shopLightAnchors.push({ x: mx - 14.5, z: mz + 26.2, span: 13 });
     // Panoramic illuminated reflective display windows on Mall wings!
     for (const [wy, wh] of [[2.5, 3.6], [7.3, 3.0], [12.0, 3.0]]) {
       addBox(16.0, wh, 0.12, mx - 14.5, GY + wy, mz + 24.06, matWindowRoomWarm, false, false);
@@ -928,6 +963,8 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     addContactAO(cx, cz, 28, 50);
     addBox(26, 15.5, 46, cx, GY + 7.75, cz, matCinemaStone);
     addBox(26.8, 0.55, 46.8, cx, GY + 15.65, cz, matCinemaAccent);
+    addContourRing(cx, GY + 15.96, cz, 26.8, 46.8);
+    shopLightAnchors.push({ x: cx, z: cz + 25.6, span: 16 });
     for (let sz = -130; sz <= -98; sz += 10) addBox(20, 2.4, 7.2, cx, GY + 16.8, sz, matCinemaAccent, true, true, 0, 0.24, 0);
     addBox(22, 0.65, 4.2, cx, GY + 5.2, cz + 24.8, matCinemaAccent);
     addBox(21.4, 0.14, 0.14, cx, GY + 5.55, cz + 26.85, matNeonCyan, false, false);
@@ -1007,6 +1044,8 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     wingMesh.receiveShadow = true;
     curRaw.add(wingMesh);
     addSignboard('蓉城现代音乐厅', 'SYMPHONY CONCERT HALL', '#232c38', '#f9e6ba', '#cfa057', 12.0, 2.0, hx, GY + 15.2, hz + 15.65, 0);
+    addContourRing(hx, GY + 15.65, hz - 2, 41.2, 33.4);
+    shopLightAnchors.push({ x: hx, z: hz + 19.5, span: 15 });
 
     // 竹韵木构盖碗茶社 (Open front tea veranda + seated tea drinkers!)
     const tx = 133;
@@ -1026,6 +1065,8 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       addIndoorPerson(gx + 0.8, GY + 0.45, gz, matGoodsYellow, true);
     }
     addSignboard('竹韵茶社', '盖碗清茶 · 慢生活', '#293829', '#f2ead9', '#8ca67c', 5.8, 1.25, tx, GY + 5.1, tz + 6.95, 0);
+    addBox(12.6, 0.12, 0.14, tx, GY + 4.3, tz + 6.9, matShopStripGlow, false, false);
+    shopLightAnchors.push({ x: tx, z: tz + 10.5, span: 13 });
 
     buildStreetShop({
       cx: 92, cz: -74, w: 44, d: 16, h2: 4.5,
@@ -1045,6 +1086,8 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     addBox(22.4, 0.25, 14.4, fx, GY + 5.2, fz, matIron);
     addIndoorPerson(fx, GY + 0.85, fz - 1.5, matGoodsGreen, false);
     addSignboard('四季阳光花店', '鲜切花束 · 绿植盆栽', '#354f3c', '#fff4e6', '#e0a5b0', 7.2, 1.3, fx, GY + 4.6, fz + 7.2, 0);
+    addBox(19.0, 0.12, 0.16, fx, GY + 4.95, fz + 7.1, matShopStripGlow, false, false);
+    shopLightAnchors.push({ x: fx, z: fz + 8.8, span: 13 });
     for (const [bx, col] of [[121, '#e6788e'], [124, '#f0cb54'], [127, '#b58cd9'], [130, '#e6788e'], [133, '#f0cb54']] as Array<[number, string]>) {
       const fMat = trackMat(new THREE.MeshStandardMaterial({ color: col, roughness: 0.85, flatShading: true }));
       addBox(0.85, 0.65, 0.85, bx, GY + 0.34, fz + 8.0, matWood);
@@ -1067,6 +1110,9 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     const wz = -15;
     addContactAO(wx, wz, 56, 44);
     addBox(54, 0.45, 42, wx, GY + 0.22, wz, matStonePlinth);
+    addContourRing(wx, GY + 5.95, wz, 54.4, 42.4);
+    shopLightAnchors.push({ x: wx - 12, z: wz + 22.8, span: 14 });
+    shopLightAnchors.push({ x: wx + 12, z: wz + 22.8, span: 14 });
     for (let sx = -25; sx <= 25; sx += 10) {
       addBox(0.55, 6.2, 0.55, wx + sx, GY + 3.4, wz - 20, matIron);
       addBox(0.55, 6.2, 0.55, wx + sx, GY + 3.4, wz + 20, matIron);
@@ -1103,7 +1149,8 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     });
     const bpTex = createBarberPoleTexture();
     ownedTextures.push(bpTex);
-    const bpMat = trackMat(new THREE.MeshStandardMaterial({ map: bpTex, emissiveMap: bpTex, emissive: '#ffffff', emissiveIntensity: 0.28, roughness: 0.25 }));
+    const bpMat = trackMat(new THREE.MeshStandardMaterial({ map: bpTex, emissiveMap: bpTex, emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.25 }));
+    signMaterials.push(bpMat);
     const barberPole = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.9, 14), bpMat);
     barberPole.position.set(-63.2, GY + 1.85, -21.5);
     barberPole.castShadow = true;
@@ -1153,7 +1200,8 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     });
     const dangTex = createCircularPlaqueTexture('当', '#421a14', '#f7d377', '#d9a441');
     ownedTextures.push(dangTex);
-    const dangMat = trackMat(new THREE.MeshStandardMaterial({ map: dangTex, emissiveMap: dangTex, emissive: '#ffcf70', emissiveIntensity: 0.3, roughness: 0.35 }));
+    const dangMat = trackMat(new THREE.MeshStandardMaterial({ map: dangTex, emissiveMap: dangTex, emissive: '#ffcf70', emissiveIntensity: 0, roughness: 0.35 }));
+    signMaterials.push(dangMat);
     const dangDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.16, 20), [matDarkTimber, dangMat, dangMat]);
     dangDisc.rotation.x = Math.PI / 2;
     dangDisc.position.set(-64.2, GY + 4.8, 37.5);
@@ -1211,6 +1259,11 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     addBox(w + 0.6, 0.42, d + 0.6, cx, GY + 4.25, cz, matConcreteTrim);
     addStripedAwning(cx - 1.5, GY + 3.7, cz + d / 2 + 0.12, 17.5, 2.0, 'S', matAwningRed);
     addStripedAwning(cx + w / 2 + 0.12, GY + 3.7, cz - 1.5, 15.5, 2.0, 'E', matAwningRed);
+    addBox(17.0, 0.12, 0.16, cx - 1.5, GY + 3.45, cz + d / 2 + 0.5, matShopStripGlow, false, false);
+    addBox(0.16, 0.12, 15.0, cx + w / 2 + 0.5, GY + 3.45, cz - 1.5, matShopStripGlow, false, false);
+    addContourRing(cx - 4.2, GY + 8.48, cz - 3.8, 15.2, 14.2);
+    shopLightAnchors.push({ x: cx - 1.5, z: cz + d / 2 + 2.4, span: 14 });
+    shopLightAnchors.push({ x: cx + w / 2 + 2.4, z: cz - 1.5, span: 13 });
     addSignboard('CORNER CAFE · 云朵咖啡', '手冲咖啡 / 现烤可颂', '#382a23', '#f7e5c6', '#c98e55', 6.8, 1.35, cx - 2.0, GY + 5.05, cz + d / 2 + 0.32, 0);
     addSignboard('云朵咖啡烘焙', 'ARTISAN BAKERY', '#382a23', '#f7e5c6', '#c98e55', 6.0, 1.35, cx + w / 2 + 0.32, GY + 5.05, cz - 1.5, Math.PI / 2);
 
@@ -1270,6 +1323,10 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     addGlassSheet(0.06, 3.3, 21.0, sx - 10.2, GY + 2.0, sz + 1.5);
     addGlassSheet(16.5, 3.3, 0.06, sx + 1.5, GY + 2.0, sz - 13.0);
     addBox(22.2, 0.62, 28.0, sx - 0.3, GY + 4.35, sz - 0.3, matConvBlue);
+    addBox(0.16, 0.12, 21.0, sx - 11.1, GY + 3.96, sz, matShopStripGlow, false, false);
+    addBox(16.0, 0.12, 0.16, sx, GY + 3.96, sz - 14.1, matShopStripGlow, false, false);
+    shopLightAnchors.push({ x: sx - 12.6, z: sz, span: 14 });
+    shopLightAnchors.push({ x: sx, z: sz - 15.6, span: 13 });
     addBox(18.0, 3.8, 20.0, sx + 0.8, GY + 6.5, sz + 1.5, matConvWall);
     addBox(18.8, 0.32, 21.0, sx + 0.8, GY + 8.9, sz + 1.5, matRoofSlate, true, true, 0, 0, -0.16);
     addWindow(sx - 8.2, GY + 6.5, sz - 3.5, 4.2, 1.9, 'W', 0.9);
@@ -1325,6 +1382,9 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       curRaw.add(cap);
     }
     addSignboard('老成都火锅', '重庆牛油老灶 · 深夜食堂', '#4a1814', '#f9df9e', '#d69c4f', 8.4, 1.75, hx, GY + 6.1, hz + hd / 2 + 0.65, 0);
+    addContourRing(hx, GY + 5.26, hz, hw + 2.6, hd + 2.6);
+    shopLightAnchors.push({ x: hx, z: hz + hd / 2 + 2.6, span: 15 });
+    shopLightAnchors.push({ x: hx - hw / 2 - 2.4, z: hz, span: 13 });
 
     buildStreetShop({
       cx: 112, cz: -23, w: 18, d: 24, h2: 3.4,
@@ -1380,6 +1440,10 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     addBox(38.8, 1.6, 32.8, smx, GY + 8.8, smz, matSuperGreen);
     addRoofDetails(smx, GY + 9.6, smz, 26, 18, 21);
     addBox(26, 0.45, 3.6, smx, GY + 4.7, smz - 17.6, matSuperGreen);
+    addBox(24.8, 0.12, 0.16, smx, GY + 4.44, smz - 18.8, matShopStripGlow, false, false);
+    addContourRing(smx, GY + 9.58, smz, 38.8, 32.8);
+    shopLightAnchors.push({ x: smx - 7, z: smz - 19.2, span: 14 });
+    shopLightAnchors.push({ x: smx + 7, z: smz - 19.2, span: 14 });
     addSignboard('惠民大型生鲜超市', 'FRESH SUPERMARKET · 每日平价直供', '#245c36', '#ffffff', '#8de0a4', 15.0, 2.2, smx, GY + 8.8, smz - 16.58, Math.PI);
     addSignboard('惠民生鲜超市', '蔬果 · 烘焙 · 日用百货', '#245c36', '#ffffff', '#8de0a4', 12.0, 2.0, smx - 19.58, GY + 8.8, smz, -Math.PI / 2);
     addGlassSheet(6.8, 2.4, 2.8, smx + 12.5, GY + 1.2, smz - 18.2);
@@ -1397,15 +1461,24 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     addContactAO(ex, ez, 32, 34);
     addBox(30, 14.2, 32, ex, GY + 7.1, ez, matConvWall);
     addBox(30.8, 0.65, 32.8, ex, GY + 14.3, ez, matTutorYellow);
+    addContourRing(ex, GY + 14.66, ez, 30.8, 32.8);
     addBox(30.8, 0.5, 32.8, ex, GY + 4.4, ez, matTutorYellow);
     addRoofDetails(ex, GY + 14.6, ez, 20, 20, 29);
     addBox(12.0, 0.42, 3.4, ex + 16.5, GY + 4.2, ez, matTutorYellow);
+    addBox(0.16, 0.12, 11.4, ex + 17.8, GY + 3.96, ez, matShopStripGlow, false, false);
+    shopLightAnchors.push({ x: ex + 18.0, z: ez, span: 12 });
     for (let f = 0; f < 4; f++) {
       const fy = GY + 2.2 + f * 3.3;
-      addWindow(ex - 7.5, fy, ez - 16, 6.2, 1.9, 'N', 0.85);
-      addWindow(ex + 7.5, fy, ez - 16, 6.2, 1.9, 'N', 0.85);
-      addWindow(ex + 15, fy, ez - 7.5, 6.2, 1.9, 'E', 0.85);
-      addWindow(ex + 15, fy, ez + 7.5, 6.2, 1.9, 'E', 0.85);
+      addWindow(ex - 7.5, fy, ez - 16, 6.2, 1.9, 'N', 0.9);
+      addWindow(ex + 7.5, fy, ez - 16, 6.2, 1.9, 'N', 0.9);
+      addWindow(ex + 15, fy, ez - 7.5, 6.2, 1.9, 'E', 0.9);
+      addWindow(ex + 15, fy, ez + 7.5, 6.2, 1.9, 'E', 0.9);
+      addWindow(ex - 15, fy, ez - 7.5, 5.6, 1.9, 'W', 0.88);
+      addWindow(ex - 15, fy, ez + 7.5, 5.6, 1.9, 'W', 0.88);
+      if (f >= 1) {
+        addWindow(ex - 7.5, fy, ez + 16, 5.6, 1.9, 'S', 0.88);
+        addWindow(ex + 7.5, fy, ez + 16, 5.6, 1.9, 'S', 0.88);
+      }
     }
     addSignboard('启明星综合教培中心', '编程 · 美术 · 乐器 · 素养课堂', '#2c4159', '#ffe885', '#f0c446', 11.5, 2.0, ex, GY + 15.2, ez - 16.58, Math.PI);
     addSignboard('启明星教培', '素质教育中心', '#2c4159', '#ffe885', '#f0c446', 9.0, 1.8, ex + 15.58, GY + 5.6, ez, Math.PI / 2);
@@ -1430,8 +1503,10 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     addContactAO(ax, az, 34, 72);
     addBox(30, 17.0, 38, ax, GY + 8.5, az - 16, matAptSand);
     addBox(30.8, 0.55, 38.8, ax, GY + 17.15, az - 16, matConcreteTrim);
+    addContourRing(ax, GY + 17.46, az - 16, 30.8, 38.8);
     addRoofDetails(ax, GY + 17.4, az - 16, 20, 24, 31);
     addBox(28, 10.6, 34, ax, GY + 5.3, az + 20, matAptCream);
+    addContourRing(ax, GY + 10.72, az + 20, 28.4, 34.4);
     addBox(24, 0.45, 26, ax, GY + 10.9, az + 20, matPlanterGreen);
     for (let i = -3; i <= 3; i++) addBox(14, 0.16, 0.18, ax, GY + 13.6, az + 18 + i * 2.2, matWood);
     for (const [px, pz] of [[ax - 6.5, az + 11.5], [ax + 6.5, az + 11.5], [ax - 6.5, az + 24.5], [ax + 6.5, az + 24.5]]) {
@@ -1440,14 +1515,19 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     for (let f = 0; f < 5; f++) {
       const fy = GY + 2.4 + f * 3.15;
       for (const wz of [-28, -18, -8]) {
-        addWindow(ax + 15, fy, az + wz, 3.0, 1.75, 'E', 0.72);
-        addWindow(ax - 15, fy, az + wz, 3.0, 1.75, 'W', 0.65);
+        addWindow(ax + 15, fy, az + wz, 3.0, 1.75, 'E', 0.9);
+        addWindow(ax - 15, fy, az + wz, 3.0, 1.75, 'W', 0.88);
       }
+      addWindow(ax - 7, fy, az - 35, 3.6, 1.75, 'N', 0.9);
+      addWindow(ax + 7, fy, az - 35, 3.6, 1.75, 'N', 0.9);
       if (f >= 1) addBalcony(ax + 15, fy - 0.95, az + (f % 2 === 0 ? -28 : -8), 5.2, 1.35, 'E');
     }
     for (let f = 0; f < 3; f++) {
       const fy = GY + 2.4 + f * 3.15;
-      for (const wz of [10, 20, 30]) addWindow(ax + 14, fy, az + wz, 3.2, 1.75, 'E', 0.78);
+      for (const wz of [10, 20, 30]) {
+        addWindow(ax + 14, fy, az + wz, 3.2, 1.75, 'E', 0.9);
+        addWindow(ax - 14, fy, az + wz, 3.2, 1.75, 'W', 0.88);
+      }
       if (f === 1) addBalcony(ax + 14, fy - 0.95, az + 20, 6.2, 1.35, 'E');
     }
     const stZ = az + 37.9;
@@ -1471,21 +1551,34 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     addBox(20, 23.5, 22, tx - 8, GY + 11.75, tz - 8, matAptSage);
     for (let fx = -7; fx <= 7; fx += 3.5) addBox(0.32, 22.8, 22.6, tx - 8 + fx, GY + 11.75, tz - 8, matConcreteTrim);
     addBox(20.6, 0.55, 22.6, tx - 8, GY + 23.75, tz - 8, matRoofSlate);
+    addContourRing(tx - 8, GY + 24.06, tz - 8, 20.6, 22.6);
     addBox(10, 3.2, 10, tx - 10, GY + 25.5, tz - 10, matAptCream);
     addBox(10.6, 0.35, 10.6, tx - 10, GY + 27.2, tz - 10, matRoofSlate);
-    addWindow(tx - 10, GY + 25.5, tz - 5, 6.2, 2.0, 'S', 0.9);
+    addWindow(tx - 10, GY + 25.5, tz - 5, 6.2, 2.0, 'S', 0.92);
     addBox(22, 13.5, 24, tx + 7, GY + 6.75, tz + 8, matAptCream);
+    addContourRing(tx + 7, GY + 13.68, tz + 8, 22.2, 24.2);
     addBox(19, 0.36, 20, tx + 7, GY + 13.7, tz + 8, matPlanterGreen);
     for (let f = 0; f < 7; f++) {
       const fy = GY + 2.4 + f * 3.1;
-      addWindow(tx - 12, fy, tz - 19, 3.2, 1.75, 'N', 0.72);
-      addWindow(tx - 4, fy, tz - 19, 3.2, 1.75, 'N', 0.72);
+      addWindow(tx - 12, fy, tz - 19, 3.2, 1.75, 'N', 0.9);
+      addWindow(tx - 4, fy, tz - 19, 3.2, 1.75, 'N', 0.9);
+      addWindow(tx - 18, fy, tz - 13, 3.2, 1.75, 'W', 0.88);
+      addWindow(tx - 18, fy, tz - 3, 3.2, 1.75, 'W', 0.88);
+      if (f >= 4) {
+        addWindow(tx - 12, fy, tz + 3, 3.2, 1.75, 'S', 0.9);
+        addWindow(tx - 4, fy, tz + 3, 3.2, 1.75, 'S', 0.9);
+        addWindow(tx + 2, fy, tz - 13, 3.2, 1.75, 'E', 0.88);
+      }
       if (f >= 2 && f % 2 === 0) addBalcony(tx - 8, fy - 0.9, tz - 19, 5.4, 1.3, 'N');
     }
     for (let f = 0; f < 4; f++) {
       const fy = GY + 2.4 + f * 3.1;
-      addWindow(tx + 3, fy, tz - 4, 3.6, 1.75, 'N', 0.78);
-      addWindow(tx + 12, fy, tz - 4, 3.6, 1.75, 'N', 0.78);
+      addWindow(tx + 3, fy, tz - 4, 3.6, 1.75, 'N', 0.9);
+      addWindow(tx + 12, fy, tz - 4, 3.6, 1.75, 'N', 0.9);
+      addWindow(tx + 3, fy, tz + 20, 3.6, 1.75, 'S', 0.9);
+      addWindow(tx + 12, fy, tz + 20, 3.6, 1.75, 'S', 0.9);
+      addWindow(tx + 18, fy, tz + 3, 3.2, 1.75, 'E', 0.88);
+      addWindow(tx + 18, fy, tz + 13, 3.2, 1.75, 'E', 0.88);
       if (f === 1 || f === 3) addBalcony(tx + 7.5, fy - 0.9, tz - 4, 5.8, 1.3, 'N');
     }
 
@@ -1519,8 +1612,12 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       }
       addBox(1.15, 2.5, 1.15, gx + gw * 0.32, eaveY + ridgeH * 0.72, gz + 1.5, matBrick);
       for (let f = 0; f < 2; f++) {
-        for (const wx of [-gw * 0.28, 0, gw * 0.28]) addWindow(gx + wx, GY + 2.6 + f * 3.2, gz - halfD, 2.0, 1.7, 'N', 0.78);
+        for (const wx of [-gw * 0.28, 0, gw * 0.28]) {
+          addWindow(gx + wx, GY + 2.6 + f * 3.2, gz - halfD, 2.0, 1.7, 'N', 0.9);
+          addWindow(gx + wx, GY + 2.6 + f * 3.2, gz + halfD, 2.0, 1.7, 'S', 0.9);
+        }
       }
+      addContourRing(gx, eaveY - 0.08, gz, gw + 0.3, gd + 0.3);
     };
     buildGable(23, 75, 34, 14, matAptTerra);
     buildGable(23, 98, 34, 14, matAptCream);
@@ -1544,27 +1641,37 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
 
   return {
     group: root,
+    shopLightAnchors,
     update: (elapsed: number) => {
       for (const obj of spinningObjects) {
         obj.rotation.y = elapsed * 2.2;
       }
     },
     applyAtmosphere: (preset: DioramaLightingPreset) => {
-      matWindowRoomWarm.emissiveIntensity = 0.42 + preset.windowGlow * 1.45;
-      matWindowRoomSoft.emissiveIntensity = 0.25 + preset.windowGlow * 1.1;
-      matInteriorWall.emissiveIntensity = 0.22 + preset.interiorGlow * 0.65;
-      matCeilingGlow.emissiveIntensity = 1.05 + preset.interiorGlow * 0.85;
-      matOfficeGlass.emissiveIntensity = 0.12 + preset.windowGlow * 0.9;
+      const litNight = preset.lampGlow > 0.01 || preset.windowGlow > 0.01;
+      // Daytime: 100% of artificial lights OFF; Dusk/Night: bright warm windows, shops & architectural contours
+      matWindowRoomWarm.emissiveIntensity = litNight ? preset.windowGlow * 2.15 : 0;
+      matWindowRoomSoft.emissiveIntensity = litNight ? preset.windowGlow * 1.65 : 0;
+      matInteriorWall.emissiveIntensity = litNight ? preset.interiorGlow * 0.95 : 0;
+      matCeilingGlow.emissiveIntensity = litNight ? preset.interiorGlow * 1.85 : 0;
+      matCurtain.emissiveIntensity = litNight ? preset.windowGlow * 0.55 : 0;
+      matOfficeGlass.emissiveIntensity = litNight ? preset.windowGlow * 1.45 : 0;
       matOfficeGlass.envMapIntensity = preset.glassEnvIntensity;
       matWindowGlassPane.envMapIntensity = preset.glassEnvIntensity;
       matStorefrontGlass.envMapIntensity = preset.glassEnvIntensity;
-      matLanternGlow.emissiveIntensity = 0.45 + preset.lampGlow * 0.95;
-      matStringBulb.emissiveIntensity = 0.25 + preset.lampGlow * 2.6;
-      matVendScreen.emissiveIntensity = 0.35 + preset.lampGlow * 1.7;
-      matNeonCyan.emissiveIntensity = 0.45 + preset.lampGlow * 2.2;
-      matNeonPink.emissiveIntensity = 0.45 + preset.lampGlow * 2.2;
+      // Let warm interior light shine clearly through window panes at night while keeping daytime sky reflection
+      matWindowGlassPane.opacity = preset.windowGlow > 0.3 ? 0.22 : 0.52;
+      matStorefrontGlass.opacity = preset.windowGlow > 0.3 ? 0.16 : 0.34;
+      matLanternGlow.emissiveIntensity = litNight ? preset.lampGlow * 1.95 : 0;
+      matStringBulb.emissiveIntensity = litNight ? preset.lampGlow * 2.9 : 0;
+      matVendScreen.emissiveIntensity = litNight ? preset.lampGlow * 2.0 : 0;
+      matNeonCyan.emissiveIntensity = litNight ? preset.lampGlow * 2.4 : 0;
+      matNeonPink.emissiveIntensity = litNight ? preset.lampGlow * 2.4 : 0;
+      matContourGlow.emissiveIntensity = litNight ? preset.lampGlow * 2.1 : 0;
+      matShopStripGlow.emissiveIntensity = litNight ? preset.lampGlow * 2.55 : 0;
+      const signGlow = litNight ? preset.lampGlow * 1.55 : 0;
       for (const sm of signMaterials) {
-        sm.emissiveIntensity = 0.24 + preset.lampGlow * 1.1;
+        sm.emissiveIntensity = signGlow;
       }
     },
     setBreakoutCulling: (px: number, pz: number, fwdX: number, fwdZ: number, highAlt: boolean) => {

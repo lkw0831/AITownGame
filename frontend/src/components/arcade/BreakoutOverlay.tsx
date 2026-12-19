@@ -145,19 +145,100 @@ export function BreakoutOverlay({
         />
       )}
 
-      {/* DMR Precision Optical Sniper Scope Overlay */}
+      {/* Adrenaline Surge golden speed vignette */}
+      {isCombatHud && hud.adrenalineSec > 0 && (
+        <div
+          className="fixed inset-0 pointer-events-none transition-opacity duration-200"
+          style={{
+            boxShadow: 'inset 0 0 90px 18px rgba(245, 158, 11, 0.32)',
+          }}
+        />
+      )}
+
+      {/* DMR Precision Optical Mil-Dot Sniper Scope (strictly clipped inside circular lens aperture!) */}
       {isCombatHud && hud.dmrScoped && (
         <div className="fixed inset-0 pointer-events-none flex items-center justify-center">
+          {/* Opaque outer scope body mask cleanly framing the 82vmin optical aperture */}
           <div
-            className="w-full h-full"
+            className="fixed inset-0"
             style={{
               background:
-                'radial-gradient(circle at center, transparent 0%, transparent 33%, rgba(2,6,23,0.96) 35.5%, rgba(2,6,23,0.99) 100%)',
+                'radial-gradient(circle at center, transparent 0%, transparent 40.2vmin, rgba(2,6,23,0.94) 41.2vmin, rgba(2,6,23,0.995) 43vmin, rgba(2,6,23,1) 100%)',
             }}
           />
-          <div className="fixed inset-x-0 top-1/2 h-[1px] bg-emerald-400/70" />
-          <div className="fixed inset-y-0 left-1/2 w-[1px] bg-emerald-400/70" />
-          <div className="fixed w-2 h-2 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]" />
+          {/* Precision Mil-Dot Reticle strictly clipped inside the 82vmin circular lens */}
+          <svg
+            viewBox="-100 -100 200 200"
+            className="relative w-[82vmin] h-[82vmin] max-w-[92vw] max-h-[92vh]"
+          >
+            <defs>
+              <clipPath id="dmr-scope-lens-clip">
+                <circle cx="0" cy="0" r="97.5" />
+              </clipPath>
+              <radialGradient id="dmr-lens-vignette" cx="50%" cy="50%" r="50%">
+                <stop offset="76%" stopColor="rgba(0,0,0,0)" />
+                <stop offset="94%" stopColor="rgba(2,6,23,0.42)" />
+                <stop offset="100%" stopColor="rgba(2,6,23,0.95)" />
+              </radialGradient>
+            </defs>
+            <g clipPath="url(#dmr-scope-lens-clip)">
+              {/* Subtle edge darkening inside optical barrel */}
+              <circle cx="0" cy="0" r="98" fill="url(#dmr-lens-vignette)" />
+
+              {/* Heavy outer stadia posts (military duplex reticle) */}
+              <line x1="-98" y1="0" x2="-46" y2="0" stroke="rgba(10,14,22,0.92)" strokeWidth="2.4" />
+              <line x1="46" y1="0" x2="98" y2="0" stroke="rgba(10,14,22,0.92)" strokeWidth="2.4" />
+              <line x1="0" y1="-98" x2="0" y2="-46" stroke="rgba(10,14,22,0.92)" strokeWidth="2.4" />
+              <line x1="0" y1="46" x2="0" y2="98" stroke="rgba(10,14,22,0.92)" strokeWidth="2.4" />
+
+              {/* Ultra-fine inner hairlines (never obscure distant heads!) */}
+              <line x1="-46" y1="0" x2="-3.5" y2="0" stroke="rgba(15,23,42,0.88)" strokeWidth="0.65" />
+              <line x1="3.5" y1="0" x2="46" y2="0" stroke="rgba(15,23,42,0.88)" strokeWidth="0.65" />
+              <line x1="0" y1="-46" x2="0" y2="-3.5" stroke="rgba(15,23,42,0.88)" strokeWidth="0.65" />
+              <line x1="0" y1="3.5" x2="0" y2="46" stroke="rgba(15,23,42,0.88)" strokeWidth="0.65" />
+
+              {/* Horizontal & vertical Mil-Dot calibration hashes */}
+              {[-36, -24, -12, 12, 24, 36].map((p) => (
+                <g key={p}>
+                  <line x1={p} y1="-2.2" x2={p} y2="2.2" stroke="rgba(15,23,42,0.9)" strokeWidth="0.7" />
+                  <circle cx={p} cy="0" r="0.85" fill="rgba(15,23,42,0.92)" />
+                  <line x1="-2.2" y1={p} x2="2.2" y2={p} stroke="rgba(15,23,42,0.9)" strokeWidth="0.7" />
+                </g>
+              ))}
+
+              {/* Ballistic holdover stadia ladder below center */}
+              <line x1="-6" y1="12" x2="6" y2="12" stroke="rgba(15,23,42,0.85)" strokeWidth="0.65" />
+              <line x1="-9.5" y1="24" x2="9.5" y2="24" stroke="rgba(15,23,42,0.85)" strokeWidth="0.65" />
+              <line x1="-13" y1="36" x2="13" y2="36" stroke="rgba(15,23,42,0.85)" strokeWidth="0.65" />
+
+              {/* Crisp illuminated 1-MOA red pinpoint center dot */}
+              <circle cx="0" cy="0" r="1.45" fill="#ef4444" />
+              <circle cx="0" cy="0" r="3.4" fill="none" stroke="rgba(239,68,68,0.45)" strokeWidth="0.55" />
+            </g>
+            {/* Machined dark steel eyepiece bezel rim */}
+            <circle cx="0" cy="0" r="97.5" fill="none" stroke="rgba(30,41,59,0.9)" strokeWidth="2.2" />
+          </svg>
+
+          {/* Compact Optical Readout & Hold-Breath Gauge neatly anchored below circular rim */}
+          <div className="fixed bottom-12 left-1/2 -translate-x-1/2 flex items-center gap-3 px-3.5 py-1.5 rounded-full bg-slate-950/85 border border-slate-700/80 text-[11px] font-bold shadow-xl">
+            <span className="text-emerald-300 tabular-nums">
+              {hud.opticZoomLabel ?? '3.3×'} <span className="text-slate-400 font-normal">[Q 切倍]</span>
+            </span>
+            <span className="text-slate-600">|</span>
+            <div className="flex items-center gap-1.5">
+              <span className={hud.holdingBreath ? 'text-cyan-300' : 'text-slate-300'}>
+                {hud.holdingBreath ? '屏息稳镜中' : 'Shift 屏息'}
+              </span>
+              <div className="w-16 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-75 ${
+                    hud.holdingBreath ? 'bg-cyan-300' : hud.breathRatio < 0.25 ? 'bg-rose-400' : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${Math.round(hud.breathRatio * 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -393,13 +474,61 @@ export function BreakoutOverlay({
                 />
               </div>
             )}
-            {/* Crisp pinpoint center reticle during AR/SG ADS so exact bullet impact pixel is 100% clear */}
-            {!hud.dmrScoped && hud.ads && (
+            {/* Pinpoint dot ONLY for iron-sight SG ADS; MK18 uses its true 3D collimated EOTech holographic sight! */}
+            {!hud.dmrScoped && hud.ads && hud.weapon === 'sg' && (
               <div
                 className={`w-1.5 h-1.5 rounded-full shadow-[0_0_6px_rgba(239,68,68,0.95)] ${
                   hud.aimingAtEnemy ? 'bg-amber-300 scale-125' : 'bg-red-500'
                 }`}
               />
+            )}
+
+            {/* Grenade Cooking Live Fuse Ring (hold G to cook, release to throw) */}
+            {hud.fragCooking && (
+              <div className="absolute flex flex-col items-center">
+                <svg viewBox="0 0 64 64" className="w-16 h-16 -rotate-90">
+                  <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(15,23,42,0.55)" strokeWidth="4" />
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r="26"
+                    fill="none"
+                    stroke={
+                      hud.fragFuseRemaining < 0.55
+                        ? '#ef4444'
+                        : hud.fragFuseRemaining < 1.05
+                          ? '#f59e0b'
+                          : '#38bdf8'
+                    }
+                    strokeWidth="4"
+                    strokeDasharray={2 * Math.PI * 26}
+                    strokeDashoffset={
+                      2 * Math.PI * 26 * (1 - hud.fragFuseRemaining / Math.max(0.2, hud.fragFuseMax))
+                    }
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span className="mt-1 px-2 py-0.5 rounded-full bg-slate-950/85 border border-slate-700/80 text-[10px] font-black tabular-nums text-amber-300">
+                  捏雷 {hud.fragFuseRemaining.toFixed(1)}s · 松手掷出
+                </span>
+              </div>
+            )}
+
+            {/* COD-Style Enemy Grenade Directional Threat Indicator */}
+            {hud.enemyGrenadeWarning && (
+              <div
+                className="absolute w-52 h-52 flex items-start justify-center"
+                style={{ transform: `rotate(${hud.enemyGrenadeWarning.deg}deg)` }}
+              >
+                <div
+                  className="flex flex-col items-center -mt-3 animate-pulse"
+                  style={{ transform: `rotate(${-hud.enemyGrenadeWarning.deg}deg)` }}
+                >
+                  <div className="px-2 py-0.5 rounded-full bg-red-600/95 border border-amber-300 text-[10px] font-black text-white shadow-[0_0_12px_rgba(239,68,68,0.95)] tabular-nums">
+                    💣 {hud.enemyGrenadeWarning.distM}m
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* Hitmarker X */}
@@ -434,8 +563,14 @@ export function BreakoutOverlay({
             </div>
           )}
 
-          {/* Bottom Left: HP & Tactical Armor Bars */}
+          {/* Bottom Left: HP, Tactical Armor Bars & Adrenaline Buff */}
           <div className="fixed bottom-4 left-4 w-64 p-3 rounded-2xl bg-slate-950/75 border border-slate-700/60 backdrop-blur-sm space-y-2">
+            {hud.adrenalineSec > 0 && (
+              <div className="flex items-center justify-between px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/60 text-[11px] font-black text-amber-300 animate-pulse">
+                <span>⚡ 肾上腺素爆发（移速/换弹UP）</span>
+                <span className="tabular-nums">{hud.adrenalineSec}s</span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-xs font-bold">
               <span className="flex items-center gap-1.5 text-cyan-300">
                 <Shield className="w-3.5 h-3.5" /> 战术护甲
@@ -469,6 +604,11 @@ export function BreakoutOverlay({
           {/* Bottom Right: Magazine Counter + 3 Weapons + Frag Cooldown */}
           <div className="fixed bottom-4 right-4 p-3 rounded-2xl bg-slate-950/75 border border-slate-700/60 backdrop-blur-sm flex flex-col items-end gap-2 min-w-[230px]">
             <div className="flex items-baseline gap-2">
+              {hud.opticZoomLabel && (
+                <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-black text-cyan-200 tabular-nums">
+                  {hud.opticZoomLabel} [Q]
+                </span>
+              )}
               <span className="text-xs font-bold text-slate-300">{hud.weaponName}</span>
               <span className="text-3xl font-black tabular-nums tracking-tight text-white">
                 {hud.reloading ? '换弹' : hud.magAmmo}
@@ -510,7 +650,7 @@ export function BreakoutOverlay({
               </span>
             </div>
             <div className="text-[10px] text-slate-400">
-              右键/F 开镜 · R 换弹 · H 车警引尸 · V 推击 · Ctrl/C 蹲伏 · Shift+C 滑铲 · ESC 暂停
+              右键/F 开镜 · Q/中键 切倍 · 长按G 捏雷 · Shift 屏息 · H 车警 · V 推击 · Ctrl/C 蹲伏
             </div>
           </div>
         </>
@@ -574,19 +714,19 @@ export function BreakoutOverlay({
               <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
                 <div className="font-bold text-amber-300 mb-1">随身全装（无限备弹）</div>
                 <div className="text-slate-300 space-y-0.5 text-[11px]">
-                  <div><b>1</b> MK18 突击步枪（红点全息）</div>
-                  <div><b>2</b> M870 霰弹枪（近战轰尸）</div>
-                  <div><b>3</b> M110 狙击步枪（高倍光学镜）</div>
-                  <div><b>G</b> 破片手雷 · <b>V</b> 枪托推击</div>
+                  <div><b>1</b> MK18 步枪（全息 1.5×/3× 侧翻倍镜）</div>
+                  <div><b>2</b> M870 霰弹（近距轰尸破盾击退）</div>
+                  <div><b>3</b> M110 狙击（3.3×/6× 密位镜·穿盾）</div>
+                  <div><b>长按 G</b> 捏雷抛物线预瞄（6s 冷却）· <b>V</b> 推击</div>
                 </div>
               </div>
               <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
                 <div className="font-bold text-cyan-300 mb-1">操作手感与战术要点</div>
                 <div className="text-slate-300 space-y-0.5 text-[11px]">
-                  <div><b>WASD / Shift / Space</b> 冲刺跳跃</div>
+                  <div><b>右键 / F</b> 开镜 · <b>Q / 中键</b> 切倍 · <b>Shift</b> 狙击屏息</div>
                   <div><b>Ctrl 按住 / C 切换</b> 蹲伏 · <b>Shift+C</b> 滑铲</div>
-                  <div><b>鼠标右键 / F 键</b> 开镜瞄准</div>
-                  <div><b>爆头击杀</b>回满护甲，脱战 3 秒呼吸回血</div>
+                  <div>击杀精英自动掉落 <b>蓝护甲板 / 金肾上腺素</b></div>
+                  <div><b>爆头击杀</b>回护甲，脱战呼吸回血</div>
                 </div>
               </div>
             </div>
