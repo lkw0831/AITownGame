@@ -381,6 +381,20 @@ interface ParticleSlot {
   s1: number;
 }
 
+interface SmokePuffSlot {
+  active: boolean;
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  s0: number;
+  s1: number;
+  op0: number;
+}
+
 interface FlyingHelmetFX {
   mesh: THREE.Mesh;
   vx: number;
@@ -850,18 +864,30 @@ export class BreakoutController {
   private decalCursor = 0;
   private projectileCursor = 0;
   private particleCursor = 0;
+  private smokeCursor = 0;
   private bloodCursor = 0;
   private readonly projectiles: ProjectileSlot[] = [];
   private readonly particleSlots: ParticleSlot[] = [];
+  private readonly smokeSlots: SmokePuffSlot[] = [];
 
-  // Shared FX geometries & materials
-  private readonly tracerGeo = new THREE.CylinderGeometry(0.015, 0.015, 1, 5);
-  private readonly tracerMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  // Shared FX geometries & materials (razor-thin additive tracers + velocity-stretched micro sparks!)
+  private readonly tracerGeo = new THREE.CylinderGeometry(0.0048, 0.0008, 1, 5);
+  private readonly tracerMat = new THREE.MeshBasicMaterial({
+    color: '#ffffff',
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
   private readonly decalTex = createBulletHoleTexture();
-  private readonly decalGeo = new THREE.PlaneGeometry(0.24, 0.24);
+  private readonly decalGeo = new THREE.PlaneGeometry(0.18, 0.18);
   private readonly decalMat: THREE.MeshBasicMaterial;
-  private readonly particleGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
-  private readonly particleMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  private readonly particleGeo = new THREE.BoxGeometry(0.015, 0.015, 0.072);
+  private readonly particleMat = new THREE.MeshBasicMaterial({
+    color: '#ffffff',
+    transparent: true,
+    opacity: 0.92,
+  });
   private readonly bloodPoolTex = createBloodSplatterTexture();
   private readonly bloodPoolGeo = new THREE.PlaneGeometry(1.78, 1.78);
   private readonly bloodPoolMat: THREE.MeshBasicMaterial;
@@ -870,14 +896,13 @@ export class BreakoutController {
   private readonly rooftopCrateMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7, metalness: 0.28 });
   private readonly fxDummy = new THREE.Object3D();
   private readonly fxZeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
-  private readonly fxSparkColor = new THREE.Color('#ffbe42');
-  private readonly fxDustColor = new THREE.Color('#9ca3af');
-  private readonly fxSmokeColor = new THREE.Color('#cbd5e1');
-  private readonly fxGlassColor = new THREE.Color('#bae6fd');
+  private readonly fxSparkColor = new THREE.Color('#ffd166');
+  private readonly fxDustColor = new THREE.Color('#94a3b8');
+  private readonly fxGlassColor = new THREE.Color('#e0f2fe');
   private readonly fxIchorColor = new THREE.Color('#7c2d12');
   private readonly fxToxicColor = new THREE.Color('#84cc16');
-  private readonly fxPlayerTracerColor = new THREE.Color('#ffd466');
-  private readonly fxDmrTracerColor = new THREE.Color('#fff1b8');
+  private readonly fxPlayerTracerColor = new THREE.Color('#ffda75');
+  private readonly fxDmrTracerColor = new THREE.Color('#fff5cc');
   private readonly fxEnemyTracerColor = new THREE.Color('#ff3b30');
 
   // Input state
@@ -986,6 +1011,33 @@ export class BreakoutController {
     for (let i = 0; i < 160; i++) {
       this.particleSlots.push({ active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, gravity: 14, life: 0, maxLife: 0.5, s0: 1, s1: 0.05 });
     }
+    // 16-slot soft radial translucent smoke/dust puff pool (zero boxy cubes!)
+    const smokeTex = getSharedGlowTexture();
+    for (let i = 0; i < 16; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: smokeTex,
+        color: '#cbd5e1',
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      this.root.add(sprite);
+      this.smokeSlots.push({
+        active: false,
+        sprite,
+        mat,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 0.35,
+        s0: 0.14,
+        s1: 0.45,
+        op0: 0.2,
+      });
+    }
     this.resetInstancedPools();
     this.root.add(this.imDecals, this.imTracers, this.imParticles, this.imBloodPools);
 
@@ -1062,6 +1114,11 @@ export class BreakoutController {
       this.imParticles.setMatrixAt(i, this.fxZeroMat);
       this.imParticles.setColorAt(i, this.fxSparkColor);
     }
+    for (let i = 0; i < this.smokeSlots.length; i++) {
+      this.smokeSlots[i].active = false;
+      this.smokeSlots[i].sprite.visible = false;
+      this.smokeSlots[i].mat.opacity = 0;
+    }
     for (let i = 0; i < 40; i++) this.imBloodPools.setMatrixAt(i, this.fxZeroMat);
     this.imDecals.instanceMatrix.needsUpdate = true;
     this.imTracers.instanceMatrix.needsUpdate = true;
@@ -1072,6 +1129,7 @@ export class BreakoutController {
     this.decalCursor = 0;
     this.projectileCursor = 0;
     this.particleCursor = 0;
+    this.smokeCursor = 0;
     this.bloodCursor = 0;
   }
 
@@ -2447,27 +2505,44 @@ export class BreakoutController {
     if (this.ammo[this.weapon] <= 0) this.startReload();
   }
 
+  private spawnSmokePuff(
+    pos: THREE.Vector3,
+    colorHex: string,
+    op0: number,
+    s0: number,
+    s1: number,
+    maxLife: number,
+    upSpeed: number,
+  ): void {
+    const idx = this.smokeCursor;
+    this.smokeCursor = (this.smokeCursor + 1) % this.smokeSlots.length;
+    const sm = this.smokeSlots[idx];
+    sm.active = true;
+    sm.sprite.visible = true;
+    sm.sprite.position.set(
+      pos.x + (Math.random() - 0.5) * 0.05,
+      pos.y + (Math.random() - 0.5) * 0.04,
+      pos.z + (Math.random() - 0.5) * 0.05,
+    );
+    sm.sprite.scale.setScalar(s0);
+    sm.mat.color.set(colorHex);
+    sm.mat.opacity = op0;
+    sm.vx = (Math.random() - 0.5) * 0.42;
+    sm.vy = upSpeed + Math.random() * 0.35;
+    sm.vz = (Math.random() - 0.5) * 0.42;
+    sm.life = maxLife;
+    sm.maxLife = maxLife;
+    sm.s0 = s0;
+    sm.s1 = s1;
+    sm.op0 = op0;
+  }
+
   private spawnMuzzleSmoke(muzzle: THREE.Vector3): void {
-    const count = this.weapon === 'sg' ? 3 : 1;
-    for (let i = 0; i < count; i++) {
-      const idx = this.particleCursor;
-      this.particleCursor = (this.particleCursor + 1) % this.particleSlots.length;
-      const p = this.particleSlots[idx];
-      p.active = true;
-      p.x = muzzle.x + (Math.random() - 0.5) * 0.05;
-      p.y = muzzle.y + (Math.random() - 0.5) * 0.04;
-      p.z = muzzle.z + (Math.random() - 0.5) * 0.05;
-      p.vx = (Math.random() - 0.5) * 0.55;
-      p.vy = 0.55 + Math.random() * 0.45;
-      p.vz = (Math.random() - 0.5) * 0.55;
-      p.gravity = -0.6; // Gentle buoyant rising smoke!
-      p.maxLife = 0.24 + Math.random() * 0.14;
-      p.life = p.maxLife;
-      p.s0 = 0.55;
-      p.s1 = 1.95;
-      this.imParticles.setColorAt(idx, this.fxSmokeColor);
+    // Subtle translucent gunpowder wisp — never opaque blocks!
+    const puffs = this.weapon === 'sg' ? 2 : 1;
+    for (let i = 0; i < puffs; i++) {
+      this.spawnSmokePuff(muzzle, '#d6dde6', this.weapon === 'sg' ? 0.22 : 0.14, 0.14, 0.48, 0.28, 0.55);
     }
-    if (this.imParticles.instanceColor) this.imParticles.instanceColor.needsUpdate = true;
   }
 
   private spawnProjectile(cfg: {
@@ -2730,8 +2805,9 @@ export class BreakoutController {
               if (p.isPrimaryPellet) this.audio.playSurfaceImpact(hitPt, 'glass');
             } else {
               if (wallNormal) this.placeBulletDecal(hitPt, wallNormal);
-              this.spawnImpactParticles(hitPt, this.fxDustColor, 4, 2.8);
-              this.spawnImpactParticles(hitPt, this.fxSparkColor, 2, 4.2);
+              this.spawnSmokePuff(hitPt, '#94a3b8', 0.34, 0.16, 0.68, 0.36, 0.72);
+              this.spawnImpactParticles(hitPt, this.fxSparkColor, 3, 5.4);
+              this.spawnImpactParticles(hitPt, this.fxDustColor, 3, 3.2);
               if (p.isPrimaryPellet) this.audio.playSurfaceImpact(hitPt, 'concrete');
             }
             p.active = false;
@@ -2811,22 +2887,27 @@ export class BreakoutController {
         continue;
       }
 
-      // Render crisp live streaking bolt converging smoothly from muzzle onto ballistic trajectory
+      // Render razor-thin glowing supersonic tracer bolt (fade in cleanly beyond 1.8m so it never looks like a pole near camera!)
+      if (p.fromPlayer && p.traveled < 1.8) {
+        this.imTracers.setMatrixAt(i, this.fxZeroMat);
+        continue;
+      }
       const speed = Math.hypot(p.vx, p.vy, p.vz);
-      const boltLen = THREE.MathUtils.clamp(speed * (p.fromPlayer ? 0.022 : 0.032), 1.35, 7.8);
+      const boltLen = THREE.MathUtils.clamp(speed * (p.fromPlayer ? 0.018 : 0.026), 1.1, 6.2);
       const blend = p.fromPlayer ? THREE.MathUtils.clamp(p.traveled / 14, 0, 1) : 1;
       const visHeadX = THREE.MathUtils.lerp(p.muzzleX + segDir.x * p.traveled, p.x, blend);
       const visHeadY = THREE.MathUtils.lerp(p.muzzleY + segDir.y * p.traveled, p.y, blend);
       const visHeadZ = THREE.MathUtils.lerp(p.muzzleZ + segDir.z * p.traveled, p.z, blend);
-      const midDist = Math.min(p.traveled * 0.5, boltLen * 0.5);
+      const segVisLen = Math.min(Math.max(0.4, p.traveled - 0.6), boltLen);
+      const midDist = segVisLen * 0.5;
 
       this.fxDummy.position.set(
         visHeadX - segDir.x * midDist,
         visHeadY - segDir.y * midDist,
         visHeadZ - segDir.z * midDist,
       );
-      const thickness = p.isSniper ? 1.55 : p.fromPlayer ? 0.95 : 1.35;
-      this.fxDummy.scale.set(thickness, thickness, Math.min(p.traveled + 0.4, boltLen));
+      const thickness = p.isSniper ? 1.35 : p.fromPlayer ? 0.85 : 1.45;
+      this.fxDummy.scale.set(thickness, thickness, segVisLen);
       this.fxDummy.lookAt(visHeadX + segDir.x, visHeadY + segDir.y, visHeadZ + segDir.z);
       this.fxDummy.updateMatrix();
       this.imTracers.setMatrixAt(i, this.fxDummy.matrix);
@@ -4415,13 +4496,41 @@ export class BreakoutController {
       p.y += p.vy * dt;
       p.z += p.vz * dt;
       const t = 1 - p.life / p.maxLife;
+      const s = THREE.MathUtils.lerp(p.s0, p.s1, t);
+      const spd = Math.hypot(p.vx, p.vy, p.vz);
       this.fxDummy.position.set(p.x, p.y, p.z);
-      this.fxDummy.rotation.set(0, 0, 0);
-      this.fxDummy.scale.setScalar(THREE.MathUtils.lerp(p.s0, p.s1, t));
+      if (spd > 0.2) {
+        this.fxDummy.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz);
+      } else {
+        this.fxDummy.rotation.set(0, 0, 0);
+      }
+      // Velocity-stretched crisp micro sparks & shards (never boxy Lego cubes!)
+      this.fxDummy.scale.set(s, s, s * (0.65 + Math.min(3.2, spd * 0.34)));
       this.fxDummy.updateMatrix();
       this.imParticles.setMatrixAt(i, this.fxDummy.matrix);
     }
     if (particlesDirty) this.imParticles.instanceMatrix.needsUpdate = true;
+
+    // Soft radial translucent muzzle smoke & concrete dust puffs
+    for (let i = 0; i < this.smokeSlots.length; i++) {
+      const sm = this.smokeSlots[i];
+      if (!sm.active) continue;
+      sm.life -= dt;
+      if (sm.life <= 0) {
+        sm.active = false;
+        sm.sprite.visible = false;
+        sm.mat.opacity = 0;
+        continue;
+      }
+      const t = 1 - sm.life / sm.maxLife;
+      sm.sprite.position.x += sm.vx * dt;
+      sm.sprite.position.y += sm.vy * dt;
+      sm.sprite.position.z += sm.vz * dt;
+      sm.vx *= Math.max(0, 1 - dt * 3.5);
+      sm.vz *= Math.max(0, 1 - dt * 3.5);
+      sm.sprite.scale.setScalar(THREE.MathUtils.lerp(sm.s0, sm.s1, t));
+      sm.mat.opacity = sm.op0 * (1 - t) * (1 - t);
+    }
 
     for (let i = this.flyingHelmets.length - 1; i >= 0; i--) {
       const h = this.flyingHelmets[i];
@@ -4840,6 +4949,7 @@ export class BreakoutController {
     this.shockRingGeo.dispose();
     this.rooftopCrateGeo.dispose();
     this.rooftopCrateMat.dispose();
+    for (const sm of this.smokeSlots) sm.mat.dispose();
     this.opts.towerLift.setWartimeHighlight(false);
     this.opts.towerLift.resetToGround();
     this.opts.scene.remove(this.root);
