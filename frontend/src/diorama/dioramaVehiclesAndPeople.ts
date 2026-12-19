@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import {
   BASKETBALL_COURT_SPOTS,
   BUS_SURFACE_LOOPS,
+  COURTYARD_BOLLARD_LAMPS,
+  CROSSROAD_MASTS,
   DIORAMA_COLLIDERS,
   DIORAMA_COURT,
   DIORAMA_WIRE_RUNS,
@@ -1322,27 +1324,9 @@ export function buildVehiclesAndPeople(
     addGroundPool(hx, hz, poolDiam, { intensity: 0.96 });
   };
 
-  // 4 major crossroads: twin diagonal high-mast cantilevers bathing each intersection center
-  for (const ix of [-52, 52]) {
-    for (const iz of [-52, 52]) {
-      addCrossroadMast(ix - 7.4, iz - 7.4, ix, iz, 20.0);
-      addCrossroadMast(ix + 7.4, iz + 7.4, ix, iz, 20.0);
-    }
-  }
-  // 8 outer-ring T-junctions
-  for (const ix of [-52, 52]) {
-    addCrossroadMast(ix - 7.4, -148.6, ix, -156, 17.5);
-    addCrossroadMast(ix + 7.4, 148.6, ix, 156, 17.5);
-  }
-  for (const iz of [-52, 52]) {
-    addCrossroadMast(-148.6, iz + 7.4, -156, iz, 17.5);
-    addCrossroadMast(148.6, iz - 7.4, 156, iz, 17.5);
-  }
-  // 4 outer-ring corners
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      addCrossroadMast(sx * 148.6, sz * 148.6, sx * 156, sz * 156, 17.0);
-    }
+  // 4 major crossroads, 8 outer-ring T-junctions & 4 outer corners (shared with DIORAMA_COLLIDERS)
+  for (const m of CROSSROAD_MASTS) {
+    addCrossroadMast(m.x, m.z, m.aimX, m.aimZ, m.poolDiam);
   }
 
   // Storefront sidewalk spillover pools right beneath every shop's under-awning warm LED bar
@@ -1414,24 +1398,7 @@ export function buildVehiclesAndPeople(
     festiveBulbsRaw.add(cap);
     addGroundPool(bx, bz, 10.5, { intensity: 0.82 });
   };
-  for (const [bx, bz] of [
-    // B5 中心公园 & 喷泉广场
-    [-30, 8], [-14, 8], [-32, 24], [-14, 24], [-30, 38], [-14, 38], [4, 24], [4, 8],
-    // B9 滨水公园草坪与跑道四角
-    [72, 74], [92, 74], [114, 74], [134, 74], [72, 94], [134, 94], [72, 128], [94, 136], [118, 132], [136, 126],
-    // B7 小区院落与通道
-    [-105, 84], [-105, 118], [-64, 84], [-64, 116],
-    // B8 住宅双子楼与洋房中庭
-    [0, 74], [0, 96], [0, 112], [-28, 113], [26, 113], [42, 86],
-    // B1 写字楼雕塑广场与西侧院落
-    [-126, -74], [-88, -74], [-104, -64],
-    // B2 万象汇前广场与影院侧广场
-    [-36, -84], [4, -84], [42, -96],
-    // B3 音乐厅广场与茶社小院
-    [68, -94], [108, -94], [132, -92],
-    // B4 农贸市场 & B6 美食广场内侧
-    [-78, -22], [-78, 30], [96, -34], [136, -6],
-  ] as Array<[number, number]>) {
+  for (const [bx, bz] of COURTYARD_BOLLARD_LAMPS) {
     addBollardLamp(bx, bz);
   }
 

@@ -10,6 +10,8 @@ type DioramaColliderKind =
   | 'doorway'
   | 'tree'
   | 'busShelter'
+  | 'shelterWall'
+  | 'shelterBench'
   | 'stopPole'
   | 'bench'
   | 'trashBin'
@@ -25,6 +27,8 @@ type DioramaColliderKind =
   | 'trike'
   | 'bike'
   | 'streetLamp'
+  | 'crossroadMast'
+  | 'bollardLamp'
   | 'utilityPole'
   | 'courtLamp'
   | 'fence'
@@ -35,7 +39,16 @@ type DioramaColliderKind =
   | 'parkWall'
   | 'pond'
   | 'zombiePark'
-  | 'garageRamp';
+  | 'garageRamp'
+  | 'streetProp';
+
+export interface CrossroadMastSpec {
+  x: number;
+  z: number;
+  aimX: number;
+  aimZ: number;
+  poolDiam: number;
+}
 
 export interface DioramaCollider {
   kind: DioramaColliderKind;
@@ -47,8 +60,10 @@ export interface DioramaCollider {
   d: number;
   h: number;
   rotY: number;
-  /** 是否烘焙进寻路网格（挡路盒）；false 为示意盒，只参与 frontend 路人推挤与调试线框 */
+  /** 是否烘焙进 1m 粗粒寻路网格（宏观 A* 绕行大物体，避免细杆堵死窄人行道） */
   blocking: boolean;
+  /** 是否为实体碰撞盒（默认 true；仅 doorway/busShelter 容器锚点/hedge/parkWall 为 false） */
+  solid?: boolean;
   round?: boolean;
   /** 造型分组（仅树需要：avenue / park5 / park9） */
   group?: string;
@@ -272,7 +287,7 @@ const PARCEL_LOCKERS: Array<[number, number, number]> = [
 
 const PLANTERS: Array<[number, number]> = [
   [-10, -64], [4.5, -72], [66, -92], [110, -92],
-  [-66, -40], [-66, 12], [66, -40], [64.5, 12],
+  [-66, -40], [-66, 12], [66, -40], [64.5, 15.2],
   [10, -34], [10, -10], [-36, -6], [10, 6],
   [-108, 66], [-40, 66], [40, 66], [66, 66],
 ];
@@ -340,6 +355,51 @@ export const DIORAMA_WIRE_RUNS: Array<Array<[number, number]>> = [
   [[-40.5, -36.5], [-21.5, -36.5], [-2.5, -36.5], [-2.5, -8.5], [-21.5, -8.5], [-40.5, -8.5], [-40.5, -36.5]],
   [[-142, 13], [-115, 13], [-88, 13], [-62, 13]],
   [[64, -3], [92, -3], [118, -3], [142, -3]],
+];
+
+/** 十字路口、外环丁字口及四角高杆悬臂灯清单（视觉建模与实体碰撞唯一数据源） */
+export const CROSSROAD_MASTS: readonly CrossroadMastSpec[] = (() => {
+  const list: CrossroadMastSpec[] = [];
+  for (const ix of ROAD_CENTERS) {
+    for (const iz of ROAD_CENTERS) {
+      list.push({ x: ix - 7.4, z: iz - 7.4, aimX: ix, aimZ: iz, poolDiam: 20.0 });
+      list.push({ x: ix + 7.4, z: iz + 7.4, aimX: ix, aimZ: iz, poolDiam: 20.0 });
+    }
+  }
+  for (const ix of ROAD_CENTERS) {
+    list.push({ x: ix - 7.4, z: -148.6, aimX: ix, aimZ: -156, poolDiam: 17.5 });
+    list.push({ x: ix + 7.4, z: 148.6, aimX: ix, aimZ: 156, poolDiam: 17.5 });
+  }
+  for (const iz of ROAD_CENTERS) {
+    list.push({ x: -148.6, z: iz + 7.4, aimX: -156, aimZ: iz, poolDiam: 17.5 });
+    list.push({ x: 148.6, z: iz - 7.4, aimX: 156, aimZ: iz, poolDiam: 17.5 });
+  }
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      list.push({ x: sx * 148.6, z: sz * 148.6, aimX: sx * 156, aimZ: sz * 156, poolDiam: 17.0 });
+    }
+  }
+  return list;
+})();
+
+/** 公园步道/小区中庭/广场暗角低矮庭院灯柱清单（视觉建模与实体碰撞唯一数据源） */
+export const COURTYARD_BOLLARD_LAMPS: ReadonlyArray<readonly [number, number]> = [
+  // B5 中心公园 & 喷泉广场外圈（避开中央水池）
+  [-30, 8], [-14, 8], [-32, 24], [-30, 38], [-14, 38], [4, 24], [4, 8],
+  // B9 滨水公园草坪与跑道四角
+  [72, 74], [92, 74], [114, 74], [134, 74], [72, 94], [134, 94], [72, 128], [94, 136], [118, 132], [136, 126],
+  // B7 小区院落与通道
+  [-105, 84], [-105, 118], [-64, 84], [-64, 116],
+  // B8 住宅双子楼与洋房中庭
+  [0, 74], [0, 96], [0, 112], [-28, 113], [26, 113], [42, 86],
+  // B1 写字楼雕塑广场与西侧院落
+  [-126, -74], [-88, -74], [-104, -64],
+  // B2 万象汇前广场与影院侧广场
+  [-36, -84], [4, -84], [42, -96],
+  // B3 音乐厅广场与茶社小院
+  [68, -94], [108, -94], [132, -92],
+  // B4 农贸市场 & B6 美食广场内侧
+  [-78, -22], [-78, 30], [96, -34], [136, -6],
 ];
 
 /** 沙盘可行走外边界半宽（米）：紧贴外环大道外缘石砌花坛内侧（±161.75m） */
@@ -443,7 +503,7 @@ function build(): DioramaCollider[] {
     const isZ = facing === 'N' || facing === 'S';
     const x = isZ ? cx : cx + s * (w / 2 - offset);
     const z = isZ ? cz + s * (d / 2 - offset) : cz;
-    add('doorway', x, z, isZ ? DIORAMA_DOOR_WIDTH_M : span, isZ ? span : DIORAMA_DOOR_WIDTH_M, 3.45, 0, false, { variant: i });
+    add('doorway', x, z, isZ ? DIORAMA_DOOR_WIDTH_M : span, isZ ? span : DIORAMA_DOOR_WIDTH_M, 3.45, 0, false, { variant: i, solid: false });
   });
 
   // 行道树（仅树干圆碰撞 0.7m，树池平整可踩，避开公交候车亭与站牌）
@@ -474,15 +534,25 @@ function build(): DioramaCollider[] {
     add('tree', tx, tz, 0.7, 0.7, 6, 0, true, { group: 'park9', variant: i, round: true });
   });
 
-  // 公交候车亭 5.6×2.1（顶棚投影）+ 站牌杆（本地 (3.2, 0.1)）
+  // 公交候车亭：保留 busShelter 视觉定位锚点（非实体，顶棚 2.8m 高开放可走），
+  // 按真实物理结构拆分为 3 个精确实体盒：背板广告墙 + 候车长椅 + 站牌杆（任何角度走入雨棚都一致且不穿模）
+  const localToWorld = (ox: number, oz: number, rotY: number, lx: number, lz: number): [number, number] => [
+    ox + lx * Math.cos(rotY) + lz * Math.sin(rotY),
+    oz - lx * Math.sin(rotY) + lz * Math.cos(rotY),
+  ];
   BUS_SHELTERS.forEach(([x, z, rotY], i) => {
-    add('busShelter', x, z, 5.6, 2.1, 2.9, rotY, true, { variant: i });
-    add('stopPole', x + 3.2 * Math.cos(rotY) + 0.1 * Math.sin(rotY), z - 3.2 * Math.sin(rotY) + 0.1 * Math.cos(rotY), 0.2, 0.2, 2.85, rotY, false, { variant: i });
+    add('busShelter', x, z, 5.6, 2.1, 2.9, rotY, false, { variant: i, solid: false });
+    const [wx, wz] = localToWorld(x, z, rotY, 0, -0.55);
+    add('shelterWall', wx, wz, 5.2, 0.32, 2.75, rotY, true, { variant: i });
+    const [bx, bz] = localToWorld(x, z, rotY, -0.95, -0.18);
+    add('shelterBench', bx, bz, 2.6, 0.48, 0.56, rotY, false, { variant: i });
+    const [px, pz] = localToWorld(x, z, rotY, 3.2, 0.1);
+    add('stopPole', px, pz, 0.22, 0.22, 2.85, rotY, false, { variant: i, round: true });
   });
 
-  addList('bench', BENCHES, 2.1, 0.8, 0.9, (b) => b);
+  addList('bench', BENCHES, 2.1, 0.62, 0.9, (b) => b, true);
   addList('trashBin', TRASH_BINS, 0.92, 0.44, 0.94, (b) => b, false);
-  addList('hydrant', HYDRANTS, 0.32, 0.32, 0.8, ([x, z]) => [x, z, 0], false);
+  HYDRANTS.forEach(([x, z], i) => add('hydrant', x, z, 0.34, 0.34, 0.8, 0, false, { variant: i, round: true }));
 
   // 阻车石球：4 个路口 × 4 个转角 × 3 颗 + 万象汇/写字楼广场入口
   const bollards: Array<[number, number]> = [];
@@ -499,17 +569,17 @@ function build(): DioramaCollider[] {
   }
   for (let bx = -12; bx <= 12; bx += 6) bollards.push([bx, -61.5]);
   for (let bx = -114; bx <= -94; bx += 5) bollards.push([bx, -61.5]);
-  addList('bollard', bollards, 0.64, 0.64, 0.6, ([x, z]) => [x, z, 0], false);
+  bollards.forEach(([x, z], i) => add('bollard', x, z, 0.64, 0.64, 0.6, 0, false, { variant: i, round: true }));
 
-  addList('powerBox', POWER_BOXES, 1.35, 0.72, 1.65, (b) => b, false);
-  addList('parcelLocker', PARCEL_LOCKERS, 3.4, 0.75, 2.1, (b) => b, false);
-  addList('planter', PLANTERS, 2.0, 0.86, 0.95, ([x, z]) => [x, z, 0], false);
-  addList('kiosk', KIOSKS, 2.4, 0.42, 2.5, (b) => b, false);
+  addList('powerBox', POWER_BOXES, 1.4, 0.78, 1.65, (b) => b, true);
+  addList('parcelLocker', PARCEL_LOCKERS, 3.45, 0.82, 2.1, (b) => b, true);
+  addList('planter', PLANTERS, 2.0, 0.86, 0.95, ([x, z]) => [x, z, 0], true);
+  addList('kiosk', KIOSKS, 2.4, 0.42, 2.5, (b) => b, true);
 
   // 路名牌杆：每个路口一根，位于 (ix-7.6, iz-12.6)
   ROAD_CENTERS.forEach((ix, i) => {
     ROAD_CENTERS.forEach((iz, j) => {
-      add('signpost', ix - 7.6, iz - 12.6, 0.13, 0.13, 3.2, 0, false, { variant: i * 2 + j });
+      add('signpost', ix - 7.6, iz - 12.6, 0.2, 0.2, 3.2, 0, false, { variant: i * 2 + j, round: true });
     });
   });
 
@@ -517,7 +587,7 @@ function build(): DioramaCollider[] {
   for (const ix of ROAD_CENTERS) {
     for (const iz of ROAD_CENTERS) {
       for (const [sx, sz] of [[-1, -1], [1, 1], [1, -1], [-1, 1]]) {
-        add('signalPost', ix + sx * 7.1, iz + sz * 7.1, 0.28, 0.28, 5.8, 0, false);
+        add('signalPost', ix + sx * 7.1, iz + sz * 7.1, 0.32, 0.32, 5.8, 0, false, { round: true });
       }
     }
   }
@@ -531,7 +601,7 @@ function build(): DioramaCollider[] {
   const addLamp = (lx: number, lz: number, rotY: number) => {
     if (BUS_SHELTERS.some(([sx, sz]) => Math.hypot(lx - sx, lz - sz) < 4.5)) return;
     if (isNearUndergroundGarage(lx, lz, 1.2)) return;
-    add('streetLamp', lx, lz, 0.24, 0.24, 6.0, rotY, false, { variant: lampIdx++ });
+    add('streetLamp', lx, lz, 0.26, 0.26, 6.0, rotY, false, { variant: lampIdx++, round: true });
   };
   LAMP_POSITIONS.forEach((d) => {
     addLamp(-59.0, d, Math.PI / 2);
@@ -560,13 +630,23 @@ function build(): DioramaCollider[] {
   // 边角街区广场、公园跑道与小巷大路灯
   CORNER_AREA_LAMPS.forEach(([lx, lz, rotY]) => addLamp(lx, lz, rotY));
 
+  // 十字路口/外环丁字口高杆灯柱 & 庭院低矮灯柱
+  CROSSROAD_MASTS.forEach((m, i) => {
+    add('crossroadMast', m.x, m.z, 0.36, 0.36, 8.0, 0, false, { variant: i, round: true });
+  });
+  COURTYARD_BOLLARD_LAMPS.forEach(([bx, bz], i) => {
+    const insideBldg = BUILDING_RECTS.some(([x0, x1, z0, z1]) => bx >= x0 && bx <= x1 && bz >= z0 && bz <= z1);
+    if (insideBldg || isInB9LakeWater(bx, bz, 0.8)) return;
+    add('bollardLamp', bx, bz, 0.26, 0.26, 1.1, 0, false, { variant: i, round: true });
+  });
+
   // 电线杆
   let poleIdx = 0;
   for (const run of DIORAMA_WIRE_RUNS) {
     run.forEach(([px, pz], i) => {
       const isLoopEnd = i === run.length - 1 && run[0][0] === px && run[0][1] === pz;
       if (isLoopEnd) return;
-      add('utilityPole', px, pz, 0.32, 0.32, 8.4, 0, false, { variant: poleIdx++ });
+      add('utilityPole', px, pz, 0.34, 0.34, 8.4, 0, false, { variant: poleIdx++, round: true });
     });
   }
 
@@ -576,7 +656,7 @@ function build(): DioramaCollider[] {
   const cZ0 = DIORAMA_COURT.cz - DIORAMA_COURT.d / 2;
   const cZ1 = DIORAMA_COURT.cz + DIORAMA_COURT.d / 2;
   [[cX0 + 0.6, cZ0 + 0.6], [cX1 - 0.6, cZ0 + 0.6], [cX0 + 0.6, cZ1 - 0.6], [cX1 - 0.6, cZ1 - 0.6]].forEach(([x, z], i) => {
-    add('courtLamp', x, z, 0.22, 0.22, 6.4, 0, false, { variant: i });
+    add('courtLamp', x, z, 0.26, 0.26, 6.4, 0, false, { variant: i, round: true });
   });
   const fences: Array<[number, number, number, number]> = [
     [cX0 + 3.8, cZ0, cX1, cZ0],
@@ -588,34 +668,34 @@ function build(): DioramaCollider[] {
   fences.forEach(([xA, zA, xB, zB], i) => {
     const alongX = Math.abs(xB - xA) > Math.abs(zB - zA);
     const len = alongX ? Math.abs(xB - xA) : Math.abs(zB - zA);
-    add('fence', (xA + xB) / 2, (zA + zB) / 2, alongX ? len : 0.12, alongX ? 0.12 : len, 3.4, 0, true, { variant: i });
+    add('fence', (xA + xB) / 2, (zA + zB) / 2, alongX ? len : 0.14, alongX ? 0.14 : len, 3.4, 0, true, { variant: i });
   });
   [DIORAMA_COURT.cx - 6.5, DIORAMA_COURT.cx + 6.5].forEach((bx, i) => {
     add('courtBench', bx, cZ1 - 1.1, 3.0, 0.6, 1.0, 0, false, { variant: i });
   });
   [-1, 1].forEach((side, i) => {
     // 底座退到底线外的缓冲灰区，不再压在底线与三秒区上
-    add('hoop', DIORAMA_COURT.cx + side * (DIORAMA_COURT.w / 2 - 0.85), DIORAMA_COURT.cz, 0.58, 0.58, 3.7, 0, false, { variant: i });
+    add('hoop', DIORAMA_COURT.cx + side * (DIORAMA_COURT.w / 2 - 0.85), DIORAMA_COURT.cz, 0.6, 0.6, 3.7, 0, false, { variant: i });
   });
 
-  // 口袋公园：矮台边沿与绿篱允许翻越通行，仅中央水池阻挡
+  // 口袋公园：矮台边沿与绿篱允许翻越通行，长椅与中央水池为实体
   const pkX0 = DIORAMA_PARK.cx - DIORAMA_PARK.w / 2;
   const pkX1 = DIORAMA_PARK.cx + DIORAMA_PARK.w / 2;
   const pkZ0 = DIORAMA_PARK.cz - DIORAMA_PARK.d / 2;
   const pkZ1 = DIORAMA_PARK.cz + DIORAMA_PARK.d / 2;
   for (const z of [pkZ0, pkZ1]) {
     for (const off of [-16.2, 16.2]) {
-      add('parkWall', DIORAMA_PARK.cx + off, z, 19.5, 0.55, 0.48, 0, false);
+      add('parkWall', DIORAMA_PARK.cx + off, z, 19.5, 0.55, 0.48, 0, false, { solid: false });
     }
   }
   for (const x of [pkX0, pkX1]) {
     for (const off of [-11, 11]) {
-      add('parkWall', x, DIORAMA_PARK.cz + off, 0.55, 12, 0.48, 0, false);
+      add('parkWall', x, DIORAMA_PARK.cz + off, 0.55, 12, 0.48, 0, false, { solid: false });
     }
   }
   for (const sz of [-1, 1]) {
     for (const sx of [-1, 1]) {
-      add('hedge', DIORAMA_PARK.cx + sx * 16.5, DIORAMA_PARK.cz + sz * 10.5, 12, 1.2, 0.8, 0, false);
+      add('hedge', DIORAMA_PARK.cx + sx * 16.5, DIORAMA_PARK.cz + sz * 10.5, 12, 1.2, 0.8, 0, false, { solid: false });
       add('parkBench', DIORAMA_PARK.cx + sx * 11.5, DIORAMA_PARK.cz + sz * 2.6, 2.5, 0.6, 0.95, 0, false);
     }
   }
@@ -625,12 +705,36 @@ function build(): DioramaCollider[] {
   add('zombiePark', DIORAMA_ZOMBIE_PARK.cx, DIORAMA_ZOMBIE_PARK.cz, DIORAMA_ZOMBIE_PARK.w, DIORAMA_ZOMBIE_PARK.d, 4.4, 0, true);
   add('zombiePark', DIORAMA_ZOMBIE_PARK.towerX, DIORAMA_ZOMBIE_PARK.towerZ, 2.6, 3.0, 5.4, 0, true);
 
-  // 4 座地下车库下沉坡道（仅道闸内侧坡道阻挡行人，道闸外侧人行道与落客区保持可通行）
+  // 4 座地下车库下沉坡道及两侧混凝土挡墙（道闸外侧人行道与落客区保持可通行）
   UNDERGROUND_GARAGES.forEach((g, i) => {
     const gateZ = g.curbZ + g.inDirZ * 2.5;
     const rampCenterZ = gateZ + g.inDirZ * (g.rampLen * 0.5);
-    add('garageRamp', g.x, rampCenterZ, g.width, g.rampLen, 3.6, 0, true, { variant: i });
+    add('garageRamp', g.x, rampCenterZ, g.width + 0.7, g.rampLen, 3.6, 0, true, { variant: i });
   });
+
+  // 全社区其余露天实景摆件（与 dioramaBlockBuilders / towerLift / breakoutAssets 一一对应）
+  // 1) B1 天府观光电梯井道（南侧出入口 (-132.5, -93.4) 保持畅通）
+  add('streetProp', -132.5, -96.2, 3.7, 3.5, 42.0, 0, true);
+  // 2) B5 云朵咖啡外摆遮阳伞桌 ×3
+  for (const [tx, tz] of [[20.5, -7.8], [27.5, -7.8], [41.2, -23.5]] as Array<[number, number]>) {
+    add('streetProp', tx, tz, 1.32, 1.32, 2.8, 0, false, { round: true });
+  }
+  // 3) B5 24H 便利店室外自动售货机 ×2
+  add('streetProp', 18.7, 17.7, 1.15, 1.55, 2.2, 0, false);
+  add('streetProp', 18.7, 19.7, 1.15, 1.55, 2.2, 0, false);
+  // 4) B3 四季阳光花店室外木质花箱 ×5
+  for (const bx of [121, 124, 127, 130, 133]) {
+    add('streetProp', bx, -66.0, 0.9, 0.9, 1.1, 0, false);
+  }
+  // 5) B4 老街理发店旋转灯柱
+  add('streetProp', -63.2, -21.5, 0.56, 0.56, 2.9, 0, false, { round: true });
+  // 6) B4 老张五金店门口人字梯 + 油漆桶组
+  add('streetProp', -122.6, 40.3, 1.0, 0.75, 2.2, 0, false);
+  add('streetProp', -134.8, 40.2, 3.05, 0.65, 0.56, 0, false);
+  // 7) B6 惠民超市室外手推车玻璃棚
+  add('streetProp', 136.0, 3.3, 7.2, 3.2, 2.5, 0, true);
+  // 8) B9 东南角社畜突围应急防暴车
+  add('streetProp', 139.0, 150.3, 2.4, 5.4, 2.4, Math.PI * 0.52, true);
 
   // variant 统一重排为 kind 内序号（树除外，树按 group 编号）
   const counters = new Map<string, number>();
@@ -716,4 +820,139 @@ export function dioramaPushOutOfCollider(
 
   if (!moved) return null;
   return { x: c.x + lx * cos + lz * sin, z: c.z - lx * sin + lz * cos };
+}
+
+// =========================================================================
+// 统一精确连续实体碰撞索引（第一/三人称主角、突围模式、AI 居民、路人共享）
+// =========================================================================
+const SOLID_CELL_SIZE = 12;
+const DOORWAY_BOXES = DIORAMA_COLLIDERS.filter((c) => c.kind === 'doorway').map((c) => ({
+  ...dioramaColliderAabb(c),
+  isZ: c.d > c.w,
+}));
+
+interface SolidEntry {
+  c: DioramaCollider;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+const SOLID_ENTRIES: SolidEntry[] = DIORAMA_COLLIDERS
+  .filter((c) => c.solid !== false)
+  .map((c) => ({ c, ...dioramaColliderAabb(c) }));
+
+const SOLID_BUCKETS = new Map<string, SolidEntry[]>();
+for (const entry of SOLID_ENTRIES) {
+  const bx0 = Math.floor((entry.minX - 1.2) / SOLID_CELL_SIZE);
+  const bx1 = Math.floor((entry.maxX + 1.2) / SOLID_CELL_SIZE);
+  const bz0 = Math.floor((entry.minZ - 1.2) / SOLID_CELL_SIZE);
+  const bz1 = Math.floor((entry.maxZ + 1.2) / SOLID_CELL_SIZE);
+  for (let bx = bx0; bx <= bx1; bx++) {
+    for (let bz = bz0; bz <= bz1; bz++) {
+      const k = `${bx},${bz}`;
+      let list = SOLID_BUCKETS.get(k);
+      if (!list) {
+        list = [];
+        SOLID_BUCKETS.set(k, list);
+      }
+      list.push(entry);
+    }
+  }
+}
+
+/** 查询点是否位于 20 间镂空商铺的开放门洞走廊内 */
+export function findDioramaDoorway(x: number, z: number): { minX: number; maxX: number; minZ: number; maxZ: number; isZ: boolean } | null {
+  for (const d of DOORWAY_BOXES) {
+    if (x >= d.minX - 0.15 && x <= d.maxX + 0.15 && z >= d.minZ - 0.15 && z <= d.maxZ + 0.15) {
+      return d;
+    }
+  }
+  return null;
+}
+
+/**
+ * 统一精确连续实体碰撞解算（O(1) 空间分桶 + 精确旋转 OBB/圆推挤 + B9 湖水 + 外边界）。
+ * 覆盖所有建筑、站台背墙/长椅/站牌杆、垃圾桶、消防栓、阻车石球、配电箱、快递柜、花箱、导览栏、
+ * 路灯/高杆灯/庭院灯/信号杆/电线杆、单车、停放车、树干、篮球架、围网、露天摆件等全部实体物件。
+ */
+export function resolveDioramaSolidCollisions(
+  px: number,
+  pz: number,
+  radius: number,
+  opts?: { skipBuildings?: boolean },
+): { x: number; z: number; hit: boolean } {
+  let x = Math.max(-DIORAMA_WALKABLE_HALF_M, Math.min(DIORAMA_WALKABLE_HALF_M, px));
+  let z = Math.max(-DIORAMA_WALKABLE_HALF_M, Math.min(DIORAMA_WALKABLE_HALF_M, pz));
+  let hit = x !== px || z !== pz;
+
+  for (let pass = 0; pass < 2; pass++) {
+    const bx = Math.floor(x / SOLID_CELL_SIZE);
+    const bz = Math.floor(z / SOLID_CELL_SIZE);
+    const bucket = SOLID_BUCKETS.get(`${bx},${bz}`);
+    if (bucket) {
+      const doorway = findDioramaDoorway(x, z);
+      for (const e of bucket) {
+        if (opts?.skipBuildings && e.c.kind === 'building') continue;
+        if (x + radius <= e.minX || x - radius >= e.maxX || z + radius <= e.minZ || z - radius >= e.maxZ) {
+          continue;
+        }
+        if (e.c.kind === 'building' && doorway) {
+          // 允许沿门洞进出镂空商铺；进入建筑轮廓后仅约束门框侧壁与最深处，出门方向完全开放
+          const insideBldg = x > e.minX && x < e.maxX && z > e.minZ && z < e.maxZ;
+          if (insideBldg) {
+            const cx = Math.max(doorway.minX + radius, Math.min(doorway.maxX - radius, x));
+            const cz = Math.max(doorway.minZ + radius, Math.min(doorway.maxZ - radius, z));
+            if (cx !== x || cz !== z) {
+              x = cx;
+              z = cz;
+              hit = true;
+            }
+          }
+          continue;
+        }
+        const pushed = dioramaPushOutOfCollider(e.c, x, z, radius);
+        if (pushed) {
+          x = pushed.x;
+          z = pushed.z;
+          hit = true;
+        }
+      }
+    }
+    const lake = pushOutOfB9Lake(x, z, radius);
+    if (lake) {
+      x = lake.x;
+      z = lake.z;
+      hit = true;
+    }
+    const cx = Math.max(-DIORAMA_WALKABLE_HALF_M, Math.min(DIORAMA_WALKABLE_HALF_M, x));
+    const cz = Math.max(-DIORAMA_WALKABLE_HALF_M, Math.min(DIORAMA_WALKABLE_HALF_M, z));
+    if (cx !== x || cz !== z) {
+      x = cx;
+      z = cz;
+      hit = true;
+    }
+  }
+
+  return { x, z, hit };
+}
+
+/** 快速判断某点（圆半径 radius）是否与任意实体物件或湖水/外边界重叠 */
+export function isPointBlockedByDioramaSolid(px: number, pz: number, radius = 0.28): boolean {
+  if (Math.abs(px) > DIORAMA_WALKABLE_HALF_M || Math.abs(pz) > DIORAMA_WALKABLE_HALF_M) return true;
+  if (isInB9LakeWater(px, pz, radius)) return true;
+  const bx = Math.floor(px / SOLID_CELL_SIZE);
+  const bz = Math.floor(pz / SOLID_CELL_SIZE);
+  const bucket = SOLID_BUCKETS.get(`${bx},${bz}`);
+  if (!bucket) return false;
+  const doorway = findDioramaDoorway(px, pz);
+  for (const e of bucket) {
+    if (px + radius <= e.minX || px - radius >= e.maxX || pz + radius <= e.minZ || pz - radius >= e.maxZ) {
+      continue;
+    }
+    if (e.c.kind === 'building' && doorway) continue;
+    if (dioramaPushOutOfCollider(e.c, px, pz, radius) !== null) return true;
+  }
+  return false;
 }

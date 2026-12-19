@@ -10,6 +10,8 @@ import {
   getArcadeVenueMapPos,
   glbMapToWorld,
   glbWorldToMap,
+  isPointBlockedByDioramaSolid,
+  resolveDioramaSolidCollisions,
   type ArcadeVenueId,
   type ArcadeVenueSpec,
   type HonorChampionSlot,
@@ -531,19 +533,10 @@ export class BoutiqueDioramaStage {
 
   private isWalkablePx(x: number, y: number): boolean {
     const wp = this.mapToWorld(x, y);
-    if (Math.abs(wp.x) > DIORAMA_WALKABLE_HALF_M || Math.abs(wp.z) > DIORAMA_WALKABLE_HALF_M) {
-      return false;
-    }
     if (!this.breakout && isBlockedBySkyCoasterRampFootprint(wp.x, wp.z)) {
       return false;
     }
-    if (Math.abs(wp.x - 139.0) < 2.75 && Math.abs(wp.z - 150.3) < 1.35) {
-      return false;
-    }
-    const grid = this.navigator.getGrid(1);
-    if (!grid) return true;
-    const cell = grid.worldToCell(x, y);
-    return grid.isCellWalkable(cell.c, cell.r);
+    return !isPointBlockedByDioramaSolid(wp.x, wp.z, 0.34);
   }
 
   private snapWalkablePx(x: number, y: number, maxRadiusPx = 600): Point {
@@ -2542,23 +2535,51 @@ export class BoutiqueDioramaStage {
     if (this.slideTimer > 0 || hasWasd || !hasRoute) {
       const { moveX, moveZ } = stepHorizontalVelocity(true);
       if (Math.abs(moveX) > 1e-5 || Math.abs(moveZ) > 1e-5) {
-        const candX = this.playerX + moveX * pxPerM;
-        const candY = this.playerY + moveZ * pxPerM;
-        if (this.isWalkablePx(candX, candY)) {
-          this.playerX = candX;
-          this.playerY = candY;
-          moved = true;
-        } else if (this.isWalkablePx(candX, this.playerY)) {
-          this.playerX = candX;
-          this.pvz = 0;
-          moved = true;
-        } else if (this.isWalkablePx(this.playerX, candY)) {
-          this.playerY = candY;
-          this.pvx = 0;
-          moved = true;
+        const curW = this.mapToWorld(this.playerX, this.playerY);
+        const wantX = curW.x + moveX;
+        const wantZ = curW.z + moveZ;
+        const res = resolveDioramaSolidCollisions(wantX, wantZ, 0.34);
+        const blockedRamp = !this.breakout && isBlockedBySkyCoasterRampFootprint(res.x, res.z);
+        if (!blockedRamp) {
+          const mp = this.worldToMap(res.x, res.z);
+          if (Math.hypot(mp.x - this.playerX, mp.y - this.playerY) > 1e-3) {
+            this.playerX = mp.x;
+            this.playerY = mp.y;
+            moved = true;
+          }
+          if (res.hit) {
+            const pushX = res.x - wantX;
+            const pushZ = res.z - wantZ;
+            const plen = Math.hypot(pushX, pushZ);
+            if (plen > 1e-4) {
+              const nx = pushX / plen;
+              const nz = pushZ / plen;
+              const vn = this.pvx * nx + this.pvz * nz;
+              if (vn < 0) {
+                this.pvx -= vn * nx;
+                this.pvz -= vn * nz;
+              }
+            }
+          }
         } else {
-          this.pvx = 0;
-          this.pvz = 0;
+          const resX = resolveDioramaSolidCollisions(wantX, curW.z, 0.34);
+          const resZ = resolveDioramaSolidCollisions(curW.x, wantZ, 0.34);
+          if (!isBlockedBySkyCoasterRampFootprint(resX.x, resX.z)) {
+            const mp = this.worldToMap(resX.x, resX.z);
+            this.playerX = mp.x;
+            this.playerY = mp.y;
+            this.pvz = 0;
+            moved = true;
+          } else if (!isBlockedBySkyCoasterRampFootprint(resZ.x, resZ.z)) {
+            const mp = this.worldToMap(resZ.x, resZ.z);
+            this.playerX = mp.x;
+            this.playerY = mp.y;
+            this.pvx = 0;
+            moved = true;
+          } else {
+            this.pvx = 0;
+            this.pvz = 0;
+          }
         }
       }
     } else {
@@ -2587,6 +2608,13 @@ export class BoutiqueDioramaStage {
         } else {
           this.playerX += (dx / d) * step;
           this.playerY += (dy / d) * step;
+        }
+        const steppedW = this.mapToWorld(this.playerX, this.playerY);
+        const slid = resolveDioramaSolidCollisions(steppedW.x, steppedW.z, 0.34);
+        if (slid.hit && (this.breakout || !isBlockedBySkyCoasterRampFootprint(slid.x, slid.z))) {
+          const mp = this.worldToMap(slid.x, slid.z);
+          this.playerX = mp.x;
+          this.playerY = mp.y;
         }
         if (d > 0.5) {
           this.pvx = (dx / d) * routeSpdMps;
@@ -2661,21 +2689,13 @@ export class BoutiqueDioramaStage {
 
     let pushed = false;
     const tryStepWorld = (nx: number, nz: number): boolean => {
-      const mp = this.worldToMap(nx, nz);
-      if (this.isWalkablePx(mp.x, mp.y)) {
-        this.playerX = mp.x;
-        this.playerY = mp.y;
-        return true;
-      }
-      if (this.isWalkablePx(mp.x, this.playerY)) {
-        this.playerX = mp.x;
-        return true;
-      }
-      if (this.isWalkablePx(this.playerX, mp.y)) {
-        this.playerY = mp.y;
-        return true;
-      }
-      return false;
+      const res = resolveDioramaSolidCollisions(nx, nz, 0.34);
+      if (!this.breakout && isBlockedBySkyCoasterRampFootprint(res.x, res.z)) return false;
+      const mp = this.worldToMap(res.x, res.z);
+      if (Math.hypot(mp.x - this.playerX, mp.y - this.playerY) < 1e-3) return false;
+      this.playerX = mp.x;
+      this.playerY = mp.y;
+      return true;
     };
 
     // 1. Apply decaying lateral knockback from a recent vehicle bump

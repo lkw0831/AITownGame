@@ -156,8 +156,8 @@ export class StreetLifeEngine {
   private readonly allPedBuf: PedestrianProbe[] = [];
 
   constructor() {
-    this.blockSet = buildPushSet(DIORAMA_COLLIDERS.filter((c) => c.blocking && c.kind !== 'doorway'));
-    this.minorSet = buildPushSet(DIORAMA_COLLIDERS.filter((c) => !c.blocking && c.kind !== 'doorway'));
+    this.blockSet = buildPushSet(DIORAMA_COLLIDERS.filter((c) => c.solid !== false && c.blocking));
+    this.minorSet = buildPushSet(DIORAMA_COLLIDERS.filter((c) => c.solid !== false && !c.blocking));
 
     this.vehicles = STREET_VEHICLE_SPECS.map((sp, idx) => {
       const isBus = sp.kind === 'bus';

@@ -4,8 +4,8 @@ import {
   DIORAMA_COLLIDERS,
   DIORAMA_WALKABLE_HALF_M,
   PLAYER_LOCOMOTION,
-  dioramaColliderAabb,
-  pushOutOfB9Lake,
+  findDioramaDoorway,
+  resolveDioramaSolidCollisions,
 } from '@aitown/shared';
 import { getDioramaGroundY } from './dioramaInfrastructure';
 import { LIGHTING_PRESETS, disposeThreeGroup, type DioramaTimeOfDay } from './dioramaPalette';
@@ -470,22 +470,12 @@ const STREET_COVERS: Array<{ x: number; z: number }> = DIORAMA_COLLIDERS.filter(
   (c) =>
     c.blocking &&
     (c.kind === 'parkedCar' ||
-      c.kind === 'busShelter' ||
+      c.kind === 'shelterWall' ||
       c.kind === 'planter' ||
       c.kind === 'powerBox' ||
       c.kind === 'parcelLocker' ||
       c.kind === 'kiosk'),
 ).map((c) => ({ x: c.x, z: c.z }));
-
-// Fast 2D blocking collider cache (buildings except hollow doorway strips, cars, shelters, trees)
-const GROUND_BLOCKERS = DIORAMA_COLLIDERS.filter((c) => c.blocking && c.kind !== 'doorway').map((c) => ({
-  kind: c.kind,
-  round: c.round === true,
-  cx: c.x,
-  cz: c.z,
-  r: c.w * 0.5,
-  box: dioramaColliderAabb(c),
-}));
 
 const PARKED_CARS = DIORAMA_COLLIDERS.filter((c) => c.kind === 'parkedCar').map((c) => ({
   x: c.x,
@@ -493,13 +483,8 @@ const PARKED_CARS = DIORAMA_COLLIDERS.filter((c) => c.kind === 'parkedCar').map(
   y: getDioramaGroundY(c.x, c.z) + 1.65,
 }));
 
-const DOORWAY_OPENINGS = DIORAMA_COLLIDERS.filter((c) => c.kind === 'doorway').map(dioramaColliderAabb);
-
 function isInsideDoorwayOrHollowShop(x: number, z: number): boolean {
-  for (const d of DOORWAY_OPENINGS) {
-    if (x >= d.minX - 0.15 && x <= d.maxX + 0.15 && z >= d.minZ - 0.15 && z <= d.maxZ + 0.15) return true;
-  }
-  return false;
+  return findDioramaDoorway(x, z) !== null;
 }
 
 const ROOFTOP_CRATES: ReadonlyArray<{ x: number; z: number; rot: number; hw: number; hd: number }> = [
@@ -514,8 +499,6 @@ const ROOFTOP_STAIRWELLS: ReadonlyArray<{ x: number; z: number; label: string }>
   { x: -135.8, z: -130.8, label: '天台西北角楼梯间' },
   { x: -112.2, z: -109.2, label: '天台东南角楼梯间' },
 ];
-
-const ENEMY_SOLID_KINDS = new Set(['building', 'parkedCar', 'busShelter', 'parcelLocker', 'powerBox', 'pond', 'zombiePark', 'garageRamp']);
 
 /** Curated encounter sectors along the 393m diagonal from B9 SE (152,152) to B1 NW (-124,-120). */
 interface EncounterDef {
@@ -2105,54 +2088,11 @@ export class BreakoutController {
     }
   }
 
-  /** Fast analytical 2D push-out against buildings & street props while allowing entry into 20 hollow shops. */
+  /** Unified exact 2D solid prop/building/lake push-out (identical to 1st/3rd-person community roaming). */
   private resolveGroundCollision(): void {
-    const inDoor = isInsideDoorwayOrHollowShop(this.px, this.pz);
-    for (const b of GROUND_BLOCKERS) {
-      if (b.kind === 'building' && inDoor) continue;
-      if (b.round) {
-        const dx = this.px - b.cx;
-        const dz = this.pz - b.cz;
-        const minR = b.r + PLAYER_RADIUS;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < minR * minR && dSq > 1e-6) {
-          const d = Math.sqrt(dSq);
-          const push = minR - d;
-          this.px += (dx / d) * push;
-          this.pz += (dz / d) * push;
-        }
-      } else {
-        const cx = THREE.MathUtils.clamp(this.px, b.box.minX, b.box.maxX);
-        const cz = THREE.MathUtils.clamp(this.pz, b.box.minZ, b.box.maxZ);
-        const dx = this.px - cx;
-        const dz = this.pz - cz;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < PLAYER_RADIUS * PLAYER_RADIUS) {
-          if (dSq > 1e-6) {
-            const d = Math.sqrt(dSq);
-            const push = PLAYER_RADIUS - d;
-            this.px += (dx / d) * push;
-            this.pz += (dz / d) * push;
-          } else {
-            // Inside box center -> push out nearest face
-            const dl = Math.abs(this.px - b.box.minX);
-            const dr = Math.abs(b.box.maxX - this.px);
-            const dn = Math.abs(this.pz - b.box.minZ);
-            const ds = Math.abs(b.box.maxZ - this.pz);
-            const m = Math.min(dl, dr, dn, ds);
-            if (m === dl) this.px = b.box.minX - PLAYER_RADIUS;
-            else if (m === dr) this.px = b.box.maxX + PLAYER_RADIUS;
-            else if (m === dn) this.pz = b.box.minZ - PLAYER_RADIUS;
-            else this.pz = b.box.maxZ + PLAYER_RADIUS;
-          }
-        }
-      }
-    }
-    const lakePush = pushOutOfB9Lake(this.px, this.pz, PLAYER_RADIUS);
-    if (lakePush) {
-      this.px = lakePush.x;
-      this.pz = lakePush.z;
-    }
+    const res = resolveDioramaSolidCollisions(this.px, this.pz, PLAYER_RADIUS);
+    this.px = res.x;
+    this.pz = res.z;
   }
 
   /** Fine horizontal capsule-vs-mesh sliding via three-mesh-bvh (handles shop interior walls, counters & frames). */
@@ -2876,27 +2816,9 @@ export class BreakoutController {
         x = this.px + ((x - this.px) / dp) * 20;
         z = this.pz + ((z - this.pz) / dp) * 20;
       }
-      x = THREE.MathUtils.clamp(x, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
-      z = THREE.MathUtils.clamp(z, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
-      for (const b of GROUND_BLOCKERS) {
-        if (!ENEMY_SOLID_KINDS.has(b.kind)) continue;
-        if (x > b.box.minX - 0.8 && x < b.box.maxX + 0.8 && z > b.box.minZ - 0.8 && z < b.box.maxZ + 0.8) {
-          const dl = Math.abs(x - b.box.minX);
-          const dr = Math.abs(b.box.maxX - x);
-          const dn = Math.abs(z - b.box.minZ);
-          const ds = Math.abs(b.box.maxZ - z);
-          const m = Math.min(dl, dr, dn, ds);
-          if (m === dl) x = b.box.minX - 1.2;
-          else if (m === dr) x = b.box.maxX + 1.2;
-          else if (m === dn) z = b.box.minZ - 1.2;
-          else z = b.box.maxZ + 1.2;
-        }
-      }
-      const lakePush = pushOutOfB9Lake(x, z, 0.8);
-      if (lakePush) {
-        x = lakePush.x;
-        z = lakePush.z;
-      }
+      const spawned = resolveDioramaSolidCollisions(x, z, 0.8);
+      x = spawned.x;
+      z = spawned.z;
       y = getDioramaGroundY(x, z);
     } else if (onRoof) {
       x = THREE.MathUtils.clamp(x, TOWER_LIFT.roofMinX + 0.8, TOWER_LIFT.roofMaxX - 0.8);
@@ -3307,36 +3229,9 @@ export class BreakoutController {
       } else {
         e.x = THREE.MathUtils.clamp(e.x, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
         e.z = THREE.MathUtils.clamp(e.z, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
-        for (const b of GROUND_BLOCKERS) {
-          if (!ENEMY_SOLID_KINDS.has(b.kind)) continue;
-          if (b.round) {
-            const bx = e.x - b.cx;
-            const bz = e.z - b.cz;
-            const minR = b.r + e.radius;
-            const d2 = bx * bx + bz * bz;
-            if (d2 < minR * minR && d2 > 1e-6) {
-              const d = Math.sqrt(d2);
-              e.x += (bx / d) * (minR - d);
-              e.z += (bz / d) * (minR - d);
-            }
-          } else {
-            const cx = THREE.MathUtils.clamp(e.x, b.box.minX, b.box.maxX);
-            const cz = THREE.MathUtils.clamp(e.z, b.box.minZ, b.box.maxZ);
-            const bx = e.x - cx;
-            const bz = e.z - cz;
-            const d2 = bx * bx + bz * bz;
-            if (d2 < e.radius * e.radius && d2 > 1e-6) {
-              const d = Math.sqrt(d2);
-              e.x += (bx / d) * (e.radius - d);
-              e.z += (bz / d) * (e.radius - d);
-            }
-          }
-        }
-        const lakePush = pushOutOfB9Lake(e.x, e.z, e.radius);
-        if (lakePush) {
-          e.x = lakePush.x;
-          e.z = lakePush.z;
-        }
+        const pushed = resolveDioramaSolidCollisions(e.x, e.z, e.radius);
+        e.x = pushed.x;
+        e.z = pushed.z;
         e.y = getDioramaGroundY(e.x, e.z);
       }
 

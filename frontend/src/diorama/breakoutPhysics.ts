@@ -291,17 +291,20 @@ export class BreakoutPhysicsWorld {
     world.createCollider(R.ColliderDesc.cuboid(165, 0.5, 165).setTranslation(0, -0.32, 0));
     world.createCollider(R.ColliderDesc.cuboid(22, 0.5, 20).setTranslation(-119, 39.7, -117));
 
-    // Static world colliders from shared diorama dataset (buildings, parked cars, shelters, benches)
+    // Static world colliders from shared diorama dataset (buildings, parked cars, shelter walls/benches, bins, lockers, props)
     for (const c of DIORAMA_COLLIDERS) {
       if (
         c.kind !== 'building' &&
         c.kind !== 'parkedCar' &&
-        c.kind !== 'busShelter' &&
+        c.kind !== 'shelterWall' &&
+        c.kind !== 'shelterBench' &&
+        c.kind !== 'trashBin' &&
         c.kind !== 'parcelLocker' &&
         c.kind !== 'powerBox' &&
         c.kind !== 'planter' &&
+        c.kind !== 'kiosk' &&
         c.kind !== 'bench' &&
-        c.kind !== 'parkWall'
+        c.kind !== 'streetProp'
       ) {
         continue;
       }

@@ -25,6 +25,7 @@ export function buildStaticColliderDebug(): THREE.LineSegments {
   };
 
   for (const c of DIORAMA_COLLIDERS) {
+    if (c.solid === false && c.kind !== 'doorway') continue;
     color.set(c.kind === 'doorway' ? '#35e06a' : c.blocking ? '#ff4d4d' : '#ffd23f');
     const top = GROUND_Y + c.h;
     const cos = Math.cos(c.rotY);

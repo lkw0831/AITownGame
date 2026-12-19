@@ -23,6 +23,7 @@ import {
   isPedestrianRedAtCurb,
   isRomanceEligible,
   mapToGlbMeters,
+  resolveDioramaSolidCollisions,
   type AgeGroup,
   type FamiliarityLabel,
   type ResidentActionPose,
@@ -712,17 +713,24 @@ export class ResidentEngine {
           remaining = 0;
         }
       }
-      if (outdoorGround && traffic && this.map.meta.glbScene) {
+      if (outdoorGround && this.map.meta.glbScene) {
         let curIso = this.toMeters(r.x, r.y);
-        let pushedByCar = false;
-        for (const vb of traffic.vehicleBoxes) {
-          const res = dioramaPushOutOfCollider(vb, curIso.u, curIso.w, 0.42);
-          if (res) {
-            curIso = { u: res.x, w: res.z };
-            pushedByCar = true;
+        let pushed = false;
+        if (traffic) {
+          for (const vb of traffic.vehicleBoxes) {
+            const res = dioramaPushOutOfCollider(vb, curIso.u, curIso.w, 0.42);
+            if (res) {
+              curIso = { u: res.x, w: res.z };
+              pushed = true;
+            }
           }
         }
-        if (pushedByCar) {
+        const solid = resolveDioramaSolidCollisions(curIso.u, curIso.w, 0.32);
+        if (solid.hit) {
+          curIso = { u: solid.x, w: solid.z };
+          pushed = true;
+        }
+        if (pushed) {
           const mp = glbWorldToMap(this.map.meta.glbScene, curIso.u, curIso.w);
           r.x = mp.x;
           r.y = mp.y;
