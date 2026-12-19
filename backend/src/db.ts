@@ -301,6 +301,7 @@ export class TownDatabase {
       token: typeof parsed.token === 'string' ? parsed.token : '',
       moviePaths: typeof parsed.moviePaths === 'string' ? parsed.moviePaths : '',
       tvPaths: typeof parsed.tvPaths === 'string' ? parsed.tvPaths : '',
+      musicPaths: typeof parsed.musicPaths === 'string' ? parsed.musicPaths : '',
     };
   }
 

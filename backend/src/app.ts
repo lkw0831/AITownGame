@@ -8,6 +8,7 @@ import { TownDatabase } from './db.js';
 import type { LlmConfig } from './llmClient.js';
 import { createDioramaTownMap } from '@aitown/shared';
 import type { StreetNotesService } from './notesService.js';
+import { LiveStageRadio } from './liveStageRadio.js';
 import { OpenListCinemaService } from './openlistCinema.js';
 import { TownRealtime, type HonorRecordInput, type PhoneNotifier } from './realtime.js';
 import type { ResidentEngine } from './residentEngine.js';
@@ -65,6 +66,7 @@ export interface AppOptions {
   } | null;
   cinemaBoard?: CinemaNowShowingService;
   openlistCinema?: OpenListCinemaService;
+  liveStageRadio?: LiveStageRadio;
   /** Optional realtime fan-out for phone threads; absent in plain REST-only tests. */
   phoneNotifier?: PhoneNotifier;
   getResidentEngine?: () => ResidentEngine | null;
@@ -144,6 +146,7 @@ export async function createTownServer(options: AppOptions): Promise<{
       : undefined);
 
   let realtimeRef: TownRealtime | null = null;
+  let liveStageRadioRef: LiveStageRadio | null = null;
   const openlistCinema = new OpenListCinemaService({
     db,
     dataDir: options.dataDir,
@@ -153,7 +156,18 @@ export async function createTownServer(options: AppOptions): Promise<{
         realtimeRef?.broadcastCinemaMarquee({ movies: own, updatedAt: Date.now() });
       }
     },
+    onMusicUpdated: () => {
+      liveStageRadioRef?.reloadPlaylist(Date.now(), true);
+    },
   });
+  const liveStageRadio = new LiveStageRadio({
+    openlist: openlistCinema,
+    disableTimers: options.disableResidentTimers,
+    onStateChanged: (state) => {
+      realtimeRef?.broadcastMusicState(state);
+    },
+  });
+  liveStageRadioRef = liveStageRadio;
   const cinemaBoard =
     options.cinemaBoard ??
     new CinemaNowShowingService({
@@ -185,6 +199,7 @@ export async function createTownServer(options: AppOptions): Promise<{
     db,
     cinemaBoard,
     openlistCinema,
+    liveStageRadio,
     phoneNotifier: options.phoneNotifier ?? lazyPhoneNotifier,
     getResidentDebug: (residentId) => realtimeRef?.residents.getResidentDebug(residentId) ?? null,
     getResidentEngine: () => realtimeRef?.residents ?? null,
@@ -204,6 +219,8 @@ export async function createTownServer(options: AppOptions): Promise<{
     phoneTypingDelayMs: options.phoneTypingDelayMs,
     disableResidentTimers: options.disableResidentTimers,
     getCinemaMarquee: getActiveMarquee,
+    getMusicRadioState: () => liveStageRadio.getState(),
+    onMusicTick: (now) => liveStageRadio.step(now),
   });
   realtime.residents.getLlmClient().setCinemaMoviesProvider(() => getActiveMarquee().movies);
   realtimeRef = realtime;
@@ -224,6 +241,7 @@ export async function createTownServer(options: AppOptions): Promise<{
     db,
     realtime,
     close: async () => {
+      liveStageRadio.stop();
       cinemaBoard.close();
       realtime.close();
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));

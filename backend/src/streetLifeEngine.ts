@@ -6,6 +6,9 @@ import {
   GARAGE_TRIPS,
   JOGGER_RING_CCW,
   JOGGER_RING_CW,
+  LIVE_AUDIENCE_ENTRY_PATHS,
+  LIVE_AUDIENCE_SPOTS,
+  LIVE_MUSIC_STAGE,
   PASSERBY_EDGE_ROUTE_START,
   PASSERBY_ROUTES,
   STREET_CITIZEN_SPECS,
@@ -62,7 +65,7 @@ interface SimVehicle {
 }
 
 interface SimCitizen {
-  role: 'basketball' | 'jogger' | 'passerby';
+  role: 'basketball' | 'jogger' | 'passerby' | 'audience';
   active: boolean;
   alwaysActive: boolean;
   cooldown: number;
@@ -75,6 +78,11 @@ interface SimCitizen {
   yaw: number;
   moving: boolean;
   sprinting: boolean;
+  watching: boolean;
+  audState?: 'approaching' | 'listening' | 'leaving';
+  audSpotIdx?: number;
+  audPortalIdx?: number;
+  audDwellTimer?: number;
   courtTargetX: number;
   courtTargetZ: number;
   courtRetargetIn: number;
@@ -208,6 +216,49 @@ export class StreetLifeEngine {
     this.syncActiveVehicleBoxes();
 
     this.citizens = STREET_CITIZEN_SPECS.map((sp) => {
+      if (sp.role === 'audience') {
+        const spotIdx = sp.routeIndex % LIVE_AUDIENCE_SPOTS.length;
+        const portalIdx = sp.routeIndex % LIVE_AUDIENCE_ENTRY_PATHS.length;
+        const spot = LIVE_AUDIENCE_SPOTS[spotIdx];
+        const entryPath = LIVE_AUDIENCE_ENTRY_PATHS[portalIdx];
+        const stageX = LIVE_MUSIC_STAGE.stageCenter.x;
+        const stageZ = LIVE_MUSIC_STAGE.stageCenter.z;
+        const isPreListening = sp.routeIndex < 4;
+        const isPreApproaching = sp.routeIndex === 4;
+        const waypoints = [...entryPath, spot];
+        const startX = isPreListening ? spot[0] : entryPath[0][0];
+        const startZ = isPreListening ? spot[1] : entryPath[0][1];
+        return {
+          role: 'audience',
+          active: isPreListening || isPreApproaching,
+          alwaysActive: sp.alwaysActive,
+          cooldown: isPreListening || isPreApproaching ? 0 : 14,
+          waypoints,
+          segIdx: isPreListening ? waypoints.length - 1 : 0,
+          t: 0,
+          speed: sp.speed,
+          x: startX,
+          z: startZ,
+          yaw: Math.atan2(stageX - startX, stageZ - startZ),
+          moving: isPreApproaching,
+          sprinting: false,
+          watching: isPreListening,
+          audState: isPreListening ? 'listening' : 'approaching',
+          audSpotIdx: spotIdx,
+          audPortalIdx: portalIdx,
+          audDwellTimer: isPreListening ? 30 + sp.routeIndex * 22 : 0,
+          courtTargetX: 0,
+          courtTargetZ: 0,
+          courtRetargetIn: 0,
+          jumpT: 0,
+          offX: 0,
+          offZ: 0,
+          slide: sp.visualIdx % 2 === 0 ? 1 : -1,
+          blockT: 0,
+          stuckT: 0,
+        };
+      }
+
       const waypoints =
         sp.role === 'basketball'
           ? [BASKETBALL_COURT_SPOTS[sp.routeIndex], BASKETBALL_COURT_SPOTS[(sp.routeIndex + 2) % BASKETBALL_COURT_SPOTS.length]]
@@ -236,6 +287,7 @@ export class StreetLifeEngine {
         yaw: Math.atan2(b[0] - a[0], b[1] - a[1]),
         moving: sp.initialActive,
         sprinting: sp.speed > 2.2,
+        watching: false,
         courtTargetX: -21 + ((sp.visualIdx % 3) - 1) * 7,
         courtTargetZ: -22 + ((sp.visualIdx % 2) * 2 - 1) * 5,
         courtRetargetIn: 1.5 + (sp.visualIdx % 4) * 0.8,
@@ -662,7 +714,106 @@ export class StreetLifeEngine {
     }
 
     let ballerSlotIdx = 0;
+    const occupiedAudSpots = new Set<number>();
+    let activeAudienceCount = 0;
     for (const c of this.citizens) {
+      if (c.role === 'audience' && c.active) {
+        activeAudienceCount++;
+        if (c.audState !== 'leaving' && c.audSpotIdx !== undefined) occupiedAudSpots.add(c.audSpotIdx);
+      }
+    }
+
+    for (const c of this.citizens) {
+      if (c.role === 'audience') {
+        const stageX = LIVE_MUSIC_STAGE.stageCenter.x;
+        const stageZ = LIVE_MUSIC_STAGE.stageCenter.z;
+        if (!c.active) {
+          c.cooldown -= safeDt;
+          if (c.cooldown <= 0 && activeAudienceCount < 5) {
+            const freeSpots: number[] = [];
+            for (let s = 0; s < LIVE_AUDIENCE_SPOTS.length; s++) {
+              if (!occupiedAudSpots.has(s)) freeSpots.push(s);
+            }
+            const spotIdx =
+              freeSpots.length > 0
+                ? freeSpots[Math.floor(Math.random() * freeSpots.length)]
+                : Math.floor(Math.random() * LIVE_AUDIENCE_SPOTS.length);
+            const portalIdx = Math.floor(Math.random() * LIVE_AUDIENCE_ENTRY_PATHS.length);
+            const entryPath = LIVE_AUDIENCE_ENTRY_PATHS[portalIdx];
+            const spot = LIVE_AUDIENCE_SPOTS[spotIdx];
+            c.audSpotIdx = spotIdx;
+            c.audPortalIdx = portalIdx;
+            occupiedAudSpots.add(spotIdx);
+            c.waypoints = [...entryPath, spot];
+            c.segIdx = 0;
+            c.t = 0;
+            c.x = entryPath[0][0];
+            c.z = entryPath[0][1];
+            c.audState = 'approaching';
+            c.watching = false;
+            c.moving = true;
+            c.active = true;
+            activeAudienceCount++;
+          }
+          continue;
+        }
+
+        if (c.audState === 'listening') {
+          c.moving = false;
+          c.watching = true;
+          c.yaw = Math.atan2(stageX - c.x, stageZ - c.z);
+          c.audDwellTimer = (c.audDwellTimer ?? 60) - safeDt;
+          if (c.audDwellTimer <= 0 && activeAudienceCount >= 4) {
+            const exitPortalIdx = Math.floor(Math.random() * LIVE_AUDIENCE_ENTRY_PATHS.length);
+            const exitPath = [...LIVE_AUDIENCE_ENTRY_PATHS[exitPortalIdx]].reverse();
+            c.waypoints = [[c.x, c.z], ...exitPath];
+            c.segIdx = 0;
+            c.t = 0;
+            c.audState = 'leaving';
+            c.watching = false;
+            c.moving = true;
+          }
+          continue;
+        }
+
+        const a = c.waypoints[c.segIdx];
+        const b = c.waypoints[Math.min(c.segIdx + 1, c.waypoints.length - 1)];
+        const sdx = b[0] - a[0];
+        const sdz = b[1] - a[1];
+        const sLen = Math.max(0.25, Math.hypot(sdx, sdz));
+        c.t += (c.speed * safeDt) / sLen;
+        if (c.t >= 1) {
+          if (c.segIdx + 1 >= c.waypoints.length - 1) {
+            c.x = b[0];
+            c.z = b[1];
+            if (c.audState === 'approaching') {
+              c.audState = 'listening';
+              c.watching = true;
+              c.moving = false;
+              c.yaw = Math.atan2(stageX - c.x, stageZ - c.z);
+              c.audDwellTimer = 50 + Math.random() * 75;
+            } else {
+              c.active = false;
+              c.moving = false;
+              c.watching = false;
+              c.cooldown = 10 + Math.random() * 18;
+              activeAudienceCount = Math.max(0, activeAudienceCount - 1);
+            }
+            continue;
+          }
+          c.t -= 1;
+          c.segIdx++;
+        }
+        const na = c.waypoints[c.segIdx];
+        const nb = c.waypoints[Math.min(c.segIdx + 1, c.waypoints.length - 1)];
+        c.x = na[0] + (nb[0] - na[0]) * c.t;
+        c.z = na[1] + (nb[1] - na[1]) * c.t;
+        c.yaw = Math.atan2(nb[0] - na[0], nb[1] - na[1]);
+        c.moving = true;
+        c.watching = false;
+        continue;
+      }
+
       if (c.role === 'basketball') {
         if (!c.alwaysActive) {
           c.cooldown -= safeDt;
@@ -848,6 +999,7 @@ export class StreetLifeEngine {
       };
       if (cit.sprinting) snap.f = 1;
       if (cit.jumpT > 0) snap.j = q3(Math.sin((cit.jumpT / 0.45) * Math.PI) * 0.58);
+      if (cit.watching) snap.w = 1;
       return snap;
     });
     const b: StreetBallSnap = {

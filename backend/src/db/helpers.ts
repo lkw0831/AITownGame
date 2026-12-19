@@ -115,4 +115,5 @@ export interface StoredCinemaConfig {
   token: string;
   moviePaths: string;
   tvPaths: string;
+  musicPaths: string;
 }

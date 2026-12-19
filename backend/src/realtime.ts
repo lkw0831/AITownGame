@@ -21,6 +21,7 @@ import {
   type HonorBoardSlotSpec,
   type HonorWorldState,
   type InteractionSlot,
+  type LiveStageRadioState,
   type OutfitColorId,
   type PhoneMessage,
   type PlayerArcadeActivity,
@@ -91,6 +92,8 @@ export class TownRealtime {
   private slotOccupants = new Map<string, string>(); // slotId -> accountId | residentId
   private players = new Map<string, OnlinePlayer>(); // accountId -> OnlinePlayer
   private getCinemaMarquee?: () => CinemaMarqueeState;
+  private getMusicRadioState?: () => LiveStageRadioState;
+  private onMusicTick?: (nowMs: number) => void;
   private dirty = false;
   /** Last broadcast JSON per entity, so the 20Hz tick only sends what changed (see emitWorldDelta). */
   private sentPlayerJson = new Map<string, string>();
@@ -238,11 +241,15 @@ export class TownRealtime {
       phoneTypingDelayMs?: number;
       disableResidentTimers?: boolean;
       getCinemaMarquee?: () => CinemaMarqueeState;
+      getMusicRadioState?: () => LiveStageRadioState;
+      onMusicTick?: (nowMs: number) => void;
     },
   ) {
     this.db = db;
     this.map = initialMap;
     this.getCinemaMarquee = options.getCinemaMarquee;
+    this.getMusicRadioState = options.getMusicRadioState;
+    this.onMusicTick = options.onMusicTick;
     this.rebuildSlots(initialMap);
 
     this.io = new SocketIOServer(httpServer, {
@@ -469,6 +476,7 @@ export class TownRealtime {
         this.pedProbeBuf.push({ x: m.u, z: m.w, isPlayer: false });
       }
       this.streetLife.step(realDt, this.pedProbeBuf, courtOccupied);
+      this.onMusicTick?.(now);
       if (this.residentTickEnabled) {
         this.residents.step(now);
       }
@@ -539,6 +547,10 @@ export class TownRealtime {
 
   broadcastCinemaMarquee(state: CinemaMarqueeState): void {
     this.io.emit('cinema:marquee', state);
+  }
+
+  broadcastMusicState(state: LiveStageRadioState): void {
+    this.io.emit('music:state', state);
   }
 
   getHonorWorldState(now = Date.now()): HonorWorldState {
@@ -749,6 +761,16 @@ export class TownRealtime {
       deliveryOrders: this.db.listDeliveryOrdersForAccount(accountId),
       pendingDeliveries: this.db.listUnacknowledgedDeliveriesForPlayer(accountId),
       cinema: this.getCinemaMarquee?.() ?? { movies: [], updatedAt: 0 },
+      music: this.getMusicRadioState?.() ?? {
+        configured: false,
+        trackCount: 0,
+        currentTrack: null,
+        startedAtMs: 0,
+        serverNowMs: now,
+        trackSeq: 0,
+        lastSyncAt: 0,
+        lastSyncError: '',
+      },
       honor: this.getHonorWorldState(),
       streetLife: this.streetLife.getSnapshot(),
     });

@@ -9,15 +9,45 @@ import type {
   CinemaMediaItem,
   CinemaMediaKind,
   CinemaPublicConfig,
+  LiveMusicTrack,
+  LiveVocalRole,
   NowShowingMovie,
 } from '@aitown/shared';
 import type { StoredCinemaConfig, TownDatabase } from './db.js';
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.webm', '.mov', '.m4v', '.avi', '.ts', '.flv']);
+const AUDIO_EXTS = new Set(['.mp3', '.m4a', '.aac', '.ogg', '.opus', '.wav', '.flac', '.wma', '.ape']);
 const SUB_EXTS = new Set(['.srt', '.vtt', '.ass']);
 const SKIP_DIR_RE = /^(?:sample|screens|screenshots|bdmv|certificate|extras|featurettes|subs|subtitles|\..*|@.*)$/i;
 const PROMO_FILE_RE = /(?:更多.*请访问|请访问\s*www\.|www\.(?:bp|hd|pt)hdtv\.com|宣传片|公众号|扫码关注)/i;
 const MIN_MAIN_VIDEO_BYTES = 15 * 1024 * 1024; // 15 MB threshold to drop tiny ad clips when real videos exist
+const DEFAULT_MUSIC_DURATION_SEC = 210;
+const MUSIC_META_KEY = 'live_music_tracks';
+
+function classifyVocalByRelativePath(relPath: string): LiveVocalRole {
+  const segs = relPath.split('/').slice(0, -1).filter(Boolean);
+  for (const seg of segs) {
+    const s = seg.trim();
+    if (/^(?:男|男唱|男声|男生|male|man|boy|boys)$/i.test(s) || /男唱|男声/.test(s)) return 'male';
+    if (/^(?:女|女唱|女声|女生|female|woman|girl|girls)$/i.test(s) || /女唱|女声/.test(s)) return 'female';
+    if (/^(?:合唱|对唱|男女|男女合唱|duet|mix)$/i.test(s) || /合唱|对唱/.test(s)) return 'duet';
+  }
+  return 'duet';
+}
+
+function parseTrackTitleAndArtist(fileName: string): { title: string; artist: string } {
+  const stem = fileName
+    .replace(/\.[a-zA-Z0-9]{2,5}$/, '')
+    .replace(/^\d{1,3}[\s._-]+(?=\S)/, '')
+    .replace(/【[^】]*】/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .trim();
+  const sep = stem.match(/^(.+?)\s*[-–—]\s*(.+)$/);
+  if (sep && sep[1].trim().length >= 1 && sep[2].trim().length >= 1) {
+    return { artist: sep[1].trim().slice(0, 32), title: sep[2].trim().slice(0, 48) };
+  }
+  return { artist: '', title: (stem || fileName).slice(0, 48) };
+}
 
 interface OpenListFsEntry {
   name: string;
@@ -200,15 +230,25 @@ export class OpenListCinemaService {
   private syncing = false;
   private lastSyncAt = 0;
   private lastSyncError = '';
+  private musicSyncing = false;
+  private lastMusicSyncAt = 0;
+  private lastMusicSyncError = '';
   private durationCache = new Map<string, number>();
   private onCatalogUpdated?: () => void;
+  private onMusicUpdated?: () => void;
 
-  constructor(options: { db: TownDatabase; dataDir: string; onCatalogUpdated?: () => void }) {
+  constructor(options: {
+    db: TownDatabase;
+    dataDir: string;
+    onCatalogUpdated?: () => void;
+    onMusicUpdated?: () => void;
+  }) {
     this.db = options.db;
     this.posterDir = path.join(options.dataDir, 'cinema-posters');
     fs.mkdirSync(this.posterDir, { recursive: true });
     this.ffmpegAvailable = detectFfmpegBinary();
     this.onCatalogUpdated = options.onCatalogUpdated;
+    this.onMusicUpdated = options.onMusicUpdated;
   }
 
   isFfmpegAvailable(): boolean {
@@ -224,6 +264,7 @@ export class OpenListCinemaService {
       token: (saved?.token || process.env.OPENLIST_TOKEN || '').trim(),
       moviePaths: saved?.moviePaths ?? process.env.OPENLIST_MOVIE_PATHS ?? '',
       tvPaths: saved?.tvPaths ?? process.env.OPENLIST_TV_PATHS ?? '',
+      musicPaths: saved?.musicPaths || process.env.OPENLIST_MUSIC_PATHS || '/music',
     };
   }
 
@@ -234,6 +275,7 @@ export class OpenListCinemaService {
   getPublicConfig(): CinemaPublicConfig {
     const cfg = this.getConfig();
     const items = this.db.listCinemaCatalog();
+    const musicTracks = this.getMusicTracks();
     return {
       enabled: this.isConfigured(cfg),
       baseUrl: cfg.baseUrl,
@@ -242,11 +284,13 @@ export class OpenListCinemaService {
       hasToken: Boolean(cfg.token),
       moviePaths: cfg.moviePaths,
       tvPaths: cfg.tvPaths,
+      musicPaths: cfg.musicPaths,
       ffmpegAvailable: this.ffmpegAvailable,
-      syncing: this.syncing,
+      syncing: this.syncing || this.musicSyncing,
       lastSyncAt: this.lastSyncAt,
       lastSyncError: this.lastSyncError,
       itemCount: items.length,
+      musicTrackCount: musicTracks.length,
     };
   }
 
@@ -267,6 +311,7 @@ export class OpenListCinemaService {
           : cur.token,
       moviePaths: typeof input.moviePaths === 'string' ? input.moviePaths.trim() : cur.moviePaths,
       tvPaths: typeof input.tvPaths === 'string' ? input.tvPaths.trim() : cur.tvPaths,
+      musicPaths: typeof input.musicPaths === 'string' ? input.musicPaths.trim() : cur.musicPaths,
     };
     this.db.saveCinemaConfig(next);
     this.cachedJwt = '';
@@ -375,6 +420,7 @@ export class OpenListCinemaService {
       token: (overrideCfg?.token || cur.token).trim(),
       moviePaths: cur.moviePaths,
       tvPaths: cur.tvPaths,
+      musicPaths: cur.musicPaths,
     };
     const cleanPath = (dirPath || '/').startsWith('/') ? dirPath || '/' : `/${dirPath}`;
     const data = await this.openlistPost<{ content?: OpenListFsEntry[] | null }>(
@@ -841,6 +887,140 @@ export class OpenListCinemaService {
       return subtitleToWebVtt(text, ext);
     } catch {
       return null;
+    }
+  }
+
+  getMusicTracks(): LiveMusicTrack[] {
+    const stored = this.db.loadJsonMeta<LiveMusicTrack[]>(MUSIC_META_KEY);
+    return Array.isArray(stored) ? stored : [];
+  }
+
+  getMusicTrackById(trackId: string): LiveMusicTrack | null {
+    return this.getMusicTracks().find((t) => t.id === trackId) ?? null;
+  }
+
+  getMusicSyncMeta(): { lastSyncAt: number; lastSyncError: string } {
+    return { lastSyncAt: this.lastMusicSyncAt, lastSyncError: this.lastMusicSyncError };
+  }
+
+  private async walkAudioFolder(
+    rootPath: string,
+    baseRoot: string,
+    maxDepth: number,
+    outTracks: Array<{ name: string; fullPath: string; relPath: string; sizeBytes: number }>,
+    depth = 0,
+  ): Promise<void> {
+    if (depth > maxDepth) return;
+    const perPage = 200;
+    const entries: OpenListFsEntry[] = [];
+    for (let page = 1; page <= 10; page++) {
+      let data: { content?: OpenListFsEntry[] | null; total?: number };
+      try {
+        data = await this.openlistPost<{ content?: OpenListFsEntry[] | null; total?: number }>('/api/fs/list', {
+          path: rootPath,
+          page,
+          per_page: perPage,
+          refresh: page === 1 && depth === 0,
+        });
+      } catch {
+        return;
+      }
+      const list = Array.isArray(data.content) ? data.content : [];
+      entries.push(...list);
+      if (list.length < perPage || (typeof data.total === 'number' && entries.length >= data.total)) break;
+    }
+
+    const base = rootPath === '/' ? '' : rootPath.replace(/\/+$/, '');
+    const normalizedRoot = baseRoot === '/' ? '' : baseRoot.replace(/\/+$/, '');
+
+    for (const entry of entries) {
+      if (!entry.name || entry.name.startsWith('.') || entry.name.startsWith('@')) continue;
+      const fullPath = `${base}/${entry.name}`;
+      if (entry.is_dir) {
+        if (SKIP_DIR_RE.test(entry.name)) continue;
+        await this.walkAudioFolder(fullPath, baseRoot, maxDepth, outTracks, depth + 1);
+      } else {
+        const ext = path.posix.extname(entry.name).toLowerCase();
+        if (!AUDIO_EXTS.has(ext)) continue;
+        const relPath = normalizedRoot && fullPath.startsWith(`${normalizedRoot}/`)
+          ? fullPath.slice(normalizedRoot.length + 1)
+          : entry.name;
+        outTracks.push({
+          name: entry.name,
+          fullPath,
+          relPath,
+          sizeBytes: Number(entry.size) || 0,
+        });
+      }
+    }
+  }
+
+  /** Scan configured OpenList music root(s), detect male/female/duet subfolders, and probe durations. */
+  async syncMusicPlaylist(): Promise<LiveMusicTrack[]> {
+    if (this.musicSyncing) return this.getMusicTracks();
+    const cfg = this.getConfig();
+    if (!this.isConfigured(cfg)) {
+      throw new Error('请先配置 OpenList 地址和账号/Token');
+    }
+    const roots = normalizePathList(cfg.musicPaths);
+    if (roots.length === 0) {
+      this.db.saveJsonMeta(MUSIC_META_KEY, []);
+      this.lastMusicSyncAt = Date.now();
+      this.lastMusicSyncError = '';
+      this.onMusicUpdated?.();
+      return [];
+    }
+
+    this.musicSyncing = true;
+    this.lastMusicSyncError = '';
+    try {
+      const existingByPath = new Map(this.getMusicTracks().map((t) => [t.openlistPath, t]));
+      const rawFiles: Array<{ name: string; fullPath: string; relPath: string; sizeBytes: number }> = [];
+      for (const root of roots) {
+        await this.walkAudioFolder(root, root, 3, rawFiles);
+      }
+      // Deduplicate by fullPath
+      const uniqueFiles = Array.from(new Map(rawFiles.map((f) => [f.fullPath, f])).values());
+
+      // Probe durations with small concurrency (reuse stored duration when file size unchanged)
+      const tracks: LiveMusicTrack[] = new Array(uniqueFiles.length);
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < uniqueFiles.length) {
+          const i = cursor++;
+          const f = uniqueFiles[i];
+          const prev = existingByPath.get(f.fullPath);
+          let durationSec =
+            prev && prev.sizeBytes === f.sizeBytes && prev.durationSec > 15 ? prev.durationSec : 0;
+          if (!durationSec) {
+            durationSec = await this.probeDurationSec(f.fullPath);
+          }
+          if (!durationSec || durationSec < 15) {
+            durationSec = DEFAULT_MUSIC_DURATION_SEC;
+          }
+          const { title, artist } = parseTrackTitleAndArtist(f.name);
+          tracks[i] = {
+            id: stableId('trk', f.fullPath),
+            title,
+            artist,
+            vocal: classifyVocalByRelativePath(f.relPath),
+            durationSec,
+            openlistPath: f.fullPath,
+            sizeBytes: f.sizeBytes,
+          };
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, Math.max(1, uniqueFiles.length)) }, () => worker()));
+
+      this.db.saveJsonMeta(MUSIC_META_KEY, tracks);
+      this.lastMusicSyncAt = Date.now();
+      this.onMusicUpdated?.();
+      return tracks;
+    } catch (err) {
+      this.lastMusicSyncError = err instanceof Error ? err.message : String(err);
+      throw err;
+    } finally {
+      this.musicSyncing = false;
     }
   }
 

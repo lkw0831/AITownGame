@@ -1482,21 +1482,7 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     }
     addSignboard('启明星综合教培中心', '编程 · 美术 · 乐器 · 素养课堂', '#2c4159', '#ffe885', '#f0c446', 11.5, 2.0, ex, GY + 15.2, ez - 16.58, Math.PI);
     addSignboard('启明星教培', '素质教育中心', '#2c4159', '#ffe885', '#f0c446', 9.0, 1.8, ex + 15.58, GY + 5.6, ez, Math.PI / 2);
-
-    buildStreetShop({
-      cx: -126, cz: 114, w: 28, d: 14, h2: 3.2,
-      wallMat: matAptCream, accentMat: matHardwareBlue, awningMat: matHardwareBlue, facing: 'E',
-      title: '晨光文具 · 自助打印', subtitle: '教辅资料 · 彩印塑封',
-      signBg: '#234c78', signFg: '#ffffff', signBorder: '#79b8f2',
-      roofStyle: 'stepped_parapet', interior: 'print',
-    });
-    buildStreetShop({
-      cx: -126, cz: 133, w: 28, d: 14, h2: 3.2,
-      wallMat: matBabyPink, accentMat: matAwningOrange, awningMat: matAwningOrange, facing: 'E',
-      title: '哆啦亲子蛋糕屋', subtitle: '手工布丁 · 亲子烘焙 DIY',
-      signBg: '#6e342d', signFg: '#ffedd6', signBorder: '#f0b36e',
-      roofStyle: 'pitched_eaves', interior: 'bakery',
-    });
+    // B7 西南角原「晨光文具」与「哆啦亲子蛋糕屋」已拆除，改建为半开放庭院地标「拾光音乐小院」（见 liveMusicCourtyard.ts）
 
     const ax = -82;
     const az = 102;

@@ -22,6 +22,7 @@ import {
   type KartRoomSnapshot,
   type KartTelemetryPacket,
   type KartTrackId,
+  type LiveStageRadioState,
   type NowShowingMovie,
   type PlayerPosture,
   type PlayerSnapshot,
@@ -56,6 +57,7 @@ import {
 } from './dioramaInfrastructure';
 import { buildEarthGlobe, type EarthGlobeHandle } from './dioramaEarth';
 import { buildAllCityBlocks, type BlocksHandle } from './dioramaBlockBuilders';
+import { LiveMusicCourtyard } from './liveMusicCourtyard';
 import { buildStreetFurniture, type StreetFurnitureHandle } from './dioramaStreetFurniture';
 import { buildStaticColliderDebug } from './dioramaColliderDebug';
 import { buildVehiclesAndPeople, type StreetLife300mHandle } from './dioramaVehiclesAndPeople';
@@ -322,6 +324,19 @@ export class BoutiqueDioramaStage {
   private zombiePark: ZombieParkController;
   private readonly towerLift: TowerSightseeingLift;
   private readonly stagingVehicle: StagingVehicleLandmark;
+  private readonly musicCourtyard: LiveMusicCourtyard;
+  private liveAudioEnergyGetter: (() => number) | null = null;
+  private onListenerPose:
+    | ((pose: {
+        x: number;
+        y: number;
+        z: number;
+        fwdX: number;
+        fwdZ: number;
+        firstPerson: boolean;
+        camAlt: number;
+      }) => void)
+    | null = null;
   private breakout: BreakoutController | null = null;
   private dailyLiftMode: 'ground' | 'riding_up' | 'roof' | 'riding_down' = 'ground';
   private roofPosX: number = TOWER_LIFT.boardRoofX;
@@ -437,6 +452,8 @@ export class BoutiqueDioramaStage {
     this.scene.add(this.towerLift.group);
     this.stagingVehicle = createBreakoutStagingVehicle();
     this.scene.add(this.stagingVehicle.group);
+    this.musicCourtyard = new LiveMusicCourtyard();
+    this.scene.add(this.musicCourtyard.group);
     this.zombiePark = new ZombieParkController({
       scene: this.scene,
       camera: this.camera,
@@ -583,6 +600,7 @@ export class BoutiqueDioramaStage {
 
     this.infra.applyAtmosphere(base);
     this.blocks.applyAtmosphere(base);
+    this.musicCourtyard.applyAtmosphere(base);
     this.furniture.applyAtmosphere(base);
     this.life.applyAtmosphere(base);
     this.syncSkyCoasterAppearance();
@@ -815,6 +833,28 @@ export class BoutiqueDioramaStage {
   }
 
   setCinemaMovies(_movies: NowShowingMovie[]): void {}
+
+  setLiveMusicState(state: LiveStageRadioState | null): void {
+    this.musicCourtyard.setMusicState(state);
+  }
+
+  setLiveAudioBridge(
+    energyGetter: (() => number) | null,
+    onListenerPose:
+      | ((pose: {
+          x: number;
+          y: number;
+          z: number;
+          fwdX: number;
+          fwdZ: number;
+          firstPerson: boolean;
+          camAlt: number;
+        }) => void)
+      | null,
+  ): void {
+    this.liveAudioEnergyGetter = energyGetter;
+    this.onListenerPose = onListenerPose;
+  }
 
   hydrateHonorWorld(state: HonorWorldState): void {
     this.honor.hydrateWorldState(state);
@@ -2832,6 +2872,34 @@ export class BoutiqueDioramaStage {
     this.stagingVehicle.update(elapsed);
     this.blocks.update(elapsed);
     this.honor.update(dt, elapsed);
+    const audioEnergy = this.liveAudioEnergyGetter?.() ?? 0;
+    this.musicCourtyard.update(dt, elapsed, this.target.x, this.target.z, audioEnergy);
+    if (this.onListenerPose) {
+      if (this.viewMode === 'first_person') {
+        const fwdX = -Math.sin(this.fpYaw);
+        const fwdZ = -Math.cos(this.fpYaw);
+        this.onListenerPose({
+          x: this.camera.position.x,
+          y: this.camera.position.y,
+          z: this.camera.position.z,
+          fwdX,
+          fwdZ,
+          firstPerson: true,
+          camAlt: Math.max(0, this.camera.position.y - SIDEWALK_Y),
+        });
+      } else {
+        const selfWp = this.mapToWorld(this.playerX, this.playerY);
+        this.onListenerPose({
+          x: selfWp.x,
+          y: SIDEWALK_Y + 1.6,
+          z: selfWp.z,
+          fwdX: -Math.sin(this.yaw),
+          fwdZ: -Math.cos(this.yaw),
+          firstPerson: false,
+          camAlt: Math.max(0, this.camera.position.y - SIDEWALK_Y),
+        });
+      }
+    }
   }
 
   private updateTrackedAvatars(dt: number, allowHover: boolean, forceViewDist?: number): void {
@@ -3242,6 +3310,7 @@ export class BoutiqueDioramaStage {
     this.skyCoaster.dispose();
     this.towerLift.dispose();
     this.stagingVehicle.dispose();
+    this.musicCourtyard.dispose();
     this.zombiePark.dispose();
     this.textures.dispose();
     this.sunLight.dispose();

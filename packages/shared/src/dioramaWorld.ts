@@ -301,8 +301,9 @@ const DIORAMA_BUILDINGS: DioramaBuildingSpec[] = [
   { id: 'bldg_qiaojiao', name: '乐山跷脚牛肉', preset: 'street_shops', category: 'commercial_complex', minX: 126, maxX: 144, minZ: -35, maxZ: -11, height: 8, facing: 'down', doorX: 135, doorZ: -7.5 },
   { id: 'bldg_snacks', name: '冰粉糖水·锅盔·冷锅串串', preset: 'street_shops', category: 'commercial_complex', minX: 67, maxX: 95, minZ: 5, maxZ: 39.5, height: 8, facing: 'left', doorX: 63.5, doorZ: 12 },
   { id: 'bldg_supermarket', name: '惠民大型生鲜超市', preset: 'mall_complex', category: 'commercial_complex', minX: 104.5, maxX: 142.5, minZ: 5.5, maxZ: 37.5, height: 10, facing: 'up', doorX: 123.5, doorZ: 2.0 },
-  // B7 Tutoring
+  // B7 Tutoring & Starlight Music Courtyard
   { id: 'bldg_tutor', name: '启明星综合教培中心', preset: 'street_shops', category: 'public_service', minX: -141, maxX: -111, minZ: 66, maxZ: 98, height: 15, facing: 'right', doorX: -107.5, doorZ: 82 },
+  { id: 'bldg_music_courtyard', name: '拾光音乐小院', preset: 'street_shops', category: 'public_service', minX: -140.5, maxX: -111.5, minZ: 106.5, maxZ: 140.5, height: 6, facing: 'right', doorX: -111.5, doorZ: 123.5 },
   // B8 Bottom Shops
   { id: 'bldg_pharmacy', name: '惠民大药房（中医角）', preset: 'hospital', category: 'public_service', minX: -41.5, maxX: -22.5, minZ: 121, maxZ: 139, height: 8, facing: 'down', doorX: -32, doorZ: 142.5 },
   { id: 'bldg_pet', name: '萌宠生活馆', preset: 'street_shops', category: 'commercial_complex', minX: -20.5, maxX: -1.5, minZ: 121, maxZ: 139, height: 8, facing: 'down', doorX: -11, doorZ: 142.5 },
@@ -323,6 +324,13 @@ const DIORAMA_BENCH_SEATS: Array<{ id: string; label: string; x: number; z: numb
   { id: 'seat_waterfront_w', label: '滨水公园湖畔长椅', x: 74, z: 105, rotDeg: 90 },
   { id: 'seat_waterfront_n', label: '滨水跑道北岸长椅', x: 96, z: 74, rotDeg: 0 },
   { id: 'seat_nanxiang_yard', label: '南巷洋房院落长椅', x: 16, z: 64, rotDeg: 0 },
+  // 拾光音乐小院院内卡座（朝西面向驻唱主舞台）
+  { id: 'seat_courtyard_1', label: '拾光小院前排听歌座', x: -121, z: 118.5, rotDeg: -90 },
+  { id: 'seat_courtyard_2', label: '拾光小院前排C位座', x: -121, z: 123.5, rotDeg: -90 },
+  { id: 'seat_courtyard_3', label: '拾光小院前排暖灯座', x: -121, z: 128.5, rotDeg: -90 },
+  { id: 'seat_courtyard_4', label: '拾光小院后排听歌座', x: -116.5, z: 118.5, rotDeg: -90 },
+  { id: 'seat_courtyard_5', label: '拾光小院后排休闲座', x: -116.5, z: 123.5, rotDeg: -90 },
+  { id: 'seat_courtyard_6', label: '拾光小院后排角座', x: -116.5, z: 128.5, rotDeg: -90 },
 ];
 
 /**
@@ -337,7 +345,7 @@ export const DIORAMA_NEIGHBORHOOD_GUIDE = [
   '- 东北文艺（B3 音乐人文广场）：蓉城现代音乐厅、竹韵茶社、知行独立书店和四季阳光花店。',
   '- 正西便民（B4 农贸便民街）：拱顶成都综合农贸市场，以及老街理发店、暖心母婴生活馆、老张五金建材、中国福利彩票店、聚宝斋典当行。',
   '- 正东美食（B6 成都美食与超市街）：老成都火锅、正宗宜宾燃面、乐山跷脚牛肉、冰粉糖水铺、军屯锅盔、冷锅串串，东南角是惠民大型生鲜超市。',
-  '- 西南学区公寓（B7 教培退台住区）：启明星综合教培中心、晨光文具打印、哆啦亲子蛋糕屋，以及 5 层向阳退台花园公寓（住着骑手阿飞、冰粉小宝、廖老板、老谭）。',
+  '- 西南学区公寓（B7 教培退台住区）：北侧是启明星综合教培中心，西南角是全天有男女驻场歌手一首接一首唱歌、三五街坊围坐听歌的半开放庭院地标「拾光音乐小院」（带露天雨棚舞台、暖光吧台与院内木卡座），东侧是 5 层向阳退台花园公寓（住着骑手阿飞、冰粉小宝、廖老板、老谭）。',
   '- 正南居住院落（B8 院落住宅区）：西侧 7 层梧桐公寓双子楼（住着程序员小陈、晓雨、小孙柜员、唐糖、沈薇），东侧是南巷一号院红砖洋房（张嬢嬢、乐乐、王老板、刘大爷、陈二姐、吴婆婆）和南巷二号院米白洋房（周片警、李大夫、赵姐、赵小满、何老师），南沿街带惠民大药房中医角、萌宠生活馆、洁净干洗店与幸福快递驿站。',
   '- 东南公园（B9 滨水慢跑公园）：环湖红色塑胶慢跑道、木栈桥、垂柳湖面与大拱顶体育馆。',
 ].join('\n');
@@ -545,6 +553,7 @@ export function createDioramaTownMap(): TownMap {
     addLm('lm_bingfen_stall', '冰粉糖水·小吃街', 63.5, 12, 'bldg_snacks', 'left', 'counter', 8),
     addLm('lm_mall_1f_supermarket', '惠民大型生鲜超市', 123.5, 2.0, 'bldg_supermarket', 'up', 'counter', 10),
     addLm('lm_school_gate', '启明星综合教培中心', -107.5, 82, 'bldg_tutor', 'right', 'walk', 8),
+    addLm('lm_music_courtyard', '拾光音乐小院', -124.5, 123.5, 'bldg_music_courtyard', 'left', 'seat', 12),
     addLm('lm_print_shop', '极速图文打印', -62.5, -128, 'bldg_print', 'right', 'counter', 6),
     addLm('lm_hospital_clinic', '惠民大药房·中医角', -32, 142.5, 'bldg_pharmacy', 'down', 'counter', 6),
     addLm('lm_pet_shop', '萌宠生活馆', -11, 142.5, 'bldg_pet', 'down', 'counter', 6),

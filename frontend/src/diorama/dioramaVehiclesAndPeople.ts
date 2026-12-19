@@ -10,6 +10,7 @@ import {
   GARAGE_TRIPS,
   JOGGER_RING_CCW,
   JOGGER_RING_CW,
+  LIVE_AUDIENCE_SPOTS,
   PASSERBY_ROUTES,
   STREET_CITIZEN_SPECS,
   STREET_VEHICLE_SPECS,
@@ -164,13 +165,14 @@ interface WalkingCitizen {
   rightLeg: THREE.Object3D;
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;
-  role: 'passerby' | 'jogger' | 'basketball';
+  role: 'passerby' | 'jogger' | 'basketball' | 'audience';
   active: boolean;
   x: number;
   z: number;
   yaw: number;
   moving: boolean;
   sprinting: boolean;
+  watching: boolean;
   jumpOffset: number;
   phase: number;
   baseY: number;
@@ -944,13 +946,16 @@ export function buildVehiclesAndPeople(
   // =========================================================================
   const citizens: WalkingCitizen[] = STREET_CITIZEN_SPECS.map((sp) => {
     const idx = sp.visualIdx;
-    const baseY = sp.role === 'basketball' ? GY + 0.04 : sp.role === 'jogger' ? 0.54 : 0.18;
+    const baseY =
+      sp.role === 'basketball' || sp.role === 'audience' ? GY + 0.04 : sp.role === 'jogger' ? 0.54 : 0.18;
     const initPt =
       sp.role === 'basketball'
         ? BASKETBALL_COURT_SPOTS[sp.routeIndex]
         : sp.role === 'jogger'
           ? (sp.routeIndex === 0 ? JOGGER_RING_CW : JOGGER_RING_CCW)[0]
-          : PASSERBY_ROUTES[sp.routeIndex][0];
+          : sp.role === 'audience'
+            ? LIVE_AUDIENCE_SPOTS[sp.routeIndex % LIVE_AUDIENCE_SPOTS.length]
+            : PASSERBY_ROUTES[sp.routeIndex][0];
 
     const fig = buildHumanFigure(specForPasserby(idx, sp.shirtHex, sp.pantsHex, sp.hairStyle, sp.propType, sp.role));
     const g = new THREE.Group();
@@ -990,6 +995,7 @@ export function buildVehiclesAndPeople(
       yaw: 0,
       moving: sp.initialActive,
       sprinting: sp.speed > 2.2,
+      watching: sp.role === 'audience' && sp.routeIndex < 4,
       jumpOffset: 0,
       phase: idx * 1.17,
       baseY,
@@ -1551,6 +1557,8 @@ export function buildVehiclesAndPeople(
     moving: boolean,
     sprinting: boolean,
     armsUp = false,
+    watching = false,
+    elapsed = 0,
   ): boolean => {
     const vrm = c.vrm;
     if (!vrm) return false;
@@ -1560,6 +1568,10 @@ export function buildVehiclesAndPeople(
     const distSq = dx * dx + dy * dy + dz * dz;
     vrm.root.visible = true;
     vrm.setDetail(distSq > VRM_FULL_DIST * VRM_FULL_DIST ? 'lite' : 'full');
+    if (watching && !moving) {
+      vrm.updateAudienceListen(dt, elapsed, c.phase);
+      return true;
+    }
     vrm.update(dt, { moving, sprinting, seated: false, actionPose: null, moodCue: null, vehicle: null, armsUp });
     return true;
   };
@@ -1626,6 +1638,7 @@ export function buildVehiclesAndPeople(
           c.yaw = sc.r;
           c.moving = sc.m === 1;
           c.sprinting = sc.f === 1;
+          c.watching = sc.w === 1;
           c.jumpOffset = sc.j ?? 0;
           c.group.visible = dynamicActorsVisible && c.active;
         }
@@ -1820,6 +1833,7 @@ export function buildVehiclesAndPeople(
           c.active = actB;
           c.moving = cB.m === 1;
           c.sprinting = cB.f === 1;
+          c.watching = cB.w === 1;
           if (c.active && !(c.role === 'basketball' && courtOccupied && courtLiveView)) {
             const jump = !actA || Math.hypot(cB.x - cA.x, cB.z - cA.z) > 6.5;
             if (jump) {
@@ -1890,7 +1904,10 @@ export function buildVehiclesAndPeople(
           continue;
         }
 
-        const fy = c.role === 'passerby' ? getDioramaGroundY(c.x, c.z) : c.baseY + c.jumpOffset;
+        const fy =
+          c.role === 'passerby' || c.role === 'audience'
+            ? getDioramaGroundY(c.x, c.z)
+            : c.baseY + c.jumpOffset;
         const ddx = c.x - vrmRefX;
         const ddy = fy - vrmRefY;
         const ddz = c.z - vrmRefZ;
@@ -1903,13 +1920,19 @@ export function buildVehiclesAndPeople(
         c.group.rotation.y = c.yaw;
 
         const jumping = c.jumpOffset > 0.05;
-        if (poseVrm(c, dt, vrmRefX, vrmRefY, vrmRefZ, c.moving, c.sprinting, jumping)) continue;
+        if (poseVrm(c, dt, vrmRefX, vrmRefY, vrmRefZ, c.moving, c.sprinting, jumping, c.watching, elapsed)) continue;
 
         if (!c.moving) {
           c.leftLeg.rotation.x *= 0.85;
           c.rightLeg.rotation.x *= 0.85;
-          c.leftArm.rotation.x *= 0.85;
-          c.rightArm.rotation.x *= 0.85;
+          if (c.watching) {
+            const sway = Math.sin(elapsed * 2.4 + c.phase) * 0.14;
+            c.leftArm.rotation.x = -0.25 + sway;
+            c.rightArm.rotation.x = -0.25 - sway;
+          } else {
+            c.leftArm.rotation.x *= 0.85;
+            c.rightArm.rotation.x *= 0.85;
+          }
         } else {
           const freq = c.sprinting ? 9.5 : 6.4;
           const swing = Math.sin(elapsed * freq + c.phase) * (c.sprinting ? 0.72 : 0.52);

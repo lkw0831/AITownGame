@@ -11,3 +11,4 @@ export * from './dioramaColliders.js';
 export * from './streetLife.js';
 export * from './arcade.js';
 export * from './cinema.js';
+export * from './music.js';

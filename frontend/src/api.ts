@@ -17,6 +17,7 @@ import {
   type Gender,
   type HonorBoardResponse,
   type LifeSummaryRecord,
+  type LiveStageRadioState,
   type OutfitColorId,
   type PhoneMessage,
   type PhonePlayerContact,
@@ -520,6 +521,7 @@ export async function saveCinemaConfig(payload: {
   token?: string;
   moviePaths?: string;
   tvPaths?: string;
+  musicPaths?: string;
   clearToken?: boolean;
   clearPassword?: boolean;
 }): Promise<CinemaPublicConfig> {
@@ -589,6 +591,37 @@ export function getCinemaStreamUrl(
 export function getCinemaSubtitleUrl(episodeId: string, token: string): string {
   const qs = new URLSearchParams({ token });
   return `/api/cinema/subtitle/${encodeURIComponent(episodeId)}?${qs.toString()}`;
+}
+
+// === Live Stage Radio API (拾光音乐小院驻唱电台) ===
+
+export async function fetchLiveMusicState(): Promise<LiveStageRadioState> {
+  const res = await fetch('/api/music/state');
+  if (!res.ok) throw new Error('读取驻唱电台失败');
+  return (await res.json()) as LiveStageRadioState;
+}
+
+export async function syncLiveMusicPlaylist(): Promise<LiveStageRadioState> {
+  const body = await apiJson<{ ok: boolean; state: LiveStageRadioState }>('/api/music/sync', {
+    method: 'POST',
+    editorAuth: true,
+    fallbackError: '扫描音乐目录失败',
+  });
+  return body.state;
+}
+
+export function getLiveMusicStreamUrl(
+  trackId: string,
+  token: string,
+  compat = false,
+  startSec = 0,
+): string {
+  const qs = new URLSearchParams({ token });
+  if (compat) {
+    qs.set('compat', '1');
+    if (startSec > 0) qs.set('t', String(Math.floor(startSec)));
+  }
+  return `/api/music/stream/${encodeURIComponent(trackId)}?${qs.toString()}`;
 }
 
 export async function fetchHonorBoard(token: string): Promise<HonorBoardResponse> {

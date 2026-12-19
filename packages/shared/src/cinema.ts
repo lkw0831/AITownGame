@@ -34,11 +34,13 @@ export interface CinemaPublicConfig {
   hasToken: boolean;
   moviePaths: string;
   tvPaths: string;
+  musicPaths: string;
   ffmpegAvailable: boolean;
   syncing: boolean;
   lastSyncAt: number;
   lastSyncError: string;
   itemCount: number;
+  musicTrackCount: number;
 }
 
 export interface CinemaCatalogResponse {

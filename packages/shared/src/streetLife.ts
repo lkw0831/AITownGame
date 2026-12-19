@@ -530,8 +530,10 @@ export const PASSERBY_ROUTES: ReadonlyArray<ReadonlyArray<readonly [number, numb
   [[66, 110], [74, 110], [94, 110], [112, 110], [139.5, 110], [139.5, 139.5], [104, 139.5], [68.5, 139.5], [66, 110]],
   // B9 滨水公园外环线（文体馆前 → 东南边角）
   [[62, 66], [104, 66], [142, 66], [144.5, 104], [144.5, 144.5], [104, 144.5], [64, 144.5], [62, 104], [62, 66]],
-  // B7 西南住宅补习巷与西南外边界（避开 B7 地下车库下沉坡道）
+  // B7 西南住宅补习巷与拾光音乐小院门前慢行线（避开 B7 地下车库下沉坡道）
   [[-105, 62], [-105, 104], [-105, 132], [-145, 144.5], [-145, 104], [-145, 62], [-105, 62]],
+  // B7/B8 拾光音乐小院跨街引流线（连接南巷住区、西经大道与小院东门）
+  [[-43.8, 113.5], [-60.2, 113.5], [-60.2, 60.2], [-105, 60.2], [-105, 123.5], [-105, 132], [-121, 144.5], [-145, 144.5], [-145, 60.2], [-60.2, 60.2]],
   // B8 南部底商夜市与梧桐庭院
   [[-43.8, 113.5], [-10, 113.5], [43.8, 113.5], [43.8, 144.5], [0, 144.5], [-43.8, 144.5], [-43.8, 113.5]],
   // B4 农贸市场烟火巷与西外环
@@ -569,9 +571,9 @@ export const JOGGER_RING_CCW: ReadonlyArray<readonly [number, number]> = [
 ];
 
 export interface StreetCitizenSpec {
-  /** Deterministic visual index (0..4 basketball, 10..14 jogger, 20..45 passerby) */
+  /** Deterministic visual index (0..4 basketball, 10..14 jogger, 20..45 passerby, 50..55 audience) */
   visualIdx: number;
-  role: 'basketball' | 'jogger' | 'passerby';
+  role: 'basketball' | 'jogger' | 'passerby' | 'audience';
   shirtHex: string;
   pantsHex: string;
   hairStyle: number;
@@ -579,7 +581,7 @@ export interface StreetCitizenSpec {
   speed: number;
   alwaysActive: boolean;
   initialActive: boolean;
-  /** Route index for passersby, or 0/1 (CW/CCW) for joggers */
+  /** Route index for passersby, 0/1 (CW/CCW) for joggers, or initial spot index for audience */
   routeIndex: number;
 }
 
@@ -630,9 +632,20 @@ const PASSERBY_VISUALS: ReadonlyArray<
   ['#7aa6d6', '#2a323e', 4, 'backpack', 1.4],
 ];
 
+const AUDIENCE_VISUALS: ReadonlyArray<
+  readonly [string, string, number, 'none' | 'bag' | 'backpack' | 'coffee', number]
+> = [
+  ['#e59866', '#2c3540', 1, 'coffee', 1.28],
+  ['#5d9cec', '#2b333e', 3, 'none', 1.32],
+  ['#d97a98', '#333b48', 0, 'bag', 1.24],
+  ['#68b88e', '#262e38', 4, 'coffee', 1.3],
+  ['#e2c15a', '#353e4a', 2, 'bag', 1.26],
+  ['#947ed1', '#2c3440', 1, 'none', 1.34],
+];
+
 const EDGE_ROUTE_COUNT = PASSERBY_ROUTES.length - PASSERBY_EDGE_ROUTE_START;
 
-/** 36 ambient citizens in deterministic index order matching wire snapshot `c[i]`. */
+/** 42 ambient citizens in deterministic index order matching wire snapshot `c[i]`. */
 export const STREET_CITIZEN_SPECS: readonly StreetCitizenSpec[] = [
   ...BALLER_VISUALS.map(([shirtHex, pantsHex, hairStyle], i): StreetCitizenSpec => ({
     visualIdx: i,
@@ -670,6 +683,18 @@ export const STREET_CITIZEN_SPECS: readonly StreetCitizenSpec[] = [
     initialActive: i < 18,
     routeIndex: i < 10 ? i : PASSERBY_EDGE_ROUTE_START + ((i - 10) % EDGE_ROUTE_COUNT),
   })),
+  ...AUDIENCE_VISUALS.map(([shirtHex, pantsHex, hairStyle, propType, speed], i): StreetCitizenSpec => ({
+    visualIdx: 50 + i,
+    role: 'audience',
+    shirtHex,
+    pantsHex,
+    hairStyle,
+    propType,
+    speed,
+    alwaysActive: i < 4,
+    initialActive: i < 5,
+    routeIndex: i,
+  })),
 ];
 
 export interface StreetVehicleSnap {
@@ -706,6 +731,8 @@ export interface StreetCitizenSnap {
   f?: 1;
   /** Jump height offset in meters (basketball) */
   j?: number;
+  /** 1 while standing at Starlight Music Courtyard listening/swaying to live music */
+  w?: 1;
 }
 
 export interface StreetBallSnap {

@@ -1679,10 +1679,14 @@ export class BreakoutController {
         const nz = z + vz * stepDt;
         vy -= 15.5 * stepDt;
         const gy = getDioramaGroundY(nx, nz) + 0.08;
-        if (ny <= gy) {
+        const deck = sampleWalkableCoasterDeck(nx, ny, nz);
+        const deckTop =
+          deck && y >= deck.deckY - 0.05 && ny <= deck.deckY ? deck.deckY + 0.08 : -Infinity;
+        const floorY = Math.max(gy, deckTop);
+        if (ny <= floorY) {
           landed = true;
           landX = nx;
-          landY = gy;
+          landY = floorY;
           landZ = nz;
           x = landX;
           y = landY;
@@ -3983,7 +3987,12 @@ export class BreakoutController {
         }
         if (e.mercKind === 'grenadier' && !inCoverDuck) {
           e.grenadeCd -= dt;
-          if (e.grenadeCd <= 0 && dist > 9 && dist < 44 && (playerVisible || dist < 26)) {
+          if (
+            e.grenadeCd <= 0 &&
+            dist > 9 &&
+            dist < 44 &&
+            (playerVisible || (dist < 26 && Math.abs(this.py - e.y) < 8))
+          ) {
             e.grenadeCd = (5.6 + Math.random() * 1.8) * diff.mercFireIntervalMul;
             this.lobEnemyGrenade(e);
           }

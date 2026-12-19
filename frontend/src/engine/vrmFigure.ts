@@ -965,6 +965,151 @@ export class VrmFigure {
     this.vrm.update(dt);
   }
 
+  /** VRM 驻场歌手演出姿态：主唱 / 吉他伴奏 / 律动和声 + 真实口型开合（aa/ih/ou/oh） */
+  updateLiveSinging(
+    dt: number,
+    elapsed: number,
+    role: 'lead' | 'harmony' | 'guitar',
+    phaseOffset: number,
+    audioEnergy: number,
+    isPlaying: boolean,
+  ): void {
+    this.idlePhase += dt;
+    const lerp = Math.min(1, dt * 10);
+    const target = (axis: 'x' | 'y' | 'z', value: number) => (axis === 'y' ? value : value * this.axisSign);
+    const ease = (name: VRMHumanBoneName, axis: 'x' | 'y' | 'z', value: number) => {
+      const node = this.bones.get(name);
+      if (!node) return;
+      const v = target(axis, value);
+      node.rotation[axis] += (v - node.rotation[axis]) * lerp;
+    };
+
+    const t = elapsed + phaseOffset;
+    const beat = Math.sin(t * 2.6);
+    const slow = Math.sin(t * 1.15);
+    const swayZ = beat * (role === 'lead' ? 0.055 : 0.042);
+
+    // 站姿稳重带微律动
+    ease('leftUpperLeg', 'x', -0.05 + beat * 0.02);
+    ease('rightUpperLeg', 'x', 0.06 - beat * 0.02);
+    ease('leftLowerLeg', 'x', 0.08);
+    ease('rightLowerLeg', 'x', 0.08);
+    ease('spine', 'x', role === 'lead' ? 0.05 + Math.sin(t * 2.1) * 0.03 : 0.03);
+    ease('spine', 'z', swayZ);
+    ease('head', 'x', -0.04 + Math.sin(t * 3.1) * 0.04);
+    ease('head', 'y', slow * 0.14);
+    ease('head', 'z', -swayZ * 0.7);
+
+    if (role === 'guitar') {
+      // 双手抱吉他扫弦
+      const strum = Math.sin(t * 8.4) * 0.22;
+      ease('leftUpperArm', 'z', -0.95);
+      ease('leftUpperArm', 'x', -0.78);
+      ease('leftLowerArm', 'y', -0.82);
+      ease('rightUpperArm', 'z', 1.05);
+      ease('rightUpperArm', 'x', -0.68 + strum * 0.35);
+      ease('rightLowerArm', 'y', 0.85 + strum);
+    } else if (role === 'lead') {
+      // 右手靠近立麦轻扶，左手随旋律优雅抬放
+      const gesture = 0.5 + 0.5 * Math.sin(t * 1.45);
+      ease('rightUpperArm', 'z', 1.05);
+      ease('rightUpperArm', 'x', -0.92 + Math.sin(t * 2.6) * 0.05);
+      ease('rightLowerArm', 'y', 0.92);
+      ease('leftUpperArm', 'z', -1.16 + gesture * 0.32);
+      ease('leftUpperArm', 'x', -0.22 - gesture * 0.52);
+      ease('leftLowerArm', 'y', -0.42 - gesture * 0.38);
+    } else {
+      // 和声轻晃打拍子
+      const clap = Math.max(0, Math.sin(t * 0.45) - 0.55) > 0;
+      if (clap) {
+        const beatClap = Math.abs(Math.sin(t * 5.2)) * 0.18;
+        ease('leftUpperArm', 'z', -1.08);
+        ease('rightUpperArm', 'z', 1.08);
+        ease('leftUpperArm', 'x', -0.68);
+        ease('rightUpperArm', 'x', -0.68);
+        ease('leftLowerArm', 'y', -0.72 - beatClap);
+        ease('rightLowerArm', 'y', 0.72 + beatClap);
+      } else {
+        ease('leftUpperArm', 'z', -1.26);
+        ease('rightUpperArm', 'z', 1.26);
+        ease('leftUpperArm', 'x', -0.14 + beat * 0.08);
+        ease('rightUpperArm', 'x', -0.14 - beat * 0.08);
+        ease('leftLowerArm', 'y', -0.35);
+        ease('rightLowerArm', 'y', 0.35);
+      }
+    }
+
+    this.vrm.scene.position.y = this.baseY;
+    this.poseGroup.position.set(0, -Math.abs(beat) * 0.014, 0);
+    this.poseGroup.rotation.set(0, 0, 0);
+
+    // 真实口型开合（结合音频实时能量与呼吸节律，避免机械重复）
+    this.updateFace(dt, 'happy');
+    const mouthLerp = Math.min(1, dt * 16);
+    const vocalActive = isPlaying && (role === 'lead' || (Math.sin(t * 0.7) > 0.35));
+    const energy = vocalActive
+      ? Math.min(1, Math.max(0.18, audioEnergy * 1.35 + 0.28 * Math.abs(Math.sin(t * 6.2))))
+      : 0;
+    const phraseGate = vocalActive ? (Math.sin(t * 1.1) > -0.65 ? 1 : 0.1) : 0;
+    const amp = energy * phraseGate * (role === 'lead' ? 0.72 : 0.32);
+    const vowelMix = 0.5 + 0.5 * Math.sin(t * 3.7);
+    this.setExpression('aa', amp * (0.45 + 0.55 * vowelMix), mouthLerp);
+    this.setExpression('ih', amp * (0.38 * (1 - vowelMix)), mouthLerp);
+    this.setExpression('ou', amp * (0.32 * Math.max(0, Math.cos(t * 4.3))), mouthLerp);
+    this.setExpression('oh', amp * (0.28 * Math.max(0, Math.sin(t * 2.9))), mouthLerp);
+    this.vrm.update(dt);
+  }
+
+  /** VRM 围观听众驻足听歌姿态：轻晃点头 + 间歇轻拍打节奏 */
+  updateAudienceListen(dt: number, elapsed: number, phaseOffset: number): void {
+    this.idlePhase += dt;
+    const lerp = Math.min(1, dt * 10);
+    const target = (axis: 'x' | 'y' | 'z', value: number) => (axis === 'y' ? value : value * this.axisSign);
+    const ease = (name: VRMHumanBoneName, axis: 'x' | 'y' | 'z', value: number) => {
+      const node = this.bones.get(name);
+      if (!node) return;
+      const v = target(axis, value);
+      node.rotation[axis] += (v - node.rotation[axis]) * lerp;
+    };
+
+    const t = elapsed + phaseOffset;
+    const sway = Math.sin(t * 2.3);
+    const nodding = Math.sin(t * 4.6) * 0.055;
+    const clapping = Math.sin(t * 0.32) > 0.62;
+
+    ease('leftUpperLeg', 'x', -0.04);
+    ease('rightUpperLeg', 'x', 0.04);
+    ease('leftLowerLeg', 'x', 0.06);
+    ease('rightLowerLeg', 'x', 0.06);
+    ease('spine', 'x', 0.03);
+    ease('spine', 'z', sway * 0.038);
+    ease('head', 'x', -0.08 + nodding);
+    ease('head', 'y', Math.sin(t * 0.85) * 0.09);
+
+    if (clapping) {
+      const beat = Math.abs(Math.sin(t * 5.0)) * 0.2;
+      ease('leftUpperArm', 'z', -1.06);
+      ease('rightUpperArm', 'z', 1.06);
+      ease('leftUpperArm', 'x', -0.66);
+      ease('rightUpperArm', 'x', -0.66);
+      ease('leftLowerArm', 'y', -0.74 - beat);
+      ease('rightLowerArm', 'y', 0.74 + beat);
+    } else {
+      ease('leftUpperArm', 'z', -1.3);
+      ease('rightUpperArm', 'z', 1.3);
+      ease('leftUpperArm', 'x', -0.06 + sway * 0.04);
+      ease('rightUpperArm', 'x', -0.06 - sway * 0.04);
+      ease('leftLowerArm', 'y', -0.24);
+      ease('rightLowerArm', 'y', 0.24);
+    }
+
+    this.vrm.scene.position.y = this.baseY;
+    this.poseGroup.position.set(0, -Math.abs(sway) * 0.008, 0);
+    this.poseGroup.rotation.set(0, 0, 0);
+    this.updateFace(dt, clapping ? 'happy' : null);
+    this.vrm.update(dt);
+  }
+
   /** 读取真实手部骨骼世界坐标，用于把篮球稳稳贴合在 VRM 角色手掌之间 */
   getBasketballHandPos(out: THREE.Vector3, mode: 'dribble' | 'shoot', elapsed: number): THREE.Vector3 {
     this.root.updateMatrixWorld(true);

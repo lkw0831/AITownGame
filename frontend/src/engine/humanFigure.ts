@@ -737,7 +737,7 @@ export function specForPasserby(
   bottomColor: string | number,
   hairIdx: number,
   prop: 'none' | 'bag' | 'backpack' | 'coffee',
-  role: 'passerby' | 'jogger' | 'basketball',
+  role: 'passerby' | 'jogger' | 'basketball' | 'audience',
 ): HumanSpec {
   const topHex = new THREE.Color(topColor).getHex();
   const bottomHex = new THREE.Color(bottomColor).getHex();
@@ -748,7 +748,7 @@ export function specForPasserby(
   if (prop === 'bag' || prop === 'backpack') accessories.push('bag');
   if (role === 'jogger') accessories.push('headphones');
   if (role === 'basketball') accessories.push('headband');
-  const sport = role !== 'passerby';
+  const sport = role === 'jogger' || role === 'basketball';
   return {
     heightScale: 0.95 + ((idx * 7) % 5) * 0.022,
     build: sport ? 'normal' : (['slim', 'normal', 'normal', 'sturdy'] as Build[])[idx % 4],

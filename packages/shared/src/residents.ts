@@ -383,6 +383,7 @@ export function resolveResidentLandmark(query: string, map: TownMap): Landmark |
     [/丧尸园|古尸|古园|瞭望台|逗尸|尸王/, 'lm_zombie_park'],
     [/电影|太平洋|IMAX/i, 'lm_mall_2f_cinema'],
     [/蛋糕|甜品|烘焙|甜心/, 'lm_bakery_shop'],
+    [/拾光.*小院|音乐小院|驻唱|现场唱歌|露天唱歌/, 'lm_music_courtyard'],
     [/音乐厅|交响|听歌|民谣|小酒馆|酒吧/, 'lm_concert_tavern_bar'],
     [/独立书店|知行书店|长野书局|书店|黑胶/, 'lm_bookstore'],
     [/花店|鲜花|绿植|四季阳光/, 'lm_flower_shop'],
@@ -646,7 +647,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     },
     schedule: [
       { startHour: 9, endHour: 18, landmarkId: 'lm_office_2f_desk', activityLabel: '文创办公楼2楼做方案' },
-      { startHour: 18, endHour: 20, landmarkId: 'lm_lane4_corner', activityLabel: '南巷找唐糖喝咖啡聊天' },
+      { startHour: 18, endHour: 20, landmarkId: 'lm_music_courtyard', preferSlotPrefix: 'slot_prop_seat_courtyard', activityLabel: '拾光音乐小院听驻唱聊天' },
       { startHour: 20, endHour: 22, landmarkId: 'lm_mall_2f_cinema', activityLabel: '万象生活广场太平洋电影院看晚场' },
       { startHour: 22, endHour: 23.5, landmarkId: 'lm_hotpot_2f_vip', activityLabel: '看完电影去老成都火锅包间宵夜' },
       { startHour: 23.5, endHour: 9, landmarkId: 'lm_highrise_2f_studio', activityLabel: '梧桐电梯公寓2楼追剧休息' },
@@ -689,7 +690,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     schedule: [
       { startHour: 10, endHour: 20, landmarkId: 'lm_office_2f_desk', activityLabel: '文创办公楼2楼写代码加班' },
       { startHour: 20, endHour: 22.5, landmarkId: 'lm_hotpot_1f_hall', activityLabel: '加班后去老成都火锅涮毛肚' },
-      { startHour: 22.5, endHour: 1, landmarkId: 'lm_concert_tavern_bar', activityLabel: '西街小酒馆小酌听民谣' },
+      { startHour: 22.5, endHour: 1, landmarkId: 'lm_music_courtyard', preferSlotPrefix: 'slot_prop_seat_courtyard', activityLabel: '拾光音乐小院听夜场驻唱' },
       { startHour: 1, endHour: 10, landmarkId: 'lm_highrise_2f_studio', activityLabel: '梧桐电梯公寓2楼补觉' },
     ],
   },
@@ -1011,7 +1012,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     schedule: [
       { startHour: 9, endHour: 10, landmarkId: 'lm_teahouse_mj2', activityLabel: '老王茶馆喝早茶翻报纸' },
       { startHour: 10, endHour: 20, landmarkId: 'lm_lane4_corner', activityLabel: '南巷长野书局看店放黑胶' },
-      { startHour: 20, endHour: 23, landmarkId: 'lm_concert_tavern_bar', activityLabel: '西街小酒馆听民谣聊天' },
+      { startHour: 20, endHour: 23, landmarkId: 'lm_music_courtyard', preferSlotPrefix: 'slot_prop_seat_courtyard', activityLabel: '拾光音乐小院听驻唱品茶' },
       { startHour: 23, endHour: 9, landmarkId: 'lm_wenxin_1f_home', activityLabel: '回温馨苑1楼看书睡觉' },
     ],
   },
@@ -1170,7 +1171,7 @@ export const DEFAULT_RESIDENTS: ResidentProfile[] = [
     schedule: [
       { startHour: 7.5, endHour: 17, landmarkId: 'lm_school_gate', activityLabel: '成都市锦官小学上课批改作业' },
       { startHour: 17, endHour: 18.5, landmarkId: 'lm_wet_market_hall', activityLabel: '综合农贸市场买菜回家' },
-      { startHour: 18.5, endHour: 20.5, landmarkId: 'lm_lane4_corner', activityLabel: '南巷长野书局挑书散步' },
+      { startHour: 18.5, endHour: 20.5, landmarkId: 'lm_music_courtyard', preferSlotPrefix: 'slot_prop_seat_courtyard', activityLabel: '拾光音乐小院散步听歌' },
       { startHour: 20.5, endHour: 7.5, landmarkId: 'lm_guihua_1f_home', activityLabel: '桂花园1楼备课休息' },
     ],
   },

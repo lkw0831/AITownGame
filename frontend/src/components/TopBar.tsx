@@ -10,6 +10,7 @@ import {
   Globe,
   LogOut,
   Moon,
+  Music,
   Smartphone,
   Sun,
   Users,
@@ -22,6 +23,7 @@ import {
   formatTownClock,
   type AccountProfile,
   type Gender,
+  type LiveStageRadioState,
   type OutfitColorId,
   type TownClockState,
 } from '@aitown/shared';
@@ -45,6 +47,8 @@ interface TopBarProps {
   account: AccountProfile | null;
   muted: boolean;
   volume: number;
+  liveMusicEnabled: boolean;
+  liveMusicState: LiveStageRadioState | null;
   desktopNotifySupported: boolean;
   desktopNotifyEnabled: boolean;
   onCycleLighting: () => void;
@@ -54,6 +58,7 @@ interface TopBarProps {
   onToggleViewMode: () => void;
   onResetCameraYaw: () => void;
   onToggleMute: () => void;
+  onToggleLiveMusic: () => void;
   onToggleDesktopNotify: () => void;
   onVolumeChange: (v: number) => void;
   onChangeOutfit: (color: OutfitColorId) => void;
@@ -151,6 +156,39 @@ export function TopBar(props: TopBarProps) {
         >
           <Compass className="w-3.5 h-3.5 text-sky-300" />
           <span>回正视角</span>
+        </button>
+
+        {/* Live Music Courtyard Toggle + Compact Now-Playing Title */}
+        <button
+          type="button"
+          onClick={props.onToggleLiveMusic}
+          className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border font-medium transition max-w-[180px] ${
+            props.liveMusicEnabled && !props.muted
+              ? 'bg-amber-500/20 border-amber-400/70 text-amber-100 hover:bg-amber-500/30'
+              : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200 hover:bg-slate-700'
+          }`}
+          title={
+            props.liveMusicState?.currentTrack
+              ? `拾光音乐小院正在驻唱：${props.liveMusicState.currentTrack.title}${props.liveMusicState.currentTrack.artist ? ` - ${props.liveMusicState.currentTrack.artist}` : ''}（点击${props.liveMusicEnabled ? '关闭' : '开启'}歌声）`
+              : props.liveMusicEnabled
+                ? '点击一键关闭拾光音乐小院歌声（不影响聊天气泡提示音）'
+                : '点击开启拾光音乐小院歌声'
+          }
+        >
+          <Music
+            className={`w-3.5 h-3.5 shrink-0 ${
+              props.liveMusicEnabled && !props.muted && props.liveMusicState?.currentTrack
+                ? 'text-amber-300 animate-pulse'
+                : 'text-slate-400'
+            }`}
+          />
+          <span className="truncate">
+            {!props.liveMusicEnabled
+              ? '歌声已关'
+              : props.liveMusicState?.currentTrack
+                ? props.liveMusicState.currentTrack.title
+                : '驻唱待播'}
+          </span>
         </button>
 
         {/* Quiet Ambient Sound Control */}

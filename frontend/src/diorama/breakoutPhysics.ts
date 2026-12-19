@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { DIORAMA_COLLIDERS } from '@aitown/shared';
 import { getDioramaGroundY } from './dioramaInfrastructure';
+import { KART_COASTER_CIRCUIT, KART_COASTER_WALL_HALF_W, SKY_COASTER_RAMPS, sampleWalkableCoasterDeck } from './kartPhysics';
 import { disposeThreeGroup } from './dioramaPalette';
 import { createM67GrenadeModel } from './breakoutAssets';
 
@@ -291,6 +292,9 @@ export class BreakoutPhysicsWorld {
     world.createCollider(R.ColliderDesc.cuboid(165, 0.5, 165).setTranslation(0, -0.32, 0));
     world.createCollider(R.ColliderDesc.cuboid(22, 0.5, 20).setTranslation(-119, 39.7, -117));
 
+    // 锦官云霄高空透明赛道 + 接地匝道静态桥面碰撞体（防止手雷上下穿透）
+    this.addSkyCoasterDeckColliders(R, world);
+
     // Static world colliders from shared diorama dataset (buildings, parked cars, shelter walls/benches, bins, lockers, props)
     for (const c of DIORAMA_COLLIDERS) {
       if (
@@ -361,6 +365,84 @@ export class BreakoutPhysicsWorld {
     }
   }
 
+  /** 为高空透明赛道主环与两条接地匝道逐段生成贴合坡度、侧倾的薄盒静态碰撞体 */
+  private addSkyCoasterDeckColliders(R: typeof RAPIER, world: RAPIER.World): void {
+    const halfThick = 0.11;
+    const tmpMat = new THREE.Matrix4();
+    const tmpQuat = new THREE.Quaternion();
+    const fwd = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    const trueUp = new THREE.Vector3();
+    const center = new THREE.Vector3();
+
+    const addSegment = (
+      ax: number, ay: number, az: number, arx: number, arz: number, aBank: number, aHalfW: number,
+      bx: number, by: number, bz: number, brx: number, brz: number, bBank: number, bHalfW: number,
+    ): void => {
+      const segLen = Math.hypot(bx - ax, by - ay, bz - az);
+      if (segLen < 1e-4) return;
+      fwd.set(bx - ax, by - ay, bz - az).divideScalar(segLen);
+
+      const bank = (aBank + bBank) * 0.5;
+      let rx = (arx + brx) * 0.5;
+      let rz = (arz + brz) * 0.5;
+      const rLen = Math.max(1e-5, Math.hypot(rx, rz));
+      rx /= rLen;
+      rz /= rLen;
+      const cosB = Math.cos(bank);
+      const sinB = Math.sin(bank);
+      up.set(rx * sinB, cosB, rz * sinB);
+      right.copy(up).cross(fwd);
+      if (right.lengthSq() < 1e-6) return;
+      right.normalize();
+      trueUp.copy(fwd).cross(right).normalize();
+
+      tmpMat.makeBasis(right, trueUp, fwd);
+      tmpQuat.setFromRotationMatrix(tmpMat);
+      center
+        .set((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5)
+        .addScaledVector(trueUp, -halfThick);
+
+      world.createCollider(
+        R.ColliderDesc.cuboid((aHalfW + bHalfW) * 0.5, halfThick, segLen * 0.5)
+          .setTranslation(center.x, center.y, center.z)
+          .setRotation({ x: tmpQuat.x, y: tmpQuat.y, z: tmpQuat.z, w: tmpQuat.w }),
+      );
+    };
+
+    const nodes = KART_COASTER_CIRCUIT.nodes;
+    const n = nodes.length;
+    const mainHalfW = KART_COASTER_WALL_HALF_W + 0.1;
+    for (let i = 0; i < n; i += 2) {
+      const a = nodes[i];
+      const b = nodes[(i + 2) % n];
+      addSegment(
+        a.x, a.y, a.z, a.rx, a.rz, a.bankAngle, mainHalfW,
+        b.x, b.y, b.z, b.rx, b.rz, b.bankAngle, mainHalfW,
+      );
+    }
+
+    for (const ramp of SKY_COASTER_RAMPS) {
+      const rNodes = ramp.nodes;
+      for (let i = 0; i < rNodes.length - 1; i++) {
+        const a = rNodes[i];
+        const b = rNodes[i + 1];
+        addSegment(
+          a.x, a.y, a.z, a.rx, a.rz, 0, a.halfW,
+          b.x, b.y, b.z, b.rx, b.rz, 0, b.halfW,
+        );
+      }
+    }
+  }
+
+  private grenadeSurfaceY(x: number, y: number, z: number): number {
+    const groundY = getDioramaGroundY(x, z);
+    const deck = sampleWalkableCoasterDeck(x, y, z);
+    if (deck && y >= deck.deckY - 0.2) return Math.max(groundY, deck.deckY);
+    return groundY;
+  }
+
   private attachGrenadeBody(R: typeof RAPIER, world: RAPIER.World, g: PhysicsGrenade): void {
     const rb = world.createRigidBody(
       R.RigidBodyDesc.dynamic()
@@ -392,7 +474,7 @@ export class BreakoutPhysicsWorld {
 
       // Pulsing 6.5m red ground blast-radius indicator so players clearly see enemy grenade threat zone!
       dangerRing = new THREE.Mesh(this.dangerRingGeo, this.dangerRingMat);
-      dangerRing.position.set(origin.x, getDioramaGroundY(origin.x, origin.z) + 0.06, origin.z);
+      dangerRing.position.set(origin.x, this.grenadeSurfaceY(origin.x, origin.y, origin.z) + 0.06, origin.z);
       this.group.add(dangerRing);
     }
     this.group.add(mesh);
@@ -634,8 +716,8 @@ export class BreakoutPhysicsWorld {
         g.glowSprite.scale.set(pulse, pulse, 1);
       }
       if (g.dangerRing) {
-        const groundY = getDioramaGroundY(g.pos.x, g.pos.z);
-        g.dangerRing.position.set(g.pos.x, Math.min(g.pos.y, groundY) + 0.06, g.pos.z);
+        const surfaceY = this.grenadeSurfaceY(g.pos.x, g.pos.y, g.pos.z);
+        g.dangerRing.position.set(g.pos.x, Math.min(g.pos.y, surfaceY) + 0.06, g.pos.z);
         const urgency = 1 - THREE.MathUtils.clamp(g.fuse / g.maxFuse, 0, 1);
         const s = 0.92 + Math.abs(Math.sin(g.fuse * (10 + urgency * 18))) * 0.1;
         g.dangerRing.scale.set(s, 1, s);

@@ -30,6 +30,7 @@ import {
   getCinemaSubtitleUrl,
   saveCinemaConfig,
   syncCinemaCatalog,
+  syncLiveMusicPlaylist,
 } from '../../api.js';
 
 interface CinemaArcadeModalProps {
@@ -101,6 +102,7 @@ export function CinemaArcadeModal({
   const [apiToken, setApiToken] = useState('');
   const [moviePaths, setMoviePaths] = useState('');
   const [tvPaths, setTvPaths] = useState('');
+  const [musicPaths, setMusicPaths] = useState('/music');
   const [savingCfg, setSavingCfg] = useState(false);
 
   const [browsePath, setBrowsePath] = useState('/');
@@ -173,6 +175,7 @@ export function CinemaArcadeModal({
       setApiToken('');
       setMoviePaths(cfg.moviePaths || '');
       setTvPaths(cfg.tvPaths || '');
+      setMusicPaths(cfg.musicPaths || '/music');
     } catch {
       // ignore
     }
@@ -218,14 +221,19 @@ export function CinemaArcadeModal({
         token: apiToken || undefined,
         moviePaths,
         tvPaths,
+        musicPaths,
       });
       setCfgState(saved);
       setConfigured(saved.enabled);
-      const catalog = await syncCinemaCatalog();
+      const [catalog, musicState] = await Promise.all([
+        syncCinemaCatalog(),
+        syncLiveMusicPlaylist().catch(() => null),
+      ]);
       setItems(catalog.items);
       setLastSyncError(catalog.lastSyncError);
       setShowSettings(false);
-      onToast(`🎬 片库扫描完成，共发现 ${catalog.items.length} 部影视作品`);
+      const musicNote = musicState ? `；拾光音乐小院同步 ${musicState.trackCount} 首歌曲` : '';
+      onToast(`🎬 片库扫描完成，共 ${catalog.items.length} 部影视${musicNote}`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : '保存或扫描失败');
     } finally {
@@ -911,6 +919,13 @@ export function CinemaArcadeModal({
                                   >
                                     +连续剧
                                   </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setMusicPaths((cur) => appendPath(cur, dir.path))}
+                                    className="px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 text-[10px]"
+                                  >
+                                    +驻唱歌单
+                                  </button>
                                 </div>
                               </div>
                             ))
@@ -920,7 +935,7 @@ export function CinemaArcadeModal({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className="space-y-1">
                     <span className="text-slate-300 font-semibold">电影目录（每行一个）</span>
                     <textarea
@@ -939,6 +954,18 @@ export function CinemaArcadeModal({
                       onChange={(e) => setTvPaths(e.target.value)}
                       placeholder="/夸克网盘/连续剧"
                       className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-emerald-300 font-semibold">
+                      拾光小院歌单目录（支持 男唱/女唱/合唱 子目录）
+                    </span>
+                    <textarea
+                      rows={2}
+                      value={musicPaths}
+                      onChange={(e) => setMusicPaths(e.target.value)}
+                      placeholder="/music"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-100 font-mono"
                     />
                   </label>
                 </div>

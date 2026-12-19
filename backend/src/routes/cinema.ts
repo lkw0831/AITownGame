@@ -81,6 +81,7 @@ export function registerCinemaRoutes(app: Express, ctx: RouteContext): void {
       token: typeof body.token === 'string' ? body.token : undefined,
       moviePaths: typeof body.moviePaths === 'string' ? body.moviePaths : undefined,
       tvPaths: typeof body.tvPaths === 'string' ? body.tvPaths : undefined,
+      musicPaths: typeof body.musicPaths === 'string' ? body.musicPaths : undefined,
       clearToken: Boolean(body.clearToken),
       clearPassword: Boolean(body.clearPassword),
     });
@@ -106,9 +107,175 @@ export function registerCinemaRoutes(app: Express, ctx: RouteContext): void {
   app.post('/api/cinema/sync', writeGuard, async (_req, res) => {
     try {
       const catalog = await openlistCinema.syncCatalog();
-      res.json({ ok: true, catalog });
+      // Also refresh live stage music playlist in the background if configured
+      let musicTrackCount = openlistCinema.getMusicTracks().length;
+      try {
+        const tracks = await openlistCinema.syncMusicPlaylist();
+        musicTrackCount = tracks.length;
+      } catch {
+        // Non-fatal: cinema sync still succeeds even if /music folder does not exist yet
+      }
+      res.json({ ok: true, catalog, musicTrackCount });
     } catch (err) {
       res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Live Stage Radio (拾光音乐小院): current track state, admin playlist resync, and Range/transcode audio stream
+  app.get('/api/music/state', (_req, res) => {
+    if (!options.liveStageRadio) {
+      res.json({
+        configured: openlistCinema.isConfigured(),
+        trackCount: 0,
+        currentTrack: null,
+        startedAtMs: 0,
+        serverNowMs: Date.now(),
+        trackSeq: 0,
+        lastSyncAt: 0,
+        lastSyncError: '',
+      });
+      return;
+    }
+    res.json(options.liveStageRadio.getState());
+  });
+
+  app.post('/api/music/sync', writeGuard, async (_req, res) => {
+    try {
+      const tracks = await openlistCinema.syncMusicPlaylist();
+      res.json({
+        ok: true,
+        trackCount: tracks.length,
+        state: options.liveStageRadio?.getState() ?? null,
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  const activeMusicTranscodes = new Map<string, ChildProcess>();
+
+  app.get('/api/music/stream/:trackId', async (req, res) => {
+    const token = extractBearerToken(req) || (typeof req.query.token === 'string' ? req.query.token : '');
+    const accountId = token ? db.verifyToken(token) : null;
+    if (!accountId) {
+      res.status(401).json({ ok: false, error: '未登录' });
+      return;
+    }
+    const track = openlistCinema.getMusicTrackById(String(req.params.trackId ?? ''));
+    if (!track) {
+      res.status(404).json({ ok: false, error: '歌曲不存在' });
+      return;
+    }
+
+    let source: { rawUrl: string; headers: Record<string, string>; size: number; name: string };
+    try {
+      source = await openlistCinema.resolvePlayableFile(track.openlistPath);
+    } catch (err) {
+      res.status(502).json({ ok: false, error: err instanceof Error ? err.message : '获取音频链接失败' });
+      return;
+    }
+
+    const ext = path.posix.extname(track.openlistPath).toLowerCase();
+    const needsTranscode = ext === '.wma' || ext === '.ape' || req.query.compat === '1';
+
+    if (needsTranscode && openlistCinema.isFfmpegAvailable()) {
+      const prevProc = activeMusicTranscodes.get(accountId);
+      if (prevProc && !prevProc.killed) prevProc.kill('SIGKILL');
+      const startSec = Math.max(0, Math.floor(Number(req.query.t) || 0));
+      const headerStr = Object.entries(source.headers)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join('\r\n');
+      const args = [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-reconnect',
+        '1',
+        '-reconnect_streamed',
+        '1',
+        '-reconnect_delay_max',
+        '3',
+        ...(headerStr ? ['-headers', `${headerStr}\r\n`] : []),
+        ...(startSec > 0 ? ['-ss', String(startSec)] : []),
+        '-i',
+        source.rawUrl,
+        '-vn',
+        '-c:a',
+        'libmp3lame',
+        '-b:a',
+        '192k',
+        '-ac',
+        '2',
+        '-f',
+        'mp3',
+        'pipe:1',
+      ];
+      res.setHeader('content-type', 'audio/mpeg');
+      res.setHeader('cache-control', 'no-store');
+      res.setHeader('x-accel-buffering', 'no');
+      const ff = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+      activeMusicTranscodes.set(accountId, ff);
+      ff.stdout.pipe(res);
+      const cleanup = () => {
+        if (activeMusicTranscodes.get(accountId) === ff) activeMusicTranscodes.delete(accountId);
+        if (!ff.killed) ff.kill('SIGKILL');
+      };
+      ff.on('exit', () => {
+        if (activeMusicTranscodes.get(accountId) === ff) activeMusicTranscodes.delete(accountId);
+      });
+      req.on('close', cleanup);
+      res.on('close', cleanup);
+      return;
+    }
+
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+    const upstreamHeaders: Record<string, string> = { ...source.headers };
+    if (typeof req.headers.range === 'string') {
+      upstreamHeaders.Range = req.headers.range;
+    }
+    try {
+      const upstream = await fetch(source.rawUrl, {
+        headers: upstreamHeaders,
+        redirect: 'follow',
+        signal: ac.signal,
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        res.status(upstream.status).end();
+        return;
+      }
+      const audioMimeByExt: Record<string, string> = {
+        '.mp3': 'audio/mpeg',
+        '.m4a': 'audio/mp4',
+        '.aac': 'audio/aac',
+        '.ogg': 'audio/ogg',
+        '.opus': 'audio/opus',
+        '.wav': 'audio/wav',
+        '.flac': 'audio/flac',
+      };
+      const upstreamCt = (upstream.headers.get('content-type') || '').toLowerCase();
+      const ct = upstreamCt.startsWith('audio/') ? upstreamCt : audioMimeByExt[ext] ?? 'audio/mpeg';
+
+      res.status(upstream.status);
+      res.setHeader('content-type', ct);
+      res.setHeader('x-accel-buffering', 'no');
+      res.setHeader('accept-ranges', upstream.headers.get('accept-ranges') || 'bytes');
+      const cl = upstream.headers.get('content-length');
+      if (cl) res.setHeader('content-length', cl);
+      const cr = upstream.headers.get('content-range');
+      if (cr) res.setHeader('content-range', cr);
+
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+      const nodeStream = Readable.fromWeb(upstream.body as unknown as NodeReadableStream);
+      nodeStream.on('error', () => {
+        if (!res.writableEnded) res.end();
+      });
+      nodeStream.pipe(res);
+    } catch {
+      if (!res.headersSent) res.status(502).end();
     }
   });
 

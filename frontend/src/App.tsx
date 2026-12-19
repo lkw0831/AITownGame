@@ -21,6 +21,7 @@ import {
   type HonorWorldState,
   type InteractionSlot,
   type KartRoomInvite,
+  type LiveStageRadioState,
   type NowShowingMovie,
   type OutfitColorId,
   type PhoneMessage,
@@ -58,6 +59,7 @@ import {
   updateAccountProfile,
   updatePhoneGroup,
 } from './api.js';
+import { LiveStageAudioEngine } from './audio/liveStageAudio.js';
 import { AuthGate } from './components/AuthGate.js';
 import { BasketballArcadeOverlay } from './components/arcade/BasketballArcadeOverlay.js';
 import { BreakoutOverlay } from './components/arcade/BreakoutOverlay.js';
@@ -147,6 +149,8 @@ export function App() {
   const [dioramaTimeMode, setDioramaTimeMode] = useState<DioramaTimeOfDay | 'auto'>('auto');
   const socketRef = useRef<Socket | null>(null);
   const cinemaMoviesRef = useRef<NowShowingMovie[]>([]);
+  const liveAudioRef = useRef<LiveStageAudioEngine | null>(null);
+  const liveMusicStateRef = useRef<LiveStageRadioState | null>(null);
 
   const [townMap, setTownMap] = useState<TownMap>(() => createDioramaTownMap());
   const [loaded, setLoaded] = useState(false);
@@ -168,6 +172,14 @@ export function App() {
   const [runMode, setRunMode] = useState(false);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(0.25);
+  const [liveMusicEnabled, setLiveMusicEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aitown.liveMusicEnabled') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [liveMusicState, setLiveMusicState] = useState<LiveStageRadioState | null>(null);
   const [avatar, setAvatar] = useState<AvatarState>(() => {
     const plaza = townMap.landmarks.find((l) => l.id === 'lm_plaza_center');
     return {
@@ -678,6 +690,17 @@ export function App() {
       if (cinemaMoviesRef.current.length > 0) {
         stage.setCinemaMovies(cinemaMoviesRef.current);
       }
+      if (liveMusicStateRef.current) {
+        stage.setLiveMusicState(liveMusicStateRef.current);
+      }
+      if (!liveAudioRef.current) {
+        liveAudioRef.current = new LiveStageAudioEngine();
+      }
+      const audioEngine = liveAudioRef.current;
+      stage.setLiveAudioBridge(
+        () => audioEngine.getAudioEnergy(),
+        (pose) => audioEngine.updateListener(pose),
+      );
       if (honorWorldRef.current) {
         stage.hydrateHonorWorld(honorWorldRef.current);
       }
@@ -689,8 +712,11 @@ export function App() {
 
     return () => {
       disposed = true;
+      stageRef.current?.setLiveAudioBridge(null, null);
       stageRef.current?.destroy();
       stageRef.current = null;
+      liveAudioRef.current?.dispose();
+      liveAudioRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded]);
@@ -723,6 +749,7 @@ export function App() {
         deliveryOrders?: DeliveryOrder[];
         pendingDeliveries?: DeliveryOrder[];
         cinema?: CinemaMarqueeState;
+        music?: LiveStageRadioState;
         honor?: HonorWorldState;
         streetLife?: StreetLifeSnapshot;
       }) => {
@@ -763,6 +790,12 @@ export function App() {
         if (data.cinema?.movies) {
           cinemaMoviesRef.current = data.cinema.movies;
           stageRef.current?.setCinemaMovies(data.cinema.movies);
+        }
+        if (data.music) {
+          liveMusicStateRef.current = data.music;
+          setLiveMusicState(data.music);
+          stageRef.current?.setLiveMusicState(data.music);
+          liveAudioRef.current?.setState(data.music);
         }
         if (data.honor) {
           honorWorldRef.current = data.honor;
@@ -915,6 +948,13 @@ export function App() {
     sock.on('cinema:marquee', (state: CinemaMarqueeState) => {
       cinemaMoviesRef.current = state.movies;
       stageRef.current?.setCinemaMovies(state.movies);
+    });
+
+    sock.on('music:state', (state: LiveStageRadioState) => {
+      liveMusicStateRef.current = state;
+      setLiveMusicState(state);
+      stageRef.current?.setLiveMusicState(state);
+      liveAudioRef.current?.setState(state);
     });
 
     sock.on('honor:board', (payload: { slots: HonorChampionSlot[] }) => {
@@ -1271,6 +1311,16 @@ export function App() {
   useEffect(() => {
     stageRef.current?.setAudioOptions(muted, volume);
   }, [muted, volume]);
+
+  useEffect(() => {
+    if (!liveAudioRef.current) liveAudioRef.current = new LiveStageAudioEngine();
+    const audio = liveAudioRef.current;
+    audio.setAuthToken(token ?? '');
+    audio.setEnabled(liveMusicEnabled);
+    audio.setSuppressed(muted || Boolean(activeArcadeVenue));
+    audio.setUserVolume(volume);
+    if (liveMusicStateRef.current) audio.setState(liveMusicStateRef.current);
+  }, [token, liveMusicEnabled, muted, volume, activeArcadeVenue]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1800,6 +1850,8 @@ export function App() {
         account={account}
         muted={muted}
         volume={volume}
+        liveMusicEnabled={liveMusicEnabled}
+        liveMusicState={liveMusicState}
         desktopNotifySupported={desktopNotifySupported}
         desktopNotifyEnabled={desktopNotifyEnabled}
         onCycleLighting={handleCycleLighting}
@@ -1827,6 +1879,17 @@ export function App() {
         onToggleViewMode={handleToggleViewMode}
         onResetCameraYaw={() => stageRef.current?.resetCameraYaw()}
         onToggleMute={() => setMuted((m) => !m)}
+        onToggleLiveMusic={() =>
+          setLiveMusicEnabled((prev) => {
+            const next = !prev;
+            try {
+              localStorage.setItem('aitown.liveMusicEnabled', next ? '1' : '0');
+            } catch {
+              // ignore storage quota errors
+            }
+            return next;
+          })
+        }
         onToggleDesktopNotify={() => void handleToggleDesktopNotify()}
         onVolumeChange={(v) => setVolume(v)}
         onChangeOutfit={(c) => void handleChangeOutfit(c)}
