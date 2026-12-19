@@ -1605,12 +1605,17 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
       uRailTop, vCoord,
     );
 
-    // 每隔 4 环 (~14.4m) 在两侧护栏顶沿对称布设指示灯
+    const mainIdx = (i % ringCount) * 2;
+    const leftRailOpen = SKY_COASTER_RAMPS.some(
+      (r) => mainIdx >= r.mainGapRange[0] && mainIdx < r.mainGapRange[1],
+    );
+
+    // 每隔 4 环 (~14.4m) 在两侧护栏顶沿对称布设指示灯（匝道并道开口侧不放孤立悬空灯柱）
     if (i < ringCount && i % 4 === 0) {
-      lampEntries.push(
-        { x: ltx, y: lty, z: ltz, nx, ny, nz, side: -1 },
-        { x: rtx, y: rty, z: rtz, nx, ny, nz, side: 1 },
-      );
+      if (!leftRailOpen) {
+        lampEntries.push({ x: ltx, y: lty, z: ltz, nx, ny, nz, side: -1 });
+      }
+      lampEntries.push({ x: rtx, y: rty, z: rtz, nx, ny, nz, side: 1 });
     }
 
     if (i < ringCount) {
@@ -1618,21 +1623,29 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
       const b = a + 6;
       // 桥面
       idx.push(a, a + 1, b, a + 1, b + 1, b);
-      // 左护栏
-      idx.push(a + 2, b + 2, a + 3, a + 3, b + 2, b + 3);
+      // 左护栏（并道开口段自动打开，与匝道外栏无缝衔接）
+      if (!leftRailOpen) {
+        idx.push(a + 2, b + 2, a + 3, a + 3, b + 2, b + 3);
+      }
       // 右护栏
       idx.push(a + 4, a + 5, b + 4, a + 5, b + 5, b + 4);
     }
   }
 
-  // 2.5 将 B9 东南入口匝道与 B1 西北出口匝道合批进同一水晶光轨网格（零额外 Draw Call！）
-  const rampPierTransforms: Array<{ x: number; y: number; z: number; h: number }> = [];
+  // 2.5 将 B9 东南入口匝道与 B1 西北出口匝道合批进同一水晶光轨网格，并生成实感防滑中带 + 两侧外沿细钢柱+横梁
+  const rampPierCols: Array<{ x: number; y: number; z: number; h: number }> = [];
+  const rampCrossBeams: Array<{ x: number; y: number; z: number; yaw: number; width: number }> = [];
+  const deckStripPos: number[] = [];
+  const deckStripUv: number[] = [];
+  const deckStripIdx: number[] = [];
+
   for (const ramp of SKY_COASTER_RAMPS) {
     const baseVert = pos.length / 3;
+    const stripBase = deckStripPos.length / 3;
     const rNodes = ramp.nodes;
-    const rHalfW = ramp.halfW;
     for (let i = 0; i < rNodes.length; i++) {
       const nd = rNodes[i];
+      const rHalfW = nd.halfW;
       const vCoord = nd.s / 22;
       const lx = nd.x - nd.rx * rHalfW;
       const lz = nd.z - nd.rz * rHalfW;
@@ -1656,21 +1669,55 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
         uRailBot, vCoord,
         uRailTop, vCoord,
       );
-      if (i > 2 && i < rNodes.length - 1 && i % 5 === 0 && nd.y > 1.8) {
-        rampPierTransforms.push({ x: nd.x, y: nd.y * 0.5, z: nd.z, h: nd.y });
-      }
-      if (i % 5 === 0) {
-        lampEntries.push(
-          { x: lx, y: topY, z: lz, nx: 0, ny: 1, nz: 0, side: -1 },
-          { x: rrx, y: topY, z: rrz, nx: 0, ny: 1, nz: 0, side: 1 },
+
+      // Subtle semi-opaque anti-slip walkway strip (+0.025m above glass) so walking feels solid & grounded
+      const stripHW = Math.max(0.05, rHalfW * 0.72);
+      const slx = nd.x - nd.rx * stripHW;
+      const slz = nd.z - nd.rz * stripHW;
+      const srx = nd.x + nd.rx * stripHW;
+      const srz = nd.z + nd.rz * stripHW;
+      const sy = nd.y + 0.025;
+      deckStripPos.push(slx, sy, slz, srx, sy, srz);
+      deckStripUv.push(0, nd.s / 4.5, 1, nd.s / 4.5);
+
+      // Twin slim outer-edge steel columns + under-deck crossbeam (strictly below nd.y - 0.16 so ZERO deck poke-through!)
+      if (i > 3 && i < rNodes.length - 2 && i % 5 === 0 && !nd.openInner && nd.y > 1.6) {
+        const colH = nd.y - 0.16;
+        const colOff = Math.max(0.4, rHalfW - 0.22);
+        rampPierCols.push(
+          { x: nd.x - nd.rx * colOff, y: colH * 0.5, z: nd.z - nd.rz * colOff, h: colH },
+          { x: nd.x + nd.rx * colOff, y: colH * 0.5, z: nd.z + nd.rz * colOff, h: colH },
         );
+        rampCrossBeams.push({
+          x: nd.x,
+          y: nd.y - 0.18,
+          z: nd.z,
+          yaw: Math.atan2(nd.tx, nd.tz),
+          width: colOff * 2 + 0.34,
+        });
       }
+
+      if (i % 5 === 0 && rHalfW > 0.6) {
+        if (!nd.openInner) {
+          lampEntries.push({ x: lx, y: topY, z: lz, nx: 0, ny: 1, nz: 0, side: -1 });
+        }
+        lampEntries.push({ x: rrx, y: topY, z: rrz, nx: 0, ny: 1, nz: 0, side: 1 });
+      }
+
       if (i < rNodes.length - 1) {
+        const nextNd = rNodes[i + 1];
         const a = baseVert + i * 6;
         const b = a + 6;
         idx.push(a, a + 1, b, a + 1, b + 1, b);
-        idx.push(a + 2, b + 2, a + 3, a + 3, b + 2, b + 3);
+        // Omit inner guardrail (side=-1) along the flush side-by-side merge/diverge apron!
+        if (!nd.openInner && !nextNd.openInner) {
+          idx.push(a + 2, b + 2, a + 3, a + 3, b + 2, b + 3);
+        }
         idx.push(a + 4, a + 5, b + 4, a + 5, b + 5, b + 4);
+
+        const sa = stripBase + i * 2;
+        const sb = sa + 2;
+        deckStripIdx.push(sa, sa + 1, sb, sa + 1, sb + 1, sb);
       }
     }
   }
@@ -1773,36 +1820,102 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
   group.add(lampMesh);
   group.add(haloPoints);
 
-  // 4. 云霄接地匝道钢支墩（1 InstancedMesh）+ 地面出入口龙门拱 + 赛车时分叉口全息导流光幕
-  const pierGeo = new THREE.CylinderGeometry(0.22, 0.3, 1, 8);
+  // 4. 匝道实感防滑步行中带 + 两侧外沿细钢立柱与桥底横梁 + 地面龙门拱 + 赛车时并道口全息导流光幕
+  const rampExtraGeos: THREE.BufferGeometry[] = [];
+  const rampExtraMats: THREE.Material[] = [];
+  const rampExtraTexs: THREE.Texture[] = [];
+  const raceDiversionGates: THREE.Mesh[] = [];
+
+  const stripTex = makeCanvasTex(
+    128,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.fillRect(0, 0, w, h);
+      // Anti-slip subtle transverse tread ribs
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+      for (let y = 0; y < h; y += 24) {
+        ctx.fillRect(6, y, w - 12, 4);
+      }
+      // Bright cyan edge safety stripes
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.fillRect(2, 0, 5, h);
+      ctx.fillRect(w - 7, 0, 5, h);
+      // Forward chevron arrow
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(w / 2, 42);
+      ctx.lineTo(w * 0.78, 108);
+      ctx.lineTo(w * 0.65, 108);
+      ctx.lineTo(w / 2, 70);
+      ctx.lineTo(w * 0.35, 108);
+      ctx.lineTo(w * 0.22, 108);
+      ctx.closePath();
+      ctx.fill();
+    },
+    true,
+  );
+  stripTex.wrapS = THREE.ClampToEdgeWrapping;
+  rampExtraTexs.push(stripTex);
+
+  const deckStripGeo = new THREE.BufferGeometry();
+  deckStripGeo.setAttribute('position', new THREE.Float32BufferAttribute(deckStripPos, 3));
+  deckStripGeo.setAttribute('uv', new THREE.Float32BufferAttribute(deckStripUv, 2));
+  deckStripGeo.setIndex(deckStripIdx);
+  const deckStripMat = new THREE.MeshBasicMaterial({
+    map: stripTex,
+    transparent: true,
+    opacity: 0.86,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const deckStripMesh = new THREE.Mesh(deckStripGeo, deckStripMat);
+  deckStripMesh.renderOrder = 3;
+  group.add(deckStripMesh);
+  rampExtraGeos.push(deckStripGeo);
+  rampExtraMats.push(deckStripMat);
+
+  const pierGeo = new THREE.CylinderGeometry(0.11, 0.14, 1, 8);
+  const crossBeamGeo = new THREE.BoxGeometry(1, 0.18, 0.22);
   const pierMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.42, metalness: 0.68 });
-  const pierMesh = new THREE.InstancedMesh(pierGeo, pierMat, Math.max(1, rampPierTransforms.length));
-  rampPierTransforms.forEach((p, idxP) => {
+  const pierMesh = new THREE.InstancedMesh(pierGeo, pierMat, Math.max(1, rampPierCols.length));
+  rampPierCols.forEach((p, idxP) => {
     _tmpPos.set(p.x, p.y, p.z);
     _tmpQuat.identity();
     _tmpScale.set(1, p.h, 1);
     _tmpMatrix.compose(_tmpPos, _tmpQuat, _tmpScale);
     pierMesh.setMatrixAt(idxP, _tmpMatrix);
   });
-  if (rampPierTransforms.length === 0) pierMesh.visible = false;
+  if (rampPierCols.length === 0) pierMesh.visible = false;
   pierMesh.instanceMatrix.needsUpdate = true;
   group.add(pierMesh);
 
-  const rampExtraGeos: THREE.BufferGeometry[] = [pierGeo];
-  const rampExtraMats: THREE.Material[] = [pierMat];
-  const rampExtraTexs: THREE.Texture[] = [];
-  const raceDiversionGates: THREE.Mesh[] = [];
+  const beamMesh = new THREE.InstancedMesh(crossBeamGeo, pierMat, Math.max(1, rampCrossBeams.length));
+  rampCrossBeams.forEach((b, idxB) => {
+    _tmpPos.set(b.x, b.y, b.z);
+    _tmpEuler.set(0, b.yaw, 0);
+    _tmpQuat.setFromEuler(_tmpEuler);
+    _tmpScale.set(b.width, 1, 1);
+    _tmpMatrix.compose(_tmpPos, _tmpQuat, _tmpScale);
+    beamMesh.setMatrixAt(idxB, _tmpMatrix);
+  });
+  if (rampCrossBeams.length === 0) beamMesh.visible = false;
+  beamMesh.instanceMatrix.needsUpdate = true;
+  group.add(beamMesh);
 
-  const gantryPostGeo = new THREE.CylinderGeometry(0.14, 0.16, 4.4, 8);
-  const gantryBeamGeo = new THREE.BoxGeometry(7.2, 0.24, 0.24);
-  const signPlaneGeo = new THREE.PlaneGeometry(5.6, 1.05);
-  const gateGeo = new THREE.PlaneGeometry(7.2, 2.2);
-  rampExtraGeos.push(gantryPostGeo, gantryBeamGeo, signPlaneGeo, gateGeo);
+  const gantryPostGeo = new THREE.CylinderGeometry(0.13, 0.15, 4.2, 8);
+  const gantryBeamGeo = new THREE.BoxGeometry(5.2, 0.22, 0.22);
+  const signPlaneGeo = new THREE.PlaneGeometry(4.4, 0.96);
+  rampExtraGeos.push(pierGeo, crossBeamGeo, gantryPostGeo, gantryBeamGeo, signPlaneGeo);
+  rampExtraMats.push(pierMat);
 
   const diversionGateMat = new THREE.MeshBasicMaterial({
     color: '#22d3ee',
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.58,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
@@ -1816,11 +1929,11 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
     portal.position.set(groundEnd.x, groundEnd.y, groundEnd.z);
     portal.rotation.y = Math.atan2(groundEnd.tx, groundEnd.tz);
     const lPost = new THREE.Mesh(gantryPostGeo, pierMat);
-    lPost.position.set(-ramp.halfW, 2.2, 0);
+    lPost.position.set(-ramp.halfW, 2.1, 0);
     const rPost = new THREE.Mesh(gantryPostGeo, pierMat);
-    rPost.position.set(ramp.halfW, 2.2, 0);
+    rPost.position.set(ramp.halfW, 2.1, 0);
     const beam = new THREE.Mesh(gantryBeamGeo, pierMat);
-    beam.position.set(0, 4.35, 0);
+    beam.position.set(0, 4.15, 0);
 
     const isEntry = ramp.id === 'entry';
     const signTex = makeCanvasTex(512, 112, (ctx, w, h) => {
@@ -1839,17 +1952,23 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
       ctx.fillText(ramp.subtitle, w / 2, 84);
     });
     rampExtraTexs.push(signTex);
-    const signMat = new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide });
+    const signMat = new THREE.MeshBasicMaterial({ map: signTex });
     rampExtraMats.push(signMat);
-    const signBoard = new THREE.Mesh(signPlaneGeo, signMat);
-    signBoard.position.set(0, 4.35, 0.16);
-    portal.add(lPost, rPost, beam, signBoard);
+    const signFront = new THREE.Mesh(signPlaneGeo, signMat);
+    signFront.position.set(0, 4.15, 0.15);
+    const signBack = new THREE.Mesh(signPlaneGeo, signMat);
+    signBack.position.set(0, 4.15, -0.15);
+    signBack.rotation.y = Math.PI;
+    portal.add(lPost, rPost, beam, signFront, signBack);
     group.add(portal);
 
-    // Holographic diversion barrier at the elevated junction (visible ONLY during Kart races!)
+    // Holographic diversion barrier sealing the open side merge seam ONLY during Kart races!
+    const gateGeo = new THREE.PlaneGeometry(ramp.junctionLen, 1.55);
+    rampExtraGeos.push(gateGeo);
     const gate = new THREE.Mesh(gateGeo, diversionGateMat);
-    gate.position.set(ramp.junctionX, ramp.junctionY + 1.15, ramp.junctionZ);
-    gate.rotation.y = Math.atan2(ramp.junctionTx, ramp.junctionTz);
+    gate.position.set(ramp.junctionX, ramp.junctionY + 0.82, ramp.junctionZ);
+    // Align plane parallel to main-track tangent (plane's local X lies along junctionTx, junctionTz)
+    gate.rotation.y = Math.atan2(-ramp.junctionTz, ramp.junctionTx);
     gate.visible = false;
     gate.renderOrder = 5;
     group.add(gate);
@@ -1881,6 +2000,7 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
     dispose: () => {
       lampMesh.dispose();
       pierMesh.dispose();
+      beamMesh.dispose();
       trackGeo.dispose();
       trackMat.dispose();
       trackTex.dispose();

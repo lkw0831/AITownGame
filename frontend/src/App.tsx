@@ -71,7 +71,13 @@ import { Minimap } from './components/Minimap.js';
 import { ResidentDirectory, isResidentEventActive } from './components/ResidentDirectory.js';
 import { TopBar, type LightingMode } from './components/TopBar.js';
 import { TownPhone, type PhoneAppId } from './components/TownPhone.js';
-import type { AvatarState, NearAction } from './engine/stageTypes.js';
+import { FirstPersonHud, ViewModePickerModal } from './components/ViewModeOverlay.js';
+import type {
+  AvatarState,
+  CameraViewMode,
+  FirstPersonHudState,
+  NearAction,
+} from './engine/stageTypes.js';
 import { BoutiqueDioramaStage } from './diorama/BoutiqueDioramaStage.js';
 import type { DioramaTimeOfDay, DioramaWeather } from './diorama/dioramaPalette.js';
 
@@ -98,6 +104,13 @@ function isInputFocused(target: EventTarget | null): boolean {
   );
 }
 
+const VIEW_MODE_STORAGE_KEY = 'aitown_view_mode';
+
+function readSavedViewMode(): CameraViewMode {
+  const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+  return saved === 'third_person' ? 'third_person' : 'first_person';
+}
+
 export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<BoutiqueDioramaStage | null>(null);
@@ -116,6 +129,11 @@ export function App() {
   const [kickedReason, setKickedReason] = useState<string | null>(null);
 
   // Stage & UI state
+  const [viewMode, setViewMode] = useState<CameraViewMode>(() => readSavedViewMode());
+  const viewModeRef = useRef<CameraViewMode>(viewMode);
+  viewModeRef.current = viewMode;
+  const [showViewPicker, setShowViewPicker] = useState(false);
+  const [fpHud, setFpHud] = useState<FirstPersonHudState>({ headingDeg: 0, pointerLocked: false });
   const [lightingMode, setLightingMode] = useState<LightingMode>('auto');
   const [clock, setClock] = useState<TownClockState | null>(null);
   const [runMode, setRunMode] = useState(false);
@@ -124,8 +142,8 @@ export function App() {
   const [avatar, setAvatar] = useState<AvatarState>(() => {
     const plaza = townMap.landmarks.find((l) => l.id === 'lm_plaza_center');
     return {
-      x: plaza?.x ?? 6000,
-      y: plaza?.y ?? 6000,
+      x: plaza?.x ?? DIORAMA_HALF_M * DIORAMA_PX_PER_METER,
+      y: plaza?.y ?? DIORAMA_HALF_M * DIORAMA_PX_PER_METER,
       floor: 1,
       facing: 'down',
     };
@@ -390,6 +408,13 @@ export function App() {
       onOpenHonorBoard: () => {
         setShowHonorBoard(true);
       },
+      onViewModeChange: (mode: CameraViewMode) => {
+        setViewMode(mode);
+        localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+      },
+      onFirstPersonHudChange: (hud: FirstPersonHudState) => {
+        setFpHud(hud);
+      },
       onBuildingRosterClick: (
         buildingId: string,
         buildingName: string,
@@ -405,6 +430,7 @@ export function App() {
         return;
       }
       stageRef.current = stage;
+      stage.setViewMode(viewModeRef.current);
       stage.setAudioOptions(muted, volume);
       stage.setNight(isNight);
       if (cinemaMoviesRef.current.length > 0) {
@@ -869,8 +895,56 @@ export function App() {
     setToken(nextToken);
     setAccount(nextAccount);
     setKickedReason(null);
+    setShowViewPicker(true);
     showToast(`欢迎回到成都烟火社区，${nextAccount.displayName}`);
   };
+
+  const handleConfirmViewMode = useCallback(
+    (mode: CameraViewMode) => {
+      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+      setViewMode(mode);
+      stageRef.current?.setViewMode(mode);
+      setShowViewPicker(false);
+      showToast(
+        mode === 'first_person'
+          ? '已进入第一人称漫游 · 拖拽转头 / 双击或按 Tab 锁鼠 / 按 V 切沙盘'
+          : '已进入第三人称沙盘视角 · 按 V 可随时切回第一人称',
+      );
+    },
+    [showToast],
+  );
+
+  const handleToggleViewMode = useCallback(() => {
+    const next: CameraViewMode = viewModeRef.current === 'first_person' ? 'third_person' : 'first_person';
+    localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
+    setViewMode(next);
+    stageRef.current?.setViewMode(next);
+  }, []);
+
+  // Release FPS pointer lock automatically whenever any modal/panel opens so the cursor is never trapped
+  useEffect(() => {
+    if (
+      showViewPicker ||
+      showPhone ||
+      showResidents ||
+      showBulletinBoard ||
+      showHonorBoard ||
+      showDebugDrawer ||
+      Boolean(indoorRoster) ||
+      Boolean(activeArcadeVenue)
+    ) {
+      stageRef.current?.exitFirstPersonPointerLock();
+    }
+  }, [
+    showViewPicker,
+    showPhone,
+    showResidents,
+    showBulletinBoard,
+    showHonorBoard,
+    showDebugDrawer,
+    indoorRoster,
+    activeArcadeVenue,
+  ]);
 
   const handleLogout = () => {
     socketRef.current?.disconnect();
@@ -896,6 +970,8 @@ export function App() {
     setShowResidents(false);
     setShowDebugDrawer(false);
     setShowHonorBoard(false);
+    setShowViewPicker(false);
+    stageRef.current?.exitFirstPersonPointerLock();
     setCelebrationBanner(null);
     if (celebrationBannerTimerRef.current) {
       window.clearTimeout(celebrationBannerTimerRef.current);
@@ -1199,8 +1275,22 @@ export function App() {
         <AuthGate kickedReason={kickedReason} onAuthenticated={handleAuthenticated} />
       )}
 
+      {authReady && account && showViewPicker && (
+        <ViewModePickerModal
+          displayName={account.displayName}
+          onConfirm={handleConfirmViewMode}
+        />
+      )}
+
       {!activeArcadeVenue && (
         <>
+      {account && !showViewPicker && viewMode === 'first_person' && (
+        <FirstPersonHud
+          hud={fpHud}
+          hasCelebrationBanner={Boolean(celebrationBanner)}
+          onRequestPointerLock={() => stageRef.current?.requestFirstPersonPointerLock()}
+        />
+      )}
       <TopBar
         townName={townMap.meta.townName}
         lightingMode={lightingMode}
@@ -1212,6 +1302,7 @@ export function App() {
         showPhone={showPhone}
         phoneUnreadCount={phoneUnreadCount + (phoneHasPublicUnread ? 1 : 0) + deliveryUnreadCount}
         runMode={runMode}
+        viewMode={viewMode}
         avatar={avatar}
         account={account}
         muted={muted}
@@ -1238,6 +1329,7 @@ export function App() {
             return next;
           })
         }
+        onToggleViewMode={handleToggleViewMode}
         onResetCameraYaw={() => stageRef.current?.resetCameraYaw()}
         onToggleMute={() => setMuted((m) => !m)}
         onVolumeChange={(v) => setVolume(v)}

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import {
   ADULT_WALK_SPEED_MPS,
   ARCADE_VENUES,
+  DIORAMA_HALF_M,
+  DIORAMA_WALKABLE_HALF_M,
   MultiFloorNavigator,
   PLAYER_RUN_SPEED_MPS,
   deriveInteractionSlots,
@@ -29,6 +31,8 @@ import {
 import { Avatar3D } from '../engine/avatar3d.js';
 import type {
   AvatarState,
+  CameraViewMode,
+  FirstPersonHudState,
   NearAction,
   StageCallbacks,
 } from '../engine/stageTypes.js';
@@ -95,6 +99,13 @@ import { BreakoutController, type BreakoutDifficultyId, type BreakoutHudSnapshot
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
 const DEFAULT_DIST = 64;
+const FP_EYE_STAND_M = 1.62;
+const FP_EYE_SEAT_M = 1.12;
+const FP_FOV_WALK = 66;
+const FP_FOV_RUN = 70;
+const FP_NEAR = 0.12;
+const FP_MIN_PITCH = -1.15;
+const FP_MAX_PITCH = 1.28;
 const MIN_DIST = 18;
 const MAX_DIST = 3400;
 const CAMERA_FAR = 24000;
@@ -225,6 +236,20 @@ export class BoutiqueDioramaStage {
   private pointerDownPos = { x: 0, y: 0 };
   private lastPointer = { x: 0, y: 0 };
   private pointerMoved = false;
+
+  // First-Person Street View state (dual-mode: free drag-look + opt-in FPS pointer lock)
+  private viewMode: CameraViewMode = 'third_person';
+  private fpYaw = 0; // 0 = facing North straight toward B2 MixC & Honor Billboard
+  private desiredFpYaw = 0;
+  private fpPitch = 0.06;
+  private desiredFpPitch = 0.06;
+  private fpEyeHeight = FP_EYE_STAND_M;
+  private fpBobPhase = 0;
+  private fpBobAmp = 0;
+  private fpMoving = false;
+  private fpPointerLocked = false;
+  private lastFpHeadingDeg = -999;
+  private lastFpPointerLocked = false;
 
   // Atmosphere & Perf
   private selfArcadeVenue: ArcadeVenueId | null = null;
@@ -455,6 +480,10 @@ export class BoutiqueDioramaStage {
   }
 
   private isWalkablePx(x: number, y: number): boolean {
+    const wp = this.mapToWorld(x, y);
+    if (Math.abs(wp.x) > DIORAMA_WALKABLE_HALF_M || Math.abs(wp.z) > DIORAMA_WALKABLE_HALF_M) {
+      return false;
+    }
     const grid = this.navigator.getGrid(1);
     if (!grid) return true;
     const cell = grid.worldToCell(x, y);
@@ -573,10 +602,133 @@ export class BoutiqueDioramaStage {
   }
 
   resetCameraYaw(): void {
+    if (this.viewMode === 'first_person') {
+      const diff = Math.atan2(Math.sin(0 - this.fpYaw), Math.cos(0 - this.fpYaw));
+      this.desiredFpYaw = this.fpYaw + diff;
+      this.desiredFpPitch = 0.06;
+      return;
+    }
     this.desiredYaw = DEFAULT_YAW;
     this.desiredPitch = DEFAULT_PITCH;
     this.desiredDist = DEFAULT_DIST;
     this.followPlayer = true;
+  }
+
+  getViewMode(): CameraViewMode {
+    return this.viewMode;
+  }
+
+  setViewMode(mode: CameraViewMode): void {
+    if (this.viewMode === mode) return;
+    if (this.viewMode === 'first_person') {
+      this.exitFirstPersonPointerLock();
+    }
+    this.viewMode = mode;
+    const inArcade = Boolean(
+      this.basketball ||
+        this.parkour ||
+        this.drone ||
+        this.kart ||
+        this.breakout ||
+        this.zombiePark.isDefenseActive(),
+    );
+    if (mode === 'first_person') {
+      const initialYaw =
+        Math.abs(this.playerYaw) > 0.001
+          ? Math.atan2(-Math.sin(this.playerYaw), -Math.cos(this.playerYaw))
+          : 0;
+      this.fpYaw = initialYaw;
+      this.desiredFpYaw = initialYaw;
+      this.fpPitch = 0.06;
+      this.desiredFpPitch = 0.06;
+      this.fpEyeHeight = this.seatedSlotId ? FP_EYE_SEAT_M : FP_EYE_STAND_M;
+      this.fpBobAmp = 0;
+      if (!inArcade) {
+        this.selfAvatar.root.visible = false;
+        this.selfRing.visible = false;
+        this.hoverRing.visible = false;
+        this.destMarker.visible = false;
+        this.syncCamera(1, 0);
+      }
+      this.emitFirstPersonHud(true);
+    } else {
+      this.desiredYaw = this.fpYaw;
+      this.yaw = this.fpYaw;
+      this.desiredPitch = DEFAULT_PITCH;
+      this.desiredDist = DEFAULT_DIST;
+      this.followPlayer = true;
+      if (!inArcade) {
+        this.selfAvatar.root.visible = true;
+        this.selfRing.visible = true;
+        this.syncCamera(1, 0);
+      }
+    }
+    this.callbacks.onViewModeChange?.(mode);
+  }
+
+  requestFirstPersonPointerLock(): void {
+    if (this.viewMode !== 'first_person' || this.selfArcadeVenue) return;
+    try {
+      this.renderer.domElement.requestPointerLock?.();
+    } catch {
+      // Fallback gracefully to drag-look if browser declines pointer lock
+    }
+  }
+
+  exitFirstPersonPointerLock(): void {
+    if (document.pointerLockElement === this.renderer.domElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private emitFirstPersonHud(force = false): void {
+    const headingDeg = (Math.round(((-this.fpYaw * 180) / Math.PI) % 360) + 360) % 360;
+    if (!force && headingDeg === this.lastFpHeadingDeg && this.fpPointerLocked === this.lastFpPointerLocked) {
+      return;
+    }
+    this.lastFpHeadingDeg = headingDeg;
+    this.lastFpPointerLocked = this.fpPointerLocked;
+    const hud: FirstPersonHudState = { headingDeg, pointerLocked: this.fpPointerLocked };
+    this.callbacks.onFirstPersonHudChange?.(hud);
+  }
+
+  private getCurrentEyeOrigin(): { x: number; y: number; z: number } {
+    if (this.dailyLiftMode === 'riding_up' || this.dailyLiftMode === 'riding_down') {
+      return {
+        x: TOWER_LIFT.shaftX,
+        y: this.towerLift.getCarFloorWorldY() + FP_EYE_STAND_M,
+        z: TOWER_LIFT.shaftZ,
+      };
+    }
+    if (this.dailyLiftMode === 'roof') {
+      const roofY = this.towerLift.getRoofWalkHeight(this.roofPosX, this.roofPosZ) ?? TOWER_LIFT.roofY;
+      return { x: this.roofPosX, y: roofY + FP_EYE_STAND_M, z: this.roofPosZ };
+    }
+    const wp = this.mapToWorld(this.playerX, this.playerY);
+    return { x: wp.x, y: getDioramaGroundY(wp.x, wp.z) + this.fpEyeHeight, z: wp.z };
+  }
+
+  private restoreRoamCameraView(): void {
+    this.camera.far = CAMERA_FAR;
+    this.camera.rotation.order = 'XYZ';
+    this.camera.up.set(0, 1, 0);
+    const isFp = this.viewMode === 'first_person';
+    this.selfAvatar.root.visible = !isFp;
+    this.selfRing.visible = !isFp;
+    this.selfAvatar.setNameplateVisible(!isFp);
+    const wp = this.mapToWorld(this.playerX, this.playerY);
+    this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
+    this.desiredTarget.set(wp.x, 0.5, wp.z);
+    if (!isFp) {
+      this.camera.fov = 34;
+      this.camera.near = 1.5;
+      this.camera.updateProjectionMatrix();
+    }
+    this.syncCamera(1, 0);
   }
 
   setSelfProfile(accountId: string, displayName: string, outfitColor: string): void {
@@ -602,8 +754,20 @@ export class BoutiqueDioramaStage {
     this.honor.triggerCelebration(event, serverNowMs);
   }
 
-  /** Smoothly pans & orbits camera to frame both B2 MixC giant LED billboard and towering sky-high fireworks. */
+  /** Smoothly frames both B2 MixC giant LED billboard and towering sky-high fireworks. */
   flyToHonorCelebration(): void {
+    if (this.viewMode === 'first_person') {
+      const eye = this.getCurrentEyeOrigin();
+      const dx = -16 - eye.x;
+      const dy = 25 - eye.y;
+      const dz = -88.5 - eye.z;
+      const horiz = Math.max(1, Math.hypot(dx, dz));
+      const targetYaw = Math.atan2(-dx, -dz);
+      const diff = Math.atan2(Math.sin(targetYaw - this.fpYaw), Math.cos(targetYaw - this.fpYaw));
+      this.desiredFpYaw = this.fpYaw + diff;
+      this.desiredFpPitch = THREE.MathUtils.clamp(Math.atan2(dy, horiz), FP_MIN_PITCH, FP_MAX_PITCH);
+      return;
+    }
     this.followPlayer = false;
     this.desiredTarget.set(-15, 18, -32);
     this.desiredYaw = 0.06;
@@ -873,6 +1037,7 @@ export class BoutiqueDioramaStage {
       venueId === 'breakout';
     this.honor.setSoundEnabled(!this.audioMuted && venueId === null);
     if (venueId) {
+      this.exitFirstPersonPointerLock();
       this.resetDailyLiftToGround();
       this.keys.clear();
       this.route = [];
@@ -952,15 +1117,7 @@ export class BoutiqueDioramaStage {
       b.sprite.visible = !active;
     }
     if (!active) {
-      this.camera.fov = 34;
-      this.camera.near = 1.5;
-      this.camera.far = CAMERA_FAR;
-      this.camera.up.set(0, 1, 0);
-      this.camera.updateProjectionMatrix();
-      const wp = this.mapToWorld(this.playerX, this.playerY);
-      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
-      this.desiredTarget.set(wp.x, 0.5, wp.z);
-      this.syncCamera(1);
+      this.restoreRoamCameraView();
     }
   }
 
@@ -1048,14 +1205,7 @@ export class BoutiqueDioramaStage {
       b.sprite.visible = !active;
     }
     if (!active) {
-      this.camera.fov = 34;
-      this.camera.near = 1.5;
-      this.camera.up.set(0, 1, 0);
-      this.camera.updateProjectionMatrix();
-      const wp = this.mapToWorld(this.playerX, this.playerY);
-      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
-      this.desiredTarget.set(wp.x, 0.5, wp.z);
-      this.syncCamera(1);
+      this.restoreRoamCameraView();
     }
   }
 
@@ -1126,14 +1276,7 @@ export class BoutiqueDioramaStage {
       b.sprite.visible = !active;
     }
     if (!active) {
-      this.camera.fov = 34;
-      this.camera.near = 1.5;
-      this.camera.up.set(0, 1, 0);
-      this.camera.updateProjectionMatrix();
-      const wp = this.mapToWorld(this.playerX, this.playerY);
-      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
-      this.desiredTarget.set(wp.x, 0.5, wp.z);
-      this.syncCamera(1);
+      this.restoreRoamCameraView();
     }
   }
 
@@ -1202,15 +1345,7 @@ export class BoutiqueDioramaStage {
       b.sprite.visible = !active;
     }
     if (!active) {
-      this.camera.fov = 34;
-      this.camera.near = 1.5;
-      this.camera.far = CAMERA_FAR;
-      this.camera.up.set(0, 1, 0);
-      this.camera.updateProjectionMatrix();
-      const wp = this.mapToWorld(this.playerX, this.playerY);
-      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
-      this.desiredTarget.set(wp.x, 0.5, wp.z);
-      this.syncCamera(1);
+      this.restoreRoamCameraView();
     }
   }
 
@@ -1289,14 +1424,7 @@ export class BoutiqueDioramaStage {
       b.sprite.visible = !active;
     }
     if (!active) {
-      this.camera.fov = 34;
-      this.camera.near = 1.5;
-      this.camera.up.set(0, 1, 0);
-      this.camera.updateProjectionMatrix();
-      const wp = this.mapToWorld(this.playerX, this.playerY);
-      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
-      this.desiredTarget.set(wp.x, 0.5, wp.z);
-      this.syncCamera(1);
+      this.restoreRoamCameraView();
     }
   }
 
@@ -1426,16 +1554,7 @@ export class BoutiqueDioramaStage {
     if (!active) {
       this.earth.group.visible = true;
       this.applyPixelRatio();
-      this.camera.fov = 34;
-      this.camera.near = 1.5;
-      this.camera.far = CAMERA_FAR;
-      this.camera.rotation.order = 'XYZ';
-      this.camera.up.set(0, 1, 0);
-      this.camera.updateProjectionMatrix();
-      const wp = this.mapToWorld(this.playerX, this.playerY);
-      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
-      this.desiredTarget.set(wp.x, 0.5, wp.z);
-      this.syncCamera(1);
+      this.restoreRoamCameraView();
       this.shadowDirty = true;
     }
   }
@@ -1810,11 +1929,103 @@ export class BoutiqueDioramaStage {
     return this.raycaster.ray.intersectPlane(this.groundPlane, hit) ? hit : null;
   }
 
+  private interactAtClientPoint(clientX: number, clientY: number, allowGroundWalk: boolean): boolean {
+    // 0. Click on an arcade venue beacon/ring -> enter immediately if nearby, otherwise walk there & open!
+    const pickedVenue = this.pickArcadeBeaconAtClient(clientX, clientY);
+    if (pickedVenue) {
+      const mp = getArcadeVenueMapPos(pickedVenue);
+      const distM = Math.hypot(mp.x - this.playerX, mp.y - this.playerY) / this.getPxPerMeter();
+      if (distM <= pickedVenue.triggerRadiusM) {
+        this.callbacks.onOpenArcade?.(pickedVenue.id);
+      } else {
+        this.onRouteArrive = () => {
+          this.callbacks.onOpenArcade?.(pickedVenue.id);
+        };
+        this.walkToTarget(mp.x, mp.y, 1);
+      }
+      return true;
+    }
+
+    // 0.5 Click directly on the B2 MixC giant Honor Billboard -> open full Honor Board modal!
+    if (this.pickHonorBillboardAtClient(clientX, clientY)) {
+      this.callbacks.onOpenHonorBoard?.();
+      return true;
+    }
+
+    // 1. Click on one of the 20 AI Residents -> approach & open chat!
+    const picked = this.pickResidentAtClient(clientX, clientY);
+    if (picked) {
+      const snap = picked.snapshot;
+      this.approachPerson(snap.x, snap.y, 1, {
+        kind: 'resident',
+        id: snap.residentId,
+        autoSelectOnArrive: true,
+      });
+      return true;
+    }
+
+    // 2. Click ground -> A* walk across all walkable ground (Third-Person only; ignore while on rooftop/lift)
+    if (!allowGroundWalk || this.dailyLiftMode !== 'ground') return false;
+    const ground = this.pickGroundWorld(clientX, clientY);
+    if (ground && Math.abs(ground.x) <= DIORAMA_HALF_M && Math.abs(ground.z) <= DIORAMA_HALF_M) {
+      const mp = this.worldToMap(ground.x, ground.z);
+      this.onRouteArrive = null;
+      this.walkToTarget(mp.x, mp.y, 1);
+      return true;
+    }
+    return false;
+  }
+
+  private interactAtCenterReticle(): boolean {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return this.interactAtClientPoint(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5, false);
+  }
+
   private bindEvents(): void {
     const el = this.renderer.domElement;
 
+    const onContextMenu = (e: MouseEvent) => {
+      if (this.viewMode === 'first_person') {
+        e.preventDefault();
+      }
+    };
+
+    const onDblClick = (e: MouseEvent) => {
+      if (this.basketball || this.parkour || this.drone || this.kart || this.breakout || this.zombiePark.isDefenseActive()) return;
+      if (this.viewMode !== 'first_person' || this.fpPointerLocked) return;
+      if (
+        this.pickArcadeBeaconAtClient(e.clientX, e.clientY) ||
+        this.pickResidentAtClient(e.clientX, e.clientY) ||
+        this.pickHonorBillboardAtClient(e.clientX, e.clientY)
+      ) {
+        return;
+      }
+      this.requestFirstPersonPointerLock();
+    };
+
+    const onPointerLockChange = () => {
+      this.fpPointerLocked = document.pointerLockElement === el;
+      this.draggingMode = 'none';
+      this.emitFirstPersonHud(true);
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       if (this.basketball || this.parkour || this.drone || this.kart || this.breakout || this.zombiePark.isDefenseActive()) return;
+      if (this.viewMode === 'first_person') {
+        if (this.fpPointerLocked) {
+          if (e.button === 0 && !this.interactAtCenterReticle()) {
+            this.triggerNearAction();
+          }
+          return;
+        }
+        if (e.button !== 0 && e.button !== 2) return;
+        this.pointerDownPos = { x: e.clientX, y: e.clientY };
+        this.lastPointer = { x: e.clientX, y: e.clientY };
+        this.pointerMoved = false;
+        this.draggingMode = 'orbit';
+        el.setPointerCapture(e.pointerId);
+        return;
+      }
       if (e.button !== 0) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.lastPointer = { x: e.clientX, y: e.clientY };
@@ -1825,6 +2036,15 @@ export class BoutiqueDioramaStage {
 
     const onPointerMove = (e: PointerEvent) => {
       if (this.basketball || this.parkour || this.drone || this.kart || this.breakout || this.zombiePark.isDefenseActive()) return;
+      if (this.viewMode === 'first_person' && this.fpPointerLocked) {
+        this.desiredFpYaw -= e.movementX * 0.0023;
+        this.desiredFpPitch = THREE.MathUtils.clamp(
+          this.desiredFpPitch - e.movementY * 0.0021,
+          FP_MIN_PITCH,
+          FP_MAX_PITCH,
+        );
+        return;
+      }
       if (this.draggingMode === 'none') {
         const beacon = this.pickArcadeBeaconAtClient(e.clientX, e.clientY);
         if (beacon) {
@@ -1849,6 +2069,15 @@ export class BoutiqueDioramaStage {
         this.pointerMoved = true;
         this.markInteracting();
       }
+      if (this.viewMode === 'first_person') {
+        this.desiredFpYaw -= dx * 0.0046;
+        this.desiredFpPitch = THREE.MathUtils.clamp(
+          this.desiredFpPitch - dy * 0.004,
+          FP_MIN_PITCH,
+          FP_MAX_PITCH,
+        );
+        return;
+      }
       if (this.draggingMode === 'orbit') {
         this.desiredYaw -= dx * 0.0055;
         this.desiredPitch = THREE.MathUtils.clamp(this.desiredPitch + dy * 0.0045, MIN_PITCH, MAX_PITCH);
@@ -1859,69 +2088,29 @@ export class BoutiqueDioramaStage {
         const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
         this.desiredTarget.addScaledVector(right, -dx * scale);
         this.desiredTarget.addScaledVector(fwd, dy * scale);
-        this.desiredTarget.x = THREE.MathUtils.clamp(this.desiredTarget.x, -145, 145);
-        this.desiredTarget.z = THREE.MathUtils.clamp(this.desiredTarget.z, -145, 145);
+        this.desiredTarget.x = THREE.MathUtils.clamp(this.desiredTarget.x, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
+        this.desiredTarget.z = THREE.MathUtils.clamp(this.desiredTarget.z, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
       if (this.basketball || this.parkour || this.drone || this.kart || this.breakout || this.zombiePark.isDefenseActive()) return;
-      if (e.button !== 0) return;
-      const wasClick = !this.pointerMoved;
+      if (this.viewMode === 'first_person' && this.fpPointerLocked) return;
+      if (e.button !== 0 && !(this.viewMode === 'first_person' && e.button === 2)) return;
+      const wasLeftClick = e.button === 0 && !this.pointerMoved;
       this.draggingMode = 'none';
       try {
         el.releasePointerCapture(e.pointerId);
       } catch {
         // ignore
       }
-      if (!wasClick) return;
-
-      // 0. Click on an arcade venue beacon/ring -> enter immediately if nearby, otherwise walk there & open!
-      const pickedVenue = this.pickArcadeBeaconAtClient(e.clientX, e.clientY);
-      if (pickedVenue) {
-        const mp = getArcadeVenueMapPos(pickedVenue);
-        const distM = Math.hypot(mp.x - this.playerX, mp.y - this.playerY) / this.getPxPerMeter();
-        if (distM <= pickedVenue.triggerRadiusM) {
-          this.callbacks.onOpenArcade?.(pickedVenue.id);
-        } else {
-          this.onRouteArrive = () => {
-            this.callbacks.onOpenArcade?.(pickedVenue.id);
-          };
-          this.walkToTarget(mp.x, mp.y, 1);
-        }
-        return;
-      }
-
-      // 0.5 Click directly on the B2 MixC giant Honor Billboard -> open full Honor Board modal!
-      if (this.pickHonorBillboardAtClient(e.clientX, e.clientY)) {
-        this.callbacks.onOpenHonorBoard?.();
-        return;
-      }
-
-      // 1. Click on one of the 20 AI Residents -> approach & open chat!
-      const picked = this.pickResidentAtClient(e.clientX, e.clientY);
-      if (picked) {
-        const snap = picked.snapshot;
-        this.approachPerson(snap.x, snap.y, 1, {
-          kind: 'resident',
-          id: snap.residentId,
-          autoSelectOnArrive: true,
-        });
-        return;
-      }
-
-      // 2. Click ground -> A* walk along sidewalks & crosswalks! (ignore ground clicks while on rooftop/lift)
-      if (this.dailyLiftMode !== 'ground') return;
-      const ground = this.pickGroundWorld(e.clientX, e.clientY);
-      if (ground && Math.abs(ground.x) <= 148 && Math.abs(ground.z) <= 148) {
-        const mp = this.worldToMap(ground.x, ground.z);
-        this.onRouteArrive = null;
-        this.walkToTarget(mp.x, mp.y, 1);
-      }
+      if (!wasLeftClick) return;
+      this.interactAtClientPoint(e.clientX, e.clientY, this.viewMode !== 'first_person');
     };
 
     const onWheel = (e: WheelEvent) => {
       if (this.basketball || this.parkour || this.drone || this.kart || this.breakout || this.zombiePark.isDefenseActive()) return;
+      if (this.viewMode === 'first_person') return;
       e.preventDefault();
       this.markInteracting();
       this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.0011), MIN_DIST, MAX_DIST);
@@ -1932,6 +2121,16 @@ export class BoutiqueDioramaStage {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
+      if (k === 'v' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+        this.setViewMode(this.viewMode === 'first_person' ? 'third_person' : 'first_person');
+        return;
+      }
+      if (e.code === 'Tab' && this.viewMode === 'first_person' && !e.repeat) {
+        e.preventDefault();
+        if (this.fpPointerLocked) this.exitFirstPersonPointerLock();
+        else this.requestFirstPersonPointerLock();
+        return;
+      }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
         this.keys.add(k);
         this.route = [];
@@ -1939,6 +2138,9 @@ export class BoutiqueDioramaStage {
         this.onRouteArrive = null;
         this.followPlayer = true;
       } else if (k === 'e') {
+        if (this.viewMode === 'first_person' && this.fpPointerLocked && this.interactAtCenterReticle()) {
+          return;
+        }
         this.triggerNearAction();
       }
     };
@@ -1956,21 +2158,28 @@ export class BoutiqueDioramaStage {
       this.breakout?.onResize(w, h);
     };
 
+    el.addEventListener('contextmenu', onContextMenu);
+    el.addEventListener('dblclick', onDblClick);
     el.addEventListener('pointerdown', onPointerDown);
     el.addEventListener('pointermove', onPointerMove);
     el.addEventListener('pointerup', onPointerUp);
     el.addEventListener('pointercancel', onPointerUp);
     el.addEventListener('wheel', onWheel, { passive: false });
+    document.addEventListener('pointerlockchange', onPointerLockChange);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', onResize);
 
     this.unbindEvents = () => {
+      this.exitFirstPersonPointerLock();
+      el.removeEventListener('contextmenu', onContextMenu);
+      el.removeEventListener('dblclick', onDblClick);
       el.removeEventListener('pointerdown', onPointerDown);
       el.removeEventListener('pointermove', onPointerMove);
       el.removeEventListener('pointerup', onPointerUp);
       el.removeEventListener('pointercancel', onPointerUp);
       el.removeEventListener('wheel', onWheel);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
@@ -1992,7 +2201,44 @@ export class BoutiqueDioramaStage {
     this.interactSettleTimer = 0.22;
   }
 
-  private syncCamera(alpha: number): void {
+  private syncCamera(alpha: number, dt = 0.016): void {
+    if (this.viewMode === 'first_person') {
+      const lookAlpha = Math.min(1, alpha * 1.9);
+      this.fpYaw += (this.desiredFpYaw - this.fpYaw) * lookAlpha;
+      this.fpPitch += (this.desiredFpPitch - this.fpPitch) * lookAlpha;
+
+      const targetEye = this.seatedSlotId ? FP_EYE_SEAT_M : FP_EYE_STAND_M;
+      this.fpEyeHeight += (targetEye - this.fpEyeHeight) * Math.min(1, dt * 8 + (alpha >= 1 ? 1 : 0));
+
+      const wantsBob = this.fpMoving && !this.seatedSlotId && this.dailyLiftMode !== 'riding_up' && this.dailyLiftMode !== 'riding_down';
+      const targetBobAmp = wantsBob ? (this.running ? 0.036 : 0.022) : 0;
+      this.fpBobAmp += (targetBobAmp - this.fpBobAmp) * Math.min(1, dt * 10);
+      if (wantsBob) {
+        this.fpBobPhase += dt * (this.running ? 13.5 : 9.2);
+      }
+      const bobY = Math.sin(this.fpBobPhase) * this.fpBobAmp;
+
+      const targetFov = wantsBob && this.running ? FP_FOV_RUN : FP_FOV_WALK;
+      const nextFov = this.camera.fov + (targetFov - this.camera.fov) * Math.min(1, dt * 7 + (alpha >= 1 ? 1 : 0));
+      if (Math.abs(this.camera.fov - nextFov) > 0.03 || Math.abs(this.camera.near - FP_NEAR) > 0.01) {
+        this.camera.fov = nextFov;
+        this.camera.near = FP_NEAR;
+        this.camera.updateProjectionMatrix();
+      }
+
+      const eye = this.getCurrentEyeOrigin();
+      const eyeY = eye.y + bobY;
+      this.target.set(eye.x, 0.5, eye.z);
+      this.desiredTarget.set(eye.x, 0.5, eye.z);
+
+      const cp = Math.cos(this.fpPitch);
+      const sp = Math.sin(this.fpPitch);
+      this.camera.position.set(eye.x, eyeY, eye.z);
+      this.camera.lookAt(eye.x - Math.sin(this.fpYaw) * cp * 12, eyeY + sp * 12, eye.z - Math.cos(this.fpYaw) * cp * 12);
+      this.emitFirstPersonHud();
+      return;
+    }
+
     this.target.lerp(this.desiredTarget, alpha);
     this.yaw += (this.desiredYaw - this.yaw) * alpha;
     this.pitch += (this.desiredPitch - this.pitch) * alpha;
@@ -2069,10 +2315,11 @@ export class BoutiqueDioramaStage {
         const len = Math.hypot(inX, inZ);
         inX /= len;
         inZ /= len;
-        const fwdX = -Math.sin(this.yaw);
-        const fwdZ = -Math.cos(this.yaw);
-        const rightX = Math.cos(this.yaw);
-        const rightZ = -Math.sin(this.yaw);
+        const moveYaw = this.viewMode === 'first_person' ? this.fpYaw : this.yaw;
+        const fwdX = -Math.sin(moveYaw);
+        const fwdZ = -Math.cos(moveYaw);
+        const rightX = Math.cos(moveYaw);
+        const rightZ = -Math.sin(moveYaw);
         const wx = fwdX * inZ + rightX * inX;
         const wz = fwdZ * inZ + rightZ * inX;
         const spd = this.running ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS * 1.45;
@@ -2082,6 +2329,7 @@ export class BoutiqueDioramaStage {
         this.playerYaw = Math.atan2(wx, wz);
         movedRoof = true;
       }
+      this.fpMoving = movedRoof;
       const roofY = this.towerLift.getRoofWalkHeight(this.roofPosX, this.roofPosZ) ?? TOWER_LIFT.roofY;
       this.selfAvatar.root.position.set(this.roofPosX, roofY, this.roofPosZ);
       this.selfRing.position.set(this.roofPosX, roofY + 0.04, this.roofPosZ);
@@ -2101,7 +2349,7 @@ export class BoutiqueDioramaStage {
     const speedPx = (this.running ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS * 1.45) * pxPerM;
     let moved = false;
 
-    // 1. WASD camera-relative movement on walkable sidewalks & crosswalks
+    // 1. WASD camera-relative movement (unified walkable grid for 1st-person and 3rd-person)
     let inX = 0;
     let inZ = 0;
     if (this.keys.has('w') || this.keys.has('arrowup')) inZ += 1;
@@ -2119,10 +2367,11 @@ export class BoutiqueDioramaStage {
       const len = Math.hypot(inX, inZ);
       inX /= len;
       inZ /= len;
-      const fwdX = -Math.sin(this.yaw);
-      const fwdZ = -Math.cos(this.yaw);
-      const rightX = Math.cos(this.yaw);
-      const rightZ = -Math.sin(this.yaw);
+      const moveYaw = this.viewMode === 'first_person' ? this.fpYaw : this.yaw;
+      const fwdX = -Math.sin(moveYaw);
+      const fwdZ = -Math.cos(moveYaw);
+      const rightX = Math.cos(moveYaw);
+      const rightZ = -Math.sin(moveYaw);
       const wx = fwdX * inZ + rightX * inX;
       const wz = fwdZ * inZ + rightZ * inX;
       const stepPx = speedPx * dt;
@@ -2141,7 +2390,7 @@ export class BoutiqueDioramaStage {
       }
       this.playerYaw = Math.atan2(wx, wz);
     } else if (this.waypoints.length > 0 || this.route.length > 0) {
-      // 2. Follow planned A* sidewalk+crosswalk path
+      // 2. Follow planned A* walkable path
       if (this.waypoints.length === 0 && this.route.length > 0) {
         const nextStep = this.route.shift()!;
         if (nextStep.type === 'walk') {
@@ -2162,7 +2411,14 @@ export class BoutiqueDioramaStage {
           this.playerX += (dx / d) * step;
           this.playerY += (dy / d) * step;
         }
-        if (d > 0.5) this.playerYaw = Math.atan2(dx, dy);
+        if (d > 0.5) {
+          this.playerYaw = Math.atan2(dx, dy);
+          if (this.viewMode === 'first_person' && this.draggingMode === 'none' && !this.fpPointerLocked) {
+            const walkFpYaw = Math.atan2(-dx, -dy);
+            const diff = Math.atan2(Math.sin(walkFpYaw - this.desiredFpYaw), Math.cos(walkFpYaw - this.desiredFpYaw));
+            this.desiredFpYaw += diff * Math.min(1, dt * 6);
+          }
+        }
         moved = true;
         if (this.waypoints.length === 0 && this.route.length === 0 && this.onRouteArrive) {
           const cb = this.onRouteArrive;
@@ -2170,6 +2426,11 @@ export class BoutiqueDioramaStage {
           cb();
         }
       }
+    }
+
+    this.fpMoving = moved;
+    if (this.viewMode === 'first_person' && !moved) {
+      this.playerYaw = Math.atan2(-Math.sin(this.fpYaw), -Math.cos(this.fpYaw));
     }
 
     const wp = this.mapToWorld(this.playerX, this.playerY);
@@ -2506,12 +2767,12 @@ export class BoutiqueDioramaStage {
     }
     this.zombiePark.update(dt, elapsed, this.zombieSpectatorBuf, nightFactor);
 
-    this.syncCamera(Math.min(1, dt * 10));
+    this.syncCamera(Math.min(1, dt * 10), dt);
     this.updateAltitudeAtmosphere(elapsed);
 
     // 阴影贴图按需刷新：只有阴影视锥真的移动/变化时才重渲染（动态角色改用脚下接触阴影）
     const preset = LIGHTING_PRESETS[this.activeTime];
-    const span = THREE.MathUtils.clamp(this.dist * 1.12, 55, 190);
+    const span = this.viewMode === 'first_person' ? 68 : THREE.MathUtils.clamp(this.dist * 1.12, 55, 190);
     if (Math.abs(this.sunLight.shadow.camera.right - span) > 6) {
       this.sunLight.shadow.camera.left = -span;
       this.sunLight.shadow.camera.right = span;

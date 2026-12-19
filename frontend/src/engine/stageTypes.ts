@@ -5,6 +5,13 @@ import type {
   ResidentSnapshot,
 } from '@aitown/shared';
 
+export type CameraViewMode = 'first_person' | 'third_person';
+
+export interface FirstPersonHudState {
+  headingDeg: number;
+  pointerLocked: boolean;
+}
+
 export interface AvatarState {
   x: number;
   y: number;
@@ -45,4 +52,6 @@ export interface StageCallbacks {
   onOpenArcade?: (venueId: ArcadeVenueId) => void;
   onOpenHonorBoard?: () => void;
   onOpenBulletinBoard?: () => void;
+  onViewModeChange?: (mode: CameraViewMode) => void;
+  onFirstPersonHudChange?: (hud: FirstPersonHudState) => void;
 }

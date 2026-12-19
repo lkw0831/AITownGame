@@ -659,6 +659,9 @@ export interface SkyCoasterRampNode {
   rx: number;
   rz: number;
   s: number;
+  halfW: number;
+  /** True along the side-by-side merge/diverge apron where the inner (side=-1) guardrail opens onto the main deck */
+  openInner: boolean;
 }
 
 export interface SkyCoasterRampSpec {
@@ -667,37 +670,46 @@ export interface SkyCoasterRampSpec {
   subtitle: string;
   halfW: number;
   nodes: SkyCoasterRampNode[];
+  /** Main-track LUT node index range [minIdx, maxIdx] whose left (side=-1) guardrail opens into this ramp */
+  mainGapRange: readonly [number, number];
+  /** Center & tangent of the Kart-race holographic barrier along the open main-track seam */
   junctionX: number;
   junctionY: number;
   junctionZ: number;
   junctionTx: number;
   junctionTz: number;
+  junctionLen: number;
 }
 
-function buildRampNodes(
-  ctrlPts: ReadonlyArray<{ x: number; y: number; z: number }>,
-  steps = 28,
-): SkyCoasterRampNode[] {
-  const n = ctrlPts.length;
-  const raw: Array<{ x: number; y: number; z: number }> = [];
+/**
+ * Sample a smooth Catmull-Rom polyline between ctrlPts[1 .. n-2] (ctrlPts[0] and ctrlPts[n-1] are ghost tangent guides).
+ */
+function sampleGuidedSpline(
+  guidedPts: ReadonlyArray<{ x: number; y: number; z: number }>,
+  steps: number,
+): Array<{ x: number; y: number; z: number }> {
+  const segCount = guidedPts.length - 3;
+  const out: Array<{ x: number; y: number; z: number }> = [];
   for (let i = 0; i <= steps; i++) {
-    const u = (i / steps) * (n - 1);
-    const seg = Math.min(n - 2, Math.floor(u));
+    const u = (i / steps) * segCount;
+    const seg = Math.min(segCount - 1, Math.floor(u));
     const t = u - seg;
-    const p0 = ctrlPts[Math.max(0, seg - 1)];
-    const p1 = ctrlPts[seg];
-    const p2 = ctrlPts[seg + 1];
-    const p3 = ctrlPts[Math.min(n - 1, seg + 2)];
-    raw.push({
+    const p0 = guidedPts[seg];
+    const p1 = guidedPts[seg + 1];
+    const p2 = guidedPts[seg + 2];
+    const p3 = guidedPts[seg + 3];
+    out.push({
       x: catmullRom(p0.x, p1.x, p2.x, p3.x, t),
       y: Math.max(KART_ROAD_Y, catmullRom(p0.y, p1.y, p2.y, p3.y, t)),
       z: catmullRom(p0.z, p1.z, p2.z, p3.z, t),
     });
   }
-  // Enforce exact ground start & top junction heights
-  raw[0].y = ctrlPts[0].y;
-  raw[raw.length - 1].y = ctrlPts[n - 1].y;
+  return out;
+}
 
+function finalizeRampNodes(
+  raw: Array<{ x: number; y: number; z: number; halfW: number; openInner: boolean; tx?: number; tz?: number }>,
+): SkyCoasterRampNode[] {
   const out: SkyCoasterRampNode[] = [];
   let accumS = 0;
   for (let i = 0; i < raw.length; i++) {
@@ -707,11 +719,15 @@ function buildRampNodes(
     if (i > 0) {
       accumS += Math.hypot(cur.x - raw[i - 1].x, cur.y - raw[i - 1].y, cur.z - raw[i - 1].z);
     }
-    const dx = next.x - prev.x;
-    const dz = next.z - prev.z;
-    const hLen = Math.max(1e-5, Math.hypot(dx, dz));
-    const tx = dx / hLen;
-    const tz = dz / hLen;
+    let tx = cur.tx;
+    let tz = cur.tz;
+    if (tx === undefined || tz === undefined) {
+      const dx = next.x - prev.x;
+      const dz = next.z - prev.z;
+      const hLen = Math.max(1e-5, Math.hypot(dx, dz));
+      tx = dx / hLen;
+      tz = dz / hLen;
+    }
     out.push({
       x: cur.x,
       y: cur.y,
@@ -721,71 +737,129 @@ function buildRampNodes(
       rx: -tz,
       rz: tx,
       s: accumS,
+      halfW: cur.halfW,
+      openInner: cur.openInner,
     });
   }
   return out;
 }
 
-function findNearestCoasterNode(tx: number, tz: number): CoasterLutNode {
-  let best = KART_COASTER_CIRCUIT.nodes[0];
-  let bestD2 = Infinity;
-  for (const nd of KART_COASTER_CIRCUIT.nodes) {
-    const d2 = (nd.x - tx) * (nd.x - tx) + (nd.z - tz) * (nd.z - tz);
-    if (d2 < bestD2) {
-      bestD2 = d2;
-      best = nd;
-    }
-  }
-  return best;
-}
-
 function buildSkyCoasterRamps(): readonly SkyCoasterRampSpec[] {
-  const seJoin = findNearestCoasterNode(124, 124);
-  const nwJoin = findNearestCoasterNode(-118, -52);
+  const mainNodes = KART_COASTER_CIRCUIT.nodes;
+  const mainHalfW = KART_COASTER_WALL_HALF_W + 0.1; // matches kartAssets.ts exact visual edge (4.7m)
+  const rampHalfW = 2.4;
 
-  // B9 SE Entry Ramp: climbs smoothly (~13°) from SE outer road beside Breakout spawn onto lowest 9m track node
-  const entryNodes = buildRampNodes([
-    { x: 150.5, y: KART_ROAD_Y, z: 146.5 },
-    { x: 142.0, y: 2.9, z: 138.5 },
-    { x: 133.0, y: 6.2, z: 131.0 },
-    { x: seJoin.x, y: seJoin.y, z: seJoin.z },
-  ]);
+  // Helper: build an exact flush side-by-side station on the main track's outer left (side=-1) edge
+  const makeParallelStation = (mainIdx: number, curHalfW: number) => {
+    const nd = mainNodes[mainIdx];
+    const edgeX = nd.x - nd.rx * mainHalfW;
+    const edgeZ = nd.z - nd.rz * mainHalfW;
+    const edgeY = nd.y + Math.sin(nd.bankAngle) * mainHalfW;
+    return {
+      x: edgeX - nd.rx * curHalfW,
+      y: edgeY,
+      z: edgeZ - nd.rz * curHalfW,
+      tx: -nd.tx,
+      tz: -nd.tz,
+      halfW: curHalfW,
+      openInner: true,
+    };
+  };
 
-  // B1 NW Exit Ramp: descends smoothly (~14°) from North Ave 12m straight to B1 West Plaza (~18m from Tower Lift)
-  const exitNodes = buildRampNodes([
-    { x: nwJoin.x, y: nwJoin.y, z: nwJoin.z },
-    { x: -133.5, y: 8.4, z: -57.5 },
-    { x: -144.5, y: 4.1, z: -68.5 },
-    { x: -146.5, y: KART_ROAD_Y, z: -82.0 },
-  ]);
+  // --- 1. B9 SE Entry Ramp (parallel tangential on-ramp along outer east corridor -> flush merge at #390..#378) ---
+  const seGapMin = 378;
+  const seGapMax = 390;
+  const seDock = makeParallelStation(seGapMax, rampHalfW);
+  const seDockPrev = makeParallelStation(seGapMax - 2, rampHalfW);
+  const seApproachPts = sampleGuidedSpline(
+    [
+      { x: 150.5, y: KART_ROAD_Y, z: 158.0 }, // ghost guide behind ground portal (heading North)
+      { x: 150.5, y: KART_ROAD_Y, z: 145.5 }, // ground start beside B9 SE Breakout spawn
+      { x: 149.8, y: 2.75, z: 129.5 },        // smooth climb North along East Ave (19m clear of main loop)
+      { x: 141.5, y: 5.85, z: 117.0 },        // wide sweeping curve NW (17m clear of main track, 22m S of Gym)
+      { x: 128.5, y: 8.05, z: 110.2 },        // leveling parallel to main track
+      { x: seDock.x, y: seDock.y, z: seDock.z }, // exact flush dock beside #390
+      { x: seDockPrev.x, y: seDockPrev.y, z: seDockPrev.z }, // ghost tangent guide matching parallel apron
+    ],
+    26,
+  );
+  seApproachPts[0].y = KART_ROAD_Y;
+  const entryRaw: Array<{ x: number; y: number; z: number; halfW: number; openInner: boolean; tx?: number; tz?: number }> = [];
+  // Omit the final point of approach because seDock starts the parallel apron identically
+  for (let i = 0; i < seApproachPts.length - 1; i++) {
+    entryRaw.push({ ...seApproachPts[i], halfW: rampHalfW, openInner: false });
+  }
+  // Exact flush parallel merge lane (#390 -> #382 full width, #380 -> #378 tapered highway gore)
+  for (let k = seGapMax; k >= seGapMin; k -= 2) {
+    const w = k === seGapMin ? 0.08 : k === seGapMin + 2 ? rampHalfW * 0.52 : rampHalfW;
+    entryRaw.push(makeParallelStation(k, w));
+  }
+  const entryNodes = finalizeRampNodes(entryRaw);
+  const seMid = mainNodes[Math.round((seGapMin + seGapMax) * 0.5)];
+  const seStart = mainNodes[seGapMin];
+  const seEnd = mainNodes[seGapMax];
 
-  const entryTop = entryNodes[entryNodes.length - 1];
-  const exitTop = exitNodes[0];
+  // --- 2. B1 NW Exit Ramp (flush diverge at #24..#12 on flat z=-52 straight -> smooth curve to B1 Lift Plaza) ---
+  const nwGapMin = 12;
+  const nwGapMax = 24;
+  const nwLeave = makeParallelStation(nwGapMin, rampHalfW);
+  const nwLeavePrev = makeParallelStation(nwGapMin + 2, rampHalfW);
+  const exitRaw: Array<{ x: number; y: number; z: number; halfW: number; openInner: boolean; tx?: number; tz?: number }> = [];
+  // Exact flush parallel deceleration lane (#24 -> #20 tapered gore out, #20 -> #12 full width)
+  for (let k = nwGapMax; k >= nwGapMin; k -= 2) {
+    const w = k === nwGapMax ? 0.08 : k === nwGapMax - 2 ? rampHalfW * 0.52 : rampHalfW;
+    exitRaw.push(makeParallelStation(k, w));
+  }
+  const nwDescentPts = sampleGuidedSpline(
+    [
+      { x: nwLeavePrev.x, y: nwLeavePrev.y, z: nwLeavePrev.z }, // ghost tangent guide matching parallel apron
+      { x: nwLeave.x, y: nwLeave.y, z: nwLeave.z },             // exact flush exit at #12 (-83.4, 12.0, -59.1)
+      { x: -101.5, y: 8.2, z: -61.8 },                          // clear N of main deck, S of B1 Fountain, 5.7m over kiosk
+      { x: -120.5, y: 4.1, z: -64.0 },                          // clearing fountain west corner & parked bikes
+      { x: -133.5, y: 1.4, z: -71.5 },                          // sweeping north into wide-open B1 West Plaza
+      { x: -133.5, y: KART_ROAD_Y, z: -80.8 },                  // lands straight facing Tower Sightseeing Lift (-132.5, -96.2)
+      { x: -133.5, y: KART_ROAD_Y, z: -92.0 },                  // ghost guide aiming straight at Tower Lift
+    ],
+    26,
+  );
+  nwDescentPts[nwDescentPts.length - 1].y = KART_ROAD_Y;
+  // Skip index 0 because nwLeave was already added as the last station of the parallel apron
+  for (let i = 1; i < nwDescentPts.length; i++) {
+    exitRaw.push({ ...nwDescentPts[i], halfW: rampHalfW, openInner: false });
+  }
+  const exitNodes = finalizeRampNodes(exitRaw);
+  const nwMid = mainNodes[Math.round((nwGapMin + nwGapMax) * 0.5)];
+  const nwStart = mainNodes[nwGapMin];
+  const nwEnd = mainNodes[nwGapMax];
 
   return [
     {
       id: 'entry',
       title: '云霄入口 · ON RAMP',
-      subtitle: '高空轨道地面入口 · 步行/赛车直达',
-      halfW: 3.35,
+      subtitle: '高空轨道地面入口 · 沿坡直上云霄赛道',
+      halfW: rampHalfW,
       nodes: entryNodes,
-      junctionX: entryTop.x,
-      junctionY: entryTop.y,
-      junctionZ: entryTop.z,
-      junctionTx: entryTop.tx,
-      junctionTz: entryTop.tz,
+      mainGapRange: [seGapMin, seGapMax],
+      junctionX: seMid.x - seMid.rx * mainHalfW,
+      junctionY: seMid.y + Math.sin(seMid.bankAngle) * mainHalfW,
+      junctionZ: seMid.z - seMid.rz * mainHalfW,
+      junctionTx: seMid.tx,
+      junctionTz: seMid.tz,
+      junctionLen: Math.hypot(seEnd.x - seStart.x, seEnd.z - seStart.z) + 1.2,
     },
     {
       id: 'exit',
       title: '云霄出口 · OFF RAMP',
       subtitle: '直通 B1 天府科创中心与观光电梯',
-      halfW: 3.35,
+      halfW: rampHalfW,
       nodes: exitNodes,
-      junctionX: exitTop.x,
-      junctionY: exitTop.y,
-      junctionZ: exitTop.z,
-      junctionTx: exitTop.tx,
-      junctionTz: exitTop.tz,
+      mainGapRange: [nwGapMin, nwGapMax],
+      junctionX: nwMid.x - nwMid.rx * mainHalfW,
+      junctionY: nwMid.y + Math.sin(nwMid.bankAngle) * mainHalfW,
+      junctionZ: nwMid.z - nwMid.rz * mainHalfW,
+      junctionTx: nwMid.tx,
+      junctionTz: nwMid.tz,
+      junctionLen: Math.hypot(nwEnd.x - nwStart.x, nwEnd.z - nwStart.z) + 1.2,
     },
   ];
 }
@@ -801,11 +875,15 @@ export interface CoasterDeckWalkHit {
   lateral: number;
   halfW: number;
   onRamp: boolean;
+  /** True when the left (-rx) guardrail is omitted here (open merge/diverge seam onto adjacent deck) */
+  openLeft: boolean;
+  /** True when the right (+rx) guardrail is omitted here */
+  openRight: boolean;
 }
 
 /**
- * 供「社畜突围」FPS 步行与高空敌军定位使用的实时高空轨道/匝道桥面高度采样。
- * 仅当角色接近某段桥面高度（可自然迈上斜坡或从上方落到桥面）时返回桥面高度，避免地面玩家被头顶 30m 轨道误吸附。
+ * 供「社畜突围」FPS 步行与高空敌军定位使用的精确连续桥面高度采样。
+ * 对每个轨道/匝道线段做精确 2D 垂足投影与线性插值，彻底消除离散节点滞后导致的下陷/漂浮感。
  */
 export function sampleWalkableCoasterDeck(
   x: number,
@@ -813,44 +891,111 @@ export function sampleWalkableCoasterDeck(
   z: number,
 ): CoasterDeckWalkHit | null {
   let best: CoasterDeckWalkHit | null = null;
-  let bestErr = Infinity;
+  let bestScore = Infinity;
 
-  const evalCandidate = (
-    cx: number,
-    cy: number,
-    cz: number,
-    rx: number,
-    rz: number,
-    bankAngle: number,
-    halfW: number,
+  const evalSegment = (
+    ax: number,
+    ay: number,
+    az: number,
+    arx: number,
+    arz: number,
+    aBank: number,
+    aHalfW: number,
+    bx: number,
+    by: number,
+    bz: number,
+    brx: number,
+    brz: number,
+    bBank: number,
+    bHalfW: number,
     onRamp: boolean,
+    openLeft: boolean,
+    openRight: boolean,
   ) => {
+    const segDx = bx - ax;
+    const segDz = bz - az;
+    const segLenSq = segDx * segDx + segDz * segDz;
+    if (segLenSq < 1e-6) return;
+
+    // Quick bounding reject
+    const pad = Math.max(aHalfW, bHalfW) + 1.2;
+    if (
+      x < Math.min(ax, bx) - pad ||
+      x > Math.max(ax, bx) + pad ||
+      z < Math.min(az, bz) - pad ||
+      z > Math.max(az, bz) + pad
+    ) {
+      return;
+    }
+
+    const t = clamp01(((x - ax) * segDx + (z - az) * segDz) / segLenSq);
+    const cx = ax + segDx * t;
+    const cy = ay + (by - ay) * t;
+    const cz = az + segDz * t;
+
+    const rxRaw = arx + (brx - arx) * t;
+    const rzRaw = arz + (brz - arz) * t;
+    const rLen = Math.max(1e-5, Math.hypot(rxRaw, rzRaw));
+    const rx = rxRaw / rLen;
+    const rz = rzRaw / rLen;
+
     const dx = x - cx;
     const dz = z - cz;
-    const d2 = dx * dx + dz * dz;
-    const maxR = halfW + 2.6;
-    if (d2 > maxR * maxR) return;
     const lateral = dx * rx + dz * rz;
-    if (Math.abs(lateral) > halfW + 0.35) return;
+    const halfW = aHalfW + (bHalfW - aHalfW) * t;
+    const edgeTol = (openLeft && lateral < 0) || (openRight && lateral > 0) ? 0.45 : 0.3;
+    if (Math.abs(lateral) > halfW + edgeTol) return;
+
+    // Also reject points sticking far past open ends of a ramp
+    const perpD2 = dx * dx + dz * dz - lateral * lateral;
+    if (perpD2 > 0.64) return;
+
+    const bankAngle = aBank + (bBank - aBank) * t;
     const deckY = cy - Math.sin(bankAngle) * lateral;
-    // Reachable vertically: stepping up a slope (<= 1.45m) or landing onto deck from above (<= 3.2m)
-    if (curY < deckY - 1.45 || curY > deckY + 3.2) return;
-    const err = Math.abs(curY - deckY) + Math.sqrt(d2) * 0.18;
-    if (err < bestErr) {
-      bestErr = err;
-      best = { deckY, centerX: cx, centerZ: cz, rx, rz, lateral, halfW, onRamp };
+
+    // Reachable vertically: stepping onto ramp/deck (up to +1.8m) or landing from above (down to -4.0m)
+    if (curY < deckY - 1.8 || curY > deckY + 4.0) return;
+
+    // Rank strictly by on-segment containment (perpD2=0 beats neighbor endpoints, inside deck beats overhang)
+    const outsidePenalty = Math.max(0, Math.abs(lateral) - halfW) * 12;
+    const score = outsidePenalty + perpD2 * 10 + (Math.abs(lateral) / Math.max(0.5, halfW)) * 0.15 + Math.abs(curY - deckY) * 0.02;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { deckY, centerX: cx, centerZ: cz, rx, rz, lateral, halfW, onRamp, openLeft, openRight };
     }
   };
 
   for (const ramp of SKY_COASTER_RAMPS) {
-    for (const nd of ramp.nodes) {
-      evalCandidate(nd.x, nd.y, nd.z, nd.rx, nd.rz, 0, ramp.halfW, true);
+    const rNodes = ramp.nodes;
+    for (let i = 0; i < rNodes.length - 1; i++) {
+      const a = rNodes[i];
+      const b = rNodes[i + 1];
+      evalSegment(
+        a.x, a.y, a.z, a.rx, a.rz, 0, a.halfW,
+        b.x, b.y, b.z, b.rx, b.rz, 0, b.halfW,
+        true,
+        a.openInner || b.openInner,
+        false,
+      );
     }
   }
+
   const nodes = KART_COASTER_CIRCUIT.nodes;
-  for (let i = 0; i < nodes.length; i += 2) {
-    const nd = nodes[i];
-    evalCandidate(nd.x, nd.y, nd.z, nd.rx, nd.rz, nd.bankAngle, KART_COASTER_WALL_HALF_W, false);
+  const n = nodes.length;
+  const mainHalfW = KART_COASTER_WALL_HALF_W + 0.1;
+  for (let i = 0; i < n; i += 2) {
+    const a = nodes[i];
+    const b = nodes[(i + 2) % n];
+    const openLeft = SKY_COASTER_RAMPS.some(
+      (r) => i >= r.mainGapRange[0] && i < r.mainGapRange[1],
+    );
+    evalSegment(
+      a.x, a.y, a.z, a.rx, a.rz, a.bankAngle, mainHalfW,
+      b.x, b.y, b.z, b.rx, b.rz, b.bankAngle, mainHalfW,
+      false,
+      openLeft,
+      false,
+    );
   }
 
   return best;

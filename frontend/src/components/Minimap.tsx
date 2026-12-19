@@ -59,7 +59,7 @@ export function Minimap({ map, avatar, onJump }: MinimapProps) {
       >
         <span className="flex items-center gap-1.5 font-semibold">
           <Compass className="w-3.5 h-3.5 text-amber-300" />
-          成都九宫格社区（300×300m）
+          成都九宫格社区
         </span>
         {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
       </button>

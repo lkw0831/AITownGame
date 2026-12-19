@@ -36,7 +36,7 @@ export function registerAuthRoutes(app: Express, ctx: RouteContext): void {
       const account = db.registerAccount({
         username: String(body?.username ?? ''),
         password: String(body?.password ?? ''),
-        displayName: String(body?.displayName ?? body?.username ?? ''),
+        displayName: typeof body?.displayName === 'string' ? body.displayName : '',
         gender: typeof body?.gender === 'string' ? body.gender : '',
         outfitColor: typeof body?.outfitColor === 'string' ? body.outfitColor : undefined,
         spawnX: spawn.x,

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { DIORAMA_COLLIDERS, dioramaColliderAabb } from '@aitown/shared';
+import {
+  DIORAMA_COLLIDERS,
+  DIORAMA_WALKABLE_HALF_M,
+  dioramaColliderAabb,
+  pushOutOfB9Lake,
+} from '@aitown/shared';
 import { getDioramaGroundY } from './dioramaInfrastructure';
 import { LIGHTING_PRESETS, type ArcadeTimeMode, type DioramaTimeOfDay, type DioramaWeather } from './dioramaPalette';
 import { TOWER_LIFT, type TowerSightseeingLift } from './towerLift';
@@ -484,7 +489,7 @@ const ROOFTOP_STAIRWELLS: ReadonlyArray<{ x: number; z: number; label: string }>
   { x: -112.2, z: -109.2, label: '天台东南角楼梯间' },
 ];
 
-const ENEMY_SOLID_KINDS = new Set(['building', 'parkedCar', 'busShelter', 'parcelLocker', 'powerBox', 'parkWall']);
+const ENEMY_SOLID_KINDS = new Set(['building', 'parkedCar', 'busShelter', 'parcelLocker', 'powerBox', 'pond', 'zombiePark']);
 
 /** Curated encounter sectors along the 393m diagonal from B9 SE (152,152) to B1 NW (-124,-120). */
 interface EncounterDef {
@@ -1787,22 +1792,27 @@ export class BreakoutController {
         this.grounded = true;
       }
     } else {
-      // Clamp within outer Sichuan perimeter walls (±161m)
-      this.px = THREE.MathUtils.clamp(this.px, -160.6, 160.6);
-      this.pz = THREE.MathUtils.clamp(this.pz, -160.6, 160.6);
+      // Clamp within outer Sichuan perimeter walls (unified with 3rd-person & NPC walkable boundary)
+      this.px = THREE.MathUtils.clamp(this.px, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
+      this.pz = THREE.MathUtils.clamp(this.pz, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
 
       // Check walkable elevated Sky Coaster track & B9/B1 ground ramps
       const deckHit = sampleWalkableCoasterDeck(this.px, this.py, this.pz);
       if (deckHit) {
         this.onSkyway = deckHit.deckY > 1.6;
-        // 0.72m crystal guardrails keep walking players safely on track; jumping high lets you vault off to street!
-        const maxLat = deckHit.halfW - PLAYER_RADIUS;
+        // 0.72m crystal guardrails keep walking players safely on track; open merge seams allow seamless crossover, jumping lets you vault off!
+        const maxLat = Math.max(0.2, deckHit.halfW - PLAYER_RADIUS);
         const vaultingRail = !this.grounded && this.py > deckHit.deckY + 0.56;
-        if (!vaultingRail && Math.abs(deckHit.lateral) > maxLat) {
-          const clampLat = Math.sign(deckHit.lateral) * maxLat;
-          const delta = clampLat - deckHit.lateral;
-          this.px += deckHit.rx * delta;
-          this.pz += deckHit.rz * delta;
+        if (!vaultingRail) {
+          if (!deckHit.openLeft && deckHit.lateral < -maxLat) {
+            const delta = -maxLat - deckHit.lateral;
+            this.px += deckHit.rx * delta;
+            this.pz += deckHit.rz * delta;
+          } else if (!deckHit.openRight && deckHit.lateral > maxLat) {
+            const delta = maxLat - deckHit.lateral;
+            this.px += deckHit.rx * delta;
+            this.pz += deckHit.rz * delta;
+          }
         }
         // Only run street-level building/prop collision when near ground (< 1.4m)
         if (deckHit.deckY < 1.4) {
@@ -1824,7 +1834,9 @@ export class BreakoutController {
       } else {
         if (this.py < 4.5) {
           this.resolveGroundCollision();
-          this.resolveBvhWallSlide();
+          if (isInsideDoorwayOrHollowShop(this.px, this.pz)) {
+            this.resolveBvhWallSlide();
+          }
         }
         const floorY = getDioramaGroundY(this.px, this.pz);
         if (this.py <= floorY) {
@@ -1925,6 +1937,11 @@ export class BreakoutController {
           }
         }
       }
+    }
+    const lakePush = pushOutOfB9Lake(this.px, this.pz, PLAYER_RADIUS);
+    if (lakePush) {
+      this.px = lakePush.x;
+      this.pz = lakePush.z;
     }
   }
 
@@ -2621,8 +2638,8 @@ export class BreakoutController {
         x = this.px + ((x - this.px) / dp) * 20;
         z = this.pz + ((z - this.pz) / dp) * 20;
       }
-      x = THREE.MathUtils.clamp(x, -158, 158);
-      z = THREE.MathUtils.clamp(z, -158, 158);
+      x = THREE.MathUtils.clamp(x, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
+      z = THREE.MathUtils.clamp(z, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
       for (const b of GROUND_BLOCKERS) {
         if (!ENEMY_SOLID_KINDS.has(b.kind)) continue;
         if (x > b.box.minX - 0.8 && x < b.box.maxX + 0.8 && z > b.box.minZ - 0.8 && z < b.box.maxZ + 0.8) {
@@ -2636,6 +2653,11 @@ export class BreakoutController {
           else if (m === dn) z = b.box.minZ - 1.2;
           else z = b.box.maxZ + 1.2;
         }
+      }
+      const lakePush = pushOutOfB9Lake(x, z, 0.8);
+      if (lakePush) {
+        x = lakePush.x;
+        z = lakePush.z;
       }
       y = getDioramaGroundY(x, z);
     } else if (onRoof) {
@@ -3044,18 +3066,37 @@ export class BreakoutController {
           e.z = prevZ;
         }
       } else {
+        e.x = THREE.MathUtils.clamp(e.x, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
+        e.z = THREE.MathUtils.clamp(e.z, -DIORAMA_WALKABLE_HALF_M, DIORAMA_WALKABLE_HALF_M);
         for (const b of GROUND_BLOCKERS) {
           if (!ENEMY_SOLID_KINDS.has(b.kind)) continue;
-          const cx = THREE.MathUtils.clamp(e.x, b.box.minX, b.box.maxX);
-          const cz = THREE.MathUtils.clamp(e.z, b.box.minZ, b.box.maxZ);
-          const bx = e.x - cx;
-          const bz = e.z - cz;
-          const d2 = bx * bx + bz * bz;
-          if (d2 < e.radius * e.radius && d2 > 1e-6) {
-            const d = Math.sqrt(d2);
-            e.x += (bx / d) * (e.radius - d);
-            e.z += (bz / d) * (e.radius - d);
+          if (b.round) {
+            const bx = e.x - b.cx;
+            const bz = e.z - b.cz;
+            const minR = b.r + e.radius;
+            const d2 = bx * bx + bz * bz;
+            if (d2 < minR * minR && d2 > 1e-6) {
+              const d = Math.sqrt(d2);
+              e.x += (bx / d) * (minR - d);
+              e.z += (bz / d) * (minR - d);
+            }
+          } else {
+            const cx = THREE.MathUtils.clamp(e.x, b.box.minX, b.box.maxX);
+            const cz = THREE.MathUtils.clamp(e.z, b.box.minZ, b.box.maxZ);
+            const bx = e.x - cx;
+            const bz = e.z - cz;
+            const d2 = bx * bx + bz * bz;
+            if (d2 < e.radius * e.radius && d2 > 1e-6) {
+              const d = Math.sqrt(d2);
+              e.x += (bx / d) * (e.radius - d);
+              e.z += (bz / d) * (e.radius - d);
+            }
           }
+        }
+        const lakePush = pushOutOfB9Lake(e.x, e.z, e.radius);
+        if (lakePush) {
+          e.x = lakePush.x;
+          e.z = lakePush.z;
         }
         e.y = getDioramaGroundY(e.x, e.z);
       }

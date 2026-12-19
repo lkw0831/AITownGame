@@ -12,13 +12,18 @@ import type {
   Zone,
   ZoneKind,
 } from './schema.js';
-import { DIORAMA_COLLIDERS, dioramaColliderAabb } from './dioramaColliders.js';
+import {
+  DIORAMA_COLLIDERS,
+  DIORAMA_WALKABLE_HALF_M,
+  dioramaColliderAabb,
+  isInB9LakeWater,
+} from './dioramaColliders.js';
 
 export const DIORAMA_PX_PER_METER = 40;
 const DIORAMA_CELL_SIZE_M = 1.0;
-const DIORAMA_SIZE_M = 300;
-export const DIORAMA_HALF_M = 150;
-export const DIORAMA_MAP_VERSION = 'diorama-0.2.0';
+const DIORAMA_SIZE_M = 332;
+export const DIORAMA_HALF_M = 166;
+export const DIORAMA_MAP_VERSION = 'diorama-0.3.0';
 
 export function decodeWalkableBitset(base64: string, totalCells: number): Uint8Array {
   let bytes: Uint8Array;
@@ -89,8 +94,6 @@ export const DIORAMA_INDOORS_LANDMARK_IDS = new Set<string>([
   'lm_mixc_mall',
 ]);
 
-const ROAD_CENTERS = [-52, 52] as const;
-
 function encodeBitsetBase64(bits: Uint8Array): string {
   const byteLen = Math.ceil(bits.length / 8);
   const bytes = new Uint8Array(byteLen);
@@ -106,10 +109,11 @@ function encodeBitsetBase64(bits: Uint8Array): string {
 }
 
 /**
- * Bake deterministic 1.0m Sidewalk-Crosswalk NavGrid (300×300 cells = 90,000 bits):
- * - Blocks outer plinth rim, B9 lake (except timber footbridge), all 4 main 12m asphalt avenues
- *   EXCEPT the 16 exact zebra crosswalk strips, and every blocking collider in
- *   `DIORAMA_COLLIDERS` (buildings +0.7m, street furniture/trees +0.3m).
+ * Bake deterministic 1.0m Diorama NavGrid (332×332 cells):
+ * - Open across sidewalks, plazas, grass lawns, greenery, all 4 main avenues, and the outer ring boulevard
+ *   up to `±DIORAMA_WALKABLE_HALF_M` (flush inside the outer perimeter wall curb).
+ * - Blocks B9 lake water (except timber boardwalk & viewing deck) and every solid blocking collider in
+ *   `DIORAMA_COLLIDERS` (buildings, B1 water pool, B5 pond, high fences, zombiePark, vehicles, shelters, tree trunks).
  * - Re-opens the 20 hollow-shop doorway corridors, then BFS flood-fills from B5 plaza (0, 0)
  *   so disconnected pockets are culled.
  */
@@ -120,7 +124,7 @@ function bakeDioramaWalkableGrid(): Uint8Array {
 
   const blockers = DIORAMA_COLLIDERS.filter((c) => c.blocking).map((c) => {
     const box = dioramaColliderAabb(c);
-    const pad = c.kind === 'building' ? 0.7 : 0.3;
+    const pad = c.kind === 'building' ? 0.35 : 0.25;
     return { ...box, pad, round: c.round === true, cx: c.x, cz: c.z, r: c.w / 2 + pad };
   });
 
@@ -129,40 +133,13 @@ function bakeDioramaWalkableGrid(): Uint8Array {
     for (let c = 0; c < cols; c++) {
       const wx = -DIORAMA_HALF_M + c + 0.5;
 
-      // Stay cleanly inside the 300m plinth top surface
-      if (Math.abs(wx) > 146.5 || Math.abs(wz) > 146.5) continue;
+      // Stay cleanly inside the outer perimeter garden wall & raised flowerbed curb (±161.0m)
+      if (Math.abs(wx) > DIORAMA_WALKABLE_HALF_M || Math.abs(wz) > DIORAMA_WALKABLE_HALF_M) continue;
 
-      // Sidewalk-Crosswalk separation: block asphalt roadways except exact zebra crosswalk corridors!
-      let onNsRoad = false;
-      let onEwRoad = false;
-      for (const rc of ROAD_CENTERS) {
-        if (Math.abs(wx - rc) < 5.7) onNsRoad = true;
-        if (Math.abs(wz - rc) < 5.7) onEwRoad = true;
-      }
-      if (onNsRoad || onEwRoad) {
-        let onCrosswalk = false;
-        for (const ix of ROAD_CENTERS) {
-          for (const iz of ROAD_CENTERS) {
-            // Zebra strips sit at ±8.2m from each intersection center (width 3.6m for comfortable A* traversal)
-            if (!onNsRoad && onEwRoad && Math.abs(Math.abs(wx - ix) - 8.2) <= 1.8 && Math.abs(wz - iz) <= 8.8) {
-              onCrosswalk = true;
-            }
-            if (!onEwRoad && onNsRoad && Math.abs(Math.abs(wz - iz) - 8.2) <= 1.8 && Math.abs(wx - ix) <= 8.8) {
-              onCrosswalk = true;
-            }
-          }
-        }
-        if (!onCrosswalk) continue;
-      }
+      // Block B9 Waterfront Lake water (keep bank-to-bank timber boardwalk & viewing deck walkable)
+      if (isInB9LakeWater(wx, wz)) continue;
 
-      // Block B9 Waterfront Lake ellipse, EXCEPT the bank-to-bank timber boardwalk across z ∈ [108.3, 111.7]
-      const lx = (wx - 93) / 18.5;
-      const lz = (wz - 113) / 18.5;
-      if (lx * lx + lz * lz < 1.0 && !(wz >= 108.3 && wz <= 111.7)) {
-        continue;
-      }
-
-      // Block every blocking collider (buildings, trees, furniture, fences, pond...)
+      // Block solid physical obstacles (buildings, water pools, high fences, zombiePark, vehicles, shelters, tree trunks)
       let blocked = false;
       for (const b of blockers) {
         if (b.round) {
@@ -353,7 +330,7 @@ const DIORAMA_BENCH_SEATS: Array<{ id: string; label: string; x: number; z: numb
  * so all 20 residents naturally know every block, street, shop, park & neighbor compound.
  */
 export const DIORAMA_NEIGHBORHOOD_GUIDE = [
-  '【成都烟火九宫格社区实景风貌（东西南北 300m×300m，由两条横向大道和两条纵向大道围成九大街区，过马路走斑马线）】：',
+  '【成都烟火九宫格社区实景风貌（东西南北 332m×332m，由两条横向大道、两条纵向大道与四周外环大道围成九大街区，道路、广场、草地与绿化皆可自由穿行）】：',
   '- 正中核心（B5 街角活力区）：西侧是露天街角篮球场和绿树成荫的口袋公园（夜市坝坝舞、高空穿越机起降坪），北沿北大街设有街区跑酷起点与蓉城卡丁车发车区，东侧是云朵咖啡烘焙与 24H 邻里便利店。',
   '- 正北商圈（B2 万象影城商圈）：锦城万象汇商场、太平洋 IMAX 影城（免费放映大片）、甜心法式蛋糕坊；紧贴影城南侧与蛋糕坊东侧还圈建着社区猎奇地标「远古丧尸园」（30×19m 双层高墙倒刺铁网封闭区，里头关着 30 只跑不出来的古蜀远古丧尸，门口可隔栏敲门/扔生肉/火锅底料/鞭炮逗尸，东南角建有 4.8 米开放式木质守园瞭望台供街坊登台 3D 实景打丧尸守铁门）。',
   '- 西北办公（B1 科创办公区）：12 层天府科创中心写字楼（1 楼含金融网点）、极速图文打印、轻食小吃与雕塑水景广场。',
@@ -429,11 +406,15 @@ export function createDioramaTownMap(): TownMap {
   };
 
   const zones: Zone[] = [
-    // Main 4 avenues on minimap
-    makeZone('zone_road_n', '北纬大道', 'road', -148, -58, 148, -46),
-    makeZone('zone_road_s', '南纬大道', 'road', -148, 46, 148, 58),
-    makeZone('zone_road_w', '西经大道', 'road', -58, -148, -46, 148),
-    makeZone('zone_road_e', '东经大道', 'road', 46, -148, 58, 148),
+    // Main 4 avenues + outer perimeter ring boulevard on minimap
+    makeZone('zone_ring_n', '北外环大道', 'road', -162, -162, 162, -150),
+    makeZone('zone_ring_s', '南外环大道', 'road', -162, 150, 162, 162),
+    makeZone('zone_ring_w', '西外环大道', 'road', -162, -162, -150, 162),
+    makeZone('zone_ring_e', '东外环大道', 'road', 150, -162, 162, 162),
+    makeZone('zone_road_n', '北纬大道', 'road', -162, -58, 162, -46),
+    makeZone('zone_road_s', '南纬大道', 'road', -162, 46, 162, 58),
+    makeZone('zone_road_w', '西经大道', 'road', -58, -162, -46, 162),
+    makeZone('zone_road_e', '东经大道', 'road', 46, -162, 58, 162),
     // 9 named districts
     makeZone('zone_b1', 'B1 科创办公区', 'plaza', -146, -146, -60, -60),
     makeZone('zone_b2', 'B2 万象影城商圈', 'plaza', -44, -146, 44, -60),

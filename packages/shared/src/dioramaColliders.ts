@@ -260,6 +260,44 @@ export const DIORAMA_WIRE_RUNS: Array<Array<[number, number]>> = [
   [[64, -3], [92, -3], [118, -3], [142, -3]],
 ];
 
+/** 沙盘可行走外边界半宽（米）：紧贴外环大道外缘石砌花坛内侧（±161.75m） */
+export const DIORAMA_WALKABLE_HALF_M = 161.0;
+/** B9 滨水公园生态湖椭圆（米） */
+export const DIORAMA_B9_LAKE = { cx: 93, cz: 113, rx: 18.5, rz: 18.5 } as const;
+
+/** 是否落在 B9 滨水木栈桥或观景台之上 */
+export function isOnB9Boardwalk(wx: number, wz: number): boolean {
+  if (wx >= 70 && wx <= 112 && Math.abs(wz - 110) <= 1.5) return true;
+  if (Math.abs(wx - 94) <= 3.8 && Math.abs(wz - 110) <= 3.5) return true;
+  return false;
+}
+
+/** 是否落在 B9 滨水湖水面内（不含木栈桥与观景台） */
+export function isInB9LakeWater(wx: number, wz: number, pad = 0): boolean {
+  if (isOnB9Boardwalk(wx, wz)) return false;
+  const lx = (wx - DIORAMA_B9_LAKE.cx) / (DIORAMA_B9_LAKE.rx + pad);
+  const lz = (wz - DIORAMA_B9_LAKE.cz) / (DIORAMA_B9_LAKE.rz + pad);
+  return lx * lx + lz * lz < 1.0;
+}
+
+/** 连续移动遇 B9 湖水时的推回（栈桥/观景台边缘回栏内，其余沿椭圆径向推回岸边） */
+export function pushOutOfB9Lake(px: number, pz: number, radius: number): { x: number; z: number } | null {
+  if (!isInB9LakeWater(px, pz, radius)) return null;
+  if (px >= 69.5 && px <= 112.5 && Math.abs(pz - 110) <= 4.6) {
+    const halfZ = Math.abs(px - 94) <= 3.8 ? 3.5 : 1.5;
+    return { x: px, z: Math.max(110 - halfZ, Math.min(110 + halfZ, pz)) };
+  }
+  const dx = px - DIORAMA_B9_LAKE.cx;
+  const dz = pz - DIORAMA_B9_LAKE.cz;
+  const dist = Math.hypot(dx, dz);
+  const minR = DIORAMA_B9_LAKE.rx + radius;
+  if (dist < 1e-6) return { x: DIORAMA_B9_LAKE.cx - minR, z: DIORAMA_B9_LAKE.cz };
+  return {
+    x: DIORAMA_B9_LAKE.cx + (dx / dist) * minR,
+    z: DIORAMA_B9_LAKE.cz + (dz / dist) * minR,
+  };
+}
+
 /** 街角篮球场（中心 (-21.5, -22.5)，36×24） */
 export const DIORAMA_COURT = { cx: -21.5, cz: -22.5, w: 36, d: 24 };
 /** B5 下沉口袋公园（中心 (-14.5, 24)，52×34），中央圆形水池模型半径 6.6 + 0.36 池沿 */
@@ -326,7 +364,7 @@ function build(): DioramaCollider[] {
     add('doorway', x, z, isZ ? DIORAMA_DOOR_WIDTH_M : span, isZ ? span : DIORAMA_DOOR_WIDTH_M, 3.45, 0, false, { variant: i });
   });
 
-  // 行道树（树池 1.65×1.65，避开公交候车亭与站牌）
+  // 行道树（仅树干圆碰撞 0.7m，树池平整可踩，避开公交候车亭与站牌）
   let tIdx = 0;
   for (const d of AVENUE_TREE_POSITIONS) {
     for (const rc of ROAD_CENTERS) {
@@ -338,20 +376,20 @@ function build(): DioramaCollider[] {
       ]) {
         const nearShelter = BUS_SHELTERS.some(([sx, sz]) => Math.hypot(tx - sx, tz - sz) < 5.2);
         if (nearShelter) continue;
-        add('tree', tx, tz, 1.65, 1.65, 5.4, 0, true, { group: 'avenue', variant: tIdx++ });
+        add('tree', tx, tz, 0.7, 0.7, 5.4, 0, true, { group: 'avenue', variant: tIdx++, round: true });
       }
     }
   }
-  // B5 口袋公园树（落在开阔草坪，避开绿篱与路径）
+  // B5 口袋公园树（落在开阔草坪，仅树干阻挡）
   [[-34, 17], [-28, 30.5], [-4, 17], [4, 30.5], [-35, 30.5], [5, 17]].forEach(([tx, tz], i) => {
-    add('tree', tx, tz, 1.2, 1.2, 6, 0, true, { group: 'park5', variant: i });
+    add('tree', tx, tz, 0.7, 0.7, 6, 0, true, { group: 'park5', variant: i, round: true });
   });
-  // B9 滨水公园树（全部位于岸边草地，避开湖面与跑道）
+  // B9 滨水公园树（全部位于岸边草地，仅树干阻挡）
   [
     [74, 76], [86, 74], [98, 76], [73, 92], [73, 134], [114, 134],
     [104, 134.5], [126, 126], [132, 108], [116, 118], [73, 84], [94, 86],
   ].forEach(([tx, tz], i) => {
-    add('tree', tx, tz, 1.2, 1.2, 6, 0, true, { group: 'park9', variant: i });
+    add('tree', tx, tz, 0.7, 0.7, 6, 0, true, { group: 'park9', variant: i, round: true });
   });
 
   // 公交候车亭 5.6×2.1（顶棚投影）+ 站牌杆（本地 (3.2, 0.1)）
@@ -383,7 +421,7 @@ function build(): DioramaCollider[] {
 
   addList('powerBox', POWER_BOXES, 1.35, 0.72, 1.65, (b) => b, false);
   addList('parcelLocker', PARCEL_LOCKERS, 3.4, 0.75, 2.1, (b) => b, false);
-  addList('planter', PLANTERS, 2.0, 0.86, 0.95, ([x, z]) => [x, z, 0]);
+  addList('planter', PLANTERS, 2.0, 0.86, 0.95, ([x, z]) => [x, z, 0], false);
   addList('kiosk', KIOSKS, 2.4, 0.42, 2.5, (b) => b, false);
 
   // 路名牌杆：每个路口一根，位于 (ix-7.6, iz-12.6)
@@ -470,24 +508,24 @@ function build(): DioramaCollider[] {
     add('hoop', DIORAMA_COURT.cx + side * (DIORAMA_COURT.w / 2 - 0.85), DIORAMA_COURT.cz, 0.58, 0.58, 3.7, 0, false, { variant: i });
   });
 
-  // 口袋公园：挡土矮墙（留出入口）、绿篱、长椅、中央水池
+  // 口袋公园：矮台边沿与绿篱允许翻越通行，仅中央水池阻挡
   const pkX0 = DIORAMA_PARK.cx - DIORAMA_PARK.w / 2;
   const pkX1 = DIORAMA_PARK.cx + DIORAMA_PARK.w / 2;
   const pkZ0 = DIORAMA_PARK.cz - DIORAMA_PARK.d / 2;
   const pkZ1 = DIORAMA_PARK.cz + DIORAMA_PARK.d / 2;
   for (const z of [pkZ0, pkZ1]) {
     for (const off of [-16.2, 16.2]) {
-      add('parkWall', DIORAMA_PARK.cx + off, z, 19.5, 0.55, 0.48, 0, true);
+      add('parkWall', DIORAMA_PARK.cx + off, z, 19.5, 0.55, 0.48, 0, false);
     }
   }
   for (const x of [pkX0, pkX1]) {
     for (const off of [-11, 11]) {
-      add('parkWall', x, DIORAMA_PARK.cz + off, 0.55, 12, 0.48, 0, true);
+      add('parkWall', x, DIORAMA_PARK.cz + off, 0.55, 12, 0.48, 0, false);
     }
   }
   for (const sz of [-1, 1]) {
     for (const sx of [-1, 1]) {
-      add('hedge', DIORAMA_PARK.cx + sx * 16.5, DIORAMA_PARK.cz + sz * 10.5, 12, 1.2, 0.8);
+      add('hedge', DIORAMA_PARK.cx + sx * 16.5, DIORAMA_PARK.cz + sz * 10.5, 12, 1.2, 0.8, 0, false);
       add('parkBench', DIORAMA_PARK.cx + sx * 11.5, DIORAMA_PARK.cz + sz * 2.6, 2.5, 0.6, 0.95, 0, false);
     }
   }

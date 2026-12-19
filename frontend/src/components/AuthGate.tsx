@@ -32,9 +32,16 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (tab === 'register' && !gender) {
-      setError('请选择性别（男 / 女）');
-      return;
+    if (tab === 'register') {
+      const trimmedName = displayName.trim();
+      if (trimmedName.length < 1 || trimmedName.length > 16) {
+        setError('请填写街坊花名（1~16 个字符）');
+        return;
+      }
+      if (!gender) {
+        setError('请选择性别（男 / 女）');
+        return;
+      }
     }
     setSubmitting(true);
     try {
@@ -44,7 +51,7 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
           : await registerAccount({
               username,
               password,
-              displayName: displayName.trim() || username.trim(),
+              displayName: displayName.trim(),
               gender: gender as Gender,
               outfitColor,
               inviteCode: inviteRequired ? inviteCode.trim() : undefined,
@@ -132,12 +139,14 @@ export function AuthGate({ kickedReason, onAuthenticated }: AuthGateProps) {
           {tab === 'register' && (
             <>
               <label className="block space-y-1">
-                <span className="text-slate-300">街坊花名（头顶显示）</span>
+                <span className="text-slate-300">街坊花名（必填，头顶显示）</span>
                 <input
+                  required
+                  minLength={1}
                   maxLength={16}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="如：王二娃、茶馆常客（留空同账号）"
+                  placeholder="如：王二娃、茶馆常客（1~16 字）"
                   className="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 focus:border-amber-400 outline-none"
                 />
               </label>

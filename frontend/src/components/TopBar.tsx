@@ -3,7 +3,9 @@ import {
   Clock,
   Coins,
   Compass,
+  Eye,
   Footprints,
+  Globe,
   LogOut,
   Moon,
   Smartphone,
@@ -21,7 +23,7 @@ import {
   type OutfitColorId,
   type TownClockState,
 } from '@aitown/shared';
-import type { AvatarState } from '../engine/stageTypes.js';
+import type { AvatarState, CameraViewMode } from '../engine/stageTypes.js';
 
 export type LightingMode = 'auto' | 'day' | 'night';
 
@@ -36,6 +38,7 @@ interface TopBarProps {
   showPhone: boolean;
   phoneUnreadCount: number;
   runMode: boolean;
+  viewMode: CameraViewMode;
   avatar: AvatarState;
   account: AccountProfile | null;
   muted: boolean;
@@ -44,6 +47,7 @@ interface TopBarProps {
   onToggleResidents: () => void;
   onTogglePhone: () => void;
   onToggleRunMode: () => void;
+  onToggleViewMode: () => void;
   onResetCameraYaw: () => void;
   onToggleMute: () => void;
   onVolumeChange: (v: number) => void;
@@ -110,12 +114,35 @@ export function TopBar(props: TopBarProps) {
           <span>{props.runMode ? '奔跑' : '步行'}</span>
         </button>
 
-        {/* Reset 360° Orbit Camera to Default Southeast View */}
+        {/* First-Person Street View / Third-Person Diorama View Toggle (hotkey V) */}
+        <button
+          type="button"
+          onClick={props.onToggleViewMode}
+          className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border font-medium transition ${
+            props.viewMode === 'first_person'
+              ? 'bg-amber-500/25 border-amber-400/80 text-amber-200 hover:bg-amber-500/35'
+              : 'bg-slate-800 border-slate-700 text-sky-200 hover:bg-slate-700'
+          }`}
+          title="切换第一人称漫游 / 第三人称沙盘视角（快捷键 V）"
+        >
+          {props.viewMode === 'first_person' ? (
+            <Eye className="w-3.5 h-3.5 text-amber-300" />
+          ) : (
+            <Globe className="w-3.5 h-3.5 text-sky-300" />
+          )}
+          <span>{props.viewMode === 'first_person' ? '第一人称' : '沙盘视角'}</span>
+        </button>
+
+        {/* Reset Camera Orientation */}
         <button
           type="button"
           onClick={props.onResetCameraYaw}
           className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 font-medium transition"
-          title="右键拖拽可 360° 环绕旋转视角，点击一键回正默认东南视角"
+          title={
+            props.viewMode === 'first_person'
+              ? '第一人称：一键面朝北侧万象汇与社区荣耀巨幕'
+              : 'Shift+左键拖拽可 360° 环绕旋转，点击一键回正默认东南视角'
+          }
         >
           <Compass className="w-3.5 h-3.5 text-sky-300" />
           <span>回正视角</span>

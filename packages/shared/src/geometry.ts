@@ -1,3 +1,4 @@
+import { DIORAMA_WALKABLE_HALF_M } from './dioramaColliders.js';
 import { decodeWalkableBitset } from './dioramaWorld.js';
 import type { Building, Point, RelativeRect, TownMap } from './schema.js';
 
@@ -113,8 +114,12 @@ export function resolveCircleMovement(
       y: Math.max(radius, Math.min(map.meta.canvasHeight - radius, toY)),
     };
   }
-  const { cols, rows } = glb;
+  const { cols, rows, bounds, pxPerMeter } = glb;
   const cs = map.meta.navGridSizePx;
+  const minPxX = Math.max(radius, (-DIORAMA_WALKABLE_HALF_M - bounds.minX) * pxPerMeter);
+  const maxPxX = Math.min(map.meta.canvasWidth - radius, (DIORAMA_WALKABLE_HALF_M - bounds.minX) * pxPerMeter);
+  const minPxY = Math.max(radius, (-DIORAMA_WALKABLE_HALF_M - bounds.minZ) * pxPerMeter);
+  const maxPxY = Math.min(map.meta.canvasHeight - radius, (DIORAMA_WALKABLE_HALF_M - bounds.minZ) * pxPerMeter);
   const isFree = (px: number, py: number) => {
     const c = Math.floor(px / cs);
     const r = Math.floor(py / cs);
@@ -128,8 +133,8 @@ export function resolveCircleMovement(
   const stepDx = (toX - fromX) / subSteps;
   const stepDy = (toY - fromY) / subSteps;
   for (let s = 0; s < subSteps; s++) {
-    const nx = Math.max(radius, Math.min(map.meta.canvasWidth - radius, curX + stepDx));
-    const ny = Math.max(radius, Math.min(map.meta.canvasHeight - radius, curY + stepDy));
+    const nx = Math.max(minPxX, Math.min(maxPxX, curX + stepDx));
+    const ny = Math.max(minPxY, Math.min(maxPxY, curY + stepDy));
     if (isFree(nx, ny)) {
       curX = nx;
       curY = ny;
