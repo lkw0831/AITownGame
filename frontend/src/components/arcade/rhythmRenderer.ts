@@ -1,4 +1,4 @@
-import type { DioramaTimeOfDay, DioramaWeather } from '../../diorama/dioramaPalette.js';
+import type { DioramaTimeOfDay } from '../../diorama/dioramaPalette.js';
 import type { ChartNote, RhythmTheme } from './rhythmCharts.js';
 
 export const STAGE_W = 960;
@@ -22,7 +22,6 @@ export interface RhythmBurst {
 interface RhythmSceneState {
   theme: RhythmTheme;
   timeOfDay: DioramaTimeOfDay;
-  weather: DioramaWeather;
   elapsed: number;
   songTimeSec: number;
   bpm: number;
@@ -55,20 +54,6 @@ export function renderRhythmScene(ctx: CanvasRenderingContext2D, s: RhythmSceneS
     drawPlazaDanceBackdrop(ctx, s, beatPulse);
   } else {
     drawConcertFolkBackdrop(ctx, s, beatPulse);
-  }
-
-  // Live rain overlay if diorama weather is rain
-  if (s.weather === 'rain') {
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.24)';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    for (let i = 0; i < 55; i++) {
-      const rx = ((i * 89 + s.elapsed * 90) % (STAGE_W + 60)) - 30;
-      const ry = ((i * 103 + s.elapsed * 500) % (STAGE_H + 30)) - 15;
-      ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 4, ry + 16);
-    }
-    ctx.stroke();
   }
 
   // 2. Center Obsidian 4-Lane Rhythm Highway (high contrast so notes pop crisply!)

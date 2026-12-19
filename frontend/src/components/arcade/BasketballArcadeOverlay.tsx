@@ -12,7 +12,6 @@ import {
 import type { ArcadeLeaderboardEntry, ArcadeSubmitResponse } from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
 import type { BasketballHudSnapshot } from '../../diorama/BasketballController.js';
-import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
 import {
   VRM_STREETBALL_PLAYERS,
   type VrmStreetballPlayerId,
@@ -26,7 +25,6 @@ import {
   type DuelMode,
   type StreetballMode,
 } from '../../diorama/streetballSim.js';
-import { ArcadeTimeSelector } from './arcadeOverlayUi';
 
 interface BasketballStageApi {
   startBasketballMode: (opts: {
@@ -41,7 +39,6 @@ interface BasketballStageApi {
   setBasketballMoneyRack: (rackIdx: number) => void;
   previewBasketballMode: (mode: StreetballMode) => void;
   returnBasketballLobby: () => void;
-  setBasketballSkyMode: (mode: ArcadeTimeMode) => void;
   toggleBasketballCamera: () => void;
   setBasketballMuted: (muted: boolean) => void;
 }
@@ -60,7 +57,6 @@ interface BasketballArcadeOverlayProps {
 const INITIAL_HUD: BasketballHudSnapshot = {
   phase: 'lobby',
   mode: 'shootout_60s',
-  skyMode: 'community',
   cameraMode: 'side',
   playerVrmId: 'male',
   moneyRackIdx: 4,
@@ -291,10 +287,6 @@ export function BasketballArcadeOverlay({
         </div>
 
         <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-slate-950/78 backdrop-blur-md border border-amber-500/30 shadow-xl whitespace-nowrap shrink-0">
-          <ArcadeTimeSelector
-            value={hud.skyMode}
-            onChange={(m) => stage?.setBasketballSkyMode(m)}
-          />
 
           {/* Camera Mode Toggle (C) */}
           <button

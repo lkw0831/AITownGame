@@ -17,16 +17,14 @@ import type {
   ParkourHudSnapshot,
   VrmParkourRunnerId,
 } from '../../diorama/ParkourController.js';
-import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
 import { VRM_PARKOUR_RUNNERS } from '../../engine/vrmFigure.js';
-import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 interface ParkourStageApi {
   startParkourMode: (onHud: (hud: ParkourHudSnapshot) => void) => void;
   stopParkourMode: () => void;
   startParkourRun: () => void;
   toggleParkourPause: () => void;
-  setParkourSkyMode: (mode: ArcadeTimeMode) => void;
   setParkourRunner: (id: VrmParkourRunnerId) => void;
 }
 
@@ -53,7 +51,6 @@ const INITIAL_HUD: ParkourHudSnapshot = {
   nearMissCount: 0,
   durationSec: 0,
   stumbleWarn: false,
-  skyMode: 'community',
   runnerId: 'shino',
   magnetSec: 0,
   boardSec: 0,
@@ -160,10 +157,6 @@ export function ParkourArcadeOverlay({
     submittedRunRef.current = false;
     lastActivityLapRef.current = 0;
     stage?.startParkourRun();
-  };
-
-  const handleSkyChange = (mode: ArcadeTimeMode) => {
-    stage?.setParkourSkyMode(mode);
   };
 
   const speedLineOpacity =
@@ -357,7 +350,6 @@ export function ParkourArcadeOverlay({
                   {r.label}
                 </button>
               ))}
-              <ArcadeTimeSelector value={hud.skyMode} onChange={handleSkyChange} className="ml-1" />
             </div>
 
             <ArcadeTopScoreStrip leader={leaderboard[0]} />

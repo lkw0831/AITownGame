@@ -7,7 +7,7 @@ import {
   pushOutOfB9Lake,
 } from '@aitown/shared';
 import { getDioramaGroundY } from './dioramaInfrastructure';
-import { LIGHTING_PRESETS, type ArcadeTimeMode, type DioramaTimeOfDay, type DioramaWeather } from './dioramaPalette';
+import { LIGHTING_PRESETS, type DioramaTimeOfDay } from './dioramaPalette';
 import { TOWER_LIFT, type TowerSightseeingLift } from './towerLift';
 import { createZombieSharedResources, type AncientZombieRig, type ZombieSharedResources } from './zombieParkAssets';
 import { BreakoutAudio, type BreakoutWeaponId } from './breakoutAudio';
@@ -200,7 +200,6 @@ export interface BreakoutHudSnapshot {
   difficultyLabel: string;
   difficultyBadge: string;
   scoreMul: number;
-  skyMode: ArcadeTimeMode;
   pointerLocked: boolean;
   hp: number;
   maxHp: number;
@@ -262,8 +261,7 @@ export interface BreakoutControllerOptions {
   staticWorldRoots: THREE.Object3D[];
   towerLift: TowerSightseeingLift;
   onHudUpdate: (hud: BreakoutHudSnapshot) => void;
-  onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
-  getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
+  getCommunityTime: () => DioramaTimeOfDay;
   onUpdateWorldLod?: (px: number, pz: number, fwdX: number, fwdZ: number, highAlt: boolean) => void;
 }
 
@@ -489,7 +487,7 @@ const ROOFTOP_STAIRWELLS: ReadonlyArray<{ x: number; z: number; label: string }>
   { x: -112.2, z: -109.2, label: '天台东南角楼梯间' },
 ];
 
-const ENEMY_SOLID_KINDS = new Set(['building', 'parkedCar', 'busShelter', 'parcelLocker', 'powerBox', 'pond', 'zombiePark']);
+const ENEMY_SOLID_KINDS = new Set(['building', 'parkedCar', 'busShelter', 'parcelLocker', 'powerBox', 'pond', 'zombiePark', 'garageRamp']);
 
 /** Curated encounter sectors along the 393m diagonal from B9 SE (152,152) to B1 NW (-124,-120). */
 interface EncounterDef {
@@ -648,7 +646,7 @@ export class BreakoutController {
   private readonly beacon: ExtractionBeaconRig;
   private physics: BreakoutPhysicsWorld;
 
-  // Pure High-FPS Esports pipeline: compact moving sun shadow + adaptive 3D render scale + FogExp2
+  // Pure High-FPS Esports pipeline: compact moving sun shadow + adaptive 3D render scale
   private scaleStep = 0;
   private scaleCheckTimer = 0;
   private lowFpsTicks = 0;
@@ -662,7 +660,6 @@ export class BreakoutController {
   private worldLodTimer = 0;
   private aimingAtEnemy = false;
   private prevSunSpan = 95;
-  private prevFog: THREE.Fog | THREE.FogExp2 | null = null;
   private prevShadowType: THREE.ShadowMapType = THREE.PCFSoftShadowMap;
   private readonly muzzleWorldLight = new THREE.PointLight('#ffaa44', 0, 11.5, 1.7);
   private muzzleLightTimer = 0;
@@ -673,7 +670,6 @@ export class BreakoutController {
   private phase: BreakoutPhase = 'ready';
   private stage: BreakoutStage = 'street_assault';
   private difficulty: BreakoutDifficultyId = 'elementary';
-  private skyMode: ArcadeTimeMode = 'community';
   private pointerLocked = false;
   private disposed = false;
 
@@ -886,9 +882,8 @@ export class BreakoutController {
     opts.towerLift.resetToGround();
     opts.towerLift.setWartimeHighlight(true);
 
-    // Save community sunLight frustum span, fog & shadow filter so we can cleanly restore on exit
+    // Save community sunLight frustum span & shadow filter so we can cleanly restore on exit
     this.prevSunSpan = this.opts.sunLight.shadow.camera.right;
-    this.prevFog = this.opts.scene.fog;
     this.prevShadowType = this.opts.renderer.shadowMap.type;
 
     // Setup FPS camera projection (ground-level culled to 285m, expands to 680m on 40m rooftop!)
@@ -912,7 +907,6 @@ export class BreakoutController {
     this.applyBreakoutPixelRatio();
 
     this.bindInput();
-    this.applySkyMode('community');
     this.viewmodel.setEnvironment(this.opts.scene.environment);
     this.audio.preload();
     this.positionCameraForReadyPreview();
@@ -951,13 +945,13 @@ export class BreakoutController {
   }
 
   private resolveActiveTime(): DioramaTimeOfDay {
-    return this.skyMode === 'community' ? this.opts.getCommunityAtmosphere().time : this.skyMode;
+    return this.opts.getCommunityTime();
   }
 
-  setSkyMode(mode: ArcadeTimeMode): void {
-    this.skyMode = mode;
-    this.applySkyMode(mode);
-    this.emitHud();
+  syncTimeOfDay(): void {
+    this.viewmodel.setEnvironment(this.opts.scene.environment);
+    this.shadowLastX = 9999;
+    this.refreshShadowsOnDemand(1);
   }
 
   setDifficulty(id: BreakoutDifficultyId): void {
@@ -975,19 +969,6 @@ export class BreakoutController {
     if (this.phase === 'playing' && this.stage === 'scenic_flight') {
       this.finishMatch(true, null);
     }
-  }
-
-  private applySkyMode(mode: ArcadeTimeMode): void {
-    const target =
-      mode === 'community' ? this.opts.getCommunityAtmosphere() : { time: mode, weather: 'clear' as DioramaWeather };
-    this.opts.onApplyAtmosphere(target.time, target.weather);
-    // Atmospheric FogExp2 gives richer urban street depth and naturally blends 285m culling
-    const preset = LIGHTING_PRESETS[target.time];
-    const density = target.time === 'night' ? 0.0068 : target.time === 'dusk' ? 0.0052 : 0.0038;
-    this.opts.scene.fog = new THREE.FogExp2(preset.fogColor, density);
-    this.viewmodel.setEnvironment(this.opts.scene.environment);
-    this.shadowLastX = 9999;
-    this.refreshShadowsOnDemand(1);
   }
 
   setMuted(muted: boolean): void {
@@ -1532,7 +1513,8 @@ export class BreakoutController {
       this.opts.camera.updateProjectionMatrix();
     }
 
-    const nightFactor = this.resolveActiveTime() === 'night' ? 1 : this.resolveActiveTime() === 'dusk' ? 0.6 : 0.15;
+    const activeTime = this.resolveActiveTime();
+    const nightFactor = activeTime === 'night' ? 1 : activeTime === 'dusk' ? 0.6 : activeTime === 'dawn' ? 0.25 : 0;
     this.opts.towerLift.update(safeDt, elapsed, nightFactor);
     this.beacon.update(safeDt, elapsed);
     if (this.heli.group.visible) this.heli.update(safeDt, elapsed);
@@ -3725,7 +3707,6 @@ export class BreakoutController {
       difficultyLabel: diff.label,
       difficultyBadge: diff.badge,
       scoreMul: diff.scoreMul,
-      skyMode: this.skyMode,
       pointerLocked: this.pointerLocked,
       hp: Math.ceil(this.hp),
       maxHp: this.maxHp,
@@ -3785,7 +3766,6 @@ export class BreakoutController {
     this.clearMatchEntities();
     this.physics.dispose();
     this.opts.earthGroup.visible = true;
-    this.opts.scene.fog = this.prevFog;
     this.opts.renderer.shadowMap.type = this.prevShadowType;
     this.opts.renderer.shadowMap.needsUpdate = true;
     const sc = this.opts.sunLight.shadow.camera;

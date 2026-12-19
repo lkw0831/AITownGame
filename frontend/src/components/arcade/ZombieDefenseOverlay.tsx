@@ -19,8 +19,7 @@ import type {
   ZombieDefenseHudSnapshot,
   ZombieWeaponId,
 } from '../../diorama/ZombieParkController.js';
-import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
-import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 interface ZombieStageApi {
   startZombieDefenseMode: (onHud: (hud: ZombieDefenseHudSnapshot) => void) => void;
@@ -30,7 +29,6 @@ interface ZombieStageApi {
   selectZombieWeapon: (w: ZombieWeaponId) => void;
   triggerZombieGatePulse: () => void;
   setZombieMuted: (muted: boolean) => void;
-  setZombieSkyMode: (mode: ArcadeTimeMode) => void;
 }
 
 interface ZombieDefenseOverlayProps {
@@ -57,7 +55,6 @@ const WEAPONS: Array<{
 
 const INITIAL_HUD: ZombieDefenseHudSnapshot = {
   phase: 'ready',
-  skyMode: 'community',
   wave: 1,
   remainingInWave: 0,
   score: 0,
@@ -282,13 +279,8 @@ export function ZombieDefenseOverlay({
           )}
         </div>
 
-        {/* Right: Time, Sound, Pause, Exit */}
+        {/* Right: Sound, Pause, Exit */}
         <div className="flex items-center gap-1.5 pointer-events-auto">
-          <ArcadeTimeSelector
-            value={hud.skyMode}
-            onChange={(m) => stage?.setZombieSkyMode(m)}
-            className="hidden lg:inline-flex shadow-lg"
-          />
           <button
             type="button"
             onClick={() => stage?.setZombieMuted(!hud.muted)}
@@ -510,11 +502,7 @@ export function ZombieDefenseOverlay({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-              <ArcadeTimeSelector
-                value={hud.skyMode}
-                onChange={(m) => stage?.setZombieSkyMode(m)}
-              />
+            <div className="flex items-center justify-end gap-2 pt-1 flex-wrap">
               <div className="flex items-center gap-2.5 ml-auto">
                 <button
                   type="button"

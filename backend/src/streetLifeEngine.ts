@@ -1,27 +1,29 @@
 import {
   BASKETBALL_COURT_SPOTS,
   BUS_STOP_ANCHORS,
+  BUS_SURFACE_LOOPS,
   DIORAMA_COLLIDERS,
+  GARAGE_TRIPS,
   JOGGER_RING_CCW,
   JOGGER_RING_CW,
   PASSERBY_EDGE_ROUTE_START,
   PASSERBY_ROUTES,
   STREET_CITIZEN_SPECS,
   STREET_ROAD_CENTERS,
-  STREET_VEHICLE_LOOP_HALF,
-  STREET_VEHICLE_LOOP_SPAN,
   STREET_VEHICLE_SPECS,
   dioramaColliderAabb,
   dioramaPushOutOfCollider,
   getTrafficSignals,
   isInsideMainRoadway,
   isPedestrianRedAtCurb,
+  sampleVehiclePath,
   type DioramaCollider,
   type StreetBallSnap,
   type StreetCitizenSnap,
   type StreetLifeSnapshot,
   type StreetVehicleSnap,
   type TrafficSignalStates,
+  type VehiclePath,
 } from '@aitown/shared';
 
 export interface PedestrianProbe {
@@ -31,16 +33,24 @@ export interface PedestrianProbe {
 }
 
 interface SimVehicle {
-  axis: 'x' | 'z';
-  dir: 1 | -1;
-  roadCenter: number;
-  laneOffset: number;
+  path: VehiclePath;
+  s: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  dirX: number;
+  dirZ: number;
+  visible: boolean;
+  parkedGarageIdx: number;
+  dwellTimer: number;
+  tripSeq: number;
   maxSpeed: number;
   curSpeed: number;
   length: number;
   width: number;
   isBus: boolean;
-  pos: number;
   busDwellTimer: number;
   busCooldown: number;
   hornSeq: number;
@@ -118,7 +128,7 @@ export class StreetLifeEngine {
   private elapsed = 0;
   private sig: TrafficSignalStates = getTrafficSignals(0);
   private readonly vehicles: SimVehicle[];
-  private readonly vehicleBoxes: DioramaCollider[];
+  private readonly activeVehicleBoxes: DioramaCollider[] = [];
   private readonly citizens: SimCitizen[];
   private readonly blockSet: PushSet;
   private readonly minorSet: PushSet;
@@ -149,20 +159,32 @@ export class StreetLifeEngine {
     this.blockSet = buildPushSet(DIORAMA_COLLIDERS.filter((c) => c.blocking && c.kind !== 'doorway'));
     this.minorSet = buildPushSet(DIORAMA_COLLIDERS.filter((c) => !c.blocking && c.kind !== 'doorway'));
 
-    this.vehicles = STREET_VEHICLE_SPECS.map((sp) => {
-      const x = sp.axis === 'x' ? sp.initPos : sp.roadCenter + sp.laneOffset;
-      const z = sp.axis === 'x' ? sp.roadCenter + sp.laneOffset : sp.initPos;
+    this.vehicles = STREET_VEHICLE_SPECS.map((sp, idx) => {
+      const isBus = sp.kind === 'bus';
+      const path = isBus
+        ? BUS_SURFACE_LOOPS[sp.initPathIndex % BUS_SURFACE_LOOPS.length]
+        : GARAGE_TRIPS[sp.initPathIndex % GARAGE_TRIPS.length];
+      const s = sp.initProgress * path.totalLen;
+      const pose = sampleVehiclePath(path, s);
       return {
-        axis: sp.axis,
-        dir: sp.dir,
-        roadCenter: sp.roadCenter,
-        laneOffset: sp.laneOffset,
+        path,
+        s,
+        x: pose.x,
+        y: pose.y,
+        z: pose.z,
+        yaw: pose.yaw,
+        pitch: pose.pitch,
+        dirX: pose.dirX,
+        dirZ: pose.dirZ,
+        visible: true,
+        parkedGarageIdx: path.toGarageIdx,
+        dwellTimer: 0,
+        tripSeq: idx,
         maxSpeed: sp.maxSpeed,
-        curSpeed: sp.maxSpeed,
+        curSpeed: sp.maxSpeed * 0.75,
         length: sp.length,
         width: sp.width,
-        isBus: sp.kind === 'bus',
-        pos: sp.initPos,
+        isBus,
         busDwellTimer: 0,
         busCooldown: 0,
         hornSeq: 0,
@@ -172,18 +194,18 @@ export class StreetLifeEngine {
         yielding: false,
         box: {
           kind: 'parkedCar',
-          x,
-          z,
-          w: sp.axis === 'x' ? sp.length : sp.width,
-          d: sp.axis === 'x' ? sp.width : sp.length,
+          x: pose.x,
+          z: pose.z,
+          w: sp.width,
+          d: sp.length,
           h: sp.height,
-          rotY: 0,
+          rotY: pose.yaw,
           blocking: true,
           variant: 0,
         },
       };
     });
-    this.vehicleBoxes = this.vehicles.map((v) => v.box);
+    this.syncActiveVehicleBoxes();
 
     this.citizens = STREET_CITIZEN_SPECS.map((sp) => {
       const waypoints =
@@ -236,7 +258,16 @@ export class StreetLifeEngine {
   }
 
   getVehicleBoxes(): readonly DioramaCollider[] {
-    return this.vehicleBoxes;
+    return this.activeVehicleBoxes;
+  }
+
+  private syncActiveVehicleBoxes(): void {
+    this.activeVehicleBoxes.length = 0;
+    for (const mv of this.vehicles) {
+      if (mv.visible && mv.y > -0.8) {
+        this.activeVehicleBoxes.push(mv.box);
+      }
+    }
   }
 
   private pushOutOf(set: PushSet, px: number, pz: number): { x: number; z: number } | null {
@@ -281,7 +312,7 @@ export class StreetLifeEngine {
         hit = true;
       }
     }
-    for (const vb of this.vehicleBoxes) {
+    for (const vb of this.activeVehicleBoxes) {
       const res = dioramaPushOutOfCollider(vb, x, z, PUSH_RADIUS);
       if (res) {
         x = res.x;
@@ -302,13 +333,30 @@ export class StreetLifeEngine {
 
   private isApproachingCarNear(px: number, pz: number): boolean {
     for (const mv of this.vehicles) {
-      const laneCoord = mv.roadCenter + mv.laneOffset;
-      const lat = Math.abs((mv.axis === 'x' ? pz : px) - laneCoord);
+      if (!mv.visible || mv.y < -0.5 || mv.curSpeed <= 1.2) continue;
+      const dx = px - mv.x;
+      const dz = pz - mv.z;
+      const lat = Math.abs(dx * -mv.dirZ + dz * mv.dirX);
       if (lat > mv.width * 0.5 + 1.4) continue;
-      const ahead = ((mv.axis === 'x' ? px : pz) - (mv.pos + mv.dir * mv.length * 0.5)) * mv.dir;
-      if (ahead >= -2 && ahead < 16 && mv.curSpeed > 1.2) return true;
+      const ahead = dx * mv.dirX + dz * mv.dirZ - mv.length * 0.5;
+      if (ahead >= -2 && ahead < 16) return true;
     }
     return false;
+  }
+
+  private isExitClear(path: VehiclePath, self: SimVehicle): boolean {
+    const start = sampleVehiclePath(path, 0);
+    const crest = sampleVehiclePath(path, Math.min(12, path.totalLen));
+    for (const other of this.vehicles) {
+      if (other === self || !other.visible) continue;
+      if (
+        Math.hypot(other.x - start.x, other.z - start.z) < 10.5 ||
+        Math.hypot(other.x - crest.x, other.z - crest.z) < 9.5
+      ) {
+        return false;
+      }
+    }
+    return true;
   }
 
   step(dt: number, externalPedestrians: readonly PedestrianProbe[], courtOccupied: boolean): void {
@@ -328,38 +376,106 @@ export class StreetLifeEngine {
       }
     }
 
-    // 1. Update 15 moving vehicles (signals, car-following, bus stops, pedestrian yield & horn)
+    // 1. Update 15 moving vehicles (4 surface EV buses + 11 garage-to-garage cars/SUVs)
     for (const mv of this.vehicles) {
       if (mv.hornCooldown > 0) mv.hornCooldown = Math.max(0, mv.hornCooldown - safeDt);
       if (mv.postHitHold > 0) mv.postHitHold = Math.max(0, mv.postHitHold - safeDt);
 
-      let targetSpeed = mv.maxSpeed;
-      const axisLight = mv.axis === 'x' ? sig.ew : sig.ns;
+      // Parked inside underground garage waiting to dispatch onto next surface trip
+      if (!mv.visible) {
+        mv.dwellTimer -= safeDt;
+        if (mv.dwellTimer <= 0) {
+          const candidates = GARAGE_TRIPS.filter((p) => p.fromGarageIdx === mv.parkedGarageIdx);
+          const nextPath =
+            candidates.length > 0
+              ? candidates[mv.tripSeq % candidates.length]
+              : GARAGE_TRIPS[mv.tripSeq % GARAGE_TRIPS.length];
+          if (this.isExitClear(nextPath, mv)) {
+            mv.path = nextPath;
+            mv.s = 0;
+            mv.visible = true;
+            mv.curSpeed = 2.2;
+            mv.tripSeq += 1;
+            const pose = sampleVehiclePath(mv.path, 0);
+            mv.x = pose.x;
+            mv.y = pose.y;
+            mv.z = pose.z;
+            mv.yaw = pose.yaw;
+            mv.pitch = pose.pitch;
+            mv.dirX = pose.dirX;
+            mv.dirZ = pose.dirZ;
+            mv.box.x = pose.x;
+            mv.box.z = pose.z;
+            mv.box.rotY = pose.yaw;
+          } else {
+            mv.dwellTimer = 0.6;
+          }
+        }
+        continue;
+      }
 
-      // (a) Red/Yellow intersection stop lines
-      if (axisLight !== 'green') {
-        for (const ic of STREET_ROAD_CENTERS) {
-          const stopLine = ic - mv.dir * (10.8 + mv.length * 0.5);
-          const distToStop = (stopLine - mv.pos) * mv.dir;
-          if (distToStop >= -0.3 && distToStop < 18.0) {
-            targetSpeed = Math.min(targetSpeed, Math.max(0, (distToStop - 0.35) * 0.85));
+      let targetSpeed = mv.maxSpeed;
+      const onRamp = mv.y < -0.04 || Math.abs(mv.pitch) > 0.04;
+      if (onRamp) {
+        targetSpeed = Math.min(targetSpeed, 4.4);
+      }
+
+      // Gently slow for upcoming 90-degree corners (look 7m ahead along path)
+      const lookPose = sampleVehiclePath(mv.path, mv.s + 7.5);
+      const turnDot = mv.dirX * lookPose.dirX + mv.dirZ * lookPose.dirZ;
+      if (turnDot < 0.86) {
+        targetSpeed = Math.min(targetSpeed, 5.2);
+      }
+
+      // (a) Red/Yellow intersection stop lines on the 4 central signalized avenues (±52)
+      if (!onRamp) {
+        const headingEW = Math.abs(mv.dirX) > 0.82;
+        const headingNS = Math.abs(mv.dirZ) > 0.82;
+        if (headingEW && sig.ew !== 'green') {
+          const onCentralAve = Math.abs(mv.z - -52) < 6.0 || Math.abs(mv.z - 52) < 6.0;
+          if (onCentralAve) {
+            const sign = Math.sign(mv.dirX);
+            for (const ic of STREET_ROAD_CENTERS) {
+              const stopLine = ic - sign * (10.8 + mv.length * 0.5);
+              const distToStop = (stopLine - mv.x) * sign;
+              if (distToStop >= -0.3 && distToStop < 18.0) {
+                targetSpeed = Math.min(targetSpeed, Math.max(0, (distToStop - 0.35) * 0.85));
+              }
+            }
+          }
+        } else if (headingNS && sig.ns !== 'green') {
+          const onCentralAve = Math.abs(mv.x - -52) < 6.0 || Math.abs(mv.x - 52) < 6.0;
+          if (onCentralAve) {
+            const sign = Math.sign(mv.dirZ);
+            for (const ic of STREET_ROAD_CENTERS) {
+              const stopLine = ic - sign * (10.8 + mv.length * 0.5);
+              const distToStop = (stopLine - mv.z) * sign;
+              if (distToStop >= -0.3 && distToStop < 18.0) {
+                targetSpeed = Math.min(targetSpeed, Math.max(0, (distToStop - 0.35) * 0.85));
+              }
+            }
           }
         }
       }
 
-      // (b) Same-lane vehicle headway (wrap-aware)
+      // (b) 2D car-following headway (same direction / merging corridors & corners)
       for (const other of this.vehicles) {
-        if (other === mv) continue;
-        if (other.axis !== mv.axis || other.roadCenter !== mv.roadCenter || other.dir !== mv.dir) continue;
-        let gap = (other.pos - mv.pos) * mv.dir;
-        if (gap < 0) gap += STREET_VEHICLE_LOOP_SPAN;
-        const minCenterDist = (mv.length + other.length) * 0.5 + 3.2;
-        if (gap < minCenterDist + 14.0) {
-          targetSpeed = Math.min(targetSpeed, Math.max(0, (gap - minCenterDist) * 0.9));
+        if (other === mv || !other.visible) continue;
+        const dx = other.x - mv.x;
+        const dz = other.z - mv.z;
+        const ahead = dx * mv.dirX + dz * mv.dirZ;
+        if (ahead <= 0 || ahead > 26) continue;
+        const lat = Math.abs(dx * -mv.dirZ + dz * mv.dirX);
+        const dot = mv.dirX * other.dirX + mv.dirZ * other.dirZ;
+        if (dot > 0.45 && lat < (mv.width + other.width) * 0.55 + 0.65) {
+          const minCenterDist = (mv.length + other.length) * 0.5 + 3.0;
+          if (ahead < minCenterDist + 14.0) {
+            targetSpeed = Math.min(targetSpeed, Math.max(0, (ahead - minCenterDist) * 0.9));
+          }
         }
       }
 
-      // (c) EV Bus 3s stop at Glass Bus Shelters
+      // (c) EV Bus 3s stop at the 4 Glass Bus Shelters
       if (mv.isBus) {
         if (mv.busCooldown > 0) mv.busCooldown -= safeDt;
         if (mv.busDwellTimer > 0) {
@@ -367,16 +483,20 @@ export class StreetLifeEngine {
           targetSpeed = 0;
         } else if (mv.busCooldown <= 0) {
           for (const bs of BUS_STOP_ANCHORS) {
-            if (bs.axis === mv.axis && bs.roadCenter === mv.roadCenter && bs.dir === mv.dir) {
-              const dStop = (bs.pos - mv.pos) * mv.dir;
-              if (dStop >= -0.6 && dStop < 9.0) {
-                if (dStop < 0.7) {
-                  mv.busDwellTimer = 3.0;
-                  mv.busCooldown = 14.0;
-                  targetSpeed = 0;
-                } else {
-                  targetSpeed = Math.min(targetSpeed, dStop * 1.15);
-                }
+            const align = mv.dirX * bs.dirX + mv.dirZ * bs.dirZ;
+            if (align < 0.85) continue;
+            const dx = bs.x - mv.x;
+            const dz = bs.z - mv.z;
+            const lat = Math.abs(dx * -bs.dirZ + dz * bs.dirX);
+            if (lat > 1.8) continue;
+            const dStop = dx * bs.dirX + dz * bs.dirZ;
+            if (dStop >= -0.6 && dStop < 9.0) {
+              if (dStop < 0.7) {
+                mv.busDwellTimer = 3.0;
+                mv.busCooldown = 14.0;
+                targetSpeed = 0;
+              } else {
+                targetSpeed = Math.min(targetSpeed, dStop * 1.15);
               }
             }
           }
@@ -387,38 +507,38 @@ export class StreetLifeEngine {
       let yielding = false;
       let closeHuman = false;
       let emergencyBrake = false;
-      const laneCoord = mv.roadCenter + mv.laneOffset;
-      const halfLen = mv.length * 0.5;
-      const halfW = mv.width * 0.5;
-      const front = mv.pos + mv.dir * halfLen;
+      if (mv.y > -0.35) {
+        const halfLen = mv.length * 0.5;
+        const halfW = mv.width * 0.5;
 
-      for (let i = 0; i < this.allPedBuf.length; i++) {
-        const p = this.allPedBuf[i];
-        const lat = Math.abs((mv.axis === 'x' ? p.z : p.x) - laneCoord);
-        if (lat > halfW + 0.55) continue;
-        const ahead = ((mv.axis === 'x' ? p.x : p.z) - front) * mv.dir;
+        for (let i = 0; i < this.allPedBuf.length; i++) {
+          const p = this.allPedBuf[i];
+          const dx = p.x - mv.x;
+          const dz = p.z - mv.z;
+          const lat = Math.abs(dx * -mv.dirZ + dz * mv.dirX);
+          if (lat > halfW + 0.55) continue;
+          const ahead = dx * mv.dirX + dz * mv.dirZ - halfLen;
 
-        // Touching/overlapping vehicle body: emergency stop & hold briefly
-        if (lat <= halfW + 0.38 && ahead >= -(mv.length + 0.35) && ahead < 0.35) {
-          targetSpeed = 0;
-          yielding = true;
-          closeHuman = true;
-          mv.postHitHold = Math.max(mv.postHitHold, 1.35);
-          if (mv.curSpeed > 2.5) emergencyBrake = true;
-          continue;
-        }
-
-        // Approaching pedestrian in lane ahead
-        if (ahead >= -0.5 && ahead < 11.5) {
-          const allowed = Math.max(0, (ahead - 1.5) * 1.1);
-          if (allowed < targetSpeed) {
-            targetSpeed = allowed;
+          if (lat <= halfW + 0.38 && ahead >= -(mv.length + 0.35) && ahead < 0.35) {
+            targetSpeed = 0;
             yielding = true;
-          }
-          if (ahead < 5.5) {
             closeHuman = true;
-            if (mv.curSpeed > 4.2 && ahead < 4.5) {
-              emergencyBrake = true;
+            mv.postHitHold = Math.max(mv.postHitHold, 1.35);
+            if (mv.curSpeed > 2.5) emergencyBrake = true;
+            continue;
+          }
+
+          if (ahead >= -0.5 && ahead < 11.5) {
+            const allowed = Math.max(0, (ahead - 1.5) * 1.1);
+            if (allowed < targetSpeed) {
+              targetSpeed = allowed;
+              yielding = true;
+            }
+            if (ahead < 5.5) {
+              closeHuman = true;
+              if (mv.curSpeed > 4.2 && ahead < 4.5) {
+                emergencyBrake = true;
+              }
             }
           }
         }
@@ -449,22 +569,35 @@ export class StreetLifeEngine {
       mv.curSpeed += (targetSpeed - mv.curSpeed) * Math.min(1, safeDt * accel);
       if (mv.curSpeed < 0.04) mv.curSpeed = 0;
 
-      mv.pos += mv.dir * mv.curSpeed * safeDt;
-      if (mv.pos > STREET_VEHICLE_LOOP_HALF) mv.pos -= STREET_VEHICLE_LOOP_SPAN;
-      if (mv.pos < -STREET_VEHICLE_LOOP_HALF) mv.pos += STREET_VEHICLE_LOOP_SPAN;
-
-      if (mv.axis === 'x') {
-        mv.box.x = mv.pos;
-        mv.box.z = laneCoord;
-        mv.box.w = mv.length;
-        mv.box.d = mv.width;
-      } else {
-        mv.box.x = laneCoord;
-        mv.box.z = mv.pos;
-        mv.box.w = mv.width;
-        mv.box.d = mv.length;
+      mv.s += mv.curSpeed * safeDt;
+      if (mv.path.closed) {
+        mv.s = ((mv.s % mv.path.totalLen) + mv.path.totalLen) % mv.path.totalLen;
+      } else if (mv.s >= mv.path.totalLen - 0.1) {
+        // Vehicle completely descended into destination underground garage
+        mv.visible = false;
+        mv.curSpeed = 0;
+        mv.yielding = false;
+        mv.parkedGarageIdx = mv.path.toGarageIdx;
+        mv.dwellTimer = 2.6 + ((mv.tripSeq * 1.43) % 3.8);
+        continue;
       }
+
+      const pose = sampleVehiclePath(mv.path, mv.s);
+      mv.x = pose.x;
+      mv.y = pose.y;
+      mv.z = pose.z;
+      mv.yaw = pose.yaw;
+      mv.pitch = pose.pitch;
+      mv.dirX = pose.dirX;
+      mv.dirZ = pose.dirZ;
+
+      mv.box.x = pose.x;
+      mv.box.z = pose.z;
+      mv.box.w = mv.width;
+      mv.box.d = mv.length;
+      mv.box.rotY = pose.yaw;
     }
+    this.syncActiveVehicleBoxes();
 
     // 2. Crowd tide & 36 ambient citizens + B5 live basketball
     this.crowdWaveTimer -= safeDt;
@@ -693,11 +826,16 @@ export class StreetLifeEngine {
   getSnapshot(): StreetLifeSnapshot {
     const v: StreetVehicleSnap[] = this.vehicles.map((mv) => {
       const snap: StreetVehicleSnap = {
-        p: q2(mv.pos),
+        x: q2(mv.x),
+        y: q2(mv.y),
+        z: q2(mv.z),
+        r: q3(mv.yaw),
         s: q2(mv.curSpeed),
+        v: mv.visible ? 1 : 0,
         h: mv.hornSeq,
       };
-      if (mv.yielding) snap.y = 1;
+      if (Math.abs(mv.pitch) > 0.005) snap.p = q3(mv.pitch);
+      if (mv.yielding) snap.b = 1;
       return snap;
     });
     const c: StreetCitizenSnap[] = this.citizens.map((cit) => {

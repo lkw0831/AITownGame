@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { dioramaColliderAabb, dioramaCollidersOfKind } from '@aitown/shared';
-import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
+import type { DioramaTimeOfDay } from './dioramaPalette.js';
 import {
   DroneAssets,
   DroneRibbonTrail,
@@ -43,7 +43,6 @@ export interface DroneHudSnapshot {
   mode: DroneMode;
   course: DroneCourseId;
   phase: DronePhase;
-  skyMode: ArcadeTimeMode;
   cameraView: DroneCameraView;
   pointerLocked: boolean;
   score: number;
@@ -260,8 +259,7 @@ export interface DroneControllerHooks {
   camera: THREE.PerspectiveCamera;
   domElement: HTMLElement;
   onHudUpdate: (hud: DroneHudSnapshot) => void;
-  onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
-  getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
+  getCommunityTime: () => DioramaTimeOfDay;
 }
 
 export class DroneController {
@@ -271,7 +269,6 @@ export class DroneController {
   private readonly drone: CinewhoopDroneHandle;
   private readonly leftTrail: DroneRibbonTrail;
   private readonly rightTrail: DroneRibbonTrail;
-  private readonly droneLight: THREE.PointLight;
 
   private readonly buildings: BuildingBox[];
   private readonly trees: TreeCyl[];
@@ -293,7 +290,6 @@ export class DroneController {
   private mode: DroneMode = 'ring_rush';
   private course: DroneCourseId = 'fat8';
   private phase: DronePhase = 'ready';
-  private skyMode: ArcadeTimeMode = 'community';
   private cameraView: DroneCameraView = 'third';
   private pointerLocked = false;
 
@@ -365,9 +361,6 @@ export class DroneController {
     this.rightTrail = new DroneRibbonTrail(28, 0.09, '#22d3ee', '#fb923c');
     this.root.add(this.leftTrail.mesh, this.rightTrail.mesh);
 
-    this.droneLight = new THREE.PointLight('#e0f2fe', 2.0, 22, 1.5);
-    this.root.add(this.droneLight);
-
     this.buildings = dioramaCollidersOfKind('building').map((c) => {
       const a = dioramaColliderAabb(c);
       return { minX: a.minX, maxX: a.maxX, minZ: a.minZ, maxZ: a.maxZ, maxY: c.h };
@@ -397,7 +390,7 @@ export class DroneController {
       this.nextGuideBeads.push(bead);
     }
 
-    this.applySkyMode(this.skyMode);
+    this.syncTimeOfDay(this.hooks.getCommunityTime());
     this.resetToReady(this.mode);
     this.bindEvents();
   }
@@ -437,10 +430,8 @@ export class DroneController {
     else this.startRun(mode);
   }
 
-  setSkyMode(mode: ArcadeTimeMode): void {
-    this.skyMode = mode;
-    this.applySkyMode(mode);
-    this.emitHud();
+  syncTimeOfDay(time: DioramaTimeOfDay): void {
+    this.assets.skyDome.setTime(time);
   }
 
   toggleCameraView(): void {
@@ -465,17 +456,6 @@ export class DroneController {
       } catch {
         // ignore
       }
-    }
-  }
-
-  private applySkyMode(mode: ArcadeTimeMode): void {
-    if (mode === 'community') {
-      const base = this.hooks.getCommunityAtmosphere();
-      this.assets.skyDome.setTime(base.time);
-      this.hooks.onApplyAtmosphere(base.time, base.weather);
-    } else {
-      this.assets.skyDome.setTime(mode);
-      this.hooks.onApplyAtmosphere(mode, 'clear');
     }
   }
 
@@ -1498,8 +1478,6 @@ export class DroneController {
     this.drone.root.rotation.set(this.visualPitch, this.yaw, -this.visualRoll);
     this.drone.root.updateMatrixWorld(true);
 
-    this.droneLight.position.set(this.pos.x, this.pos.y + 1.8, this.pos.z);
-
     const boosting = (this.keys.has('shift') && this.turbo > 4) || this.slipstreamActive;
     const ltWorld = new THREE.Vector3();
     const rtWorld = new THREE.Vector3();
@@ -1553,7 +1531,6 @@ export class DroneController {
     this.drone.root.position.copy(this.pos);
     this.drone.root.rotation.order = 'YXZ';
     this.drone.root.rotation.set(0.06, this.yaw + Math.sin(elapsed * 0.6) * 0.12, Math.sin(elapsed * 1.2) * 0.08);
-    this.droneLight.position.set(this.pos.x, this.pos.y + 2, this.pos.z);
 
     if (this.mode === 'ring_rush') {
       const coursePts = this.activeCourse();
@@ -1808,7 +1785,6 @@ export class DroneController {
       mode: this.mode,
       course: this.course,
       phase: this.phase,
-      skyMode: this.skyMode,
       cameraView: this.cameraView,
       pointerLocked: this.pointerLocked,
       score: Math.floor(this.score),

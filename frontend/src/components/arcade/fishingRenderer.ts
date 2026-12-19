@@ -1,4 +1,4 @@
-import type { DioramaTimeOfDay, DioramaWeather } from '../../diorama/dioramaPalette.js';
+import type { DioramaTimeOfDay } from '../../diorama/dioramaPalette.js';
 
 export const LAKE_W = 960;
 export const LAKE_H = 560;
@@ -41,7 +41,6 @@ export interface SplashDrop {
 
 interface FishingSceneState {
   timeOfDay: DioramaTimeOfDay;
-  weather: DioramaWeather;
   elapsed: number;
   phase: FishingPhase;
   castPower: number; // 0..1
@@ -398,21 +397,7 @@ export function renderFishingScene(ctx: CanvasRenderingContext2D, s: FishingScen
   }
   ctx.globalAlpha = 1;
 
-  // 11. Live Rain Streaks synced with diorama weather
-  if (s.weather === 'rain') {
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    for (let i = 0; i < 65; i++) {
-      const rx = ((i * 83 + s.elapsed * 110) % (LAKE_W + 80)) - 40;
-      const ry = ((i * 107 + s.elapsed * 520) % (LAKE_H + 30)) - 20;
-      ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 5, ry + 18);
-    }
-    ctx.stroke();
-  }
-
-  // 12. Fighting Tension & Reel-In Duel HUD (drawn cleanly on canvas for 60fps zero-lag readability)
+  // 11. Fighting Tension & Reel-In Duel HUD (drawn cleanly on canvas for 60fps zero-lag readability)
   if (s.phase === 'fighting') {
     drawFightingHud(ctx, s);
   }

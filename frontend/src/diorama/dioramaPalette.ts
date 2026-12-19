@@ -2,8 +2,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type DioramaTimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
-export type ArcadeTimeMode = 'community' | DioramaTimeOfDay;
-export type DioramaWeather = 'clear' | 'puddles' | 'rain';
 
 /** Current wall-clock hour in Chengdu (UTC+8), independent of the viewer's local timezone. */
 export function chengduHour(now = new Date()): number {
@@ -30,9 +28,6 @@ export interface DioramaLightingPreset {
   windowGlow: number;
   interiorGlow: number;
   lampGlow: number;
-  puddleTint: string;
-  puddleOpacity: number;
-  puddleRoughness: number;
 }
 
 export const DIORAMA_COLORS = {
@@ -137,9 +132,6 @@ export const LIGHTING_PRESETS: Record<DioramaTimeOfDay, DioramaLightingPreset> =
     windowGlow: 0.28,
     interiorGlow: 0.5,
     lampGlow: 0.32,
-    puddleTint: '#8daac4',
-    puddleOpacity: 0.58,
-    puddleRoughness: 0.04,
   },
   day: {
     bgTop: '#5ca9f2',
@@ -161,9 +153,6 @@ export const LIGHTING_PRESETS: Record<DioramaTimeOfDay, DioramaLightingPreset> =
     windowGlow: 0.0,
     interiorGlow: 0.26,
     lampGlow: 0.0,
-    puddleTint: '#5a82a6',
-    puddleOpacity: 0.52,
-    puddleRoughness: 0.035,
   },
   dusk: {
     bgTop: '#5b6d8f',
@@ -185,9 +174,6 @@ export const LIGHTING_PRESETS: Record<DioramaTimeOfDay, DioramaLightingPreset> =
     windowGlow: 0.72,
     interiorGlow: 0.92,
     lampGlow: 0.82,
-    puddleTint: '#7a7894',
-    puddleOpacity: 0.68,
-    puddleRoughness: 0.035,
   },
   night: {
     bgTop: '#0a1222',
@@ -209,9 +195,6 @@ export const LIGHTING_PRESETS: Record<DioramaTimeOfDay, DioramaLightingPreset> =
     windowGlow: 1.24,
     interiorGlow: 1.24,
     lampGlow: 1.45,
-    puddleTint: '#1c314d',
-    puddleOpacity: 0.84,
-    puddleRoughness: 0.025,
   },
 };
 
@@ -223,7 +206,6 @@ export interface DioramaTextureSet {
   wood: THREE.CanvasTexture;
   glassSheen: THREE.CanvasTexture;
   chainLink: THREE.CanvasTexture;
-  puddleAlpha: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
   lampPool: THREE.CanvasTexture;
   plinthShadow: THREE.CanvasTexture;
@@ -600,28 +582,6 @@ function createChainLinkTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createOrganicPuddleAlpha(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, 256, 256);
-
-  ctx.filter = 'blur(1.2px)';
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.moveTo(64, 96);
-  ctx.bezierCurveTo(92, 54, 174, 52, 206, 92);
-  ctx.bezierCurveTo(234, 126, 218, 184, 170, 194);
-  ctx.bezierCurveTo(126, 204, 98, 174, 70, 178);
-  ctx.bezierCurveTo(32, 184, 34, 134, 64, 96);
-  ctx.closePath();
-  ctx.fill();
-  ctx.filter = 'none';
-  return new THREE.CanvasTexture(c);
-}
-
 function createRadialTexture(inner: string, mid: string, outer: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -743,7 +703,6 @@ export function createDioramaTextures(): DioramaTextureSet {
   const wood = createWoodTexture();
   const glassSheen = createGlassSheenTexture();
   const chainLink = createChainLinkTexture();
-  const puddleAlpha = createOrganicPuddleAlpha();
   const contactShadow = createRadialTexture(
     'rgba(22,19,16,0.40)',
     'rgba(22,19,16,0.16)',
@@ -768,7 +727,6 @@ export function createDioramaTextures(): DioramaTextureSet {
     wood,
     glassSheen,
     chainLink,
-    puddleAlpha,
     contactShadow,
     lampPool,
     plinthShadow,
@@ -780,7 +738,6 @@ export function createDioramaTextures(): DioramaTextureSet {
       wood.dispose();
       glassSheen.dispose();
       chainLink.dispose();
-      puddleAlpha.dispose();
       contactShadow.dispose();
       lampPool.dispose();
       plinthShadow.dispose();

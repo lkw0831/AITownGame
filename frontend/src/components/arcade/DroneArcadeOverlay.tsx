@@ -21,8 +21,7 @@ import type {
   DroneHudSnapshot,
   DroneMode,
 } from '../../diorama/DroneController.js';
-import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
-import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 interface DroneStageApi {
   startDroneMode: (onHud: (hud: DroneHudSnapshot) => void) => void;
@@ -31,7 +30,6 @@ interface DroneStageApi {
   setDroneCourse: (course: DroneCourseId) => void;
   startDroneRun: (mode: DroneMode) => void;
   toggleDronePause: () => void;
-  setDroneSkyMode: (mode: ArcadeTimeMode) => void;
   toggleDroneCameraView: () => void;
   requestDroneMouseControl: () => void;
 }
@@ -49,7 +47,6 @@ const INITIAL_HUD: DroneHudSnapshot = {
   mode: 'ring_rush',
   course: 'fat8',
   phase: 'ready',
-  skyMode: 'community',
   cameraView: 'third',
   pointerLocked: false,
   score: 0,
@@ -667,13 +664,9 @@ export function DroneArcadeOverlay({
             </div>
           )}
 
-          {/* Sky Preset + View + Top 1 */}
+          {/* View + Top 1 */}
           <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <ArcadeTimeSelector
-                value={hud.skyMode}
-                onChange={(m) => stage?.setDroneSkyMode(m)}
-              />
               <button
                 type="button"
                 onClick={() => stage?.toggleDroneCameraView()}

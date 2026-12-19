@@ -72,7 +72,6 @@ export interface CourtEffectsHandle {
     charge: number,
     visible: boolean,
   ) => void;
-  updateFloodlights: (nightFactor: number) => void;
   dispose: () => void;
 }
 
@@ -667,11 +666,6 @@ export function createCourtEffects(): CourtEffectsHandle {
   }
   group.add(chargeGroup);
 
-  // 3. Dusk/Night warm court floodlight (zero shadow cost)
-  const floodLight = new THREE.PointLight('#ffe4b5', 0, 26, 1.5);
-  floodLight.position.set(-10.5, 6.2, COURT_CZ);
-  group.add(floodLight);
-
   return {
     group,
     updateAimPreview: (pts, skin) => {
@@ -707,9 +701,6 @@ export function createCourtEffects(): CourtEffectsHandle {
           (seg.material as THREE.MeshBasicMaterial).color.setHex(col);
         }
       }
-    },
-    updateFloodlights: (nightFactor) => {
-      floodLight.intensity = nightFactor * 14;
     },
     dispose: () => {
       for (const g of geos) g.dispose();

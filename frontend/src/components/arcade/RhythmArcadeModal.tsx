@@ -12,8 +12,7 @@ import {
 } from 'lucide-react';
 import type { ArcadeLeaderboardEntry, ArcadeSubmitResponse, ArcadeVenueId } from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
-import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from '../../diorama/dioramaPalette.js';
-import { ArcadeTimeSelector } from './arcadeOverlayUi';
+import type { DioramaTimeOfDay } from '../../diorama/dioramaPalette.js';
 import { RhythmAudioEngine } from './rhythmAudio.js';
 import {
   buildChart,
@@ -62,7 +61,6 @@ interface RhythmArcadeModalProps {
   token: string;
   pocketCash: number;
   timeOfDay: DioramaTimeOfDay;
-  weather: DioramaWeather;
   onPocketCashChange: (nextCash: number) => void;
   onActivityUpdate: (label: string, streak?: number) => void;
   onToast: (msg: string) => void;
@@ -97,7 +95,6 @@ export function RhythmArcadeModal({
   token,
   pocketCash,
   timeOfDay,
-  weather,
   onPocketCashChange,
   onActivityUpdate,
   onToast,
@@ -108,10 +105,8 @@ export function RhythmArcadeModal({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<RhythmAudioEngine | null>(null);
-  const [timeMode, setTimeMode] = useState<ArcadeTimeMode>('community');
-  const effectiveTime: DioramaTimeOfDay = timeMode === 'community' ? timeOfDay : timeMode;
-  const atmoRef = useRef({ timeOfDay: effectiveTime, weather });
-  atmoRef.current = { timeOfDay: effectiveTime, weather };
+  const timeOfDayRef = useRef<DioramaTimeOfDay>(timeOfDay);
+  timeOfDayRef.current = timeOfDay;
 
   const [selectedTrack, setSelectedTrack] = useState<RhythmTrackSpec>(tracks[0]);
   const [difficulty, setDifficulty] = useState<RhythmDifficulty>('normal');
@@ -470,8 +465,7 @@ export function RhythmArcadeModal({
 
         renderRhythmScene(ctx, {
           theme,
-          timeOfDay: atmoRef.current.timeOfDay,
-          weather: atmoRef.current.weather,
+          timeOfDay: timeOfDayRef.current,
           elapsed: s.elapsed,
           songTimeSec,
           bpm: s.track.bpm,
@@ -529,7 +523,6 @@ export function RhythmArcadeModal({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <ArcadeTimeSelector value={timeMode} onChange={setTimeMode} />
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-200 font-semibold whitespace-nowrap">
               <Coins className="w-3.5 h-3.5 text-amber-300" />¥{pocketCash}
             </span>

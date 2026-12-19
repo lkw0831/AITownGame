@@ -41,7 +41,6 @@ import type {
   KartPresetId,
   VrmKartDriverId,
 } from '../../diorama/KartController.js';
-import type { ArcadeTimeMode } from '../../diorama/dioramaPalette.js';
 import {
   KART_COASTER_CIRCUIT,
   KART_PINWHEEL_WAYPOINTS,
@@ -51,7 +50,7 @@ import {
   getKartTrackSpec,
 } from '../../diorama/kartPhysics.js';
 import { VRM_PARKOUR_RUNNERS } from '../../engine/vrmFigure.js';
-import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 type GhostMode = 'world' | 'personal' | 'off';
 
@@ -65,7 +64,6 @@ interface KartStageApi {
   getKartRecordedGhostReplay: () => KartGhostUploadPayload | undefined;
   setKartPreset: (presetId: KartPresetId) => void;
   setKartDriver: (driverId: VrmKartDriverId) => void;
-  setKartSkyMode: (mode: ArcadeTimeMode) => void;
   setKartAutoThrottle: (enabled: boolean) => void;
   setKartMuted: (muted: boolean) => void;
   toggleKartCameraView: () => void;
@@ -134,7 +132,6 @@ const INITIAL_HUD: KartHudSnapshot = {
   ghostFinishTimeMs: null,
   presetId: 'crimson',
   driverId: 'shino',
-  skyMode: 'community',
   autoThrottle: false,
   muted: false,
   cameraView: 'standard',
@@ -1008,11 +1005,6 @@ export function KartArcadeOverlay({
                     {r.label}
                   </button>
                 ))}
-                <ArcadeTimeSelector
-                  value={hud.skyMode}
-                  onChange={(m) => stage?.setKartSkyMode(m)}
-                  className="ml-1"
-                />
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">

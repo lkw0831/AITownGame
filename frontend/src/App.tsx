@@ -80,7 +80,7 @@ import type {
   NearAction,
 } from './engine/stageTypes.js';
 import { BoutiqueDioramaStage } from './diorama/BoutiqueDioramaStage.js';
-import type { DioramaTimeOfDay, DioramaWeather } from './diorama/dioramaPalette.js';
+import type { DioramaTimeOfDay } from './diorama/dioramaPalette.js';
 
 /** Replace items whose key matches an update and append new ones, preserving order of existing items. */
 function mergeById<T>(current: T[], updates: T[], key: (item: T) => string): T[] {
@@ -116,7 +116,6 @@ export function App() {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<BoutiqueDioramaStage | null>(null);
   const [dioramaTimeMode, setDioramaTimeMode] = useState<DioramaTimeOfDay | 'auto'>('auto');
-  const [dioramaWeather, setDioramaWeather] = useState<DioramaWeather>('clear');
   const socketRef = useRef<Socket | null>(null);
   const cinemaMoviesRef = useRef<NowShowingMovie[]>([]);
 
@@ -1606,30 +1605,6 @@ export function App() {
             {label}
           </button>
         ))}
-        <span className="h-3 w-px bg-slate-700 mx-0.5" />
-        {(
-          [
-            ['clear', '晴'],
-            ['puddles', '雨后'],
-            ['rain', '细雨'],
-          ] as Array<[DioramaWeather, string]>
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => {
-              setDioramaWeather(id);
-              stageRef.current?.setDioramaWeather(id);
-            }}
-            className={`px-2 py-0.5 rounded-full transition ${
-              dioramaWeather === id
-                ? 'bg-emerald-400 text-slate-950 font-semibold'
-                : 'hover:bg-slate-800 text-slate-300'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
       </div>
 
       <Minimap
@@ -1649,15 +1624,13 @@ export function App() {
       )}
 
       {activeArcadeVenue && token && account && (() => {
-        const atmo = stageRef.current?.getActiveAtmosphere() ?? {
-          time: dioramaTimeMode === 'auto' ? 'day' : dioramaTimeMode,
-          weather: dioramaWeather,
-        };
+        const atmoTime =
+          stageRef.current?.getActiveTimeOfDay() ??
+          (dioramaTimeMode === 'auto' ? 'day' : dioramaTimeMode);
         const commonProps = {
           token,
           pocketCash: account.pocketCash ?? 0,
-          timeOfDay: atmo.time,
-          weather: atmo.weather,
+          timeOfDay: atmoTime,
           onPocketCashChange: (nextCash: number) => {
             setAccount((prev) => (prev ? { ...prev, pocketCash: nextCash } : prev));
           },

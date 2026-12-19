@@ -6,7 +6,7 @@ import {
   type VrmParkourPose,
   type VrmParkourRunnerId,
 } from '../engine/vrmFigure.js';
-import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
+import type { DioramaTimeOfDay } from './dioramaPalette.js';
 import { ParkourAssets, type ParkourPowerupKind } from './parkourAssets.js';
 
 type ParkourPhase = 'ready' | 'running' | 'paused' | 'gameover';
@@ -32,7 +32,6 @@ export interface ParkourHudSnapshot {
   nearMissCount: number;
   durationSec: number;
   stumbleWarn: boolean;
-  skyMode: ArcadeTimeMode;
   runnerId: VrmParkourRunnerId;
   magnetSec: number;
   boardSec: number;
@@ -319,8 +318,7 @@ interface ParkourControllerHooks {
   camera: THREE.PerspectiveCamera;
   selfAvatar: Avatar3D;
   onHudUpdate: (hud: ParkourHudSnapshot) => void;
-  onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
-  getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
+  getCommunityTime: () => DioramaTimeOfDay;
 }
 
 export class ParkourController {
@@ -329,7 +327,6 @@ export class ParkourController {
   private readonly assets = new ParkourAssets();
   private readonly skyDome: THREE.Mesh;
   private readonly hoverboard: THREE.Group;
-  private readonly runnerLight: THREE.PointLight;
 
   // High-poly smooth 3D VRM runner (replaces blocky procedural fallback as soon as cloned!)
   private runnerId: VrmParkourRunnerId = 'shino';
@@ -338,7 +335,6 @@ export class ParkourController {
   private disposed = false;
 
   private phase: ParkourPhase = 'ready';
-  private skyMode: ArcadeTimeMode = 'community';
 
   // Runner kinematics along 2,046.5m Grand Pinwheel circuit
   private runS = START_S_OFFSET;
@@ -417,9 +413,6 @@ export class ParkourController {
 
     this.hoverboard = this.assets.buildHoverboard();
     this.root.add(this.hoverboard);
-
-    this.runnerLight = new THREE.PointLight('#fffbeb', 2.4, 20, 1.4);
-    this.root.add(this.runnerLight);
 
     this.buildLaneGuideMarkers();
     this.loadVrmRunner(this.runnerId);
@@ -500,24 +493,8 @@ export class ParkourController {
     this.root.add(inst);
   }
 
-  setSkyMode(mode: ArcadeTimeMode): void {
-    this.skyMode = mode;
-    this.syncSkyAtmosphere();
-    this.emitHud();
-  }
-
-  private applySkyAndAtmo(time: DioramaTimeOfDay, weather: DioramaWeather): void {
+  syncTimeOfDay(time: DioramaTimeOfDay): void {
     this.assets.setSkyDomeTime(time);
-    this.hooks.onApplyAtmosphere(time, weather);
-  }
-
-  private syncSkyAtmosphere(): void {
-    if (this.skyMode === 'community') {
-      const base = this.hooks.getCommunityAtmosphere();
-      this.applySkyAndAtmo(base.time, base.weather);
-    } else {
-      this.applySkyAndAtmo(this.skyMode, 'clear');
-    }
   }
 
   startRun(): void {
@@ -567,7 +544,7 @@ export class ParkourController {
     this.calloutTimer = 0;
     this.spawnedUntilS = START_S_OFFSET + 28;
     this.phase = 'running';
-    this.syncSkyAtmosphere();
+    this.syncTimeOfDay(this.hooks.getCommunityTime());
     this.ensureAheadSpawned();
     this.snapCameraAndAvatar();
     this.emitHud();
@@ -595,7 +572,7 @@ export class ParkourController {
     this.nearMissCount = 0;
     this.durationSec = 0;
     this.phase = 'ready';
-    this.syncSkyAtmosphere();
+    this.syncTimeOfDay(this.hooks.getCommunityTime());
     this.spawnedUntilS = START_S_OFFSET + 24;
     this.ensureAheadSpawned();
     this.snapCameraAndAvatar();
@@ -630,7 +607,6 @@ export class ParkourController {
       nearMissCount: this.nearMissCount,
       durationSec: Math.max(1, Math.round(this.durationSec)),
       stumbleWarn: this.stumbleWarnTimer > 0,
-      skyMode: this.skyMode,
       runnerId: this.runnerId,
       magnetSec: Math.max(0, this.magnetTimer),
       boardSec: Math.max(0, this.boardTimer),
@@ -1460,7 +1436,6 @@ export class ParkourController {
   private syncAvatarAndCamera(dt: number, elapsed: number): void {
     const pt = sampleTrack(this.runS, this.laneOffset);
     const boardLift = this.boardTimer > 0 ? 0.16 : 0;
-    this.runnerLight.position.set(pt.x + pt.tx * 2.2, ROAD_Y + this.y + 3.4, pt.z + pt.tz * 2.2);
 
     this.hoverboard.visible = this.boardTimer > 0;
     if (this.boardTimer > 0) {
@@ -1538,7 +1513,6 @@ export class ParkourController {
 
   private updateReadyPreview(dt: number, elapsed: number): void {
     const pt = sampleTrack(this.runS, 0);
-    this.runnerLight.position.set(pt.x + pt.tx * 2.0, ROAD_Y + 3.4, pt.z + pt.tz * 2.0);
     this.applyRunnerPose(dt, pt.x, ROAD_Y, pt.z, {
       mode: 'idle',
       speedRatio: 0,
@@ -1627,7 +1601,15 @@ export class ParkourController {
       this.vrmRunner = null;
     }
     this.root.traverse((o) => {
-      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.InstancedMesh) {
+        o.geometry.dispose();
+        if (Array.isArray(o.material)) {
+          for (const m of o.material) m.dispose();
+        } else {
+          o.material.dispose();
+        }
+        o.dispose();
+      }
     });
     this.hooks.scene.remove(this.root);
     this.assets.dispose();

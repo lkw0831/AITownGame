@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
 import { StreetballAudio } from '../components/arcade/streetballAudio.js';
 import {
   VRM_STREETBALL_PLAYERS,
@@ -63,7 +62,6 @@ export interface BasketballProjectedCallout {
 export interface BasketballHudSnapshot {
   phase: StreetballPhase;
   mode: StreetballMode;
-  skyMode: ArcadeTimeMode;
   cameraMode: StreetballCameraMode;
   playerVrmId: VrmStreetballPlayerId;
   moneyRackIdx: number;
@@ -101,8 +99,6 @@ export interface BasketballControllerOptions {
   displayName: string;
   onHudUpdate: (hud: BasketballHudSnapshot) => void;
   onActivityUpdate: (label: string, streak?: number) => void;
-  onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
-  getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
   onCloseRequest: () => void;
 }
 
@@ -116,8 +112,6 @@ export class BasketballController {
   private readonly displayName: string;
   private readonly onHudUpdate: (hud: BasketballHudSnapshot) => void;
   private readonly onActivityUpdate: (label: string, streak?: number) => void;
-  private readonly onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
-  private readonly getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
   private readonly onCloseRequest: () => void;
 
   private readonly root = new THREE.Group();
@@ -136,7 +130,6 @@ export class BasketballController {
 
   private sim: StreetballSimState = createInitialSim('shootout_60s', 4);
   private moneyRackIdx = 4;
-  private skyMode: ArcadeTimeMode = 'community';
   private cameraMode: StreetballCameraMode = 'side';
 
   // Smooth visual motion state (decoupled from physics so transitions never lock input)
@@ -166,8 +159,6 @@ export class BasketballController {
     this.displayName = opts.displayName;
     this.onHudUpdate = opts.onHudUpdate;
     this.onActivityUpdate = opts.onActivityUpdate;
-    this.onApplyAtmosphere = opts.onApplyAtmosphere;
-    this.getCommunityAtmosphere = opts.getCommunityAtmosphere;
     this.onCloseRequest = opts.onCloseRequest;
 
     this.audio = new StreetballAudio();
@@ -463,17 +454,6 @@ export class BasketballController {
     this.emitHud();
   }
 
-  setSkyMode(mode: ArcadeTimeMode): void {
-    this.skyMode = mode;
-    if (mode === 'community') {
-      const c = this.getCommunityAtmosphere();
-      this.onApplyAtmosphere(c.time, c.weather);
-    } else {
-      this.onApplyAtmosphere(mode, 'clear');
-    }
-    this.emitHud();
-  }
-
   toggleCameraMode(): void {
     this.cameraMode = this.cameraMode === 'side' ? 'oblique' : 'side';
     this.emitHud();
@@ -709,7 +689,6 @@ export class BasketballController {
       elapsed,
     });
     this.effects.updateAimPreview(this.tmpAimPts, activeSkin);
-    this.effects.updateFloodlights(nightFactor);
 
     // 5. Full-Arc Anti-Occlusion Camera Choreography (Q7):
     //    - North side & top-of-key (wingAngle >= 0): perpendicular side broadcast strictly inside court
@@ -864,7 +843,6 @@ export class BasketballController {
     this.onHudUpdate({
       phase: s.phase,
       mode: s.mode,
-      skyMode: this.skyMode,
       cameraMode: this.cameraMode,
       playerVrmId: this.playerVrmId,
       moneyRackIdx: this.moneyRackIdx,

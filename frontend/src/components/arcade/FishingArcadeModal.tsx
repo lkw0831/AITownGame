@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  CloudRain,
   Coins,
   Fish,
   RotateCcw,
@@ -11,8 +10,7 @@ import {
 } from 'lucide-react';
 import type { ArcadeLeaderboardEntry, ArcadeSubmitResponse } from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api.js';
-import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from '../../diorama/dioramaPalette.js';
-import { ArcadeTimeSelector } from './arcadeOverlayUi';
+import type { DioramaTimeOfDay } from '../../diorama/dioramaPalette.js';
 import { FishingAudio } from './fishingAudio.js';
 import {
   LAKE_H,
@@ -55,8 +53,8 @@ const CATCH_POOL: CatchSpecies[] = [
   { id: 'golden_koi', name: '蓉城金鳞锦鲤王', emoji: '👑', rarityTier: 4, rarityLabel: '传说鱼王', rarityColor: '#facc15', bodyColor: '#facc15', minG: 6800, maxG: 16800, stamina: 1.78, aggression: 0.96, flavor: '金光闪闪的滨水湖传说鱼王，好运拉满全社区！' },
 ];
 
-function rollCatch(deepWaterBonus: boolean, rainBonus: boolean): { species: CatchSpecies; weightG: number } {
-  const boost = (deepWaterBonus ? 0.14 : 0) + (rainBonus ? 0.12 : 0);
+function rollCatch(deepWaterBonus: boolean): { species: CatchSpecies; weightG: number } {
+  const boost = deepWaterBonus ? 0.14 : 0;
   const r = Math.random();
   let tier: CatchSpecies['rarityTier'] = 1;
   if (r < 0.05 + boost * 0.25) tier = 4;
@@ -94,7 +92,6 @@ interface FishingArcadeModalProps {
   displayName: string;
   pocketCash: number;
   timeOfDay: DioramaTimeOfDay;
-  weather: DioramaWeather;
   onPocketCashChange: (nextCash: number) => void;
   onActivityUpdate: (label: string, streak?: number) => void;
   onToast: (msg: string) => void;
@@ -177,7 +174,6 @@ export function FishingArcadeModal({
   token,
   pocketCash,
   timeOfDay,
-  weather,
   onPocketCashChange,
   onActivityUpdate,
   onToast,
@@ -186,10 +182,8 @@ export function FishingArcadeModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<FishingAudio | null>(null);
   const simRef = useRef<FishSim>(createInitialFishSim());
-  const [timeMode, setTimeMode] = useState<ArcadeTimeMode>('community');
-  const effectiveTime: DioramaTimeOfDay = timeMode === 'community' ? timeOfDay : timeMode;
-  const atmoRef = useRef({ timeOfDay: effectiveTime, weather });
-  atmoRef.current = { timeOfDay: effectiveTime, weather };
+  const timeOfDayRef = useRef<DioramaTimeOfDay>(timeOfDay);
+  timeOfDayRef.current = timeOfDay;
 
   const [uiPhase, setUiPhase] = useState<FishingPhase>('idle');
   const [muted, setMuted] = useState(false);
@@ -322,7 +316,7 @@ export function FishingArcadeModal({
     if (s.phase === 'bite') {
       // Hook set!
       const perfect = s.biteElapsed <= 0.45;
-      const rolled = rollCatch(s.deepSpotBonus, atmoRef.current.weather === 'rain');
+      const rolled = rollCatch(s.deepSpotBonus);
       s.activeCatch = rolled;
       s.startedFightAt = Date.now();
       s.tension = perfect ? 0.24 : 0.36;
@@ -407,11 +401,6 @@ export function FishingArcadeModal({
 
       const s = simRef.current;
       s.elapsed += dt;
-
-      // Rain random surface ripples
-      if (atmoRef.current.weather === 'rain' && Math.random() < dt * 16) {
-        addRipple(240 + Math.random() * 690, 226 + Math.random() * 310, 14 + Math.random() * 14, 'rgba(186, 230, 253, 0.45)');
-      }
 
       // Update underwater swimming fish shadows
       for (const sh of s.shadows) {
@@ -616,8 +605,7 @@ export function FishingArcadeModal({
         }
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         renderFishingScene(ctx, {
-          timeOfDay: atmoRef.current.timeOfDay,
-          weather: atmoRef.current.weather,
+          timeOfDay: timeOfDayRef.current,
           elapsed: s.elapsed,
           phase: s.phase,
           castPower: s.castPower,
@@ -669,16 +657,9 @@ export function FishingArcadeModal({
               <Fish className="w-3 h-3 text-emerald-300" />
               本趟 {sessionCount} 尾 · +¥{sessionCash}
             </span>
-            {weather === 'rain' && (
-              <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/50 text-sky-200 font-semibold whitespace-nowrap shrink-0">
-                <CloudRain className="w-3 h-3" />
-                雨天稀世率 UP
-              </span>
-            )}
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <ArcadeTimeSelector value={timeMode} onChange={setTimeMode} />
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-200 font-semibold whitespace-nowrap">
               <Coins className="w-3.5 h-3.5 text-amber-300" />¥{pocketCash}
             </span>

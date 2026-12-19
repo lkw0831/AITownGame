@@ -18,7 +18,6 @@ import {
   DIORAMA_COLORS,
   type DioramaLightingPreset,
   type DioramaTextureSet,
-  type DioramaWeather,
   createBranchedTrunkGeometry,
   createLeafFoliageTexture,
   createOrganicCanopyGeometry,
@@ -55,7 +54,7 @@ export interface StreetLife300mHandle {
     courtLiveView?: boolean;
     courtCheer?: number;
   }) => void;
-  applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
+  applyAtmosphere: (preset: DioramaLightingPreset) => void;
   setDynamicActorsVisible: (visible: boolean) => void;
   setNightLightsBudget: (maxLights: number) => void;
   setTreeShadowsEnabled: (enabled: boolean) => void;
@@ -152,7 +151,6 @@ interface WalkingCitizen {
   rightLeg: THREE.Object3D;
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;
-  umbrella: THREE.Object3D;
   role: 'passerby' | 'jogger' | 'basketball';
   active: boolean;
   x: number;
@@ -172,7 +170,6 @@ interface WalkingCitizen {
 
 export function buildVehiclesAndPeople(
   textures: DioramaTextureSet,
-  puddleSpots: Array<{ x: number; z: number; rx: number; rz: number }>,
   courtLampPositions: Array<[number, number, number]>,
 ): StreetLife300mHandle {
   const root = new THREE.Group();
@@ -798,8 +795,6 @@ export function buildVehiclesAndPeople(
   // =========================================================================
   // 2. AMBIENT CROWD (36 citizens in STREET_CITIZEN_SPECS order, driven by server snapshots)
   // =========================================================================
-  const umbrellaColors = ['#d9534f', '#4a8ec2', '#f0b849', '#67a677', '#c97ba8'];
-
   const citizens: WalkingCitizen[] = STREET_CITIZEN_SPECS.map((sp) => {
     const idx = sp.visualIdx;
     const baseY = sp.role === 'basketball' ? GY + 0.04 : sp.role === 'jogger' ? 0.54 : 0.18;
@@ -823,23 +818,6 @@ export function buildVehiclesAndPeople(
       fig.rightHand.add(cup);
     }
 
-    const umbrella = new THREE.Group();
-    const uPole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.95, 6), metalDark);
-    uPole.position.set(0.22, 1.52, 0.08);
-    const uMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: umbrellaColors[idx % umbrellaColors.length],
-        roughness: 0.55,
-        side: THREE.DoubleSide,
-      }),
-    );
-    const uCanopy = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.22, 10, 1, true), uMat);
-    uCanopy.position.set(0.22, 2.02, 0.08);
-    uCanopy.castShadow = false;
-    umbrella.add(uPole, uCanopy);
-    umbrella.visible = false;
-    g.add(umbrella);
-
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.88), contactMat);
     sh.rotation.x = -Math.PI / 2;
     sh.position.y = 0.025;
@@ -858,7 +836,6 @@ export function buildVehiclesAndPeople(
       rightLeg: fig.rightLeg,
       leftArm: fig.leftArm,
       rightArm: fig.rightArm,
-      umbrella,
       role: sp.role,
       active: sp.initialActive,
       x: initPt[0],
@@ -1217,47 +1194,6 @@ export function buildVehiclesAndPeople(
     beams.push({ pivot, yaw0, phase, speed });
   }
 
-  // =========================================================================
-  // 6. DIAGONAL RAIN STREAKS & EXPANDING PUDDLE RIPPLES (300m Coverage!)
-  // =========================================================================
-  const rainCount = 1650;
-  const rainPositions = new Float32Array(rainCount * 6);
-  const rainSeeds: Array<{ x: number; y: number; z: number; speed: number }> = [];
-  for (let i = 0; i < rainCount; i++) {
-    rainSeeds.push({
-      x: (Math.random() - 0.5) * 304,
-      y: Math.random() * 58,
-      z: (Math.random() - 0.5) * 304,
-      speed: 28 + Math.random() * 16,
-    });
-  }
-  const rainGeo = trackGeo(new THREE.BufferGeometry());
-  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-  const rainMat = trackMat(new THREE.LineBasicMaterial({ color: '#dceeff', transparent: true, opacity: 0.56 }));
-  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
-  rainLines.visible = false;
-  root.add(rainLines);
-
-  const rippleGroup = new THREE.Group();
-  const rippleGeo = trackGeo(new THREE.RingGeometry(0.18, 0.25, 16));
-  rippleGeo.rotateX(-Math.PI / 2);
-  const ripples: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; speed: number }> = [];
-  for (let i = 0; i < 28; i++) {
-    const rMat = trackMat(new THREE.MeshBasicMaterial({ color: '#e0f0ff', transparent: true, opacity: 0, depthWrite: false }));
-    const m = new THREE.Mesh(rippleGeo, rMat);
-    const sp = puddleSpots[i % Math.max(1, puddleSpots.length)] ?? { x: -20, z: -22, rx: 3, rz: 3 };
-    m.position.set(
-      sp.x + (Math.random() - 0.5) * sp.rx * 1.4,
-      sp.x > -42 && sp.x < 0 && sp.z > -38 && sp.z < -8 ? 0.232 : 0.065,
-      sp.z + (Math.random() - 0.5) * sp.rz * 1.4,
-    );
-    rippleGroup.add(m);
-    ripples.push({ mesh: m, mat: rMat, phase: Math.random(), speed: 0.65 + Math.random() * 0.5 });
-  }
-  rippleGroup.visible = false;
-  root.add(rippleGroup);
-
-  let isRaining = false;
   root.add(mergeGroupByMaterial(staticBatch));
 
   // 行驶车辆随行盒调试线框（?colliders）
@@ -1550,46 +1486,18 @@ export function buildVehiclesAndPeople(
           c.leftLeg.rotation.x *= 0.85;
           c.rightLeg.rotation.x *= 0.85;
           c.leftArm.rotation.x *= 0.85;
-          c.rightArm.rotation.x = isRaining ? -0.42 : c.rightArm.rotation.x * 0.85;
+          c.rightArm.rotation.x *= 0.85;
         } else {
           const freq = c.sprinting ? 9.5 : 6.4;
           const swing = Math.sin(elapsed * freq + c.phase) * (c.sprinting ? 0.72 : 0.52);
           c.leftLeg.rotation.x = swing;
           c.rightLeg.rotation.x = -swing;
           c.leftArm.rotation.x = -swing * 0.75;
-          c.rightArm.rotation.x = isRaining ? -0.42 : swing * 0.75;
+          c.rightArm.rotation.x = swing * 0.75;
         }
         if (jumping) {
           c.rightArm.rotation.x = -2.4;
           c.leftArm.rotation.x = -1.9;
-        }
-      }
-
-      if (isRaining) {
-        const attr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
-        const arr = attr.array as Float32Array;
-        for (let i = 0; i < rainCount; i++) {
-          const s = rainSeeds[i];
-          s.y -= s.speed * dt;
-          s.x -= s.speed * 0.16 * dt;
-          if (s.y < 0) {
-            s.y = 54 + Math.random() * 6;
-            s.x = (Math.random() - 0.5) * 304;
-          }
-          const o = i * 6;
-          arr[o] = s.x;
-          arr[o + 1] = s.y;
-          arr[o + 2] = s.z;
-          arr[o + 3] = s.x + 0.5;
-          arr[o + 4] = s.y + 2.4;
-          arr[o + 5] = s.z;
-        }
-        attr.needsUpdate = true;
-        for (const r of ripples) {
-          r.phase = (r.phase + dt * r.speed) % 1;
-          const sc = 0.5 + r.phase * 4.4;
-          r.mesh.scale.set(sc, 1, sc);
-          r.mat.opacity = (1 - r.phase) * 0.56;
         }
       }
 
@@ -1600,12 +1508,7 @@ export function buildVehiclesAndPeople(
         b.pivot.rotation.set(0.44 + sway * 0.15, b.yaw0 + sweep * 0.9, 0);
       }
     },
-    applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => {
-      isRaining = weather === 'rain';
-      rainLines.visible = isRaining;
-      rippleGroup.visible = isRaining;
-      for (const c of citizens) c.umbrella.visible = isRaining;
-
+    applyAtmosphere: (preset: DioramaLightingPreset) => {
       lampBulbMat.emissiveIntensity = preset.lampGlow * 3.6;
       festiveLampMat.emissiveIntensity = preset.lampGlow * 3.2;
       lampPoolMat.opacity = Math.min(0.92, preset.lampGlow * 0.78);
@@ -1618,7 +1521,7 @@ export function buildVehiclesAndPeople(
         pl.visible = nightLightBase > 0.01;
       }
 
-      const beamOn = preset.lampGlow > 0.25 && !isRaining;
+      const beamOn = preset.lampGlow > 0.25;
       beamMat.opacity = beamOn ? Math.min(0.15, preset.lampGlow * 0.11) : 0;
       beamLensMat.opacity = beamOn ? Math.min(0.65, preset.lampGlow * 0.45) : 0;
       for (const b of beams) b.pivot.visible = beamOn;

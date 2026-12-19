@@ -13,7 +13,7 @@ import {
   VrmFigure,
   type VrmKartDriverId,
 } from '../engine/vrmFigure.js';
-import type { ArcadeTimeMode, DioramaTimeOfDay, DioramaWeather } from './dioramaPalette.js';
+import type { DioramaTimeOfDay } from './dioramaPalette.js';
 import {
   KartAssets,
   type GhostKartRig,
@@ -102,7 +102,6 @@ export interface KartHudSnapshot {
   ghostFinishTimeMs: number | null;
   presetId: KartPresetId;
   driverId: VrmKartDriverId;
-  skyMode: ArcadeTimeMode;
   autoThrottle: boolean;
   muted: boolean;
   cameraView: KartCameraView;
@@ -114,8 +113,7 @@ export interface KartControllerOptions {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   onHudUpdate: (hud: KartHudSnapshot) => void;
-  onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
-  getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
+  getCommunityTime: () => DioramaTimeOfDay;
   onTrackChange?: (trackId: KartTrackId) => void;
 }
 
@@ -154,8 +152,6 @@ export class KartController {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly onHudUpdate: (hud: KartHudSnapshot) => void;
-  private readonly onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
-  private readonly getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
   private readonly onTrackChange?: (trackId: KartTrackId) => void;
 
   private readonly assets = new KartAssets();
@@ -168,7 +164,6 @@ export class KartController {
   private trackId: KartTrackId = 'pinwheel';
   private presetId: KartPresetId = 'crimson';
   private driverId: VrmKartDriverId = 'shino';
-  private skyMode: ArcadeTimeMode = 'community';
   private autoThrottle = false;
   private cameraView: KartCameraView = 'standard';
 
@@ -226,8 +221,6 @@ export class KartController {
     this.scene = opts.scene;
     this.camera = opts.camera;
     this.onHudUpdate = opts.onHudUpdate;
-    this.onApplyAtmosphere = opts.onApplyAtmosphere;
-    this.getCommunityAtmosphere = opts.getCommunityAtmosphere;
     this.onTrackChange = opts.onTrackChange;
 
     this.raceRoot.name = 'chengdu_kart_race_root';
@@ -242,7 +235,7 @@ export class KartController {
     this.camera.fov = 54;
     this.camera.updateProjectionMatrix();
 
-    this.applySkyMode(this.skyMode);
+    this.syncTimeOfDay(opts.getCommunityTime());
     this.rebuildGridRacers();
     this.snapShowcaseCamera(0);
 
@@ -841,10 +834,8 @@ export class KartController {
     this.emitHud();
   }
 
-  setSkyMode(mode: ArcadeTimeMode): void {
-    this.skyMode = mode;
-    this.applySkyMode(mode);
-    this.emitHud();
+  syncTimeOfDay(time: DioramaTimeOfDay): void {
+    this.assets.setSkyTime(time);
   }
 
   setAutoThrottle(enabled: boolean): void {
@@ -869,17 +860,6 @@ export class KartController {
     resetKartToCenterline(player, this.trackId);
     this.camYaw = player.moveYaw;
     this.pushCallout('已归位赛道中心线', 'cyan', 1.1);
-  }
-
-  private applySkyMode(mode: ArcadeTimeMode): void {
-    if (mode === 'community') {
-      const atmo = this.getCommunityAtmosphere();
-      this.onApplyAtmosphere(atmo.time, atmo.weather);
-      this.assets.setSkyTime(atmo.time);
-    } else {
-      this.onApplyAtmosphere(mode, 'clear');
-      this.assets.setSkyTime(mode);
-    }
   }
 
   // ===========================================================================
@@ -1580,7 +1560,6 @@ export class KartController {
       ghostFinishTimeMs: ghostActive && this.ghostData ? this.ghostData.finishTimeMs : null,
       presetId: this.presetId,
       driverId: this.driverId,
-      skyMode: this.skyMode,
       autoThrottle: this.autoThrottle,
       muted: this.audio.isMuted,
       cameraView: this.cameraView,

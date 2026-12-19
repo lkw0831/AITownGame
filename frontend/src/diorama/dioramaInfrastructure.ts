@@ -4,7 +4,6 @@ import {
   DIORAMA_COLORS,
   type DioramaLightingPreset,
   type DioramaTextureSet,
-  type DioramaWeather,
   createBranchedTrunkGeometry,
   createLeafFoliageTexture,
   createOrganicCanopyGeometry,
@@ -15,11 +14,10 @@ import {
 
 export interface InfrastructureHandle {
   group: THREE.Group;
-  puddleSpots: Array<{ x: number; z: number; rx: number; rz: number }>;
   courtLampPositions: Array<[number, number, number]>;
   setEastHoopVisible: (visible: boolean) => void;
   update: (elapsed: number, dt: number) => void;
-  applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
+  applyAtmosphere: (preset: DioramaLightingPreset) => void;
   dispose: () => void;
 }
 
@@ -834,71 +832,18 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
   spSign.userData.noMerge = true;
   root.add(spSign);
 
-  // =========================================================================
-  // 6. CRISP ORGANIC REFLECTIVE PUDDLES (Batched into 1 Single Draw Call!)
-  // =========================================================================
-  const puddleGroup = new THREE.Group();
-  const puddleMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: '#5a82a6',
-      alphaMap: textures.puddleAlpha,
-      transparent: true,
-      opacity: 0.52,
-      roughness: 0.035,
-      metalness: 0.78,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    }),
-  );
-  const puddleSpecs: Array<{ x: number; y: number; z: number; rx: number; rz: number; rot: number }> = [
-    // Basketball court hero puddles
-    { x: courtCx + 9.5, y: 0.222, z: courtCz + 5.2, rx: 9.8, rz: 6.6, rot: 0.35 },
-    { x: courtCx - 8.2, y: 0.222, z: courtCz - 4.5, rx: 8.0, rz: 5.2, rot: -0.26 },
-    // Main avenues & intersections
-    { x: -50.2, y: 0.055, z: -22, rx: 6.2, rz: 9.4, rot: 0.14 },
-    { x: 54.0, y: 0.055, z: -18, rx: 6.4, rz: 9.2, rot: -0.18 },
-    { x: -16, y: 0.055, z: -50.2, rx: 9.6, rz: 5.4, rot: 0.08 },
-    { x: 24, y: 0.055, z: 54.0, rx: 9.2, rz: 5.6, rot: -0.12 },
-    { x: -84, y: 0.055, z: -54.0, rx: 8.8, rz: 5.2, rot: 0.22 },
-    { x: 88, y: 0.055, z: 50.2, rx: 8.4, rz: 5.2, rot: -0.15 },
-    { x: 50.2, y: 0.055, z: 22, rx: 5.8, rz: 8.8, rot: 0.18 },
-    { x: -54.0, y: 0.055, z: 26, rx: 5.8, rz: 8.6, rot: -0.22 },
-  ];
-  const puddleSpots: Array<{ x: number; z: number; rx: number; rz: number }> = [];
-  const puddlesRaw = new THREE.Group();
-  for (const p of puddleSpecs) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(p.rx, p.rz), puddleMat);
-    m.rotation.x = -Math.PI / 2;
-    m.rotation.z = p.rot;
-    m.position.set(p.x, p.y, p.z);
-    m.receiveShadow = true;
-    puddlesRaw.add(m);
-    puddleSpots.push({ x: p.x, z: p.z, rx: p.rx * 0.36, rz: p.rz * 0.36 });
-  }
-  puddleGroup.add(mergeGroupByMaterial(puddlesRaw));
-  root.add(puddleGroup);
-
   root.add(mergeGroupByMaterial(staticRaw));
 
   return {
     group: root,
-    puddleSpots,
     courtLampPositions,
     setEastHoopVisible: (visible: boolean) => {
       eastHoopGroup.visible = visible;
     },
     update: (_elapsed: number, _dt: number) => {},
-    applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => {
-      const wet = weather === 'puddles' || weather === 'rain';
-      puddleGroup.visible = wet;
-      puddleMat.color.set(preset.puddleTint);
-      puddleMat.opacity = weather === 'rain' ? Math.min(0.9, preset.puddleOpacity + 0.12) : preset.puddleOpacity;
-      puddleMat.roughness = preset.puddleRoughness;
-      asphaltMat.roughness = weather === 'rain' ? 0.34 : weather === 'puddles' ? 0.62 : 0.82;
-      courtMat.roughness = weather === 'rain' ? 0.42 : weather === 'puddles' ? 0.62 : 0.76;
+    applyAtmosphere: (preset: DioramaLightingPreset) => {
+      asphaltMat.roughness = 0.82;
+      courtMat.roughness = 0.76;
       pondWaterMat.color.set(preset.lampGlow > 0.6 ? '#224557' : DIORAMA_COLORS.pondWater);
       bulbMat.emissiveIntensity = preset.lampGlow * 2.8;
       glassHallMat.emissiveIntensity = 0.2 + preset.interiorGlow * 1.1;

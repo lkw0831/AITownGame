@@ -42,10 +42,8 @@ import {
   LIGHTING_PRESETS,
   createDioramaTextures,
   createSkyReflectionEquirect,
-  type ArcadeTimeMode,
   type DioramaTextureSet,
   type DioramaTimeOfDay,
-  type DioramaWeather,
   chengduHour,
 } from './dioramaPalette';
 import {
@@ -125,6 +123,12 @@ interface ResidentEntity {
   avatar: Avatar3D;
   targetX: number;
   targetZ: number;
+  snapX: number;
+  snapZ: number;
+  vx: number;
+  vz: number;
+  lastSnapMs: number;
+  extrapT: number;
   curX: number;
   curZ: number;
   yawRad: number;
@@ -135,6 +139,12 @@ interface RemotePlayerEntity {
   avatar: Avatar3D;
   targetX: number;
   targetZ: number;
+  snapX: number;
+  snapZ: number;
+  vx: number;
+  vz: number;
+  lastSnapMs: number;
+  extrapT: number;
   curX: number;
   curZ: number;
   yawRad: number;
@@ -264,22 +274,16 @@ export class BoutiqueDioramaStage {
   // Atmosphere & Perf
   private selfArcadeVenue: ArcadeVenueId | null = null;
   private basketball: BasketballController | null = null;
-  private basketballSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private parkour: ParkourController | null = null;
-  private parkourSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private drone: DroneController | null = null;
-  private droneSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private kart: KartController | null = null;
   private kartActiveTrack: KartTrackId | null = null;
-  private kartSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private readonly skyCoaster: SkyCoasterLandmark;
   private readonly kartShadowPos = new THREE.Vector3();
   private zombiePark: ZombieParkController;
-  private zombieSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private readonly towerLift: TowerSightseeingLift;
   private readonly stagingVehicle: StagingVehicleLandmark;
   private breakout: BreakoutController | null = null;
-  private breakoutSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
   private dailyLiftMode: 'ground' | 'riding_up' | 'roof' | 'riding_down' = 'ground';
   private roofPosX: number = TOWER_LIFT.boardRoofX;
   private roofPosZ: number = TOWER_LIFT.boardRoofZ - 1.2;
@@ -290,7 +294,6 @@ export class BoutiqueDioramaStage {
   /** 顶部工具栏的「跟随时间 / 锁定白天 / 锁定夜晚」，实时同步时必须尊重它 */
   private lightingLock: 'auto' | 'day' | 'night' = 'auto';
   private activeTime: DioramaTimeOfDay = getAutoTimeOfDay();
-  private activeWeather: DioramaWeather = 'clear';
   private baseBgColor = new THREE.Color(LIGHTING_PRESETS.day.bgTop);
   private readonly spaceBgColor = new THREE.Color('#020611');
   private readonly liveBgColor = new THREE.Color(LIGHTING_PRESETS.day.bgTop);
@@ -383,7 +386,6 @@ export class BoutiqueDioramaStage {
     this.furniture = buildStreetFurniture(this.textures);
     this.life = buildVehiclesAndPeople(
       this.textures,
-      this.infra.puddleSpots,
       this.infra.courtLampPositions,
     );
     this.scene.add(this.earth.group, this.infra.group, this.blocks.group, this.furniture.group, this.life.group);
@@ -456,7 +458,7 @@ export class BoutiqueDioramaStage {
     this.target.set(sp.x, 0.5, sp.z);
     this.desiredTarget.copy(this.target);
 
-    this.applyAtmosphere(this.activeTime, this.activeWeather);
+    this.applyAtmosphere(this.activeTime);
     this.syncCamera(1);
     this.renderer.shadowMap.needsUpdate = true;
 
@@ -513,11 +515,9 @@ export class BoutiqueDioramaStage {
     return found ? grid.cellToWorld(found.c, found.r) : { x, y };
   }
 
-  private applyAtmosphere(time: DioramaTimeOfDay, weather: DioramaWeather): void {
+  private applyAtmosphere(time: DioramaTimeOfDay): void {
     this.activeTime = time;
-    this.activeWeather = weather;
     const base = LIGHTING_PRESETS[time];
-    const isRain = weather === 'rain';
 
     const skyTex = createSkyReflectionEquirect(time);
     const nextRT = this.pmrem.fromEquirectangular(skyTex);
@@ -527,17 +527,15 @@ export class BoutiqueDioramaStage {
     this.scene.environment = nextRT.texture;
     this.scene.environmentIntensity = base.envIntensity;
 
-    const bgHex = isRain ? (time === 'night' ? '#0d1522' : '#7b8a9c') : base.bgTop;
-    const fogHex = isRain ? (time === 'night' ? '#101928' : '#8593a3') : base.fogColor;
-    this.baseBgColor.set(bgHex);
-    this.baseFogNear = isRain ? base.fogNear * 0.72 : base.fogNear;
-    this.baseFogFar = isRain ? base.fogFar * 0.78 : base.fogFar;
+    this.baseBgColor.set(base.bgTop);
+    this.baseFogNear = base.fogNear;
+    this.baseFogFar = base.fogFar;
     this.scene.background = this.liveBgColor.copy(this.baseBgColor);
-    this.scene.fog = new THREE.Fog(fogHex, this.baseFogNear, this.baseFogFar);
-    this.renderer.toneMappingExposure = isRain ? base.exposure * 0.94 : base.exposure;
+    this.scene.fog = new THREE.Fog(base.fogColor, this.baseFogNear, this.baseFogFar);
+    this.renderer.toneMappingExposure = base.exposure;
 
     this.sunLight.color.set(base.sunColor);
-    this.sunLight.intensity = isRain ? base.sunIntensity * 0.56 : base.sunIntensity;
+    this.sunLight.intensity = base.sunIntensity;
     this.sunLight.position.set(
       this.target.x + base.sunPos[0] * 1.4,
       base.sunPos[1] * 1.4,
@@ -548,14 +546,19 @@ export class BoutiqueDioramaStage {
 
     this.hemiLight.color.set(base.hemiSky);
     this.hemiLight.groundColor.set(base.hemiGround);
-    this.hemiLight.intensity = isRain ? base.hemiIntensity * 0.92 : base.hemiIntensity;
+    this.hemiLight.intensity = base.hemiIntensity;
     this.fillLight.color.set(base.fillColor);
     this.fillLight.intensity = base.fillIntensity;
 
-    this.infra.applyAtmosphere(base, weather);
+    this.infra.applyAtmosphere(base);
     this.blocks.applyAtmosphere(base);
-    this.life.applyAtmosphere(base, weather);
+    this.furniture.applyAtmosphere(base);
+    this.life.applyAtmosphere(base);
     this.syncSkyCoasterAppearance();
+    this.parkour?.syncTimeOfDay(time);
+    this.drone?.syncTimeOfDay(time);
+    this.kart?.syncTimeOfDay(time);
+    this.breakout?.syncTimeOfDay();
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -565,19 +568,13 @@ export class BoutiqueDioramaStage {
     this.skyCoaster.applyAtmosphere(this.activeTime, this.kartActiveTrack === 'coaster');
   }
 
-  // ── Public Diorama Preview Controls (live Time/Weather strip) ──
+  // ── Public Diorama Preview Controls (live Time-of-Day strip, always clear sky) ──
   setDioramaTime(mode: DioramaTimeOfDay | 'auto'): void {
     this.timeOverride = mode;
     if (mode === 'auto') this.lightingLock = 'auto';
     const next = mode === 'auto' ? this.resolveAutoTime() : mode;
     if (next !== this.activeTime) {
-      this.applyAtmosphere(next, this.activeWeather);
-    }
-  }
-
-  setDioramaWeather(weather: DioramaWeather): void {
-    if (weather !== this.activeWeather) {
-      this.applyAtmosphere(this.activeTime, weather);
+      this.applyAtmosphere(next);
     }
   }
 
@@ -587,7 +584,7 @@ export class BoutiqueDioramaStage {
     if (this.timeOverride !== 'auto') return;
     const next = this.resolveAutoTime();
     if (next !== this.activeTime) {
-      this.applyAtmosphere(next, this.activeWeather);
+      this.applyAtmosphere(next);
     }
   }
 
@@ -791,7 +788,7 @@ export class BoutiqueDioramaStage {
     this.desiredDist = 98;
   }
 
-  private upsertTrackedAvatar<TSnap extends { x: number; y: number; yawRad: number }>(
+  private upsertTrackedAvatar<TSnap extends { x: number; y: number; yawRad: number; moving?: boolean }>(
     store: Map<
       string,
       {
@@ -799,6 +796,12 @@ export class BoutiqueDioramaStage {
         avatar: Avatar3D;
         targetX: number;
         targetZ: number;
+        snapX: number;
+        snapZ: number;
+        vx: number;
+        vz: number;
+        lastSnapMs: number;
+        extrapT: number;
         curX: number;
         curZ: number;
         yawRad: number;
@@ -810,6 +813,7 @@ export class BoutiqueDioramaStage {
     createAvatar: () => Avatar3D,
   ) {
     const wp = this.mapToWorld(snap.x, snap.y);
+    const now = performance.now();
     let ent = store.get(id);
     if (!ent) {
       const avatar = createAvatar();
@@ -820,15 +824,38 @@ export class BoutiqueDioramaStage {
         avatar,
         targetX: wp.x,
         targetZ: wp.z,
+        snapX: wp.x,
+        snapZ: wp.z,
+        vx: 0,
+        vz: 0,
+        lastSnapMs: now,
+        extrapT: 0,
         curX: wp.x,
         curZ: wp.z,
         yawRad: snap.yawRad,
       };
       store.set(id, ent);
     } else {
+      const dtSnap = Math.max(0.035, Math.min(0.4, (now - ent.lastSnapMs) / 1000));
+      const dx = wp.x - ent.snapX;
+      const dz = wp.z - ent.snapZ;
+      const stepDist = Math.hypot(dx, dz);
+      if ((snap.moving || stepDist > 0.008) && stepDist < 8) {
+        const rawVx = THREE.MathUtils.clamp(dx / dtSnap, -9, 9);
+        const rawVz = THREE.MathUtils.clamp(dz / dtSnap, -9, 9);
+        ent.vx = ent.vx * 0.35 + rawVx * 0.65;
+        ent.vz = ent.vz * 0.35 + rawVz * 0.65;
+      } else {
+        ent.vx = 0;
+        ent.vz = 0;
+      }
       ent.snapshot = snap;
+      ent.snapX = wp.x;
+      ent.snapZ = wp.z;
       ent.targetX = wp.x;
       ent.targetZ = wp.z;
+      ent.lastSnapMs = now;
+      ent.extrapT = 0;
       ent.yawRad = snap.yawRad;
     }
     return ent;
@@ -1148,7 +1175,6 @@ export class BoutiqueDioramaStage {
     onCloseRequest: () => void;
   }): void {
     this.stopBasketballMode();
-    this.basketballSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
     this.setBasketballWorldIsolation(true);
     this.basketball = new BasketballController({
       scene: this.scene,
@@ -1158,13 +1184,6 @@ export class BoutiqueDioramaStage {
       onHudUpdate: opts.onHudUpdate,
       onActivityUpdate: opts.onActivityUpdate,
       onCloseRequest: opts.onCloseRequest,
-      onApplyAtmosphere: (time, weather) => {
-        if (time !== this.activeTime || weather !== this.activeWeather) {
-          this.applyAtmosphere(time, weather);
-        }
-      },
-      getCommunityAtmosphere: () =>
-        this.basketballSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
     });
   }
 
@@ -1172,13 +1191,6 @@ export class BoutiqueDioramaStage {
     if (this.basketball) {
       this.basketball.dispose();
       this.basketball = null;
-    }
-    if (this.basketballSavedAtmo) {
-      const saved = this.basketballSavedAtmo;
-      this.basketballSavedAtmo = null;
-      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
-        this.applyAtmosphere(saved.time, saved.weather);
-      }
     }
   }
 
@@ -1202,10 +1214,6 @@ export class BoutiqueDioramaStage {
     this.basketball?.returnToLobby();
   }
 
-  setBasketballSkyMode(mode: ArcadeTimeMode): void {
-    this.basketball?.setSkyMode(mode);
-  }
-
   toggleBasketballCamera(): void {
     this.basketball?.toggleCameraMode();
   }
@@ -1220,6 +1228,8 @@ export class BoutiqueDioramaStage {
     this.hoverRing.visible = false;
     this.destMarker.visible = false;
     this.renderer.domElement.style.cursor = active ? 'crosshair' : 'grab';
+    for (const ent of this.residents.values()) ent.avatar.setNameplateVisible(!active);
+    for (const ent of this.remotePlayers.values()) ent.avatar.setNameplateVisible(!active);
     for (const b of this.arcadeBeacons) {
       b.ring.visible = !active;
       b.sprite.visible = !active;
@@ -1230,7 +1240,6 @@ export class BoutiqueDioramaStage {
   }
 
   startZombieDefenseMode(onHudUpdate: (hud: ZombieDefenseHudSnapshot) => void): void {
-    this.zombieSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
     this.setZombieWorldIsolation(true);
     this.zombiePark.enterDefenseMode(onHudUpdate);
   }
@@ -1238,24 +1247,6 @@ export class BoutiqueDioramaStage {
   stopZombieDefenseMode(): void {
     this.zombiePark.exitDefenseMode();
     this.setZombieWorldIsolation(false);
-    if (this.zombieSavedAtmo) {
-      const saved = this.zombieSavedAtmo;
-      this.zombieSavedAtmo = null;
-      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
-        this.applyAtmosphere(saved.time, saved.weather);
-      }
-    }
-  }
-
-  setZombieSkyMode(mode: ArcadeTimeMode): void {
-    this.zombiePark.setSkyMode(mode);
-    const target =
-      mode === 'community'
-        ? (this.zombieSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather })
-        : { time: mode, weather: 'clear' as DioramaWeather };
-    if (target.time !== this.activeTime || target.weather !== this.activeWeather) {
-      this.applyAtmosphere(target.time, target.weather);
-    }
   }
 
   startZombieDefenseRun(): void {
@@ -1286,7 +1277,8 @@ export class BoutiqueDioramaStage {
   private setParkourWorldIsolation(active: boolean): void {
     this.residentRoot.visible = !active;
     this.remoteRoot.visible = !active;
-    this.life.group.visible = !active;
+    this.life.group.visible = true;
+    this.life.setDynamicActorsVisible(!active);
     this.selfRing.visible = !active;
     this.hoverRing.visible = false;
     this.destMarker.visible = false;
@@ -1302,20 +1294,13 @@ export class BoutiqueDioramaStage {
 
   startParkourMode(onHudUpdate: (hud: ParkourHudSnapshot) => void): void {
     this.stopParkourMode();
-    this.parkourSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
     this.setParkourWorldIsolation(true);
     this.parkour = new ParkourController({
       scene: this.scene,
       camera: this.camera,
       selfAvatar: this.selfAvatar,
       onHudUpdate,
-      onApplyAtmosphere: (time, weather) => {
-        if (time !== this.activeTime || weather !== this.activeWeather) {
-          this.applyAtmosphere(time, weather);
-        }
-      },
-      getCommunityAtmosphere: () =>
-        this.parkourSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+      getCommunityTime: () => this.activeTime,
     });
   }
 
@@ -1323,13 +1308,6 @@ export class BoutiqueDioramaStage {
     if (this.parkour) {
       this.parkour.dispose();
       this.parkour = null;
-    }
-    if (this.parkourSavedAtmo) {
-      const saved = this.parkourSavedAtmo;
-      this.parkourSavedAtmo = null;
-      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
-        this.applyAtmosphere(saved.time, saved.weather);
-      }
     }
   }
 
@@ -1341,19 +1319,16 @@ export class BoutiqueDioramaStage {
     this.parkour?.togglePause();
   }
 
-  setParkourSkyMode(mode: ArcadeTimeMode): void {
-    this.parkour?.setSkyMode(mode);
-  }
-
   setParkourRunner(id: VrmParkourRunnerId): void {
     this.parkour?.setRunner(id);
   }
 
-  /** Q5=A: Keep the 20 AI residents & ambient traffic alive below while hiding cluttered aerial labels & beacons! */
+  /** Keep the 20 AI residents & ambient traffic alive below while hiding cluttered aerial labels & beacons! */
   private setDroneWorldIsolation(active: boolean): void {
     this.residentRoot.visible = true;
     this.remoteRoot.visible = true;
     this.life.group.visible = true;
+    this.life.setDynamicActorsVisible(true);
     this.selfAvatar.root.visible = !active;
     this.selfRing.visible = !active;
     this.hoverRing.visible = false;
@@ -1371,20 +1346,13 @@ export class BoutiqueDioramaStage {
 
   startDroneMode(onHudUpdate: (hud: DroneHudSnapshot) => void): void {
     this.stopDroneMode();
-    this.droneSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
     this.setDroneWorldIsolation(true);
     this.drone = new DroneController({
       scene: this.scene,
       camera: this.camera,
       domElement: this.renderer.domElement,
       onHudUpdate,
-      onApplyAtmosphere: (time, weather) => {
-        if (time !== this.activeTime || weather !== this.activeWeather) {
-          this.applyAtmosphere(time, weather);
-        }
-      },
-      getCommunityAtmosphere: () =>
-        this.droneSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+      getCommunityTime: () => this.activeTime,
     });
   }
 
@@ -1392,13 +1360,6 @@ export class BoutiqueDioramaStage {
     if (this.drone) {
       this.drone.dispose();
       this.drone = null;
-    }
-    if (this.droneSavedAtmo) {
-      const saved = this.droneSavedAtmo;
-      this.droneSavedAtmo = null;
-      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
-        this.applyAtmosphere(saved.time, saved.weather);
-      }
     }
   }
 
@@ -1418,10 +1379,6 @@ export class BoutiqueDioramaStage {
     this.drone?.togglePause();
   }
 
-  setDroneSkyMode(mode: ArcadeTimeMode): void {
-    this.drone?.setSkyMode(mode);
-  }
-
   toggleDroneCameraView(): void {
     this.drone?.toggleCameraView();
   }
@@ -1433,7 +1390,8 @@ export class BoutiqueDioramaStage {
   private setKartWorldIsolation(active: boolean): void {
     this.residentRoot.visible = !active;
     this.remoteRoot.visible = !active;
-    this.life.group.visible = !active;
+    this.life.group.visible = true;
+    this.life.setDynamicActorsVisible(!active);
     this.selfRing.visible = !active;
     this.selfAvatar.root.visible = !active;
     this.selfAvatar.setNameplateVisible(!active);
@@ -1450,19 +1408,12 @@ export class BoutiqueDioramaStage {
 
   startKartMode(onHudUpdate: (hud: KartHudSnapshot) => void): void {
     this.stopKartMode();
-    this.kartSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
     this.setKartWorldIsolation(true);
     this.kart = new KartController({
       scene: this.scene,
       camera: this.camera,
       onHudUpdate,
-      onApplyAtmosphere: (time, weather) => {
-        if (time !== this.activeTime || weather !== this.activeWeather) {
-          this.applyAtmosphere(time, weather);
-        }
-      },
-      getCommunityAtmosphere: () =>
-        this.kartSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+      getCommunityTime: () => this.activeTime,
       onTrackChange: (trackId) => {
         this.kartActiveTrack = trackId;
         this.syncSkyCoasterAppearance();
@@ -1477,13 +1428,6 @@ export class BoutiqueDioramaStage {
     }
     this.kartActiveTrack = null;
     this.syncSkyCoasterAppearance();
-    if (this.kartSavedAtmo) {
-      const saved = this.kartSavedAtmo;
-      this.kartSavedAtmo = null;
-      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
-        this.applyAtmosphere(saved.time, saved.weather);
-      }
-    }
   }
 
   startKartRace(): void {
@@ -1512,10 +1456,6 @@ export class BoutiqueDioramaStage {
 
   setKartDriver(driverId: VrmKartDriverId): void {
     this.kart?.setDriver(driverId);
-  }
-
-  setKartSkyMode(mode: ArcadeTimeMode): void {
-    this.kart?.setSkyMode(mode);
   }
 
   setKartAutoThrottle(enabled: boolean): void {
@@ -1547,7 +1487,7 @@ export class BoutiqueDioramaStage {
   }
 
   private setBreakoutWorldIsolation(active: boolean): void {
-    // Full community pause: hide dynamic people/traffic & idle 30 caged zombies while keeping permanent city assets
+    // Keep all permanent city lights/lamps/trees/signals live while hiding dynamic people/traffic & caged zombies
     this.residentRoot.visible = !active;
     this.remoteRoot.visible = !active;
     this.life.group.visible = true;
@@ -1584,7 +1524,6 @@ export class BoutiqueDioramaStage {
   startBreakoutMode(onHudUpdate: (hud: BreakoutHudSnapshot) => void): void {
     this.stopBreakoutMode();
     this.resetDailyLiftToGround();
-    this.breakoutSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
     this.setBreakoutWorldIsolation(true);
     this.breakout = new BreakoutController({
       renderer: this.renderer,
@@ -1596,13 +1535,7 @@ export class BoutiqueDioramaStage {
       staticWorldRoots: [this.infra.group, this.blocks.group, this.furniture.group, this.stagingVehicle.group],
       towerLift: this.towerLift,
       onHudUpdate,
-      onApplyAtmosphere: (time, weather) => {
-        if (time !== this.activeTime || weather !== this.activeWeather) {
-          this.applyAtmosphere(time, weather);
-        }
-      },
-      getCommunityAtmosphere: () =>
-        this.breakoutSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+      getCommunityTime: () => this.activeTime,
       onUpdateWorldLod: (px, pz, fwdX, fwdZ, highAlt) => {
         this.blocks.setBreakoutCulling(px, pz, fwdX, fwdZ, highAlt);
         this.life.updateTreeLod(px, pz);
@@ -1618,13 +1551,6 @@ export class BoutiqueDioramaStage {
     }
     if (hadBreakout) {
       this.setBreakoutWorldIsolation(false);
-    }
-    if (this.breakoutSavedAtmo) {
-      const saved = this.breakoutSavedAtmo;
-      this.breakoutSavedAtmo = null;
-      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
-        this.applyAtmosphere(saved.time, saved.weather);
-      }
     }
   }
 
@@ -1642,10 +1568,6 @@ export class BoutiqueDioramaStage {
 
   toggleBreakoutPause(): void {
     this.breakout?.togglePause();
-  }
-
-  setBreakoutSkyMode(mode: ArcadeTimeMode): void {
-    this.breakout?.setSkyMode(mode);
   }
 
   setBreakoutMuted(muted: boolean): void {
@@ -1696,8 +1618,8 @@ export class BoutiqueDioramaStage {
     this.emitAvatarState();
   }
 
-  getActiveAtmosphere(): { time: DioramaTimeOfDay; weather: DioramaWeather } {
-    return { time: this.activeTime, weather: this.activeWeather };
+  getActiveTimeOfDay(): DioramaTimeOfDay {
+    return this.activeTime;
   }
 
   private buildArcadeBeacons(): void {
@@ -2321,7 +2243,7 @@ export class BoutiqueDioramaStage {
     }
     this.liveBgColor.copy(this.baseBgColor).lerp(this.spaceBgColor, altT);
     this.scene.background = this.liveBgColor;
-    this.earth.update(elapsed, camY, this.activeTime, this.activeWeather === 'rain');
+    this.earth.update(elapsed, camY, this.activeTime);
   }
 
   private updatePlayer(dt: number, nowMs: number): void {
@@ -2560,37 +2482,31 @@ export class BoutiqueDioramaStage {
     const vehicles = this.life.getVehicleColliders();
     for (let i = 0; i < vehicles.length; i++) {
       const mv = vehicles[i];
+      if (!mv.active) continue;
       const cur = this.mapToWorld(this.playerX, this.playerY);
       const hit = dioramaPushOutOfCollider(mv.box, cur.x, cur.z, PLAYER_VEH_RADIUS);
       if (!hit) continue;
 
       if (mv.curSpeed > 3.2 && this.vehicleBumpCooldown <= 0) {
-        const laneCoord = mv.roadCenter + mv.laneOffset;
-        const halfW = (mv.axis === 'x' ? mv.box.d : mv.box.w) * 0.5;
-        const clearDist = halfW + PLAYER_VEH_RADIUS + 0.16;
-        if (mv.axis === 'x') {
-          let side = cur.z >= laneCoord ? 1 : -1;
-          let targetZ = laneCoord + side * clearDist;
-          const mp = this.worldToMap(cur.x, targetZ);
-          if (!this.isWalkablePx(mp.x, mp.y)) {
-            side = -side;
-            targetZ = laneCoord + side * clearDist;
-          }
-          tryStepWorld(cur.x, targetZ);
-          this.vehicleKnockVx = 0;
-          this.vehicleKnockVz = side * 4.6;
-        } else {
-          let side = cur.x >= laneCoord ? 1 : -1;
-          let targetX = laneCoord + side * clearDist;
-          const mp = this.worldToMap(targetX, cur.z);
-          if (!this.isWalkablePx(mp.x, mp.y)) {
-            side = -side;
-            targetX = laneCoord + side * clearDist;
-          }
-          tryStepWorld(targetX, cur.z);
-          this.vehicleKnockVx = side * 4.6;
-          this.vehicleKnockVz = 0;
+        // Lateral eject perpendicular to vehicle heading (works on avenues, outer ring, and turns)
+        const rx = -mv.dirZ;
+        const rz = mv.dirX;
+        const lat = (cur.x - mv.box.x) * rx + (cur.z - mv.box.z) * rz;
+        let side = lat >= 0 ? 1 : -1;
+        const clearDist = mv.box.w * 0.5 + PLAYER_VEH_RADIUS + 0.16;
+        const trySide = (s: number) => {
+          const delta = s * clearDist - lat;
+          return { x: cur.x + rx * delta, z: cur.z + rz * delta };
+        };
+        let target = trySide(side);
+        const mp = this.worldToMap(target.x, target.z);
+        if (!this.isWalkablePx(mp.x, mp.y)) {
+          side = -side;
+          target = trySide(side);
         }
+        tryStepWorld(target.x, target.z);
+        this.vehicleKnockVx = rx * side * 4.6;
+        this.vehicleKnockVz = rz * side * 4.6;
         this.vehicleBumpShakeT = 0.32;
         this.vehicleBumpCooldown = 0.45;
         pushed = true;
@@ -2671,6 +2587,77 @@ export class BoutiqueDioramaStage {
     return pushed;
   }
 
+  private updateSharedWorldLandmarks(
+    dt: number,
+    elapsed: number,
+    nightFactor: number,
+    skipTowerLift = false,
+  ): void {
+    if (!skipTowerLift) this.towerLift.update(dt, elapsed, nightFactor);
+    this.stagingVehicle.update(elapsed);
+    this.blocks.update(elapsed);
+    this.honor.update(dt, elapsed);
+  }
+
+  private updateTrackedAvatars(dt: number, allowHover: boolean, forceViewDist?: number): void {
+    const k = 1 - Math.exp(-11 * dt);
+    let hoverShown = false;
+    for (const [rid, ent] of this.residents) {
+      if (ent.extrapT < 0.22) {
+        ent.targetX += ent.vx * dt;
+        ent.targetZ += ent.vz * dt;
+        ent.extrapT += dt;
+      }
+      const dx = ent.targetX - ent.curX;
+      const dz = ent.targetZ - ent.curZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 14) {
+        ent.curX = ent.targetX;
+        ent.curZ = ent.targetZ;
+      } else {
+        ent.curX += dx * k;
+        ent.curZ += dz * k;
+      }
+      const entY = getDioramaGroundY(ent.curX, ent.curZ);
+      ent.avatar.root.position.set(ent.curX, entY, ent.curZ);
+      ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
+      ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, false);
+      ent.avatar.setViewDistance(
+        forceViewDist ?? this.camera.position.distanceTo(ent.avatar.root.position),
+      );
+      if (allowHover && rid === this.hoverResidentId && ent.avatar.root.visible) {
+        this.hoverRing.position.set(ent.curX, entY + 0.04, ent.curZ);
+        this.hoverRing.visible = true;
+        hoverShown = true;
+      }
+    }
+    if (allowHover && !hoverShown) this.hoverRing.visible = false;
+
+    for (const ent of this.remotePlayers.values()) {
+      if (ent.extrapT < 0.22) {
+        ent.targetX += ent.vx * dt;
+        ent.targetZ += ent.vz * dt;
+        ent.extrapT += dt;
+      }
+      const dx = ent.targetX - ent.curX;
+      const dz = ent.targetZ - ent.curZ;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 14) {
+        ent.curX = ent.targetX;
+        ent.curZ = ent.targetZ;
+      } else {
+        ent.curX += dx * k;
+        ent.curZ += dz * k;
+      }
+      ent.avatar.root.position.set(ent.curX, getDioramaGroundY(ent.curX, ent.curZ), ent.curZ);
+      ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
+      ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, false);
+      ent.avatar.setViewDistance(
+        forceViewDist ?? this.camera.position.distanceTo(ent.avatar.root.position),
+      );
+    }
+  }
+
   private tick = (): void => {
     if (this.destroyed) return;
     this.rafId = requestAnimationFrame(this.tick);
@@ -2680,9 +2667,30 @@ export class BoutiqueDioramaStage {
     const elapsed = this.clock.elapsedTime;
     const nowMs = performance.now();
 
-    // Breakout owns its own adaptive render scale & 100% frame budget (avoid fighting QUALITY_STEPS!)
+    // Auto-sync live 1:1 Chengdu real-time lighting every 30s across roaming AND all live-world mini-games
+    if (this.timeOverride === 'auto' && nowMs - this.lastTimeCheck > 30_000) {
+      this.lastTimeCheck = nowMs;
+      const auto = this.resolveAutoTime();
+      if (auto !== this.activeTime) this.applyAtmosphere(auto);
+    }
+
+    const nightFactor =
+      this.activeTime === 'night' ? 1 : this.activeTime === 'dusk' ? 0.6 : this.activeTime === 'dawn' ? 0.25 : 0;
+
+    // Breakout owns its own adaptive render scale & FPS pipeline, while keeping city lights/signals/landmarks live
     if (this.breakout) {
       this.breakout.update(dt, elapsed);
+      this.updateSharedWorldLandmarks(dt, elapsed, nightFactor, true);
+      this.life.update({
+        elapsed,
+        dt,
+        focusX: this.camera.position.x,
+        focusZ: this.camera.position.z,
+        camX: this.camera.position.x,
+        camY: this.camera.position.y,
+        camZ: this.camera.position.z,
+        courtOccupied: false,
+      });
       this.breakout.render();
       return;
     }
@@ -2721,12 +2729,10 @@ export class BoutiqueDioramaStage {
       }
     }
 
-    const nightFactor = this.activeTime === 'night' ? 1 : this.activeTime === 'dusk' ? 0.6 : this.activeTime === 'dawn' ? 0.25 : 0;
-
     if (this.basketball) {
       this.basketball.update(dt, elapsed, nightFactor);
-      this.blocks.update(elapsed);
-      this.honor.update(dt, elapsed);
+      this.updateSharedWorldLandmarks(dt, elapsed, nightFactor);
+      this.zombiePark.update(dt, elapsed, [], nightFactor);
       this.life.update({
         elapsed,
         dt,
@@ -2739,6 +2745,7 @@ export class BoutiqueDioramaStage {
         courtLiveView: true,
         courtCheer: this.basketball.getCrowdCheer(),
       });
+      this.updateTrackedAvatars(dt, false);
 
       // Keep crisp local shadow frustum over B5 east half-court (on-demand refresh only)
       const preset = LIGHTING_PRESETS[this.activeTime];
@@ -2770,8 +2777,18 @@ export class BoutiqueDioramaStage {
 
     if (this.zombiePark.isDefenseActive()) {
       this.zombiePark.update(dt, elapsed, [], nightFactor);
-      this.blocks.update(elapsed);
-      this.honor.update(dt, elapsed);
+      this.updateSharedWorldLandmarks(dt, elapsed, nightFactor);
+      this.life.update({
+        elapsed,
+        dt,
+        focusX: 23,
+        focusZ: -68,
+        camX: this.camera.position.x,
+        camY: this.camera.position.y,
+        camZ: this.camera.position.z,
+        courtOccupied: false,
+      });
+      this.updateTrackedAvatars(dt, false);
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -2779,10 +2796,19 @@ export class BoutiqueDioramaStage {
     if (this.kart) {
       this.kart.update(dt, elapsed);
       this.zombiePark.update(dt, elapsed, [], nightFactor);
-      this.blocks.update(elapsed);
-      this.honor.update(dt, elapsed);
+      this.updateSharedWorldLandmarks(dt, elapsed, nightFactor);
 
       const kp = this.kart.getPlayerWorldPos(this.kartShadowPos);
+      this.life.update({
+        elapsed,
+        dt,
+        focusX: kp.x,
+        focusZ: kp.z,
+        camX: this.camera.position.x,
+        camY: this.camera.position.y,
+        camZ: this.camera.position.z,
+        courtOccupied: false,
+      });
       const preset = LIGHTING_PRESETS[this.activeTime];
       this.sunLight.position.set(
         kp.x + preset.sunPos[0] * 1.4,
@@ -2803,29 +2829,19 @@ export class BoutiqueDioramaStage {
 
     if (this.drone) {
       this.drone.update(dt, elapsed);
-      this.blocks.update(elapsed);
-      this.honor.update(dt, elapsed);
+      this.zombiePark.update(dt, elapsed, [], nightFactor);
+      this.updateSharedWorldLandmarks(dt, elapsed, nightFactor);
       this.life.update({
         elapsed,
         dt,
-        focusX: this.target.x,
-        focusZ: this.target.z,
+        focusX: this.camera.position.x,
+        focusZ: this.camera.position.z,
         camX: this.camera.position.x,
         camY: this.camera.position.y,
         camZ: this.camera.position.z,
         courtOccupied: false,
       });
-
-      // Keep the 20 AI residents strolling naturally below during aerial flight!
-      const lerpK = Math.min(1, dt * 8.5);
-      for (const ent of this.residents.values()) {
-        ent.curX += (ent.targetX - ent.curX) * lerpK;
-        ent.curZ += (ent.targetZ - ent.curZ) * lerpK;
-        ent.avatar.root.position.set(ent.curX, getDioramaGroundY(ent.curX, ent.curZ), ent.curZ);
-        ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
-        ent.avatar.update(dt, ent.snapshot.moving, false);
-        ent.avatar.setViewDistance(90); // Force crisp low-cost lite skeleton while viewed from aerial altitude
-      }
+      this.updateTrackedAvatars(dt, false, 90);
 
       // Full-city shadow frustum so high-altitude bird's-eye views stay crisp with zero flicker
       const span = 180;
@@ -2854,11 +2870,20 @@ export class BoutiqueDioramaStage {
     if (this.parkour) {
       this.parkour.update(dt, elapsed);
       this.zombiePark.update(dt, elapsed, [], nightFactor);
-      this.blocks.update(elapsed);
-      this.honor.update(dt, elapsed);
+      this.updateSharedWorldLandmarks(dt, elapsed, nightFactor);
 
-      // Keep sun shadow frustum centered around the runner on the real avenue
+      // Keep sun shadow frustum & night-light culling centered around the runner on the real avenue
       const rp = this.selfAvatar.root.position;
+      this.life.update({
+        elapsed,
+        dt,
+        focusX: rp.x,
+        focusZ: rp.z,
+        camX: this.camera.position.x,
+        camY: this.camera.position.y,
+        camZ: this.camera.position.z,
+        courtOccupied: false,
+      });
       const preset = LIGHTING_PRESETS[this.activeTime];
       this.sunLight.position.set(
         rp.x + preset.sunPos[0] * 1.4,
@@ -2875,13 +2900,6 @@ export class BoutiqueDioramaStage {
 
       this.renderer.render(this.scene, this.camera);
       return;
-    }
-
-    // Auto-sync live 1:1 Chengdu real-time lighting every 30s when in 'auto' (skip while Zombie Defense manages its own time)
-    if (this.timeOverride === 'auto' && !this.zombieSavedAtmo && nowMs - this.lastTimeCheck > 30_000) {
-      this.lastTimeCheck = nowMs;
-      const auto = this.resolveAutoTime();
-      if (auto !== this.activeTime) this.applyAtmosphere(auto, this.activeWeather);
     }
 
     if (this.isInteracting) {
@@ -2908,48 +2926,7 @@ export class BoutiqueDioramaStage {
       courtOccupied,
     });
 
-    // Smoothly interpolate all 20 AI Residents & remote players
-    const lerpK = Math.min(1, dt * 8.5);
-    let hoverShown = false;
-    for (const [rid, ent] of this.residents) {
-      const dx = ent.targetX - ent.curX;
-      const dz = ent.targetZ - ent.curZ;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 14) {
-        ent.curX = ent.targetX;
-        ent.curZ = ent.targetZ;
-      } else {
-        ent.curX += dx * lerpK;
-        ent.curZ += dz * lerpK;
-      }
-      const entY = getDioramaGroundY(ent.curX, ent.curZ);
-      ent.avatar.root.position.set(ent.curX, entY, ent.curZ);
-      ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
-      ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, false);
-      ent.avatar.setViewDistance(this.camera.position.distanceTo(ent.avatar.root.position));
-      if (rid === this.hoverResidentId && ent.avatar.root.visible) {
-        this.hoverRing.position.set(ent.curX, entY + 0.04, ent.curZ);
-        this.hoverRing.visible = true;
-        hoverShown = true;
-      }
-    }
-    if (!hoverShown) this.hoverRing.visible = false;
-
-    for (const ent of this.remotePlayers.values()) {
-      const dx = ent.targetX - ent.curX;
-      const dz = ent.targetZ - ent.curZ;
-      if (Math.hypot(dx, dz) > 14) {
-        ent.curX = ent.targetX;
-        ent.curZ = ent.targetZ;
-      } else {
-        ent.curX += dx * lerpK;
-        ent.curZ += dz * lerpK;
-      }
-      ent.avatar.root.position.set(ent.curX, getDioramaGroundY(ent.curX, ent.curZ), ent.curZ);
-      ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
-      ent.avatar.update(dt, ent.snapshot.moving || Math.hypot(dx, dz) > 0.08, false);
-      ent.avatar.setViewDistance(this.camera.position.distanceTo(ent.avatar.root.position));
-    }
+    this.updateTrackedAvatars(dt, true);
 
     this.updatePlayer(dt, nowMs);
 
@@ -2966,11 +2943,8 @@ export class BoutiqueDioramaStage {
       b.sprite.position.y = b.baseY + Math.sin(elapsed * 2.4) * 0.16;
     }
 
-    // Update animated world landmarks (barber pole, tower lift, honor plaza & zombie park)
-    this.towerLift.update(dt, elapsed, nightFactor);
-    this.stagingVehicle.update(elapsed);
-    this.blocks.update(elapsed);
-    this.honor.update(dt, elapsed);
+    // Update animated world landmarks (barber pole, tower lift, SWAT lightbar, honor plaza & zombie park)
+    this.updateSharedWorldLandmarks(dt, elapsed, nightFactor);
     this.zombieSpectatorBuf.length = 0;
     const selfWp = this.mapToWorld(this.playerX, this.playerY);
     this.zombieSpectatorBuf.push({ x: selfWp.x, z: selfWp.z });

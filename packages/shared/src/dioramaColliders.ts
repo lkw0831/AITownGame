@@ -34,7 +34,8 @@ type DioramaColliderKind =
   | 'parkBench'
   | 'parkWall'
   | 'pond'
-  | 'zombiePark';
+  | 'zombiePark'
+  | 'garageRamp';
 
 export interface DioramaCollider {
   kind: DioramaColliderKind;
@@ -53,6 +54,85 @@ export interface DioramaCollider {
   group?: string;
   /** 组内序号，frontend 据此取颜色、缩放、站名等视觉参数 */
   variant: number;
+}
+
+export interface UndergroundGarageSpec {
+  id: string;
+  label: string;
+  subtitle: string;
+  /** Driveway centerline X (m) */
+  x: number;
+  /** Sidewalk curb Z where apron meets road (m) */
+  curbZ: number;
+  /** +1 if entering drives +Z (southward into block); -1 if entering drives -Z (northward into block) */
+  inDirZ: 1 | -1;
+  /** Connected horizontal road centerline Z (-156, -52, +52, or +156) */
+  roadZ: number;
+  /** Total portal width (m), split into right-hand entry & exit lanes */
+  width: number;
+  /** Descending ramp length behind the barrier gate (m) */
+  rampLen: number;
+}
+
+/** 4 permanent underground garages integrated into NW/NE/SW/S blocks for realistic surface-to-basement traffic loops. */
+export const UNDERGROUND_GARAGES: readonly UndergroundGarageSpec[] = [
+  {
+    id: 'garage_b1',
+    label: 'B1 科创中心地下车库',
+    subtitle: 'P 负一层入口 · 限高 2.2m',
+    x: -78,
+    curbZ: -58.5,
+    inDirZ: -1,
+    roadZ: -52,
+    width: 9.6,
+    rampLen: 11.5,
+  },
+  {
+    id: 'garage_b3',
+    label: 'B3 蓉城音乐厅地下车库',
+    subtitle: 'P 演出泊车 · 24H 开放',
+    x: 128,
+    curbZ: -149.2,
+    inDirZ: 1,
+    roadZ: -156,
+    width: 9.6,
+    rampLen: 11.5,
+  },
+  {
+    id: 'garage_b7',
+    label: 'B7 南苑住宅地下车库',
+    subtitle: 'P 业主专属 · 慢行礼让',
+    x: -104,
+    curbZ: 149.2,
+    inDirZ: -1,
+    roadZ: 156,
+    width: 9.2,
+    rampLen: 11.5,
+  },
+  {
+    id: 'garage_b8',
+    label: 'B8 锦里南街地下车库',
+    subtitle: 'P 社区公共泊车 · 负一层',
+    x: -8,
+    curbZ: 58.5,
+    inDirZ: 1,
+    roadZ: 52,
+    width: 9.6,
+    rampLen: 11.5,
+  },
+];
+
+function isNearUndergroundGarage(wx: number, wz: number, pad = 1.6): boolean {
+  for (const g of UNDERGROUND_GARAGES) {
+    const z0 = g.curbZ - g.inDirZ * 1.2;
+    const z1 = g.curbZ + g.inDirZ * (2.5 + g.rampLen);
+    const minZ = Math.min(z0, z1) - pad;
+    const maxZ = Math.max(z0, z1) + pad;
+    if (Math.abs(wx - g.x) <= g.width * 0.5 + pad && wz >= minZ && wz <= maxZ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const ROAD_CENTERS = [-52, 52] as const;
@@ -229,8 +309,10 @@ const BIKES: Array<[number, number, number]> = [
 
 /** 路灯沿四条大道的位置（避开路口 ±13m） */
 const LAMP_POSITIONS = [-126, -108, -90, -18, 0, 18, 90, 108, 126];
-/** 社区四条外边界的大路灯位置（照亮四周外环与边角） */
+/** 社区四条外边界的大路灯位置（照亮四周内侧步道） */
 const PERIMETER_LAMP_POSITIONS = [-136, -110, -84, -34, -10, 14, 38, 80, 108, 136];
+/** 外环大道外缘路灯位置（±161.6m，悬臂朝向 ±156m 外环大道） */
+const OUTER_RING_LAMP_POSITIONS = [-136, -104, -72, -32, 0, 32, 72, 104, 136];
 /** 边角街区内部广场、公园跑道与烟火小巷的大路灯 [x, z, rotY] */
 const CORNER_AREA_LAMPS: Array<[number, number, number]> = [
   // B9 滨水慢跑公园外环跑道（四角 + 四边中点，避开公园树木与文体馆）
@@ -375,7 +457,7 @@ function build(): DioramaCollider[] {
         [d, rc + 8.2],
       ]) {
         const nearShelter = BUS_SHELTERS.some(([sx, sz]) => Math.hypot(tx - sx, tz - sz) < 5.2);
-        if (nearShelter) continue;
+        if (nearShelter || isNearUndergroundGarage(tx, tz, 1.4)) continue;
         add('tree', tx, tz, 0.7, 0.7, 5.4, 0, true, { group: 'avenue', variant: tIdx++, round: true });
       }
     }
@@ -448,6 +530,7 @@ function build(): DioramaCollider[] {
   let lampIdx = 0;
   const addLamp = (lx: number, lz: number, rotY: number) => {
     if (BUS_SHELTERS.some(([sx, sz]) => Math.hypot(lx - sx, lz - sz) < 4.5)) return;
+    if (isNearUndergroundGarage(lx, lz, 1.2)) return;
     add('streetLamp', lx, lz, 0.24, 0.24, 6.0, rotY, false, { variant: lampIdx++ });
   };
   LAMP_POSITIONS.forEach((d) => {
@@ -466,6 +549,13 @@ function build(): DioramaCollider[] {
     addLamp(147.2, d, -Math.PI / 2);
     addLamp(d, -147.2, 0);
     addLamp(d, 147.2, Math.PI);
+  });
+  // 外环大道外侧路灯（悬臂朝向 ±156m 外环沥青车道）
+  OUTER_RING_LAMP_POSITIONS.forEach((d) => {
+    addLamp(-161.6, d, Math.PI / 2);
+    addLamp(161.6, d, -Math.PI / 2);
+    addLamp(d, -161.6, 0);
+    addLamp(d, 161.6, Math.PI);
   });
   // 边角街区广场、公园跑道与小巷大路灯
   CORNER_AREA_LAMPS.forEach(([lx, lz, rotY]) => addLamp(lx, lz, rotY));
@@ -534,6 +624,13 @@ function build(): DioramaCollider[] {
   // 远古丧尸园封闭围合区 + 守园瞭望台底座（彻底封死寻路网格，路人与玩家绝不误入、丧尸绝不越界）
   add('zombiePark', DIORAMA_ZOMBIE_PARK.cx, DIORAMA_ZOMBIE_PARK.cz, DIORAMA_ZOMBIE_PARK.w, DIORAMA_ZOMBIE_PARK.d, 4.4, 0, true);
   add('zombiePark', DIORAMA_ZOMBIE_PARK.towerX, DIORAMA_ZOMBIE_PARK.towerZ, 2.6, 3.0, 5.4, 0, true);
+
+  // 4 座地下车库下沉坡道（仅道闸内侧坡道阻挡行人，道闸外侧人行道与落客区保持可通行）
+  UNDERGROUND_GARAGES.forEach((g, i) => {
+    const gateZ = g.curbZ + g.inDirZ * 2.5;
+    const rampCenterZ = gateZ + g.inDirZ * (g.rampLen * 0.5);
+    add('garageRamp', g.x, rampCenterZ, g.width, g.rampLen, 3.6, 0, true, { variant: i });
+  });
 
   // variant 统一重排为 kind 内序号（树除外，树按 group 编号）
   const counters = new Map<string, number>();

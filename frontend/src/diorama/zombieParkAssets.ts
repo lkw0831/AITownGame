@@ -960,38 +960,38 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
       lanternR.rotation.z = -sway * 0.92;
 
       const flicker = 0.82 + Math.sin(elapsed * 11.3) * 0.12 + Math.sin(elapsed * 23.7) * 0.06;
-      // Keep PointLights OFF in calm daytime / far overview; turn on crisp overhead pit floodlights in defense or close night view!
-      const closeNight = !tense && nightFactor > 0.05 && camDist < 58;
-      ghostLightL.visible = tense || closeNight;
-      ghostLightR.visible = tense;
-      towerSpot.visible = tense;
-      pitFloodN.visible = tense || closeNight;
-      pitFloodE.visible = tense || closeNight;
-      const baseGlow = tense ? 9.5 : nightFactor * 5.6;
-      ghostLightL.intensity = ghostLightL.visible ? baseGlow * flicker : 0;
-      ghostLightR.intensity = ghostLightR.visible ? baseGlow * (1.7 - flicker * 0.7) : 0;
-      lanternGlassMat.emissiveIntensity = (tense ? 2.8 : 1.4 + nightFactor * 1.4) * flicker;
+      // Strict live-world lighting parity: park lights follow real-time dusk/night + proximity identically in roaming & defense.
+      const nightOn = nightFactor > 0.05 && camDist < 66;
+      ghostLightL.visible = nightOn;
+      ghostLightR.visible = nightOn;
+      towerSpot.visible = nightOn;
+      pitFloodN.visible = nightOn;
+      pitFloodE.visible = nightOn;
+      const baseGlow = nightOn ? nightFactor * 7.2 : 0;
+      ghostLightL.intensity = baseGlow * flicker;
+      ghostLightR.intensity = baseGlow * (1.7 - flicker * 0.7);
+      lanternGlassMat.emissiveIntensity = (0.35 + nightFactor * 2.4) * flicker;
 
-      const floodLevel = tense ? 12 + nightFactor * 14 : closeNight ? nightFactor * 14 : 0;
+      const floodLevel = nightOn ? nightFactor * 14 : 0;
       pitFloodN.intensity = floodLevel;
       pitFloodE.intensity = floodLevel * 0.92;
-      floodBulbMat.emissiveIntensity = tense || nightFactor > 0.05 ? 2.6 : 0.35;
+      floodBulbMat.emissiveIntensity = nightFactor > 0.05 ? 2.6 : 0.35;
 
-      // Color shifts eerie emerald → alarming crimson when gate HP is low in defense mode
-      if (tense && gateHpRatio < 0.45) {
+      // In defense, only tint already-lit fixtures crimson if the gate is critically damaged (never turning on daytime lamps).
+      if (tense && gateHpRatio < 0.45 && nightOn) {
         const pulse = 0.5 + 0.5 * Math.sin(elapsed * 9.5);
         ghostLightL.color.setRGB(0.95, 0.18 + pulse * 0.15, 0.14);
         ghostLightR.color.setRGB(0.95, 0.18 + pulse * 0.15, 0.14);
         towerSpot.color.set('#ef4444');
-        towerSpot.intensity = 15 + pulse * 8;
+        towerSpot.intensity = nightFactor * (10 + pulse * 6);
       } else {
         ghostLightL.color.set('#4ade80');
         ghostLightR.color.set('#4ade80');
-        towerSpot.color.set(tense ? '#fdba74' : '#fde68a');
-        towerSpot.intensity = tense ? 14 + nightFactor * 8 : nightFactor * 4.2;
+        towerSpot.color.set('#fde68a');
+        towerSpot.intensity = nightOn ? nightFactor * 9.5 : 0;
       }
 
-      altarGlowMat.emissiveIntensity = (tense ? 1.8 : 1.1) + Math.sin(elapsed * 3.1) * 0.35;
+      altarGlowMat.emissiveIntensity = 1.1 + nightFactor * 0.55 + Math.sin(elapsed * 3.1) * 0.25;
 
       // Gate slam shake & crimson crack glow
       const dmgRatio = Math.max(0, 1 - gateHpRatio);
@@ -1008,8 +1008,8 @@ export function buildZombieSanctuaryMesh(): ZombieSanctuaryHandle {
         gateDoorBatched.rotation.x = 0;
       }
 
-      // Drifting eerie graveyard miasma
-      miasmaMat.opacity = tense ? 0.52 : 0.26 + nightFactor * 0.22;
+      // Drifting eerie graveyard miasma (identical opacity in roaming & defense)
+      miasmaMat.opacity = 0.26 + nightFactor * 0.22;
       for (let i = 0; i < miasmaPlanes.length; i++) {
         const ms = miasmaSeeds[i];
         const m = miasmaPlanes[i];

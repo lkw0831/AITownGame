@@ -8,7 +8,7 @@ import {
   type BreakoutDifficultyId,
   type BreakoutHudSnapshot,
 } from '../../diorama/BreakoutController';
-import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
+import { ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 interface BreakoutOverlayProps {
   token: string;
@@ -591,8 +591,7 @@ export function BreakoutOverlay({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <ArcadeTimeSelector value={hud.skyMode} onChange={(m) => stage?.setBreakoutSkyMode(m)} />
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               <div className="flex items-center gap-2">
                 <ArcadeTopScoreStrip leader={leaderboard[0]} />
                 <button
@@ -633,8 +632,7 @@ export function BreakoutOverlay({
             <p className="text-xs text-slate-400">
               当前目标：{hud.objectiveLabel}（距撤离目标 {hud.objectiveDistM}m · 剩余 {fmtClock(hud.timeRemainingSec)}）
             </p>
-            <div className="flex items-center justify-between gap-2">
-              <ArcadeTimeSelector value={hud.skyMode} onChange={(m) => stage?.setBreakoutSkyMode(m)} />
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => stage?.setBreakoutMuted(!hud.muted)}

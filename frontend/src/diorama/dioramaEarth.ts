@@ -16,7 +16,7 @@ const CHENGDU_LON_DEG = 104.1;
 
 export interface EarthGlobeHandle {
   group: THREE.Group;
-  update: (elapsed: number, camY: number, time: DioramaTimeOfDay, isRain: boolean) => void;
+  update: (elapsed: number, camY: number, time: DioramaTimeOfDay) => void;
   dispose: () => void;
 }
 
@@ -455,7 +455,7 @@ export function buildEarthGlobe(): EarthGlobeHandle {
 
   return {
     group,
-    update: (elapsed, camY, time, isRain) => {
+    update: (elapsed, camY, time) => {
       // Very gentle realistic global weather drift along longitude
       const cloudDrift = (elapsed * 0.00028) % 1;
       earthMat.uniforms.uCloudOffset.value = cloudDrift;
@@ -468,7 +468,7 @@ export function buildEarthGlobe(): EarthGlobeHandle {
       (cloudMat.uniforms.uSunDir.value as THREE.Vector3).copy(curSunDir);
       (haloMat.uniforms.uSunDir.value as THREE.Vector3).copy(curSunDir);
 
-      const cloudOpacity = isRain ? 0.94 : time === 'night' ? 0.72 : 0.84;
+      const cloudOpacity = time === 'night' ? 0.72 : 0.84;
       cloudMat.uniforms.uOpacity.value = cloudOpacity;
       earthMat.uniforms.uCloudStrength.value = cloudOpacity;
       earthMat.uniforms.uNightBoost.value = time === 'night' ? 1.2 : 1.0;
