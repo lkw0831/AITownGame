@@ -573,6 +573,7 @@ export class BreakoutController {
     this.initPostprocessing();
     this.bindInput();
     this.applySkyMode('community');
+    this.viewmodel.setEnvironment(this.opts.scene.environment);
     this.positionCameraForReadyPreview();
     this.emitHud();
   }
@@ -697,6 +698,7 @@ export class BreakoutController {
     const target =
       mode === 'community' ? this.opts.getCommunityAtmosphere() : { time: mode, weather: 'clear' as DioramaWeather };
     this.opts.onApplyAtmosphere(target.time, target.weather);
+    this.viewmodel.setEnvironment(this.opts.scene.environment);
     this.syncCsmLighting();
   }
 

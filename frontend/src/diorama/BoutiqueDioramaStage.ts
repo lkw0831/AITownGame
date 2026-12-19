@@ -1406,6 +1406,7 @@ export class BoutiqueDioramaStage {
     this.selfAvatar.root.visible = !active;
     this.selfAvatar.setNameplateVisible(!active);
     this.selfRing.visible = !active;
+    this.skyCoaster.group.visible = !active;
     this.hoverRing.visible = false;
     this.destMarker.visible = false;
     this.renderer.domElement.style.cursor = active ? 'crosshair' : 'grab';
@@ -1424,6 +1425,7 @@ export class BoutiqueDioramaStage {
       this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
       this.desiredTarget.set(wp.x, 0.5, wp.z);
       this.syncCamera(1);
+      this.syncSkyCoasterAppearance();
       this.shadowDirty = true;
     }
   }
