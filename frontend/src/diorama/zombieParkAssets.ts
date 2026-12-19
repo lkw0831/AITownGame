@@ -40,6 +40,8 @@ export interface AncientZombieRig {
   headHeight: number;
   bodyRadius: number;
   scale: number;
+  /** Immediately frees per-zombie merged geometries & materials when recycled mid-match. */
+  dispose: () => void;
 }
 
 export interface ZombieSharedResources {
@@ -1030,6 +1032,8 @@ export function createZombieSharedResources(): ZombieSharedResources {
   const textures: THREE.Texture[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const activeRigGeos = new Set<THREE.BufferGeometry>();
+  const activeRigMats = new Set<THREE.Material>();
 
   const trackTex = <T extends THREE.Texture>(t: T): T => {
     textures.push(t);
@@ -1173,7 +1177,9 @@ export function createZombieSharedResources(): ZombieSharedResources {
     });
     const hitMats: THREE.MeshStandardMaterial[] = [skullMat, bodyMat];
     const baseEmissiveColors: number[] = [0x000000, 0x000000];
-    materials.push(skullMat, bodyMat, eyeMat);
+    const rigGeos: THREE.BufferGeometry[] = [];
+    const rigMats: THREE.Material[] = [skullMat, bodyMat, eyeMat];
+    for (const m of rigMats) activeRigMats.add(m);
 
     // Upright stiff skeletal spine (no awkward forward hunch!)
     const bodyPivot = new THREE.Group();
@@ -1254,7 +1260,8 @@ export function createZombieSharedResources(): ZombieSharedResources {
         roughness: 0.48,
         metalness: 0.68,
       });
-      materials.push(armorMat);
+      rigMats.push(armorMat);
+      activeRigMats.add(armorMat);
       hitMats.push(armorMat);
       baseEmissiveColors.push(archetype === 'boss' ? 0x5c0e0e : 0x000000);
 
@@ -1388,7 +1395,8 @@ export function createZombieSharedResources(): ZombieSharedResources {
         roughness: 0.42,
         metalness: 0.72,
       });
-      materials.push(maskMat);
+      rigMats.push(maskMat);
+      activeRigMats.add(maskMat);
       hitMats.push(maskMat);
       baseEmissiveColors.push(archetype === 'boss' ? 0x7f1d1d : 0x000000);
 
@@ -1545,7 +1553,10 @@ export function createZombieSharedResources(): ZombieSharedResources {
       while (merged.children.length > 0) {
         const child = merged.children[0] as THREE.Mesh;
         merged.remove(child);
-        if (child.geometry) geometries.push(child.geometry);
+        if (child.geometry) {
+          rigGeos.push(child.geometry);
+          activeRigGeos.add(child.geometry);
+        }
         pivot.add(child);
       }
     };
@@ -1564,6 +1575,7 @@ export function createZombieSharedResources(): ZombieSharedResources {
       root.add(aura);
     }
 
+    let rigDisposed = false;
     return {
       archetype,
       root,
@@ -1582,6 +1594,20 @@ export function createZombieSharedResources(): ZombieSharedResources {
       headHeight: 1.76 * scale,
       bodyRadius: (archetype === 'boss' ? 0.64 : archetype === 'general' ? 0.50 : 0.40) * scale,
       scale,
+      dispose() {
+        if (rigDisposed) return;
+        rigDisposed = true;
+        for (const g of rigGeos) {
+          g.dispose();
+          activeRigGeos.delete(g);
+        }
+        for (const m of rigMats) {
+          m.dispose();
+          activeRigMats.delete(m);
+        }
+        rigGeos.length = 0;
+        rigMats.length = 0;
+      },
     };
   };
 
@@ -1591,6 +1617,10 @@ export function createZombieSharedResources(): ZombieSharedResources {
     materials,
     createRig,
     dispose() {
+      for (const g of activeRigGeos) g.dispose();
+      for (const m of activeRigMats) m.dispose();
+      activeRigGeos.clear();
+      activeRigMats.clear();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       for (const t of textures) t.dispose();

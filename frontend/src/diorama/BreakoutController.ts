@@ -549,6 +549,9 @@ export class BreakoutController {
     opacity: 0.78,
     depthWrite: false,
   });
+  private readonly shockRingGeo = new THREE.RingGeometry(0.4, 1.0, 24);
+  private readonly rooftopCrateGeo = new THREE.BoxGeometry(2.4, 1.15, 0.72);
+  private readonly rooftopCrateMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7, metalness: 0.28 });
   private readonly fxDummy = new THREE.Object3D();
   private readonly fxZeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   private readonly fxSparkColor = new THREE.Color('#ffbe42');
@@ -619,14 +622,12 @@ export class BreakoutController {
     this.root.add(this.physics.group);
 
     // Add rooftop waist-high tactical cover crates on the helipad perimeter for the 30s finale
-    const crateMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7, metalness: 0.28 });
-    const crateGeo = new THREE.BoxGeometry(2.4, 1.15, 0.72);
     for (const [cx, cz, rot] of [
       [-129.2, -112.4, 0.25],
       [-118.2, -113.0, -0.35],
       [-124.2, -128.4, 0],
     ]) {
-      const crate = new THREE.Mesh(crateGeo, crateMat);
+      const crate = new THREE.Mesh(this.rooftopCrateGeo, this.rooftopCrateMat);
       crate.position.set(cx, TOWER_LIFT.roofY + 0.58, cz);
       crate.rotation.y = rot;
       crate.castShadow = true;
@@ -2393,11 +2394,15 @@ export class BreakoutController {
     }
     if (oldestIdx >= 0) {
       const dead = this.enemies[oldestIdx];
-      if (dead.zombieRig) this.root.remove(dead.zombieRig.root);
+      if (dead.zombieRig) {
+        this.root.remove(dead.zombieRig.root);
+        dead.zombieRig.dispose();
+      }
       if (dead.mercRig) {
         this.root.remove(dead.mercRig.root);
         if (dead.mercRig.laserLine) this.root.remove(dead.mercRig.laserLine);
         if (dead.mercRig.laserDot) this.root.remove(dead.mercRig.laserDot);
+        dead.mercRig.dispose();
       }
       if (dead.bloodPoolIdx >= 0) {
         this.imBloodPools.setMatrixAt(dead.bloodPoolIdx, this.fxZeroMat);
@@ -2583,7 +2588,7 @@ export class BreakoutController {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 1.0, 24), ringMat);
+    const ring = new THREE.Mesh(this.shockRingGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(x, y + 0.15, z);
     this.root.add(ring);
@@ -2737,7 +2742,6 @@ export class BreakoutController {
       r.life -= dt;
       if (r.life <= 0) {
         this.root.remove(r.mesh);
-        r.mesh.geometry.dispose();
         r.mat.dispose();
         this.rings.splice(i, 1);
         continue;
@@ -2816,11 +2820,15 @@ export class BreakoutController {
 
   private clearMatchEntities(): void {
     for (const e of this.enemies) {
-      if (e.zombieRig) this.root.remove(e.zombieRig.root);
+      if (e.zombieRig) {
+        this.root.remove(e.zombieRig.root);
+        e.zombieRig.dispose();
+      }
       if (e.mercRig) {
         this.root.remove(e.mercRig.root);
         if (e.mercRig.laserLine) this.root.remove(e.mercRig.laserLine);
         if (e.mercRig.laserDot) this.root.remove(e.mercRig.laserDot);
+        e.mercRig.dispose();
       }
     }
     this.enemies = [];
@@ -2837,7 +2845,6 @@ export class BreakoutController {
     }
     for (const r of this.rings) {
       this.root.remove(r.mesh);
-      r.mesh.geometry.dispose();
       r.mat.dispose();
     }
     this.rings = [];
@@ -3006,6 +3013,9 @@ export class BreakoutController {
     this.particleMat.dispose();
     this.bloodPoolGeo.dispose();
     this.bloodPoolMat.dispose();
+    this.shockRingGeo.dispose();
+    this.rooftopCrateGeo.dispose();
+    this.rooftopCrateMat.dispose();
     this.opts.towerLift.setWartimeHighlight(false);
     this.opts.towerLift.resetToGround();
     this.opts.scene.remove(this.root);

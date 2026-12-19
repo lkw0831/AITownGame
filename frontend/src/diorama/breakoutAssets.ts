@@ -24,6 +24,7 @@ export function getSharedGlowTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.shared = true;
   cachedGlowTexture = tex;
   return tex;
 }
@@ -1298,11 +1299,15 @@ export interface MercRig {
   laserDot: THREE.Sprite | null;
   hitMats: THREE.MeshStandardMaterial[];
   baseEmissive: number[];
+  /** Immediately frees per-merc materials, laser geometry & glow sprite materials on recycle. */
+  dispose: () => void;
 }
 
 export class BreakoutEnemySharedAssets {
   private readonly geos: THREE.BufferGeometry[] = [];
   private readonly mats: THREE.Material[] = [];
+  private readonly activeRigGeos = new Set<THREE.BufferGeometry>();
+  private readonly activeRigMats = new Set<THREE.Material>();
 
   private trackGeo<T extends THREE.BufferGeometry>(g: T): T {
     this.geos.push(g);
@@ -1395,9 +1400,16 @@ export class BreakoutEnemySharedAssets {
     const vestColor = archetype === 'shield' ? '#131b26' : archetype === 'sniper' ? '#495843' : '#1e2736';
     const visorHex = archetype === 'sniper' ? '#ff2a2a' : archetype === 'shield' ? '#f59e0b' : '#ef4444';
 
-    const suitMat = this.trackMat(new THREE.MeshStandardMaterial({ color: suitColor, roughness: 0.74, metalness: 0.14 }));
-    const vestMat = this.trackMat(new THREE.MeshStandardMaterial({ color: vestColor, roughness: 0.58, metalness: 0.28 }));
-    const visorMat = this.trackMat(
+    const rigGeos: THREE.BufferGeometry[] = [];
+    const rigMats: THREE.Material[] = [];
+    const trackRigMat = <T extends THREE.Material>(m: T): T => {
+      rigMats.push(m);
+      this.activeRigMats.add(m);
+      return m;
+    };
+    const suitMat = trackRigMat(new THREE.MeshStandardMaterial({ color: suitColor, roughness: 0.74, metalness: 0.14 }));
+    const vestMat = trackRigMat(new THREE.MeshStandardMaterial({ color: vestColor, roughness: 0.58, metalness: 0.28 }));
+    const visorMat = trackRigMat(
       new THREE.MeshStandardMaterial({
         color: visorHex,
         emissive: visorHex,
@@ -1422,6 +1434,7 @@ export class BreakoutEnemySharedAssets {
     visor.position.set(0, 0.02, 0.16);
     if (archetype === 'sniper') {
       const visorGlow = createGlowSprite(getSharedGlowTexture(), '#ff2a2a', 0.42, 0.72);
+      trackRigMat(visorGlow.material);
       visorGlow.position.set(0, 0.02, 0.21);
       headPivot.add(visorGlow);
     }
@@ -1479,8 +1492,9 @@ export class BreakoutEnemySharedAssets {
     let laserDot: THREE.Sprite | null = null;
     if (archetype === 'sniper') {
       const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, 1)]);
-      this.geos.push(geo);
-      const lMat = this.trackMat(
+      rigGeos.push(geo);
+      this.activeRigGeos.add(geo);
+      const lMat = trackRigMat(
         new THREE.LineBasicMaterial({
           color: new THREE.Color(3.5, 0.18, 0.18),
           transparent: true,
@@ -1491,10 +1505,14 @@ export class BreakoutEnemySharedAssets {
       laserLine.frustumCulled = false;
       laserLine.visible = false;
       laserDot = createGlowSprite(getSharedGlowTexture(), '#ff2a2a', 0.55, 0.92);
+      trackRigMat(laserDot.material);
       laserDot.visible = false;
     }
 
     const hitMats = [suitMat, vestMat];
+    let rigDisposed = false;
+    const activeGeosRef = this.activeRigGeos;
+    const activeMatsRef = this.activeRigMats;
     return {
       archetype,
       root,
@@ -1513,10 +1531,28 @@ export class BreakoutEnemySharedAssets {
       laserDot,
       hitMats,
       baseEmissive: hitMats.map((m) => m.emissive.getHex()),
+      dispose() {
+        if (rigDisposed) return;
+        rigDisposed = true;
+        for (const g of rigGeos) {
+          g.dispose();
+          activeGeosRef.delete(g);
+        }
+        for (const m of rigMats) {
+          m.dispose();
+          activeMatsRef.delete(m);
+        }
+        rigGeos.length = 0;
+        rigMats.length = 0;
+      },
     };
   }
 
   dispose(): void {
+    for (const g of this.activeRigGeos) g.dispose();
+    for (const m of this.activeRigMats) m.dispose();
+    this.activeRigGeos.clear();
+    this.activeRigMats.clear();
     for (const g of this.geos) g.dispose();
     for (const m of this.mats) m.dispose();
     this.geos.length = 0;

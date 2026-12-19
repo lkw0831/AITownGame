@@ -105,8 +105,9 @@ export class BreakoutPhysicsWorld {
   private readonly props: DynamicProp[] = [];
   private readonly grenades: PhysicsGrenade[] = [];
 
-  // Shared prop geometries & materials (minimal draw calls & clean disposal)
+  // Shared prop geometries & materials (minimal draw calls & zero per-object leaks!)
   private readonly drumBodyGeo = new THREE.CylinderGeometry(0.36, 0.36, 1.06, 14);
+  private readonly drumStripeGeo = new THREE.CylinderGeometry(0.366, 0.366, 0.22, 14);
   private readonly drumRimGeo = new THREE.TorusGeometry(0.365, 0.024, 6, 14);
   private readonly drumMat = new THREE.MeshStandardMaterial({ color: '#c82323', roughness: 0.42, metalness: 0.45 });
   private readonly drumStripeMat = new THREE.MeshStandardMaterial({
@@ -122,11 +123,13 @@ export class BreakoutPhysicsWorld {
   private readonly crateTrimMat = new THREE.MeshStandardMaterial({ color: '#6b4b2d', roughness: 0.88 });
 
   private readonly coneGeo = new THREE.ConeGeometry(0.22, 0.68, 10);
+  private readonly coneStripeGeo = new THREE.CylinderGeometry(0.11, 0.15, 0.14, 10);
   private readonly coneBaseGeo = new THREE.BoxGeometry(0.46, 0.06, 0.46);
   private readonly coneMat = new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.52 });
   private readonly coneStripeMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45 });
 
   private readonly barGeo = new THREE.BoxGeometry(1.75, 0.78, 0.22);
+  private readonly barStripeGeo = new THREE.BoxGeometry(1.78, 0.24, 0.24);
   private readonly barMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.58 });
   private readonly darkMetalMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.55, metalness: 0.5 });
 
@@ -179,7 +182,7 @@ export class BreakoutPhysicsWorld {
       const body = new THREE.Mesh(this.drumBodyGeo, this.drumMat);
       body.castShadow = true;
       body.receiveShadow = true;
-      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.366, 0.366, 0.22, 14), this.drumStripeMat);
+      const stripe = new THREE.Mesh(this.drumStripeGeo, this.drumStripeMat);
       const rimTop = new THREE.Mesh(this.drumRimGeo, this.darkMetalMat);
       rimTop.position.y = 0.34;
       const rimBot = new THREE.Mesh(this.drumRimGeo, this.darkMetalMat);
@@ -225,7 +228,7 @@ export class BreakoutPhysicsWorld {
         const base = new THREE.Mesh(this.coneBaseGeo, this.darkMetalMat);
         base.position.y = -0.31;
         const cone = new THREE.Mesh(this.coneGeo, this.coneMat);
-        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.14, 10), this.coneStripeMat);
+        const band = new THREE.Mesh(this.coneStripeGeo, this.coneStripeMat);
         band.position.y = 0.04;
         g.add(base, cone, band);
         halfH = 0.34;
@@ -234,7 +237,7 @@ export class BreakoutPhysicsWorld {
         const board = new THREE.Mesh(this.barGeo, this.barMat);
         board.castShadow = true;
         board.receiveShadow = true;
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.24, 0.24), this.darkMetalMat);
+        const stripe = new THREE.Mesh(this.barStripeGeo, this.darkMetalMat);
         g.add(board, stripe);
         halfH = 0.39;
         radius = 0.95;
@@ -605,12 +608,15 @@ export class BreakoutPhysicsWorld {
       undefined,
       [
         this.drumBodyGeo,
+        this.drumStripeGeo,
         this.drumRimGeo,
         this.crateGeo,
         this.crateTrimGeo,
         this.coneGeo,
+        this.coneStripeGeo,
         this.coneBaseGeo,
         this.barGeo,
+        this.barStripeGeo,
         this.grenadeGeo,
       ],
     );

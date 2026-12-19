@@ -903,6 +903,8 @@ export function disposeThreeGroup(
         const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of ms) if (m) autoMats.add(m);
       }
+    } else if (obj instanceof THREE.Sprite && autoMats && obj.material) {
+      autoMats.add(obj.material);
     }
     if (obj instanceof THREE.InstancedMesh) {
       obj.dispose();
@@ -912,8 +914,15 @@ export function disposeThreeGroup(
   if (materials) {
     for (const m of materials) m.dispose();
   } else if (autoMats) {
+    const disposeTex = (t: unknown) => {
+      if (t instanceof THREE.Texture && !t.userData?.shared) t.dispose();
+    };
     for (const m of autoMats) {
-      if ('map' in m && m.map instanceof THREE.Texture) m.map.dispose();
+      const anyM = m as unknown as Record<string, unknown>;
+      disposeTex(anyM.map);
+      disposeTex(anyM.bumpMap);
+      disposeTex(anyM.roughnessMap);
+      disposeTex(anyM.emissiveMap);
       m.dispose();
     }
   }
