@@ -336,6 +336,14 @@ export class ZombieParkController {
     this.scene.add(this.group);
   }
 
+  /** Hide the 30 caged zombies & miasma FX while other live-world games (e.g. Breakout) own the GPU budget. */
+  setAmbientActorsVisible(visible: boolean): void {
+    for (const u of this.units) u.rig.root.visible = visible;
+    if (!visible) this.bossUnit.rig.root.visible = false;
+    this.fxGroup.visible = visible;
+    for (const m of this.sanctuary.miasmaPlanes) m.visible = visible;
+  }
+
   private createUnit(id: number, archetype: ZombieArchetype): ZombieUnit {
     const rig = this.shared.createRig(archetype, id + 13);
     const speedBase =

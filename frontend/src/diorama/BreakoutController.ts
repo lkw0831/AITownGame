@@ -31,6 +31,7 @@ import {
 
 export type BreakoutPhase = 'ready' | 'playing' | 'paused' | 'victory' | 'failed';
 export type BreakoutStage = 'street_assault' | 'lift_ride' | 'helipad_hold' | 'boarding';
+export type BreakoutQualityMode = 'esports' | 'cinema';
 
 export interface BreakoutKillFeedItem {
   id: number;
@@ -82,7 +83,9 @@ export interface BreakoutHudSnapshot {
   damageFlash: number;
   callout: { text: string; tone: 'danger' | 'gold' | 'info' } | null;
   killFeed: BreakoutKillFeedItem[];
-  postFxActive: boolean;
+  qualityMode: BreakoutQualityMode;
+  renderScale: number;
+  drawCalls: number;
   fps: number;
   muted: boolean;
   failReason: string | null;
@@ -93,6 +96,7 @@ export interface BreakoutControllerOptions {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   sunLight: THREE.DirectionalLight;
+  earthGroup: THREE.Object3D;
   domElement: HTMLElement;
   staticWorldRoots: THREE.Object3D[];
   towerLift: TowerSightseeingLift;
@@ -256,6 +260,7 @@ const BASE_FOV = 74;
 const MAX_ACTIVE_ENEMIES = 28;
 const MAX_PERSISTENT_CORPSES = 36;
 const CORPSE_VISIBLE_RANGE_M = 85;
+const ESPORTS_SCALES = [1.0, 0.88, 0.78, 0.72] as const;
 
 // Tactical cover points derived once from real street props (parked cars, bus shelters, benches, planters)
 const STREET_COVERS: Array<{ x: number; z: number }> = DIORAMA_COLLIDERS.filter(
@@ -388,22 +393,25 @@ export class BreakoutController {
   private readonly heli: RescueHeliRig;
   private readonly beacon: ExtractionBeaconRig;
 
-  // CSM & Postprocessing (breakout-scoped, auto-fallback < 42fps)
+  // Quality tier ('esports' 60fps default vs 'cinema' CSM+Bloom) & adaptive render scale
+  private qualityMode: BreakoutQualityMode = 'esports';
   private csm: CSM | null = null;
   private readonly csmMaterials = new Set<THREE.Material>();
   private composer: EffectComposer | null = null;
   private vignetteFx: VignetteEffect | null = null;
   private caFx: ChromaticAberrationEffect | null = null;
-  private postFxActive = true;
-  private lowFpsAccum = 0;
+  private scaleStep = 0;
+  private scaleCheckTimer = 0;
+  private lowFpsTicks = 0;
+  private highFpsTicks = 0;
   private realFps = 60;
   private fpsFrameCount = 0;
   private fpsSampleStartMs = performance.now();
-  private csmLastX = 9999;
-  private csmLastZ = 9999;
-  private csmLastYaw = 9999;
-  private csmRefreshTimer = 0;
+  private shadowLastX = 9999;
+  private shadowLastZ = 9999;
+  private shadowRefreshTimer = 0;
   private aimingAtEnemy = false;
+  private prevSunSpan = 95;
 
   // Game & player state
   private phase: BreakoutPhase = 'ready';
@@ -587,20 +595,81 @@ export class BreakoutController {
     opts.towerLift.resetToGround();
     opts.towerLift.setWartimeHighlight(true);
 
-    // Setup FPS camera projection & breakout-scoped CSM + Postprocessing
+    // Save community sunLight frustum span so we can cleanly restore on exit
+    this.prevSunSpan = this.opts.sunLight.shadow.camera.right;
+
+    // Setup FPS camera projection (ground-level culled to 285m, expands to 680m on 40m rooftop!)
     this.opts.camera.fov = BASE_FOV;
     this.opts.camera.near = 0.14;
-    this.opts.camera.far = 900;
+    this.opts.camera.far = 285;
     this.opts.camera.updateProjectionMatrix();
     this.viewmodel.setAspect(this.opts.camera.aspect);
+    this.opts.earthGroup.visible = false;
 
-    this.initCsm();
-    this.initPostprocessing();
+    this.applyQualityMode('esports');
     this.bindInput();
     this.applySkyMode('community');
     this.viewmodel.setEnvironment(this.opts.scene.environment);
     this.positionCameraForReadyPreview();
     this.emitHud();
+  }
+
+  setQualityMode(mode: BreakoutQualityMode): void {
+    if (this.qualityMode === mode) return;
+    this.applyQualityMode(mode);
+    this.pushCallout(
+      mode === 'esports'
+        ? '已切换至【高帧电竞】模式（紧凑单阴影 + 零延迟直出 + 自适应分辨率）'
+        : '已切换至【3A 影视】模式（2 级 CSM 级联阴影 + Bloom 泛光 + 爆炸色散）',
+      'info',
+      3.0,
+    );
+    this.emitHud();
+  }
+
+  private applyQualityMode(mode: BreakoutQualityMode): void {
+    this.qualityMode = mode;
+    this.scaleStep = 0;
+    this.lowFpsTicks = 0;
+    this.highFpsTicks = 0;
+    this.applyBreakoutPixelRatio();
+
+    if (mode === 'cinema') {
+      if (!this.csm) this.initCsm();
+      if (!this.composer) this.initPostprocessing();
+    } else {
+      this.disposeCsm();
+      this.disposePostprocessing();
+      // Configure crisp single compact moving sun shadow (±48m around player, 0 shader overhead!)
+      this.opts.sunLight.visible = true;
+      this.opts.renderer.shadowMap.autoUpdate = false;
+      const sc = this.opts.sunLight.shadow.camera;
+      sc.left = -48;
+      sc.right = 48;
+      sc.top = 48;
+      sc.bottom = -48;
+      sc.updateProjectionMatrix();
+      this.shadowLastX = 9999;
+      this.refreshShadowsOnDemand(1);
+    }
+  }
+
+  private applyBreakoutPixelRatio(): void {
+    const nativeDpr = Math.min(window.devicePixelRatio || 1, 1.0);
+    const scale = this.qualityMode === 'esports' ? ESPORTS_SCALES[this.scaleStep] : 1.0;
+    this.opts.renderer.setPixelRatio(Math.max(0.65, nativeDpr * scale));
+    if (this.composer) {
+      const sz = new THREE.Vector2();
+      this.opts.renderer.getSize(sz);
+      this.composer.setSize(sz.x, sz.y);
+    }
+  }
+
+  private disposePostprocessing(): void {
+    this.composer?.dispose();
+    this.composer = null;
+    this.vignetteFx = null;
+    this.caFx = null;
   }
 
   private initCsm(): void {
@@ -694,11 +763,8 @@ export class BreakoutController {
       this.composer = composer;
       this.vignetteFx = vignette;
       this.caFx = ca;
-      this.postFxActive = true;
     } catch {
-      // Fallback cleanly to direct WebGL rendering if HalfFloat FBO is unsupported
       this.composer = null;
-      this.postFxActive = false;
     }
   }
 
@@ -936,6 +1002,10 @@ export class BreakoutController {
         this.togglePause();
         return;
       }
+      if (code === 'KeyK' && (this.phase === 'playing' || this.phase === 'paused' || this.phase === 'ready')) {
+        this.setQualityMode(this.qualityMode === 'esports' ? 'cinema' : 'esports');
+        return;
+      }
       if (this.phase !== 'playing') return;
       this.keys.add(k);
       if (code === 'Digit1') this.switchWeapon('ar');
@@ -1119,17 +1189,43 @@ export class BreakoutController {
       this.fpsSampleStartMs = nowPerf;
     }
 
-    // Auto-disable postprocessing smoothly on Intel UHD if real FPS < 48 for 1.5s to eliminate mouse lag!
-    if (this.postFxActive && this.phase === 'playing') {
-      if (this.realFps < 48) {
-        this.lowFpsAccum += safeDt;
-        if (this.lowFpsAccum > 1.5) {
-          this.postFxActive = false;
-          this.pushCallout('已切至低延迟核显直出模式，消除射击与准星拖影', 'info', 3);
+    // Adaptive 3D render scale in Esports mode (keeps 3D silky near 60 FPS while React HUD stays 100% crisp!)
+    if (this.qualityMode === 'esports' && this.phase === 'playing') {
+      this.scaleCheckTimer += safeDt;
+      if (this.scaleCheckTimer >= 1.2) {
+        this.scaleCheckTimer = 0;
+        if (this.realFps < 52) {
+          this.lowFpsTicks++;
+          this.highFpsTicks = 0;
+          if (this.lowFpsTicks >= 2 && this.scaleStep < ESPORTS_SCALES.length - 1) {
+            this.scaleStep++;
+            this.lowFpsTicks = 0;
+            this.applyBreakoutPixelRatio();
+          }
+        } else if (this.realFps >= 58) {
+          this.highFpsTicks++;
+          this.lowFpsTicks = 0;
+          if (this.highFpsTicks >= 6 && this.scaleStep > 0) {
+            this.scaleStep--;
+            this.highFpsTicks = 0;
+            this.applyBreakoutPixelRatio();
+          }
+        } else {
+          this.lowFpsTicks = 0;
+          this.highFpsTicks = 0;
         }
-      } else {
-        this.lowFpsAccum = Math.max(0, this.lowFpsAccum - safeDt);
       }
+    }
+
+    // Elevation-aware culling: hide Earth globe & clamp far=285m on street; expand to 680m + Earth above 12m!
+    const highAlt = this.py >= 12 || this.stage === 'lift_ride' || this.stage === 'helipad_hold' || this.stage === 'boarding';
+    if (this.opts.earthGroup.visible !== highAlt) {
+      this.opts.earthGroup.visible = highAlt;
+    }
+    const targetFar = highAlt ? 680 : 285;
+    if (Math.abs(this.opts.camera.far - targetFar) > 10) {
+      this.opts.camera.far = targetFar;
+      this.opts.camera.updateProjectionMatrix();
     }
 
     const nightFactor = this.resolveActiveTime() === 'night' ? 1 : this.resolveActiveTime() === 'dusk' ? 0.6 : 0.15;
@@ -1139,7 +1235,7 @@ export class BreakoutController {
 
     if (this.phase === 'ready') {
       this.positionCameraForReadyPreview();
-      this.refreshCsmOnDemand(safeDt);
+      this.refreshShadowsOnDemand(safeDt);
       return;
     }
 
@@ -1192,7 +1288,7 @@ export class BreakoutController {
     }
 
     this.syncSpatialAudio();
-    this.refreshCsmOnDemand(safeDt);
+    this.refreshShadowsOnDemand(safeDt);
 
     // Check if crosshair is directly over an enemy hitbox for crisp target-lock feedback
     this.hudEmitAccum += safeDt;
@@ -1204,41 +1300,56 @@ export class BreakoutController {
     }
   }
 
-  /** Throttled CSM shadow updates (only redraws shadows when moving/turning noticeably — cuts iGPU load ~60%!). */
-  private refreshCsmOnDemand(dt: number): void {
-    if (!this.csm) return;
-    this.csmRefreshTimer += dt;
-    const moved = Math.hypot(this.px - this.csmLastX, this.pz - this.csmLastZ);
-    const turned = Math.abs(this.yaw - this.csmLastYaw);
-    if (this.csmRefreshTimer >= 0.14 && (moved > 1.8 || turned > 0.28 || this.csmRefreshTimer >= 0.45)) {
-      this.csmRefreshTimer = 0;
-      this.csmLastX = this.px;
-      this.csmLastZ = this.pz;
-      this.csmLastYaw = this.yaw;
-      this.csm.update();
+  /**
+   * Displacement-only shadow updates (NEVER triggers on mouse turning — eliminates aiming stutter completely!).
+   * - Esports tier: single compact moving sun shadow (±48m), refreshes every ~7m of player travel
+   * - Cinema tier: 2-cascade CSM, refreshes every ~6m of player travel or 0.9s fallback
+   */
+  private refreshShadowsOnDemand(dt: number): void {
+    this.shadowRefreshTimer += dt;
+    const moved = Math.hypot(this.px - this.shadowLastX, this.pz - this.shadowLastZ);
+    if (this.qualityMode === 'cinema' && this.csm) {
+      if (moved > 6.0 || this.shadowRefreshTimer >= 0.9) {
+        this.shadowRefreshTimer = 0;
+        this.shadowLastX = this.px;
+        this.shadowLastZ = this.pz;
+        this.csm.update();
+        this.opts.renderer.shadowMap.needsUpdate = true;
+      }
+      return;
+    }
+    if (moved > 7.5 || this.shadowRefreshTimer >= 1.5) {
+      this.shadowRefreshTimer = 0;
+      this.shadowLastX = this.px;
+      this.shadowLastZ = this.pz;
+      const preset = LIGHTING_PRESETS[this.resolveActiveTime()];
+      this.opts.sunLight.position.set(
+        this.px + preset.sunPos[0] * 1.1,
+        this.py + preset.sunPos[1] * 1.1,
+        this.pz + preset.sunPos[2] * 1.1,
+      );
+      this.opts.sunLight.target.position.set(this.px, this.py, this.pz);
+      this.opts.sunLight.target.updateMatrixWorld();
       this.opts.renderer.shadowMap.needsUpdate = true;
     }
   }
 
   render(dt: number): void {
-    // 1. Update dynamic post-FX uniforms (damage red vignette + blast chromatic aberration)
-    if (this.vignetteFx) {
-      const lowHpRatio = THREE.MathUtils.clamp((45 - this.hp) / 45, 0, 1);
-      this.vignetteFx.darkness = 0.34 + lowHpRatio * 0.34 + this.damageFlash * 0.28;
-    }
-    if (this.caFx) {
-      const ca = this.explosionCa * 0.0085 + this.damageFlash * 0.003;
-      this.caFx.offset.set(ca, ca * 0.6);
-    }
-
-    // 2. Render main 3D Chengdu world (postprocessing Bloom/Vignette/CA or direct iGPU fast path)
-    if (this.postFxActive && this.composer) {
+    if (this.qualityMode === 'cinema' && this.composer) {
+      if (this.vignetteFx) {
+        const lowHpRatio = THREE.MathUtils.clamp((45 - this.hp) / 45, 0, 1);
+        this.vignetteFx.darkness = 0.34 + lowHpRatio * 0.34 + this.damageFlash * 0.28;
+      }
+      if (this.caFx) {
+        const ca = this.explosionCa * 0.0085 + this.damageFlash * 0.003;
+        this.caFx.offset.set(ca, ca * 0.6);
+      }
       this.composer.render(dt);
     } else {
       this.opts.renderer.render(this.opts.scene, this.opts.camera);
     }
 
-    // 3. Anti-clipping FPS Viewmodel pass on cleared depth buffer (never clips into walls/cars!)
+    // Anti-clipping FPS Viewmodel pass on cleared depth buffer (never clips into walls/cars!)
     if (this.phase === 'playing' || this.phase === 'paused') {
       const prevAutoClear = this.opts.renderer.autoClear;
       this.opts.renderer.autoClear = false;
@@ -2653,7 +2764,9 @@ export class BreakoutController {
       damageFlash: this.damageFlash,
       callout: this.callout,
       killFeed: [...this.killFeed],
-      postFxActive: this.postFxActive,
+      qualityMode: this.qualityMode,
+      renderScale: this.qualityMode === 'esports' ? ESPORTS_SCALES[this.scaleStep] : 1.0,
+      drawCalls: this.opts.renderer.info.render.calls,
       fps: this.realFps,
       muted: this.audio.isMuted(),
       failReason: this.failReason,
@@ -2666,8 +2779,14 @@ export class BreakoutController {
     this.unbindInput();
     this.clearMatchEntities();
     this.disposeCsm();
-    this.composer?.dispose();
-    this.composer = null;
+    this.disposePostprocessing();
+    this.opts.earthGroup.visible = true;
+    const sc = this.opts.sunLight.shadow.camera;
+    sc.left = -this.prevSunSpan;
+    sc.right = this.prevSunSpan;
+    sc.top = this.prevSunSpan;
+    sc.bottom = -this.prevSunSpan;
+    sc.updateProjectionMatrix();
     this.viewmodel.dispose();
     this.audio.dispose();
     this.zombieAssets.dispose();

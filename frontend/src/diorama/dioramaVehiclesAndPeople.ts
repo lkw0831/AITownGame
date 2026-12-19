@@ -40,6 +40,7 @@ export interface StreetLife300mHandle {
   }) => void;
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
   setDynamicActorsVisible: (visible: boolean) => void;
+  setTreeShadowsEnabled: (enabled: boolean) => void;
   dispose: () => void;
 }
 
@@ -1959,6 +1960,12 @@ export function buildVehiclesAndPeople(
       for (const v of movingVehicles) v.group.visible = visible;
       for (const c of citizens) c.group.visible = visible ? c.active : false;
       bballMesh.visible = visible;
+    },
+    setTreeShadowsEnabled: (enabled: boolean) => {
+      imTrunks.castShadow = enabled;
+      imLobe1.castShadow = enabled;
+      imLobe2.castShadow = enabled;
+      imLobe3.castShadow = enabled;
     },
     dispose: () => {
       disposed = true;

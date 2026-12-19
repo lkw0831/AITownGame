@@ -229,7 +229,8 @@ export function BreakoutOverlay({
                 击杀 <b className="text-white">{hud.kills}</b> · 爆头 <b className="text-rose-400">{hud.headshots}</b>
               </span>
               <span className="text-[10px] font-mono text-emerald-300/90 border-l border-slate-700 pl-2">
-                {hud.fps} FPS · {hud.postFxActive ? 'CSM+Bloom' : '高帧直出'}
+                {hud.fps} FPS · {hud.qualityMode === 'esports' ? `电竞 ${hud.renderScale.toFixed(2)}x` : '3A 影视'} ·{' '}
+                {hud.drawCalls} DC
               </span>
             </div>
             <div className="flex flex-col items-end gap-1">
@@ -400,7 +401,7 @@ export function BreakoutOverlay({
               </span>
             </div>
             <div className="text-[10px] text-slate-400">
-              右键/F 开镜 · R 换弹 · V 推击 · Ctrl/C 蹲伏 · Shift+C 滑铲 · ESC 暂停
+              右键/F 开镜 · R 换弹 · V 推击 · Ctrl/C 蹲伏 · K 切画质 · ESC 暂停
             </div>
           </div>
         </>
@@ -452,6 +453,28 @@ export function BreakoutOverlay({
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <ArcadeTimeSelector value={hud.skyMode} onChange={(m) => stage?.setBreakoutSkyMode(m)} />
+              <div className="inline-flex items-center gap-0.5 rounded-full bg-slate-900/90 border border-slate-700/80 px-1.5 py-0.5 text-[11px]">
+                <span className="text-slate-400 px-1">画质</span>
+                {(
+                  [
+                    ['esports', '高帧电竞'],
+                    ['cinema', '3A 影视'],
+                  ] as const
+                ).map(([q, label]) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => stage?.setBreakoutQualityMode(q)}
+                    className={`px-2 py-0.5 rounded-full transition ${
+                      hud.qualityMode === q
+                        ? 'bg-emerald-400 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="flex items-center gap-2">
                 <ArcadeTopScoreStrip leader={leaderboard[0]} />
                 <button
@@ -492,8 +515,29 @@ export function BreakoutOverlay({
             <p className="text-xs text-slate-400">
               当前目标：{hud.objectiveLabel}（距撤离目标 {hud.objectiveDistM}m · 剩余 {fmtClock(hud.timeRemainingSec)}）
             </p>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <ArcadeTimeSelector value={hud.skyMode} onChange={(m) => stage?.setBreakoutSkyMode(m)} />
+              <div className="inline-flex items-center gap-0.5 rounded-full bg-slate-900/90 border border-slate-700/80 px-1.5 py-0.5 text-[11px]">
+                {(
+                  [
+                    ['esports', '高帧电竞'],
+                    ['cinema', '3A 影视'],
+                  ] as const
+                ).map(([q, label]) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => stage?.setBreakoutQualityMode(q)}
+                    className={`px-2 py-0.5 rounded-full transition ${
+                      hud.qualityMode === q
+                        ? 'bg-emerald-400 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={() => stage?.setBreakoutMuted(!hud.muted)}

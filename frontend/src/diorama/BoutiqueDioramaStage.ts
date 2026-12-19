@@ -90,7 +90,7 @@ import {
 } from './ZombieParkController';
 import { TOWER_LIFT, TowerSightseeingLift } from './towerLift';
 import { createBreakoutStagingVehicle, type StagingVehicleLandmark } from './breakoutAssets';
-import { BreakoutController, type BreakoutHudSnapshot } from './BreakoutController';
+import { BreakoutController, type BreakoutHudSnapshot, type BreakoutQualityMode } from './BreakoutController';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -1399,11 +1399,13 @@ export class BoutiqueDioramaStage {
   }
 
   private setBreakoutWorldIsolation(active: boolean): void {
-    // Full community pause: hide dynamic people/traffic while keeping permanent city assets (skyCoaster, trees, lamps, parked cars)
+    // Full community pause: hide dynamic people/traffic & idle 30 caged zombies while keeping permanent city assets
     this.residentRoot.visible = !active;
     this.remoteRoot.visible = !active;
     this.life.group.visible = true;
     this.life.setDynamicActorsVisible(!active);
+    this.life.setTreeShadowsEnabled(!active);
+    this.zombiePark.setAmbientActorsVisible(!active);
     this.selfAvatar.root.visible = !active;
     this.selfAvatar.setNameplateVisible(!active);
     this.selfRing.visible = !active;
@@ -1415,6 +1417,8 @@ export class BoutiqueDioramaStage {
       b.sprite.visible = !active;
     }
     if (!active) {
+      this.earth.group.visible = true;
+      this.applyPixelRatio();
       this.camera.fov = 34;
       this.camera.near = 1.5;
       this.camera.far = CAMERA_FAR;
@@ -1439,6 +1443,7 @@ export class BoutiqueDioramaStage {
       scene: this.scene,
       camera: this.camera,
       sunLight: this.sunLight,
+      earthGroup: this.earth.group,
       domElement: this.renderer.domElement,
       staticWorldRoots: [this.infra.group, this.blocks.group, this.furniture.group, this.stagingVehicle.group],
       towerLift: this.towerLift,
@@ -1481,6 +1486,10 @@ export class BoutiqueDioramaStage {
 
   setBreakoutMuted(muted: boolean): void {
     this.breakout?.setMuted(muted);
+  }
+
+  setBreakoutQualityMode(mode: BreakoutQualityMode): void {
+    this.breakout?.setQualityMode(mode);
   }
 
   requestBreakoutPointerLock(): void {
@@ -2181,6 +2190,13 @@ export class BoutiqueDioramaStage {
     const elapsed = this.clock.elapsedTime;
     const nowMs = performance.now();
 
+    // Breakout owns its own adaptive render scale & 100% frame budget (avoid fighting QUALITY_STEPS!)
+    if (this.breakout) {
+      this.breakout.update(dt, elapsed);
+      this.breakout.render(dt);
+      return;
+    }
+
     // 动态分辨率：帧时间连续 2 秒超标降一档；稳定一段时间后试着升回去，升失败就拉长下次等待
     if (rawMs < 1000) this.frameAvgMs = this.frameAvgMs * 0.92 + rawMs * 0.08;
     this.qualityTimer += dt;
@@ -2216,13 +2232,6 @@ export class BoutiqueDioramaStage {
     }
 
     const nightFactor = this.activeTime === 'night' ? 1 : this.activeTime === 'dusk' ? 0.6 : this.activeTime === 'dawn' ? 0.25 : 0;
-
-    if (this.breakout) {
-      // Complete community pause: 100% browser CPU & GPU budget dedicated to 3A FPS Breakout!
-      this.breakout.update(dt, elapsed);
-      this.breakout.render(dt);
-      return;
-    }
 
     if (this.basketball) {
       this.basketball.update(dt, elapsed, nightFactor);
