@@ -4,6 +4,56 @@ import { disposeThreeGroup, mergeGroupByMaterial } from './dioramaPalette';
 import type { BreakoutWeaponId } from './breakoutAudio';
 
 // =============================================================================
+// 0. ZERO-FBO "FAKE BLOOM" ADDITIVE GLOW SPRITES & FLYING HELMET FX
+// =============================================================================
+
+let cachedGlowTexture: THREE.CanvasTexture | null = null;
+
+export function getSharedGlowTexture(): THREE.CanvasTexture {
+  if (cachedGlowTexture) return cachedGlowTexture;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255,255,255,1.0)');
+  grad.addColorStop(0.22, 'rgba(255,255,255,0.68)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.18)');
+  grad.addColorStop(1, 'rgba(255,255,255,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedGlowTexture = tex;
+  return tex;
+}
+
+export function createGlowSprite(
+  texture: THREE.Texture,
+  colorHex: string,
+  scale: number,
+  opacity = 0.85,
+): THREE.Sprite {
+  const mat = new THREE.SpriteMaterial({
+    map: texture,
+    color: colorHex,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const s = new THREE.Sprite(mat);
+  s.scale.set(scale, scale, 1);
+  return s;
+}
+
+export function createFlyingHelmetMesh(): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(0.195, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  const mat = new THREE.MeshStandardMaterial({ color: '#1e2736', roughness: 0.52, metalness: 0.32, side: THREE.DoubleSide });
+  return new THREE.Mesh(geo, mat);
+}
+
+// =============================================================================
 // 1. PROCEDURAL PBR TEXTURES FOR MACHINED GUNMETAL, KNURLING, OPTICS & WATCH
 // =============================================================================
 
@@ -568,7 +618,8 @@ export class BreakoutViewmodel {
         g.add(plane);
       }
       const core = new THREE.Mesh(new THREE.SphereGeometry(0.032 * scale, 8, 6), mat);
-      g.add(core);
+      const glow = createGlowSprite(getSharedGlowTexture(), '#ffae42', 0.34 * scale, 0.85);
+      g.add(core, glow);
       g.visible = false;
       return g;
     };
@@ -1232,8 +1283,10 @@ export type MercArchetype = 'assault' | 'shield' | 'sniper';
 export interface MercRig {
   archetype: MercArchetype;
   root: THREE.Group;
+  groundShadow: THREE.Mesh;
   bodyPivot: THREE.Group;
   headPivot: THREE.Group;
+  helmetMesh: THREE.Mesh;
   gunPivot: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
@@ -1242,6 +1295,7 @@ export interface MercRig {
   muzzleFlash: THREE.Mesh;
   shieldMesh: THREE.Mesh | null;
   laserLine: THREE.Line | null;
+  laserDot: THREE.Sprite | null;
   hitMats: THREE.MeshStandardMaterial[];
   baseEmissive: number[];
 }
@@ -1366,6 +1420,11 @@ export class BreakoutEnemySharedAssets {
     helmet.castShadow = true;
     const visor = new THREE.Mesh(this.visorGeo, visorMat);
     visor.position.set(0, 0.02, 0.16);
+    if (archetype === 'sniper') {
+      const visorGlow = createGlowSprite(getSharedGlowTexture(), '#ff2a2a', 0.42, 0.72);
+      visorGlow.position.set(0, 0.02, 0.21);
+      headPivot.add(visorGlow);
+    }
     headPivot.add(head, helmet, visor);
     bodyPivot.add(headPivot);
 
@@ -1417,6 +1476,7 @@ export class BreakoutEnemySharedAssets {
     }
 
     let laserLine: THREE.Line | null = null;
+    let laserDot: THREE.Sprite | null = null;
     if (archetype === 'sniper') {
       const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, 1)]);
       this.geos.push(geo);
@@ -1430,14 +1490,18 @@ export class BreakoutEnemySharedAssets {
       laserLine = new THREE.Line(geo, lMat);
       laserLine.frustumCulled = false;
       laserLine.visible = false;
+      laserDot = createGlowSprite(getSharedGlowTexture(), '#ff2a2a', 0.55, 0.92);
+      laserDot.visible = false;
     }
 
     const hitMats = [suitMat, vestMat];
     return {
       archetype,
       root,
+      groundShadow,
       bodyPivot,
       headPivot,
+      helmetMesh: helmet,
       gunPivot,
       leftLeg,
       rightLeg,
@@ -1446,6 +1510,7 @@ export class BreakoutEnemySharedAssets {
       muzzleFlash,
       shieldMesh,
       laserLine,
+      laserDot,
       hitMats,
       baseEmissive: hitMats.map((m) => m.emissive.getHex()),
     };
@@ -1627,14 +1692,18 @@ export function createRescueHelicopter(): RescueHeliRig {
   finGeo.rotateY(-Math.PI / 2);
   const vFin = new THREE.Mesh(finGeo, rescueOrangeMat);
   vFin.position.set(0, 1.95, -9.05);
-  // Navigation strobes (tail red beacon + port red / starboard green winglet tips)
+  // Navigation strobes (tail red beacon + port red / starboard green winglet tips + Fake Bloom halos)
   const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), strobeMat);
   strobe.position.set(0, 4.42, -9.45);
+  const strobeGlow = createGlowSprite(getSharedGlowTexture(), '#ff3b30', 1.65, 0.85);
+  strobeGlow.position.copy(strobe.position);
   const portLight = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), strobeMat);
   portLight.position.set(-1.58, 2.18, -7.2);
   const stbdLight = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), greenNavMat);
   stbdLight.position.set(1.58, 2.18, -7.2);
-  group.add(tailBoom, tailStripe, hStab, vFin, strobe, portLight, stbdLight);
+  const noseSpotGlow = createGlowSprite(getSharedGlowTexture(), '#dbeafe', 2.4, 0.72);
+  noseSpotGlow.position.set(0, 0.82, 4.35);
+  group.add(tailBoom, tailStripe, hStab, vFin, strobe, strobeGlow, portLight, stbdLight, noseSpotGlow);
 
   // 6. Heavy-duty arched landing skids with curved upturned toes, cross-tubes & boarding step bars
   for (const sx of [-1.36, 1.36]) {
@@ -1732,7 +1801,9 @@ export function createRescueHelicopter(): RescueHeliRig {
     update(dt: number, elapsed: number) {
       mainRotor.rotation.y += dt * 24;
       tailRotor.rotation.x += dt * 38;
-      strobeMat.emissiveIntensity = Math.sin(elapsed * 9) > 0.35 ? 3.2 : 0.2;
+      const strobeOn = Math.sin(elapsed * 9) > 0.35;
+      strobeMat.emissiveIntensity = strobeOn ? 3.2 : 0.2;
+      strobeGlow.visible = strobeOn;
     },
     dispose() {
       disposeThreeGroup(group);
@@ -1753,13 +1824,15 @@ export function createExtractionSmokeBeacon(x: number, y: number, z: number): Ex
   const flareMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.6, 1.05, 0.25) });
   const flare = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.45, 10), flareMat);
   flare.position.y = 0.22;
+  const flareGlow = createGlowSprite(getSharedGlowTexture(), '#ff7b24', 2.4, 0.85);
+  flareGlow.position.y = 0.45;
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(4.8, 5.5, 36),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.9, 0.2), transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.08;
-  group.add(flare, ring);
+  group.add(flare, flareGlow, ring);
 
   const puffs: Array<{ mesh: THREE.Mesh; phase: number; speed: number; driftX: number; driftZ: number }> = [];
   const puffGeo = new THREE.DodecahedronGeometry(1.0, 0);

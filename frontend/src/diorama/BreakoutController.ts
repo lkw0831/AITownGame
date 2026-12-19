@@ -1,16 +1,5 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { CSM } from 'three/examples/jsm/csm/CSM.js';
-import {
-  BloomEffect,
-  ChromaticAberrationEffect,
-  EffectComposer,
-  EffectPass,
-  RenderPass,
-  ToneMappingEffect,
-  ToneMappingMode,
-  VignetteEffect,
-} from 'postprocessing';
 import { DIORAMA_COLLIDERS, dioramaColliderAabb } from '@aitown/shared';
 import { getDioramaGroundY } from './dioramaInfrastructure';
 import { LIGHTING_PRESETS, type ArcadeTimeMode, type DioramaTimeOfDay, type DioramaWeather } from './dioramaPalette';
@@ -22,22 +11,31 @@ import {
   BreakoutEnemySharedAssets,
   BreakoutViewmodel,
   createExtractionSmokeBeacon,
+  createFlyingHelmetMesh,
+  createGlowSprite,
   createRescueHelicopter,
+  getSharedGlowTexture,
   type ExtractionBeaconRig,
   type MercArchetype,
   type MercRig,
   type RescueHeliRig,
 } from './breakoutAssets';
+import { BreakoutPhysicsWorld, type PhysicsExplosionEvent } from './breakoutPhysics';
 
 export type BreakoutPhase = 'ready' | 'playing' | 'paused' | 'victory' | 'failed';
 export type BreakoutStage = 'street_assault' | 'lift_ride' | 'helipad_hold' | 'boarding';
-export type BreakoutQualityMode = 'esports' | 'cinema';
 
 export interface BreakoutKillFeedItem {
   id: number;
   text: string;
   headshot: boolean;
   age: number;
+}
+
+export interface BreakoutRadarBlip {
+  rx: number; // -1..+1 relative right
+  rz: number; // -1..+1 relative back (-1 = straight ahead)
+  kind: 'merc' | 'zombie' | 'drum' | 'alarm';
 }
 
 export interface BreakoutHudSnapshot {
@@ -83,7 +81,8 @@ export interface BreakoutHudSnapshot {
   damageFlash: number;
   callout: { text: string; tone: 'danger' | 'gold' | 'info' } | null;
   killFeed: BreakoutKillFeedItem[];
-  qualityMode: BreakoutQualityMode;
+  radarBlips: BreakoutRadarBlip[];
+  activeAlarmSec: number;
   renderScale: number;
   drawCalls: number;
   fps: number;
@@ -103,6 +102,7 @@ export interface BreakoutControllerOptions {
   onHudUpdate: (hud: BreakoutHudSnapshot) => void;
   onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
   getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
+  onUpdateWorldLod?: (px: number, pz: number, fwdX: number, fwdZ: number, highAlt: boolean) => void;
 }
 
 interface EnemyUnit {
@@ -138,21 +138,26 @@ interface EnemyUnit {
   deathAge: number;
   deathRoll: number;
   corpseSettled: boolean;
-  bloodPool: THREE.Mesh | null;
+  bloodPoolIdx: number;
+  crippled: boolean;
+  helmetPopped: boolean;
+  lastFiredSec: number;
   animPhase: number;
   onRoof: boolean;
   coverX: number | null;
   coverZ: number | null;
 }
 
-interface TracerFX {
-  mesh: THREE.Mesh;
+interface TracerSlot {
+  active: boolean;
   life: number;
-  maxLife: number;
 }
 
-interface ParticleFX {
-  mesh: THREE.Mesh;
+interface ParticleSlot {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
   vx: number;
   vy: number;
   vz: number;
@@ -163,15 +168,23 @@ interface ParticleFX {
   s1: number;
 }
 
-interface FragGrenade {
+interface FlyingHelmetFX {
   mesh: THREE.Mesh;
-  x: number;
-  y: number;
-  z: number;
   vx: number;
   vy: number;
   vz: number;
-  fuse: number;
+  rx: number;
+  rz: number;
+  life: number;
+}
+
+interface CarAlarmState {
+  x: number;
+  y: number;
+  z: number;
+  timer: number;
+  pulseCd: number;
+  sprite: THREE.Sprite;
 }
 
 interface ShockRingFX {
@@ -284,6 +297,12 @@ const GROUND_BLOCKERS = DIORAMA_COLLIDERS.filter((c) => c.blocking && c.kind !==
   box: dioramaColliderAabb(c),
 }));
 
+const PARKED_CARS = DIORAMA_COLLIDERS.filter((c) => c.kind === 'parkedCar').map((c) => ({
+  x: c.x,
+  z: c.z,
+  y: getDioramaGroundY(c.x, c.z) + 1.65,
+}));
+
 const DOORWAY_OPENINGS = DIORAMA_COLLIDERS.filter((c) => c.kind === 'doorway').map(dioramaColliderAabb);
 
 function isInsideDoorwayOrHollowShop(x: number, z: number): boolean {
@@ -392,14 +411,9 @@ export class BreakoutController {
   private readonly mercAssets = new BreakoutEnemySharedAssets();
   private readonly heli: RescueHeliRig;
   private readonly beacon: ExtractionBeaconRig;
+  private physics: BreakoutPhysicsWorld;
 
-  // Quality tier ('esports' 60fps default vs 'cinema' CSM+Bloom) & adaptive render scale
-  private qualityMode: BreakoutQualityMode = 'esports';
-  private csm: CSM | null = null;
-  private readonly csmMaterials = new Set<THREE.Material>();
-  private composer: EffectComposer | null = null;
-  private vignetteFx: VignetteEffect | null = null;
-  private caFx: ChromaticAberrationEffect | null = null;
+  // Pure High-FPS Esports pipeline: compact moving sun shadow + adaptive 3D render scale + FogExp2
   private scaleStep = 0;
   private scaleCheckTimer = 0;
   private lowFpsTicks = 0;
@@ -410,8 +424,15 @@ export class BreakoutController {
   private shadowLastX = 9999;
   private shadowLastZ = 9999;
   private shadowRefreshTimer = 0;
+  private worldLodTimer = 0;
   private aimingAtEnemy = false;
   private prevSunSpan = 95;
+  private prevFog: THREE.FogBase | null = null;
+  private prevShadowType: THREE.ShadowMapType = THREE.PCFSoftShadowMap;
+  private readonly muzzleWorldLight = new THREE.PointLight('#ffaa44', 0, 11.5, 1.7);
+  private muzzleLightTimer = 0;
+  private hitstopTimer = 0;
+  private strafeRoll = 0;
 
   // Game & player state
   private phase: BreakoutPhase = 'ready';
@@ -446,7 +467,6 @@ export class BreakoutController {
   private damageDirDeg: number | null = null;
   private damageDirTimer = 0;
   private screenShake = 0;
-  private explosionCa = 0;
 
   // Weapons
   private weapon: BreakoutWeaponId = 'ar';
@@ -454,7 +474,7 @@ export class BreakoutController {
   private fireCd = 0;
   private reloadTimer = 0;
   private reloadDuration = 0;
-  private reloadMidPlayed = false;
+  private stepTimer = 0;
   private recoilPitchVel = 0;
   private recoilPitchOff = 0;
   private recoilYawOff = 0;
@@ -491,19 +511,26 @@ export class BreakoutController {
   private killFeed: BreakoutKillFeedItem[] = [];
   private hudEmitAccum = 0;
 
-  // Active combat entities & zero-GC FX pools
+  // Active combat entities & Full InstancedMesh Zero-GC FX pools (4 fixed Draw Calls total!)
   private enemies: EnemyUnit[] = [];
-  private tracers: TracerFX[] = [];
-  private particles: ParticleFX[] = [];
-  private frags: FragGrenade[] = [];
   private rings: ShockRingFX[] = [];
-  private decals: THREE.Mesh[] = [];
+  private flyingHelmets: FlyingHelmetFX[] = [];
+  private carAlarm: CarAlarmState | null = null;
+
+  private readonly imDecals: THREE.InstancedMesh;
+  private readonly imTracers: THREE.InstancedMesh;
+  private readonly imParticles: THREE.InstancedMesh;
+  private readonly imBloodPools: THREE.InstancedMesh;
   private decalCursor = 0;
+  private tracerCursor = 0;
+  private particleCursor = 0;
+  private bloodCursor = 0;
+  private readonly tracerSlots: TracerSlot[] = [];
+  private readonly particleSlots: ParticleSlot[] = [];
 
   // Shared FX geometries & materials
-  private readonly tracerGeo = new THREE.CylinderGeometry(0.014, 0.014, 1, 5);
-  private readonly tracerMatPlayer = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 0.75) });
-  private readonly tracerMatEnemy = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 0.45, 0.32) });
+  private readonly tracerGeo = new THREE.CylinderGeometry(0.015, 0.015, 1, 5);
+  private readonly tracerMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
   private readonly decalGeo = new THREE.CircleGeometry(0.095, 8);
   private readonly decalMat = new THREE.MeshBasicMaterial({
     color: '#0b0e13',
@@ -514,17 +541,7 @@ export class BreakoutController {
     depthWrite: false,
   });
   private readonly particleGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
-  private readonly fragGeo = new THREE.SphereGeometry(0.11, 8, 8);
-  private readonly fragMat = new THREE.MeshStandardMaterial({
-    color: '#2e3a28',
-    emissive: '#ef4444',
-    emissiveIntensity: 1.8,
-    roughness: 0.5,
-  });
-  private readonly sparkMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.9, 0.5) });
-  private readonly dustMat = new THREE.MeshBasicMaterial({ color: '#9ca3af', transparent: true, opacity: 0.72 });
-  private readonly ichorMat = new THREE.MeshBasicMaterial({ color: '#7c2d12' });
-  private readonly toxicMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 3.2, 0.5) });
+  private readonly particleMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
   private readonly bloodPoolGeo = new THREE.CircleGeometry(0.72, 12);
   private readonly bloodPoolMat = new THREE.MeshBasicMaterial({
     color: '#450a0a',
@@ -532,6 +549,14 @@ export class BreakoutController {
     opacity: 0.78,
     depthWrite: false,
   });
+  private readonly fxDummy = new THREE.Object3D();
+  private readonly fxZeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+  private readonly fxSparkColor = new THREE.Color('#ffbe42');
+  private readonly fxDustColor = new THREE.Color('#9ca3af');
+  private readonly fxIchorColor = new THREE.Color('#7c2d12');
+  private readonly fxToxicColor = new THREE.Color('#84cc16');
+  private readonly fxPlayerTracerColor = new THREE.Color('#ffd066');
+  private readonly fxEnemyTracerColor = new THREE.Color('#ff4438');
 
   // Input state
   private readonly keys = new Set<string>();
@@ -568,13 +593,30 @@ export class BreakoutController {
     this.heli.group.visible = false;
     this.root.add(this.heli.group);
 
-    // Pre-allocate 80 bullet hole decals in ring buffer
-    for (let i = 0; i < 80; i++) {
-      const m = new THREE.Mesh(this.decalGeo, this.decalMat);
-      m.visible = false;
-      this.root.add(m);
-      this.decals.push(m);
+    // Zero-GC Full InstancedMesh FX Pools (decals + tracers + particles + blood pools = 4 Draw Calls!)
+    this.imDecals = new THREE.InstancedMesh(this.decalGeo, this.decalMat, 96);
+    this.imDecals.frustumCulled = false;
+    this.imTracers = new THREE.InstancedMesh(this.tracerGeo, this.tracerMat, 48);
+    this.imTracers.frustumCulled = false;
+    this.imParticles = new THREE.InstancedMesh(this.particleGeo, this.particleMat, 160);
+    this.imParticles.frustumCulled = false;
+    this.imBloodPools = new THREE.InstancedMesh(this.bloodPoolGeo, this.bloodPoolMat, 40);
+    this.imBloodPools.frustumCulled = false;
+
+    for (let i = 0; i < 48; i++) this.tracerSlots.push({ active: false, life: 0 });
+    for (let i = 0; i < 160; i++) {
+      this.particleSlots.push({ active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, gravity: 14, life: 0, maxLife: 0.5, s0: 1, s1: 0.05 });
     }
+    this.resetInstancedPools();
+    this.root.add(this.imDecals, this.imTracers, this.imParticles, this.imBloodPools);
+
+    // Non-shadow muzzle flash world PointLight (0.055s warm flash illuminating nearby walls/cars/zombies!)
+    this.muzzleWorldLight.castShadow = false;
+    this.root.add(this.muzzleWorldLight);
+
+    // Rapier3D dynamic physics world (explosive red oil drums, launchable crates/cones/barricades, real-bounce frags)
+    this.physics = new BreakoutPhysicsWorld((ev) => this.handlePhysicsExplosion(ev), getSharedGlowTexture());
+    this.root.add(this.physics.group);
 
     // Add rooftop waist-high tactical cover crates on the helipad perimeter for the 30s finale
     const crateMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7, metalness: 0.28 });
@@ -595,8 +637,10 @@ export class BreakoutController {
     opts.towerLift.resetToGround();
     opts.towerLift.setWartimeHighlight(true);
 
-    // Save community sunLight frustum span so we can cleanly restore on exit
+    // Save community sunLight frustum span, fog & shadow filter so we can cleanly restore on exit
     this.prevSunSpan = this.opts.sunLight.shadow.camera.right;
+    this.prevFog = this.opts.scene.fog;
+    this.prevShadowType = this.opts.renderer.shadowMap.type;
 
     // Setup FPS camera projection (ground-level culled to 285m, expands to 680m on 40m rooftop!)
     this.opts.camera.fov = BASE_FOV;
@@ -606,182 +650,58 @@ export class BreakoutController {
     this.viewmodel.setAspect(this.opts.camera.aspect);
     this.opts.earthGroup.visible = false;
 
-    this.applyQualityMode('esports');
+    // Configure crisp single compact moving sun shadow (±48m, lighter PCFShadowMap filter!)
+    this.opts.sunLight.visible = true;
+    this.opts.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.opts.renderer.shadowMap.autoUpdate = false;
+    const sc = this.opts.sunLight.shadow.camera;
+    sc.left = -48;
+    sc.right = 48;
+    sc.top = 48;
+    sc.bottom = -48;
+    sc.updateProjectionMatrix();
+    this.applyBreakoutPixelRatio();
+
     this.bindInput();
     this.applySkyMode('community');
     this.viewmodel.setEnvironment(this.opts.scene.environment);
     this.positionCameraForReadyPreview();
+    this.refreshShadowsOnDemand(1);
     this.emitHud();
   }
 
-  setQualityMode(mode: BreakoutQualityMode): void {
-    if (this.qualityMode === mode) return;
-    this.applyQualityMode(mode);
-    this.pushCallout(
-      mode === 'esports'
-        ? '已切换至【高帧电竞】模式（紧凑单阴影 + 零延迟直出 + 自适应分辨率）'
-        : '已切换至【3A 影视】模式（2 级 CSM 级联阴影 + Bloom 泛光 + 爆炸色散）',
-      'info',
-      3.0,
-    );
-    this.emitHud();
-  }
-
-  private applyQualityMode(mode: BreakoutQualityMode): void {
-    this.qualityMode = mode;
-    this.scaleStep = 0;
-    this.lowFpsTicks = 0;
-    this.highFpsTicks = 0;
-    this.applyBreakoutPixelRatio();
-
-    if (mode === 'cinema') {
-      if (!this.csm) this.initCsm();
-      if (!this.composer) this.initPostprocessing();
-    } else {
-      this.disposeCsm();
-      this.disposePostprocessing();
-      // Configure crisp single compact moving sun shadow (±48m around player, 0 shader overhead!)
-      this.opts.sunLight.visible = true;
-      this.opts.renderer.shadowMap.autoUpdate = false;
-      const sc = this.opts.sunLight.shadow.camera;
-      sc.left = -48;
-      sc.right = 48;
-      sc.top = 48;
-      sc.bottom = -48;
-      sc.updateProjectionMatrix();
-      this.shadowLastX = 9999;
-      this.refreshShadowsOnDemand(1);
+  private resetInstancedPools(): void {
+    for (let i = 0; i < 96; i++) this.imDecals.setMatrixAt(i, this.fxZeroMat);
+    for (let i = 0; i < 48; i++) {
+      this.tracerSlots[i].active = false;
+      this.imTracers.setMatrixAt(i, this.fxZeroMat);
+      this.imTracers.setColorAt(i, this.fxPlayerTracerColor);
     }
+    for (let i = 0; i < 160; i++) {
+      this.particleSlots[i].active = false;
+      this.imParticles.setMatrixAt(i, this.fxZeroMat);
+      this.imParticles.setColorAt(i, this.fxSparkColor);
+    }
+    for (let i = 0; i < 40; i++) this.imBloodPools.setMatrixAt(i, this.fxZeroMat);
+    this.imDecals.instanceMatrix.needsUpdate = true;
+    this.imTracers.instanceMatrix.needsUpdate = true;
+    this.imParticles.instanceMatrix.needsUpdate = true;
+    this.imBloodPools.instanceMatrix.needsUpdate = true;
+    if (this.imTracers.instanceColor) this.imTracers.instanceColor.needsUpdate = true;
+    if (this.imParticles.instanceColor) this.imParticles.instanceColor.needsUpdate = true;
+    this.decalCursor = 0;
+    this.tracerCursor = 0;
+    this.particleCursor = 0;
+    this.bloodCursor = 0;
   }
 
   private applyBreakoutPixelRatio(): void {
     const nativeDpr = Math.min(window.devicePixelRatio || 1, 1.0);
-    const scale = this.qualityMode === 'esports' ? ESPORTS_SCALES[this.scaleStep] : 1.0;
-    this.opts.renderer.setPixelRatio(Math.max(0.65, nativeDpr * scale));
-    if (this.composer) {
-      const sz = new THREE.Vector2();
-      this.opts.renderer.getSize(sz);
-      this.composer.setSize(sz.x, sz.y);
-    }
-  }
-
-  private disposePostprocessing(): void {
-    this.composer?.dispose();
-    this.composer = null;
-    this.vignetteFx = null;
-    this.caFx = null;
-  }
-
-  private initCsm(): void {
-    const preset = LIGHTING_PRESETS[this.resolveActiveTime()];
-    const sunDir = new THREE.Vector3(-preset.sunPos[0], -preset.sunPos[1], -preset.sunPos[2]).normalize();
-    this.opts.sunLight.visible = false;
-    // Keep shadowMap.autoUpdate = false to avoid re-rendering the entire city 2x every frame on iGPU!
-    this.opts.renderer.shadowMap.autoUpdate = false;
-
-    const csm = new CSM({
-      maxFar: 120,
-      cascades: 2,
-      mode: 'practical',
-      parent: this.opts.scene,
-      shadowMapSize: 1024,
-      lightDirection: sunDir,
-      lightIntensity: preset.sunIntensity * 0.55,
-      camera: this.opts.camera,
-      shadowBias: -0.00045,
-      lightMargin: 60,
-    });
-    for (const l of csm.lights) {
-      l.color.set(preset.sunColor);
-      l.shadow.normalBias = 0.035;
-    }
-
-    // Patch standard/physical scene materials safely (skipping any material with custom onBeforeCompile)
-    const noopStr = THREE.Material.prototype.onBeforeCompile.toString();
-    const patchObj = (obj: THREE.Object3D) => {
-      obj.traverse((child) => {
-        if (!(child instanceof THREE.Mesh)) return;
-        const mats = Array.isArray(child.material) ? child.material : [child.material];
-        for (const mat of mats) {
-          if (!mat || this.csmMaterials.has(mat)) continue;
-          if (
-            !(mat instanceof THREE.MeshStandardMaterial) &&
-            !(mat instanceof THREE.MeshPhongMaterial) &&
-            !(mat instanceof THREE.MeshPhysicalMaterial)
-          ) {
-            continue;
-          }
-          if (mat.onBeforeCompile && mat.onBeforeCompile.toString() !== noopStr) continue;
-          csm.setupMaterial(mat);
-          mat.needsUpdate = true;
-          this.csmMaterials.add(mat);
-        }
-      });
-    };
-    for (const r of this.opts.staticWorldRoots) patchObj(r);
-    patchObj(this.root);
-    this.csm = csm;
-    this.csm.update();
-    this.opts.renderer.shadowMap.needsUpdate = true;
-  }
-
-  private disposeCsm(): void {
-    if (!this.csm) return;
-    this.csm.remove();
-    for (const l of this.csm.lights) {
-      l.shadow.map?.dispose();
-      l.dispose();
-    }
-    this.csm.dispose();
-    this.csm = null;
-    this.csmMaterials.clear();
-    this.opts.sunLight.visible = true;
-    this.opts.renderer.shadowMap.autoUpdate = false;
-    this.opts.renderer.shadowMap.needsUpdate = true;
-  }
-
-  private initPostprocessing(): void {
-    try {
-      const composer = new EffectComposer(this.opts.renderer, { frameBufferType: THREE.HalfFloatType });
-      const renderPass = new RenderPass(this.opts.scene, this.opts.camera);
-      const bloom = new BloomEffect({
-        mipmapBlur: true,
-        luminanceThreshold: 1.05,
-        intensity: 0.72,
-        radius: 0.62,
-      });
-      const vignette = new VignetteEffect({ darkness: 0.34, offset: 0.38 });
-      const ca = new ChromaticAberrationEffect({
-        offset: new THREE.Vector2(0, 0),
-        radialModulation: true,
-        modulationOffset: 0.32,
-      });
-      const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-      const effectPass = new EffectPass(this.opts.camera, bloom, vignette, ca, tone);
-      composer.addPass(renderPass);
-      composer.addPass(effectPass);
-      this.composer = composer;
-      this.vignetteFx = vignette;
-      this.caFx = ca;
-    } catch {
-      this.composer = null;
-    }
+    this.opts.renderer.setPixelRatio(Math.max(0.65, nativeDpr * ESPORTS_SCALES[this.scaleStep]));
   }
 
   private resolveActiveTime(): DioramaTimeOfDay {
     return this.skyMode === 'community' ? this.opts.getCommunityAtmosphere().time : this.skyMode;
-  }
-
-  private syncCsmLighting(): void {
-    if (!this.csm) return;
-    const preset = LIGHTING_PRESETS[this.resolveActiveTime()];
-    this.csm.lightDirection.set(-preset.sunPos[0], -preset.sunPos[1], -preset.sunPos[2]).normalize();
-    for (const l of this.csm.lights) {
-      l.color.set(preset.sunColor);
-      l.intensity = preset.sunIntensity * 0.55;
-    }
-    this.csm.update();
-    this.opts.renderer.shadowMap.needsUpdate = true;
   }
 
   setSkyMode(mode: ArcadeTimeMode): void {
@@ -794,8 +714,13 @@ export class BreakoutController {
     const target =
       mode === 'community' ? this.opts.getCommunityAtmosphere() : { time: mode, weather: 'clear' as DioramaWeather };
     this.opts.onApplyAtmosphere(target.time, target.weather);
+    // Atmospheric FogExp2 gives richer urban street depth and naturally blends 285m culling
+    const preset = LIGHTING_PRESETS[target.time];
+    const density = target.time === 'night' ? 0.0068 : target.time === 'dusk' ? 0.0052 : 0.0038;
+    this.opts.scene.fog = new THREE.FogExp2(preset.fogColor, density);
     this.viewmodel.setEnvironment(this.opts.scene.environment);
-    this.syncCsmLighting();
+    this.shadowLastX = 9999;
+    this.refreshShadowsOnDemand(1);
   }
 
   setMuted(muted: boolean): void {
@@ -824,8 +749,17 @@ export class BreakoutController {
   }
 
   startRun(): void {
-    this.audio.unlock();
+    this.audio.preload();
     this.clearMatchEntities();
+    // Reset Rapier physics drums & street props cleanly for each new run
+    this.root.remove(this.physics.group);
+    this.physics.dispose();
+    this.physics = new BreakoutPhysicsWorld((ev) => this.handlePhysicsExplosion(ev), getSharedGlowTexture());
+    this.root.add(this.physics.group);
+    this.hitstopTimer = 0;
+    this.strafeRoll = 0;
+    this.muzzleLightTimer = 0;
+    this.muzzleWorldLight.intensity = 0;
     this.phase = 'playing';
     this.stage = 'street_assault';
     this.px = SPAWN_X;
@@ -850,7 +784,6 @@ export class BreakoutController {
     this.damageDirDeg = null;
     this.damageDirTimer = 0;
     this.screenShake = 0;
-    this.explosionCa = 0;
 
     this.weapon = 'ar';
     this.viewmodel.setWeapon('ar');
@@ -915,8 +848,6 @@ export class BreakoutController {
 
   onResize(w: number, h: number): void {
     this.viewmodel.setAspect(w / Math.max(1, h));
-    this.composer?.setSize(w, h);
-    this.csm?.updateFrustums();
   }
 
   private positionCameraForReadyPreview(): void {
@@ -1002,10 +933,6 @@ export class BreakoutController {
         this.togglePause();
         return;
       }
-      if (code === 'KeyK' && (this.phase === 'playing' || this.phase === 'paused' || this.phase === 'ready')) {
-        this.setQualityMode(this.qualityMode === 'esports' ? 'cinema' : 'esports');
-        return;
-      }
       if (this.phase !== 'playing') return;
       this.keys.add(k);
       if (code === 'Digit1') this.switchWeapon('ar');
@@ -1087,7 +1014,7 @@ export class BreakoutController {
     this.adsKey = false;
     this.ads = this.adsMouse;
     this.viewmodel.setWeapon(id);
-    this.audio.playUiConfirm(520);
+    this.audio.playWeaponSwitch(id);
   }
 
   private startReload(): void {
@@ -1095,10 +1022,9 @@ export class BreakoutController {
     if (this.reloadTimer > 0 || this.ammo[this.weapon] >= spec.magSize) return;
     this.reloadDuration = spec.reloadSec;
     this.reloadTimer = spec.reloadSec;
-    this.reloadMidPlayed = false;
     this.adsKey = false;
     this.ads = false;
-    this.audio.playReload('start');
+    this.audio.playReloadStart(this.weapon);
   }
 
   private tryInteractLift(): void {
@@ -1115,7 +1041,7 @@ export class BreakoutController {
     this.pvy = 0;
     this.opts.towerLift.requestRide('up');
     this.opts.towerLift.setWartimeHighlight(false);
-    this.audio.playUiConfirm(880);
+    this.audio.playLiftDoor();
     this.pushCallout('天府观光电梯启动！正以 2.2 m/s 直冲 40 米天台，警惕下方追兵与狙击手！', 'info', 4.5);
 
     // Spawn dramatic rooftop welcome committee & street pursuit snipers
@@ -1128,7 +1054,7 @@ export class BreakoutController {
   private throwFrag(): void {
     if (this.fragCd > 0) return;
     this.fragCd = FRAG_COOLDOWN_SEC;
-    this.audio.playMelee();
+    this.audio.playFragThrow();
     const dir = this.tmpDir.set(0, 0, -1).applyQuaternion(this.opts.camera.quaternion).normalize();
     const mesh = new THREE.Mesh(this.fragGeo, this.fragMat);
     const sx = this.px + dir.x * 0.7;
@@ -1189,8 +1115,8 @@ export class BreakoutController {
       this.fpsSampleStartMs = nowPerf;
     }
 
-    // Adaptive 3D render scale in Esports mode (keeps 3D silky near 60 FPS while React HUD stays 100% crisp!)
-    if (this.qualityMode === 'esports' && this.phase === 'playing') {
+    // Adaptive 3D render scale (keeps 3D silky near 60 FPS while React HUD stays 100% crisp!)
+    if (this.phase === 'playing') {
       this.scaleCheckTimer += safeDt;
       if (this.scaleCheckTimer >= 1.2) {
         this.scaleCheckTimer = 0;
@@ -1273,7 +1199,6 @@ export class BreakoutController {
     this.damageDirTimer = Math.max(0, this.damageDirTimer - safeDt);
     if (this.damageDirTimer <= 0) this.damageDirDeg = null;
     this.screenShake = Math.max(0, this.screenShake - safeDt * 4.5);
-    this.explosionCa = Math.max(0, this.explosionCa - safeDt * 2.8);
     if (this.hitMarkerTimer > 0) {
       this.hitMarkerTimer -= safeDt;
       if (this.hitMarkerTimer <= 0) this.hitMarkerKind = 'none';
@@ -1300,24 +1225,10 @@ export class BreakoutController {
     }
   }
 
-  /**
-   * Displacement-only shadow updates (NEVER triggers on mouse turning — eliminates aiming stutter completely!).
-   * - Esports tier: single compact moving sun shadow (±48m), refreshes every ~7m of player travel
-   * - Cinema tier: 2-cascade CSM, refreshes every ~6m of player travel or 0.9s fallback
-   */
+  /** Displacement-only compact moving sun shadow (±48m, refreshes every ~7.5m — zero mouse-turn stutter!). */
   private refreshShadowsOnDemand(dt: number): void {
     this.shadowRefreshTimer += dt;
     const moved = Math.hypot(this.px - this.shadowLastX, this.pz - this.shadowLastZ);
-    if (this.qualityMode === 'cinema' && this.csm) {
-      if (moved > 6.0 || this.shadowRefreshTimer >= 0.9) {
-        this.shadowRefreshTimer = 0;
-        this.shadowLastX = this.px;
-        this.shadowLastZ = this.pz;
-        this.csm.update();
-        this.opts.renderer.shadowMap.needsUpdate = true;
-      }
-      return;
-    }
     if (moved > 7.5 || this.shadowRefreshTimer >= 1.5) {
       this.shadowRefreshTimer = 0;
       this.shadowLastX = this.px;
@@ -1334,20 +1245,8 @@ export class BreakoutController {
     }
   }
 
-  render(dt: number): void {
-    if (this.qualityMode === 'cinema' && this.composer) {
-      if (this.vignetteFx) {
-        const lowHpRatio = THREE.MathUtils.clamp((45 - this.hp) / 45, 0, 1);
-        this.vignetteFx.darkness = 0.34 + lowHpRatio * 0.34 + this.damageFlash * 0.28;
-      }
-      if (this.caFx) {
-        const ca = this.explosionCa * 0.0085 + this.damageFlash * 0.003;
-        this.caFx.offset.set(ca, ca * 0.6);
-      }
-      this.composer.render(dt);
-    } else {
-      this.opts.renderer.render(this.opts.scene, this.opts.camera);
-    }
+  render(): void {
+    this.opts.renderer.render(this.opts.scene, this.opts.camera);
 
     // Anti-clipping FPS Viewmodel pass on cleared depth buffer (never clips into walls/cars!)
     if (this.phase === 'playing' || this.phase === 'paused') {
@@ -1397,6 +1296,7 @@ export class BreakoutController {
         this.pz = TOWER_LIFT.boardRoofZ - 0.6;
         this.py = TOWER_LIFT.roofY;
         this.audio.setLiftHum(false, 0);
+        this.audio.playLiftDoor();
         this.heliHoldSec = HELI_HOLD_SEC;
         this.heli.group.visible = true;
         this.heli.group.position.set(TOWER_LIFT.helipadX + 145, TOWER_LIFT.helipadY + 72, TOWER_LIFT.helipadZ + 135);
@@ -1474,9 +1374,19 @@ export class BreakoutController {
       }
     }
 
-    // Smooth crouch / slide camera height
+    // Smooth crouch / slide camera height & rhythmic grounded footsteps
     const targetEye = this.slideTimer > 0 ? SLIDE_EYE_Y : this.crouching ? CROUCH_EYE_Y : STAND_EYE_Y;
     this.eyeY += (targetEye - this.eyeY) * Math.min(1, dt * 14);
+    const horizSpd = Math.hypot(this.pvx, this.pvz);
+    if (this.grounded && this.slideTimer <= 0 && horizSpd > 1.8) {
+      this.stepTimer -= dt;
+      if (this.stepTimer <= 0) {
+        this.audio.playFootstep(sprinting);
+        this.stepTimer = sprinting ? 0.31 : this.crouching ? 0.52 : 0.43;
+      }
+    } else {
+      this.stepTimer = 0.08;
+    }
   }
 
   /** Fast analytical 2D push-out against buildings & street props while allowing entry into 20 hollow shops. */
@@ -1582,14 +1492,9 @@ export class BreakoutController {
     // Reload progress
     if (this.reloadTimer > 0) {
       this.reloadTimer -= dt;
-      if (!this.reloadMidPlayed && this.reloadTimer <= this.reloadDuration * 0.45) {
-        this.reloadMidPlayed = true;
-        this.audio.playReload('mid');
-      }
       if (this.reloadTimer <= 0) {
         this.reloadTimer = 0;
         this.ammo[this.weapon] = spec.magSize;
-        this.audio.playReload('done');
       }
       return;
     }
@@ -1665,6 +1570,7 @@ export class BreakoutController {
         this.placeBulletDecal(hitPoint, wallNormal);
         this.spawnImpactParticles(hitPoint, this.dustMat, 4, 2.8);
         this.spawnImpactParticles(hitPoint, this.sparkMat, 2, 4.2);
+        if (p === 0) this.audio.playWallImpact(hitPoint);
       }
 
       // 3. Glowing HDR bullet tracer (blooms brightly!)
@@ -2322,6 +2228,9 @@ export class BreakoutController {
       : THREE.MathUtils.clamp(0.20 - playerMove * 0.02, 0.06, 0.20);
     if (Math.random() < hitChance && this.stage !== 'boarding') {
       this.damagePlayer(isSniper ? 15 : 5, e.x, e.z);
+    } else if (Math.random() < (isSniper ? 0.85 : 0.45)) {
+      // Near-miss supersonic bullet crack / whiz past player's ears in 3D stereo!
+      this.audio.playBulletWhiz(aimPt);
     }
   }
 
@@ -2496,12 +2405,11 @@ export class BreakoutController {
     this.spawnImpactParticles(pos, toxic ? this.toxicMat : this.sparkMat, 18, 9.5);
     this.spawnImpactParticles(pos, this.dustMat, 12, 6.0);
 
-    // Camera shake & Chromatic Aberration spike if player is close
+    // Camera shake if player is close
     const dPlayer = Math.hypot(this.px - x, this.py - y, this.pz - z);
     if (dPlayer < 26) {
       const k = 1 - dPlayer / 26;
       this.screenShake = Math.min(0.85, this.screenShake + k * 0.65);
-      this.explosionCa = Math.min(1, this.explosionCa + k * 0.95);
     }
     if (dPlayer < radius) {
       const selfDmg = Math.round((1 - dPlayer / radius) * (toxic ? 18 : 26));
@@ -2764,8 +2672,7 @@ export class BreakoutController {
       damageFlash: this.damageFlash,
       callout: this.callout,
       killFeed: [...this.killFeed],
-      qualityMode: this.qualityMode,
-      renderScale: this.qualityMode === 'esports' ? ESPORTS_SCALES[this.scaleStep] : 1.0,
+      renderScale: ESPORTS_SCALES[this.scaleStep],
       drawCalls: this.opts.renderer.info.render.calls,
       fps: this.realFps,
       muted: this.audio.isMuted(),
@@ -2778,8 +2685,6 @@ export class BreakoutController {
     this.releasePointerLock();
     this.unbindInput();
     this.clearMatchEntities();
-    this.disposeCsm();
-    this.disposePostprocessing();
     this.opts.earthGroup.visible = true;
     const sc = this.opts.sunLight.shadow.camera;
     sc.left = -this.prevSunSpan;

@@ -41,6 +41,9 @@ export interface StreetLife300mHandle {
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
   setDynamicActorsVisible: (visible: boolean) => void;
   setTreeShadowsEnabled: (enabled: boolean) => void;
+  setClearcoatEnabled: (enabled: boolean) => void;
+  updateTreeLod: (px: number, pz: number) => void;
+  resetTreeLod: () => void;
   dispose: () => void;
 }
 
@@ -1029,6 +1032,8 @@ export function buildVehiclesAndPeople(
   const trunkGeo = trackGeo(createBranchedTrunkGeometry(0.15, 0.25, 2.55));
   const lobe1Geo = trackGeo(createOrganicCanopyGeometry(1.05, 2, 1.3));
   const lobe2Geo = trackGeo(createOrganicCanopyGeometry(0.84, 2, 2.9));
+  // Ultra-light LOD1 canopy (detail=0, 20 faces vs 960 faces across 3 lobes) for >65m distant trees in Breakout
+  const farCrownGeo = trackGeo(createOrganicCanopyGeometry(1.12, 0, 1.7));
   const shadowPlaneGeo = trackGeo(new THREE.PlaneGeometry(4.4, 4.4));
   shadowPlaneGeo.rotateX(-Math.PI / 2);
 
@@ -1053,10 +1058,19 @@ export function buildVehiclesAndPeople(
   const imLobe3 = new THREE.InstancedMesh(lobe2Geo, instFoliageMat, nTrees);
   imLobe3.castShadow = true;
   imLobe3.receiveShadow = true;
+  const imFarCrown = new THREE.InstancedMesh(farCrownGeo, instFoliageMat, nTrees);
+  imFarCrown.visible = false;
   const imTreeShadows = new THREE.InstancedMesh(shadowPlaneGeo, contactMat, nTrees);
 
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
+  const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+  const lobe1Mats: THREE.Matrix4[] = [];
+  const lobe2Mats: THREE.Matrix4[] = [];
+  const lobe3Mats: THREE.Matrix4[] = [];
+  const farCrownMats: THREE.Matrix4[] = [];
+  const treeIsFar = new Uint8Array(nTrees);
+
   treeSpots.forEach((sp, i) => {
     const s = sp.s;
     const trunkH = 2.35 * s;
@@ -1073,13 +1087,23 @@ export function buildVehiclesAndPeople(
     dummy.rotation.set(i * 0.5, i * 1.1, 0);
     dummy.scale.set(1.42 * s, 1.24 * s, 1.38 * s);
     dummy.updateMatrix();
+    lobe1Mats.push(dummy.matrix.clone());
     imLobe1.setMatrixAt(i, dummy.matrix);
     imLobe1.setColorAt(i, tmpColor);
+
+    dummy.position.set(sp.x, baseY + 0.98 * s, sp.z);
+    dummy.rotation.set(0, i * 1.1, 0);
+    dummy.scale.set(1.68 * s, 1.38 * s, 1.64 * s);
+    dummy.updateMatrix();
+    farCrownMats.push(dummy.matrix.clone());
+    imFarCrown.setMatrixAt(i, zeroMat);
+    imFarCrown.setColorAt(i, tmpColor);
 
     dummy.position.set(sp.x + 0.72 * s, baseY + 0.72 * s, sp.z + 0.45 * s);
     dummy.rotation.set(0, i * 0.9, 0);
     dummy.scale.set(1.12 * s, 0.96 * s, 1.1 * s);
     dummy.updateMatrix();
+    lobe2Mats.push(dummy.matrix.clone());
     imLobe2.setMatrixAt(i, dummy.matrix);
     imLobe2.setColorAt(i, tmpColor.clone().multiplyScalar(1.06));
 
@@ -1087,6 +1111,7 @@ export function buildVehiclesAndPeople(
     dummy.rotation.set(i * 0.4, 0, 0);
     dummy.scale.set(1.0 * s, 0.86 * s, 1.04 * s);
     dummy.updateMatrix();
+    lobe3Mats.push(dummy.matrix.clone());
     imLobe3.setMatrixAt(i, dummy.matrix);
     imLobe3.setColorAt(i, tmpColor.clone().multiplyScalar(0.92));
 
@@ -1107,11 +1132,13 @@ export function buildVehiclesAndPeople(
   imLobe1.instanceMatrix.needsUpdate = true;
   imLobe2.instanceMatrix.needsUpdate = true;
   imLobe3.instanceMatrix.needsUpdate = true;
+  imFarCrown.instanceMatrix.needsUpdate = true;
   imTreeShadows.instanceMatrix.needsUpdate = true;
   if (imLobe1.instanceColor) imLobe1.instanceColor.needsUpdate = true;
   if (imLobe2.instanceColor) imLobe2.instanceColor.needsUpdate = true;
   if (imLobe3.instanceColor) imLobe3.instanceColor.needsUpdate = true;
-  root.add(imTrunks, imLobe1, imLobe2, imLobe3, imTreeShadows);
+  if (imFarCrown.instanceColor) imFarCrown.instanceColor.needsUpdate = true;
+  root.add(imTrunks, imLobe1, imLobe2, imLobe3, imFarCrown, imTreeShadows);
 
   // =========================================================================
   // 4. OVERHEAD UTILITY POLES + SAGGING CATENARY WIRES (Court, Wet Market & Food Street!)
@@ -1966,6 +1993,73 @@ export function buildVehiclesAndPeople(
       imLobe1.castShadow = enabled;
       imLobe2.castShadow = enabled;
       imLobe3.castShadow = enabled;
+      imTreeShadows.visible = enabled;
+    },
+    setClearcoatEnabled: (enabled: boolean) => {
+      const glassVal = enabled ? 1.0 : 0.0;
+      if (carGlassMat.clearcoat !== glassVal) {
+        carGlassMat.clearcoat = glassVal;
+        carGlassMat.needsUpdate = true;
+      }
+      const paintVal = enabled ? 0.88 : 0.0;
+      for (const m of carPaintCache.values()) {
+        if (m.clearcoat !== paintVal) {
+          m.clearcoat = paintVal;
+          m.needsUpdate = true;
+        }
+      }
+    },
+    updateTreeLod: (px: number, pz: number) => {
+      imFarCrown.visible = true;
+      let dirty = false;
+      const farR2 = 65 * 65;
+      for (let i = 0; i < nTrees; i++) {
+        const sp = treeSpots[i];
+        const dx = sp.x - px;
+        const dz = sp.z - pz;
+        const wantFar = dx * dx + dz * dz > farR2 ? 1 : 0;
+        if (wantFar !== treeIsFar[i]) {
+          treeIsFar[i] = wantFar;
+          dirty = true;
+          if (wantFar) {
+            imLobe1.setMatrixAt(i, zeroMat);
+            imLobe2.setMatrixAt(i, zeroMat);
+            imLobe3.setMatrixAt(i, zeroMat);
+            imFarCrown.setMatrixAt(i, farCrownMats[i]);
+          } else {
+            imLobe1.setMatrixAt(i, lobe1Mats[i]);
+            imLobe2.setMatrixAt(i, lobe2Mats[i]);
+            imLobe3.setMatrixAt(i, lobe3Mats[i]);
+            imFarCrown.setMatrixAt(i, zeroMat);
+          }
+        }
+      }
+      if (dirty) {
+        imLobe1.instanceMatrix.needsUpdate = true;
+        imLobe2.instanceMatrix.needsUpdate = true;
+        imLobe3.instanceMatrix.needsUpdate = true;
+        imFarCrown.instanceMatrix.needsUpdate = true;
+      }
+    },
+    resetTreeLod: () => {
+      imFarCrown.visible = false;
+      let dirty = false;
+      for (let i = 0; i < nTrees; i++) {
+        if (treeIsFar[i]) {
+          treeIsFar[i] = 0;
+          dirty = true;
+          imLobe1.setMatrixAt(i, lobe1Mats[i]);
+          imLobe2.setMatrixAt(i, lobe2Mats[i]);
+          imLobe3.setMatrixAt(i, lobe3Mats[i]);
+          imFarCrown.setMatrixAt(i, zeroMat);
+        }
+      }
+      if (dirty) {
+        imLobe1.instanceMatrix.needsUpdate = true;
+        imLobe2.instanceMatrix.needsUpdate = true;
+        imLobe3.instanceMatrix.needsUpdate = true;
+        imFarCrown.instanceMatrix.needsUpdate = true;
+      }
     },
     dispose: () => {
       disposed = true;

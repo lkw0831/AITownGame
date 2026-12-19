@@ -1,0 +1,6 @@
+Breakout FPS Audio Credits
+==========================
+- Weapon shots, reloads, switches, explosions, bullet whiz, ricochets, impacts, footsteps, melee & door sounds:
+  Sourced from Suroi (https://github.com/HasangerGames/suroi), licensed under GPL-3.0 (compatible with AGPL-3.0).
+- Rescue helicopter rotor loop (heli_loop.mp3):
+  Excerpted from "Chinook helicopter flying over Greenwich in London.ogg" on Wikimedia Commons, dedicated under CC0 1.0 Public Domain.

@@ -14,6 +14,9 @@ export interface BlocksHandle {
   group: THREE.Group;
   update: (elapsed: number) => void;
   applyAtmosphere: (preset: DioramaLightingPreset) => void;
+  setBreakoutCulling: (px: number, pz: number, fwdX: number, fwdZ: number, highAlt: boolean) => void;
+  resetBreakoutCulling: () => void;
+  setClearcoatEnabled: (enabled: boolean) => void;
   dispose: () => void;
 }
 
@@ -214,7 +217,10 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
   const matVendScreen = trackMat(new THREE.MeshStandardMaterial({ color: '#e8f3fa', emissive: '#bfe3ff', emissiveIntensity: 0.38, roughness: 0.2 }));
   const matNeonPink = trackMat(new THREE.MeshStandardMaterial({ color: '#f06a9b', emissive: '#ff5291', emissiveIntensity: 0.65, roughness: 0.3 }));
   const matNeonCyan = trackMat(new THREE.MeshStandardMaterial({ color: '#5cc8e6', emissive: '#47c8f0', emissiveIntensity: 0.65, roughness: 0.3 }));
-  const aoMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.contactShadow, transparent: true, opacity: 0.36, depthWrite: false }));
+  const aoMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.contactShadow, transparent: true, opacity: 0.42, depthWrite: false }));
+  const blockSectors: Array<{ holder: THREE.Group; cx: number; cz: number; r: number; isLandmark: boolean }> = [];
+  const shopInteriors: Array<{ group: THREE.Group; cx: number; cz: number }> = [];
+  const clearcoatMats = [matMirror, matOfficeGlass, matWindowGlassPane, matStorefrontGlass];
 
   let curRaw = new THREE.Group();
   let curAo = new THREE.Group();
@@ -236,6 +242,16 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
     if (curAo.children.length > 0) holder.add(mergeGroupByMaterial(curAo));
     if (curGlass.children.length > 0) holder.add(mergeGroupByMaterial(curGlass));
     while (curPass.children.length > 0) holder.add(curPass.children[0]);
+    const box = new THREE.Box3().setFromObject(holder);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    blockSectors.push({
+      holder,
+      cx: center.x,
+      cz: center.z,
+      r: Math.hypot(size.x, size.z) * 0.5,
+      isLandmark: holder.name === 'Block_B1_OfficeDistrict',
+    });
     root.add(holder);
   };
 
@@ -271,10 +287,15 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
   };
 
   const addContactAO = (cx: number, cz: number, w: number, d: number) => {
-    const ao = new THREE.Mesh(new THREE.PlaneGeometry(w + 3.2, d + 3.2), aoMat);
+    const ao = new THREE.Mesh(new THREE.PlaneGeometry(w + 3.4, d + 3.4), aoMat);
     ao.rotation.x = -Math.PI / 2;
-    ao.position.set(cx, GY + 0.012, cz);
+    ao.position.set(cx, GY + 0.014, cz);
     curAo.add(ao);
+    // Crisp tight perimeter shadow skirt right along building wall bases for grounded FPS contact AO
+    const tightAo = new THREE.Mesh(new THREE.PlaneGeometry(w + 1.15, d + 1.15), aoMat);
+    tightAo.rotation.x = -Math.PI / 2;
+    tightAo.position.set(cx, GY + 0.017, cz);
+    curAo.add(tightAo);
   };
 
   /**
@@ -546,7 +567,20 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       addBox(0.28, 0.22, d - 1.2, fx - s * 0.12, GY + 3.55, cz, matFrame);
     }
 
-    // 2. BESPOKE 1F INTERIOR MERCHANDISE, COUNTERS & PEOPLE (Clearly visible through open door & clear glass!)
+    // Doorframe threshold grounded contact AO strip (shared aoMat -> 0 extra Draw Calls)
+    const doorAo = new THREE.Mesh(new THREE.PlaneGeometry(isZ ? 3.2 : 1.7, isZ ? 1.7 : 3.2), aoMat);
+    doorAo.rotation.x = -Math.PI / 2;
+    doorAo.position.set(isZ ? cx : fx + s * 0.2, GY + 0.02, isZ ? fz + s * 0.2 : cz);
+    curAo.add(doorAo);
+
+    // 2. BESPOKE 1F INTERIOR MERCHANDISE, COUNTERS & PEOPLE (Split into cullable layer for >45m FPS savings!)
+    const prevRaw = curRaw;
+    const prevGlass = curGlass;
+    const shopInteriorRaw = new THREE.Group();
+    const shopInteriorGlass = new THREE.Group();
+    curRaw = shopInteriorRaw;
+    curGlass = shopInteriorGlass;
+
     const placeInRoom = (along: number, depthIn: number): [number, number] =>
       isZ ? [cx + along, fz - s * depthIn] : [fx - s * depthIn, cz + along];
     const spanHalf = Math.max(2.5, faceLen / 2 - 2.0);
@@ -622,6 +656,15 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       const [cusX, cusZ] = placeInRoom(0.2, 1.45);
       addIndoorPerson(cusX, GY + 0.14, cusZ, goodsCycle[(shopSeq + 1) % goodsCycle.length], false);
     }
+
+    // Restore block exterior batch targets and mount merged interior layer into cullable list
+    curRaw = prevRaw;
+    curGlass = prevGlass;
+    const interiorHolder = new THREE.Group();
+    if (shopInteriorRaw.children.length > 0) interiorHolder.add(mergeGroupByMaterial(shopInteriorRaw));
+    if (shopInteriorGlass.children.length > 0) interiorHolder.add(mergeGroupByMaterial(shopInteriorGlass));
+    curPass.add(interiorHolder);
+    shopInteriors.push({ group: interiorHolder, cx, cz });
 
     // Outdoor street-life A-frame wooden menu/promo board beside entrance!
     const [afX, afZ] = isZ ? [cx + 2.0, fz + s * 1.15] : [fx + s * 1.15, cz + 2.0];
@@ -1522,6 +1565,43 @@ export function buildAllCityBlocks(textures: DioramaTextureSet): BlocksHandle {
       matNeonPink.emissiveIntensity = 0.45 + preset.lampGlow * 2.2;
       for (const sm of signMaterials) {
         sm.emissiveIntensity = 0.24 + preset.lampGlow * 1.1;
+      }
+    },
+    setBreakoutCulling: (px: number, pz: number, fwdX: number, fwdZ: number, highAlt: boolean) => {
+      for (const b of blockSectors) {
+        if (highAlt || b.isLandmark) {
+          b.holder.visible = true;
+          continue;
+        }
+        const dx = b.cx - px;
+        const dz = b.cz - pz;
+        const dist = Math.hypot(dx, dz);
+        const dot = dx * fwdX + dz * fwdZ;
+        // Keep nearby blocks (within radius+38m) or blocks in front hemisphere within 175m
+        b.holder.visible = dist < b.r + 38 || (dist < 175 + b.r && dot > -(b.r + 24));
+      }
+      const interiorR2 = 45 * 45;
+      for (const sh of shopInteriors) {
+        if (highAlt) {
+          sh.group.visible = false;
+          continue;
+        }
+        const dx = sh.cx - px;
+        const dz = sh.cz - pz;
+        sh.group.visible = dx * dx + dz * dz < interiorR2;
+      }
+    },
+    resetBreakoutCulling: () => {
+      for (const b of blockSectors) b.holder.visible = true;
+      for (const sh of shopInteriors) sh.group.visible = true;
+    },
+    setClearcoatEnabled: (enabled: boolean) => {
+      const val = enabled ? 1.0 : 0.0;
+      for (const m of clearcoatMats) {
+        if (m.clearcoat !== val) {
+          m.clearcoat = val;
+          m.needsUpdate = true;
+        }
       }
     },
     dispose: () => disposeThreeGroup(root, ownedMaterials, ownedTextures),

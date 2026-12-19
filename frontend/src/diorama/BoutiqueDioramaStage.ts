@@ -90,7 +90,7 @@ import {
 } from './ZombieParkController';
 import { TOWER_LIFT, TowerSightseeingLift } from './towerLift';
 import { createBreakoutStagingVehicle, type StagingVehicleLandmark } from './breakoutAssets';
-import { BreakoutController, type BreakoutHudSnapshot, type BreakoutQualityMode } from './BreakoutController';
+import { BreakoutController, type BreakoutHudSnapshot } from './BreakoutController';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -1488,10 +1488,6 @@ export class BoutiqueDioramaStage {
     this.breakout?.setMuted(muted);
   }
 
-  setBreakoutQualityMode(mode: BreakoutQualityMode): void {
-    this.breakout?.setQualityMode(mode);
-  }
-
   requestBreakoutPointerLock(): void {
     this.breakout?.requestPointerLock();
   }
@@ -2193,7 +2189,7 @@ export class BoutiqueDioramaStage {
     // Breakout owns its own adaptive render scale & 100% frame budget (avoid fighting QUALITY_STEPS!)
     if (this.breakout) {
       this.breakout.update(dt, elapsed);
-      this.breakout.render(dt);
+      this.breakout.render();
       return;
     }
 

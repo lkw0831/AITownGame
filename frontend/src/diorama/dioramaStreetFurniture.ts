@@ -28,6 +28,7 @@ export const BUS_STOP_ANCHORS: BusStopAnchor[] = [
 export interface StreetFurnitureHandle {
   group: THREE.Group;
   applyAtmosphere: (preset: DioramaLightingPreset) => void;
+  setClearcoatEnabled: (enabled: boolean) => void;
   dispose: () => void;
 }
 
@@ -37,6 +38,7 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
   const root = new THREE.Group();
   root.name = 'CityStreetFurniture300m';
   const staticRaw = new THREE.Group();
+  const glassRaw = new THREE.Group();
   const passthrough: THREE.Object3D[] = [];
 
   const ownedMaterials: THREE.Material[] = [];
@@ -162,7 +164,11 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
     });
     for (const o of toExtract) {
       o.applyMatrix4(g.matrixWorld);
-      passthrough.push(o);
+      if (o instanceof THREE.Mesh && o.material === shelterGlass) {
+        glassRaw.add(o);
+      } else {
+        passthrough.push(o);
+      }
       g.remove(o);
     }
     staticRaw.add(g);
@@ -358,6 +364,7 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
   }
 
   root.add(mergeGroupByMaterial(staticRaw));
+  if (glassRaw.children.length > 0) root.add(mergeGroupByMaterial(glassRaw));
   for (const obj of passthrough) root.add(obj);
 
   return {
@@ -367,6 +374,14 @@ export function buildStreetFurniture(textures: DioramaTextureSet): StreetFurnitu
       for (const sm of glowingSigns) {
         sm.emissiveIntensity = 0.28 + preset.lampGlow * 1.15;
       }
+    },
+    setClearcoatEnabled: (enabled: boolean) => {
+      const val = enabled ? 1.0 : 0.0;
+      if (shelterGlass.clearcoat !== val) {
+        shelterGlass.clearcoat = val;
+        shelterGlass.needsUpdate = true;
+      }
+      imBollards.castShadow = enabled;
     },
     dispose: () => disposeThreeGroup(root, ownedMaterials, ownedTextures),
   };
