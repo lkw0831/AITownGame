@@ -145,6 +145,17 @@ export function BreakoutOverlay({
         />
       )}
 
+      {/* Near-miss supersonic enemy round suppression dark-edge vignette */}
+      {isCombatHud && hud.suppressionFlash > 0.04 && (
+        <div
+          className="fixed inset-0 pointer-events-none transition-opacity duration-75"
+          style={{
+            opacity: Math.min(0.75, hud.suppressionFlash * 0.72),
+            boxShadow: 'inset 0 0 130px 38px rgba(15, 23, 42, 0.92)',
+          }}
+        />
+      )}
+
       {/* Adrenaline Surge golden speed vignette */}
       {isCombatHud && hud.adrenalineSec > 0 && (
         <div
@@ -206,10 +217,21 @@ export function BreakoutOverlay({
                 </g>
               ))}
 
-              {/* Ballistic holdover stadia ladder below center */}
+              {/* Ballistic holdover BDC stadia ladder below 100m zeroed center (150m / 200m / 250m) */}
               <line x1="-6" y1="12" x2="6" y2="12" stroke="rgba(15,23,42,0.85)" strokeWidth="0.65" />
+              <text x="8.5" y="13.5" fill="rgba(15,23,42,0.82)" fontSize="3.4" fontWeight="700">150m</text>
               <line x1="-9.5" y1="24" x2="9.5" y2="24" stroke="rgba(15,23,42,0.85)" strokeWidth="0.65" />
+              <text x="12" y="25.5" fill="rgba(15,23,42,0.82)" fontSize="3.4" fontWeight="700">200m</text>
               <line x1="-13" y1="36" x2="13" y2="36" stroke="rgba(15,23,42,0.85)" strokeWidth="0.65" />
+              <text x="15.5" y="37.5" fill="rgba(15,23,42,0.82)" fontSize="3.4" fontWeight="700">250m</text>
+
+              {/* Live optical laser rangefinder readout inside bottom-right lens quadrant */}
+              <text x="34" y="54" fill="rgba(52,211,153,0.92)" fontSize="5.6" fontWeight="800" fontFamily="monospace">
+                {hud.rangefinderDistM !== null ? `${hud.rangefinderDistM}m` : '---m'}
+              </text>
+              <text x="34" y="60.5" fill="rgba(148,163,184,0.85)" fontSize="3.3" fontWeight="700">
+                ZERO 100m
+              </text>
 
               {/* Crisp illuminated 1-MOA red pinpoint center dot */}
               <circle cx="0" cy="0" r="1.45" fill="#ef4444" />
@@ -219,10 +241,15 @@ export function BreakoutOverlay({
             <circle cx="0" cy="0" r="97.5" fill="none" stroke="rgba(30,41,59,0.9)" strokeWidth="2.2" />
           </svg>
 
-          {/* Compact Optical Readout & Hold-Breath Gauge neatly anchored below circular rim */}
+          {/* Compact Optical Readout, Live Laser Rangefinder & Hold-Breath Gauge */}
           <div className="fixed bottom-12 left-1/2 -translate-x-1/2 flex items-center gap-3 px-3.5 py-1.5 rounded-full bg-slate-950/85 border border-slate-700/80 text-[11px] font-bold shadow-xl">
             <span className="text-emerald-300 tabular-nums">
               {hud.opticZoomLabel ?? '3.3×'} <span className="text-slate-400 font-normal">[Q 切倍]</span>
+            </span>
+            <span className="text-slate-600">|</span>
+            <span className="text-amber-300 tabular-nums">
+              测距 {hud.rangefinderDistM !== null ? `${hud.rangefinderDistM}m` : '--'}
+              <span className="text-slate-400 font-normal"> · 100m归零</span>
             </span>
             <span className="text-slate-600">|</span>
             <div className="flex items-center gap-1.5">
@@ -611,7 +638,18 @@ export function BreakoutOverlay({
               )}
               <span className="text-xs font-bold text-slate-300">{hud.weaponName}</span>
               <span className="text-3xl font-black tabular-nums tracking-tight text-white">
-                {hud.reloading ? '换弹' : hud.magAmmo}
+                {hud.reloading
+                  ? hud.weapon === 'sg'
+                    ? `装弹 ${hud.magAmmo}`
+                    : '换弹'
+                  : hud.magAmmo > hud.magSize
+                    ? (
+                      <>
+                        {hud.magSize}
+                        <span className="text-lg text-cyan-300">+1</span>
+                      </>
+                    )
+                    : hud.magAmmo}
               </span>
               <span className="text-sm font-bold text-amber-400">/ ∞</span>
             </div>

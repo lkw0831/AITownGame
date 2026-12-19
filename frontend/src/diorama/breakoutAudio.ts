@@ -275,9 +275,11 @@ export class BreakoutAudio {
       revAmt.connect(this.reverbSend);
       src.start(t);
 
-      // Subtle brass casing clink on asphalt ~310ms after AR/DMR shot
+      // Subtle brass casing clink (AR/DMR) or hollow 12G plastic hull bounce (SG) on asphalt
       if (weapon !== 'sg') {
         this.playBrassClink(t + 0.28 + Math.random() * 0.14);
+      } else {
+        this.playShotgunHullDrop(t + 0.46 + Math.random() * 0.12);
       }
       return;
     }
@@ -304,6 +306,61 @@ export class BreakoutAudio {
       }
       this.activeReloadSrc = null;
     }
+  }
+
+  /** Tactile click when thumbing a single 12G shell into M870 underbarrel tube magazine. */
+  playShellInsert(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1180 + Math.random() * 140, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.048);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.062);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.068);
+  }
+
+  /** Urgent high-frequency chirp during final 0.25s sniper laser lock-on strobe before live round fires. */
+  playSniperLockWarn(): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const t0 = now + i * 0.085;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(2250, t0);
+      osc.frequency.exponentialRampToValueAtTime(2720, t0 + 0.05);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.06);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.065);
+    }
+  }
+
+  private playShotgunHullDrop(when: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(640 + Math.random() * 110, when);
+    osc.frequency.exponentialRampToValueAtTime(290, when + 0.042);
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(0.065, when + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.055);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(when);
+    osc.stop(when + 0.06);
   }
 
   playWeaponSwitch(weapon: BreakoutWeaponId): void {
@@ -451,18 +508,69 @@ export class BreakoutAudio {
     });
   }
 
-  playWallImpact(worldPos: THREE.Vector3): void {
-    if (this.muted || !this.ctx) return;
+  playSurfaceImpact(worldPos: THREE.Vector3, surface: 'concrete' | 'metal' | 'glass'): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
     const dist = worldPos.distanceTo(this.listenerPos);
-    if (dist > 45) return;
-    this.playOneShot3D('impact_wall', worldPos, {
-      gain: 0.42,
-      rate: 0.88 + Math.random() * 0.24,
-      refDist: 6,
-      maxDist: 45,
-      reverbSend: 0.2,
-      airAbsorbDist: dist,
-    });
+    if (dist > 52) return;
+    if (surface === 'concrete') {
+      this.playOneShot3D('impact_wall', worldPos, {
+        gain: 0.42,
+        rate: 0.88 + Math.random() * 0.24,
+        refDist: 6,
+        maxDist: 48,
+        reverbSend: 0.2,
+        airAbsorbDist: dist,
+      });
+      return;
+    }
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const panner = this.createPanner(worldPos, 7, 52);
+    panner.connect(this.masterGain);
+    if (surface === 'metal') {
+      // Crisp car-body metallic clang + brief ricochet whine
+      for (const freq of [1420 + Math.random() * 260, 2980 + Math.random() * 480]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.62, t + 0.14);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.24, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+        osc.connect(g);
+        g.connect(panner);
+        osc.start(t);
+        osc.stop(t + 0.17);
+      }
+    } else {
+      // Crystalline glass shatter burst (high-passed noise + sparkling tinkle harmonics)
+      if (this.noiseBuf) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 3400;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.28, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+        src.connect(hp);
+        hp.connect(g);
+        g.connect(panner);
+        src.start(t, Math.random() * 0.8, 0.2);
+      }
+      for (let i = 0; i < 3; i++) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(4200 + Math.random() * 2600, t + i * 0.025);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.11, t + i * 0.025);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.025 + 0.09);
+        osc.connect(g);
+        g.connect(panner);
+        osc.start(t + i * 0.025);
+        osc.stop(t + i * 0.025 + 0.1);
+      }
+    }
   }
 
   playExplosion(worldPos: THREE.Vector3): void {

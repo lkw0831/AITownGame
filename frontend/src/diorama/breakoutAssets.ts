@@ -602,6 +602,18 @@ export interface WeaponSpec {
   recoilYaw: number;
   auto: boolean;
   range: number;
+  /** Hybrid ballistic muzzle velocity (m/s) */
+  muzzleVel: number;
+  /** Ballistic gravity drop (m/s^2) */
+  gravity: number;
+  /** Zeroing range (m): slight upward bore angle so bullet crosses sightline cleanly at this distance */
+  zeroRangeM: number;
+  /** Distance (m) where damage falloff starts & reaches minDamageRatio */
+  falloffStartM: number;
+  falloffEndM: number;
+  minDamageRatio: number;
+  /** Max enemy bodies a round can penetrate (1 = stop on first hit, 2 = collateral) */
+  penetratesBodies: number;
   /** Viewmodel local hip position vs ADS aligned-to-optic position */
   hipPos: [number, number, number];
   adsPos: [number, number, number];
@@ -614,17 +626,24 @@ export const BREAKOUT_WEAPONS: Record<BreakoutWeaponId, WeaponSpec> = {
     shortName: 'MK18 AR',
     magSize: 30,
     rpm: 670,
-    reloadSec: 1.75,
-    damage: 30,
+    reloadSec: 1.85,
+    damage: 32,
     headMul: 2.5,
     pellets: 1,
-    hipSpread: 0.008,
-    adsSpread: 0.0008,
+    hipSpread: 0.011,
+    adsSpread: 0.0009,
     adsFov: 52,
-    recoilPitch: 0.012,
-    recoilYaw: 0.0025,
+    recoilPitch: 0.0135,
+    recoilYaw: 0.0032,
     auto: true,
-    range: 190,
+    range: 195,
+    muzzleVel: 260,
+    gravity: 9.8,
+    zeroRangeM: 50,
+    falloffStartM: 48,
+    falloffEndM: 145,
+    minDamageRatio: 0.62,
+    penetratesBodies: 1,
     hipPos: [0.20, -0.195, -0.45],
     adsPos: [0.0, -0.114, -0.32],
   },
@@ -634,17 +653,24 @@ export const BREAKOUT_WEAPONS: Record<BreakoutWeaponId, WeaponSpec> = {
     shortName: 'M870 SG',
     magSize: 6,
     rpm: 78,
-    reloadSec: 2.15,
-    damage: 24,
+    reloadSec: 0.42, // per-shell reload time (shell-by-shell interruptible!)
+    damage: 25,
     headMul: 1.85,
     pellets: 8,
-    hipSpread: 0.048,
-    adsSpread: 0.028,
+    hipSpread: 0.052,
+    adsSpread: 0.032,
     adsFov: 60,
-    recoilPitch: 0.045,
-    recoilYaw: 0.008,
+    recoilPitch: 0.048,
+    recoilYaw: 0.0085,
     auto: false,
-    range: 46,
+    range: 48,
+    muzzleVel: 150,
+    gravity: 11.5,
+    zeroRangeM: 18,
+    falloffStartM: 12,
+    falloffEndM: 38,
+    minDamageRatio: 0.35,
+    penetratesBodies: 1,
     hipPos: [0.21, -0.205, -0.47],
     adsPos: [0.0, -0.082, -0.34],
   },
@@ -654,17 +680,24 @@ export const BREAKOUT_WEAPONS: Record<BreakoutWeaponId, WeaponSpec> = {
     shortName: 'M110 DMR',
     magSize: 10,
     rpm: 215,
-    reloadSec: 2.05,
-    damage: 78,
+    reloadSec: 2.15,
+    damage: 82,
     headMul: 2.6,
     pellets: 1,
-    hipSpread: 0.014,
-    adsSpread: 0.0002,
+    hipSpread: 0.016,
+    adsSpread: 0.00018,
     adsFov: 26,
-    recoilPitch: 0.028,
-    recoilYaw: 0.003,
+    recoilPitch: 0.030,
+    recoilYaw: 0.0032,
     auto: false,
     range: 280,
+    muzzleVel: 380,
+    gravity: 9.8,
+    zeroRangeM: 100,
+    falloffStartM: 95,
+    falloffEndM: 240,
+    minDamageRatio: 0.74,
+    penetratesBodies: 2,
     hipPos: [0.22, -0.205, -0.50],
     adsPos: [0.0, -0.114, -0.30],
   },
@@ -1789,6 +1822,12 @@ export class BreakoutViewmodel {
     this.equipDrop = Math.max(this.equipDrop, 0.62);
   }
 
+  /** Crisp upward thumb-push jolt when thumbing a single 12G shell into the M870 tube magazine. */
+  triggerShellInsert(): void {
+    this.kickZ = Math.min(0.055, this.kickZ + 0.022);
+    this.kickPitch = Math.min(0.14, this.kickPitch + 0.055);
+  }
+
   update(
     dt: number,
     opts: {
@@ -1843,7 +1882,7 @@ export class BreakoutViewmodel {
 
     const targetSprint = opts.sprinting && !opts.ads && opts.reloadProgress === 0 ? 1 : 0;
     this.sprintBlend += (targetSprint - this.sprintBlend) * Math.min(1, dt * 11);
-    this.equipDrop = Math.max(0, this.equipDrop - dt * 3.8);
+    this.equipDrop = Math.max(0, this.equipDrop - dt * 2.9);
     this.meleeSwing = Math.max(0, this.meleeSwing - dt * 3.6);
     this.pumpCycle = Math.max(0, this.pumpCycle - dt * 2.1);
 
@@ -1863,8 +1902,9 @@ export class BreakoutViewmodel {
     const pz = THREE.MathUtils.lerp(spec.hipPos[2], spec.adsPos[2], this.adsBlend);
 
     const rp = opts.reloadProgress;
-    const reloadTilt = rp > 0 ? Math.sin(rp * Math.PI) : 0;
-    if (rp > 0) {
+    const isSgReload = this.activeId === 'sg' && rp > 0;
+    const reloadTilt = isSgReload ? 0.82 : rp > 0 ? Math.sin(rp * Math.PI) : 0;
+    if (rp > 0 && !isSgReload) {
       const magOut = rp < 0.45 ? rp / 0.45 : rp < 0.72 ? 1 - (rp - 0.45) / 0.27 : 0;
       rig.mag.position.y = rig.magRestY - magOut * 0.16;
     } else {

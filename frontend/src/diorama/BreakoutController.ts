@@ -218,6 +218,8 @@ export interface BreakoutHudSnapshot {
   ads: boolean;
   dmrScoped: boolean;
   opticZoomLabel: string | null;
+  rangefinderDistM: number | null;
+  suppressionFlash: number;
   aimingAtEnemy: boolean;
   crosshairSpreadPx: number;
   fragCooldown: number;
@@ -305,6 +307,9 @@ interface EnemyUnit {
   strafeDir: number;
   strafeTimer: number;
   hitFlash: number;
+  flinchTimer: number;
+  flinchPitch: number;
+  flinchRoll: number;
   staggerTimer: number;
   muzzleTimer: number;
   deathAge: number;
@@ -322,11 +327,43 @@ interface EnemyUnit {
   onSkyway: boolean;
   coverX: number | null;
   coverZ: number | null;
+  coverCrouch: number;
+  peekPhase: 'crouch' | 'peek';
+  peekTimer: number;
+  suppressedTimer: number;
+  sniperLockTimer: number;
+  sniperWarned: boolean;
 }
 
-interface TracerSlot {
+interface ProjectileSlot {
   active: boolean;
-  life: number;
+  fromPlayer: boolean;
+  weapon: BreakoutWeaponId;
+  isSniper: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  traveled: number;
+  maxRange: number;
+  baseDmg: number;
+  headMul: number;
+  falloffStartM: number;
+  falloffEndM: number;
+  minDamageRatio: number;
+  penetrationsLeft: number;
+  hitEnemyIds: number[];
+  muzzleX: number;
+  muzzleY: number;
+  muzzleZ: number;
+  age: number;
+  srcX: number;
+  srcZ: number;
+  whizPlayed: boolean;
+  isPrimaryPellet: boolean;
 }
 
 interface ParticleSlot {
@@ -720,11 +757,16 @@ export class BreakoutController {
   private fireCd = 0;
   private reloadTimer = 0;
   private reloadDuration = 0;
+  private reloadIsTactical = false;
+  private burstShotIdx = 0;
+  private burstResetTimer = 0;
   private stepTimer = 0;
   private recoilPitchVel = 0;
   private recoilPitchOff = 0;
   private recoilYawOff = 0;
   private spreadBloom = 0;
+  private suppressionFlash = 0;
+  private rangefinderDistM: number | null = null;
   private ads = false;
   private adsMouse = false;
   private adsKey = false;
@@ -806,10 +848,10 @@ export class BreakoutController {
   private readonly imParticles: THREE.InstancedMesh;
   private readonly imBloodPools: THREE.InstancedMesh;
   private decalCursor = 0;
-  private tracerCursor = 0;
+  private projectileCursor = 0;
   private particleCursor = 0;
   private bloodCursor = 0;
-  private readonly tracerSlots: TracerSlot[] = [];
+  private readonly projectiles: ProjectileSlot[] = [];
   private readonly particleSlots: ParticleSlot[] = [];
 
   // Shared FX geometries & materials
@@ -830,10 +872,13 @@ export class BreakoutController {
   private readonly fxZeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   private readonly fxSparkColor = new THREE.Color('#ffbe42');
   private readonly fxDustColor = new THREE.Color('#9ca3af');
+  private readonly fxSmokeColor = new THREE.Color('#cbd5e1');
+  private readonly fxGlassColor = new THREE.Color('#bae6fd');
   private readonly fxIchorColor = new THREE.Color('#7c2d12');
   private readonly fxToxicColor = new THREE.Color('#84cc16');
-  private readonly fxPlayerTracerColor = new THREE.Color('#ffd066');
-  private readonly fxEnemyTracerColor = new THREE.Color('#ff4438');
+  private readonly fxPlayerTracerColor = new THREE.Color('#ffd466');
+  private readonly fxDmrTracerColor = new THREE.Color('#fff1b8');
+  private readonly fxEnemyTracerColor = new THREE.Color('#ff3b30');
 
   // Input state
   private readonly keys = new Set<string>();
@@ -896,17 +941,48 @@ export class BreakoutController {
     this.heli.group.visible = false;
     this.root.add(this.heli.group);
 
-    // Zero-GC Full InstancedMesh FX Pools (decals + tracers + particles + blood pools = 4 Draw Calls!)
+    // Zero-GC Full InstancedMesh FX Pools (decals + live flying projectiles + particles + blood pools = 4 Draw Calls!)
     this.imDecals = new THREE.InstancedMesh(this.decalGeo, this.decalMat, 96);
     this.imDecals.frustumCulled = false;
-    this.imTracers = new THREE.InstancedMesh(this.tracerGeo, this.tracerMat, 48);
+    this.imTracers = new THREE.InstancedMesh(this.tracerGeo, this.tracerMat, 96);
     this.imTracers.frustumCulled = false;
     this.imParticles = new THREE.InstancedMesh(this.particleGeo, this.particleMat, 160);
     this.imParticles.frustumCulled = false;
     this.imBloodPools = new THREE.InstancedMesh(this.bloodPoolGeo, this.bloodPoolMat, 40);
     this.imBloodPools.frustumCulled = false;
 
-    for (let i = 0; i < 48; i++) this.tracerSlots.push({ active: false, life: 0 });
+    for (let i = 0; i < 96; i++) {
+      this.projectiles.push({
+        active: false,
+        fromPlayer: true,
+        weapon: 'ar',
+        isSniper: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        gravity: 9.8,
+        traveled: 0,
+        maxRange: 200,
+        baseDmg: 30,
+        headMul: 2.5,
+        falloffStartM: 45,
+        falloffEndM: 140,
+        minDamageRatio: 0.6,
+        penetrationsLeft: 1,
+        hitEnemyIds: [],
+        muzzleX: 0,
+        muzzleY: 0,
+        muzzleZ: 0,
+        age: 0,
+        srcX: 0,
+        srcZ: 0,
+        whizPlayed: false,
+        isPrimaryPellet: true,
+      });
+    }
     for (let i = 0; i < 160; i++) {
       this.particleSlots.push({ active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, gravity: 14, life: 0, maxLife: 0.5, s0: 1, s1: 0.05 });
     }
@@ -975,8 +1051,9 @@ export class BreakoutController {
 
   private resetInstancedPools(): void {
     for (let i = 0; i < 96; i++) this.imDecals.setMatrixAt(i, this.fxZeroMat);
-    for (let i = 0; i < 48; i++) {
-      this.tracerSlots[i].active = false;
+    for (let i = 0; i < 96; i++) {
+      this.projectiles[i].active = false;
+      this.projectiles[i].hitEnemyIds.length = 0;
       this.imTracers.setMatrixAt(i, this.fxZeroMat);
       this.imTracers.setColorAt(i, this.fxPlayerTracerColor);
     }
@@ -993,7 +1070,7 @@ export class BreakoutController {
     if (this.imTracers.instanceColor) this.imTracers.instanceColor.needsUpdate = true;
     if (this.imParticles.instanceColor) this.imParticles.instanceColor.needsUpdate = true;
     this.decalCursor = 0;
-    this.tracerCursor = 0;
+    this.projectileCursor = 0;
     this.particleCursor = 0;
     this.bloodCursor = 0;
   }
@@ -1104,6 +1181,11 @@ export class BreakoutController {
     this.ammo = { ar: 30, sg: 6, dmr: 10 };
     this.fireCd = 0;
     this.reloadTimer = 0;
+    this.reloadIsTactical = false;
+    this.burstShotIdx = 0;
+    this.burstResetTimer = 0;
+    this.suppressionFlash = 0;
+    this.rangefinderDistM = null;
     this.ads = false;
     this.adsMouse = false;
     this.adsKey = false;
@@ -1382,9 +1464,10 @@ export class BreakoutController {
 
   private switchWeapon(id: BreakoutWeaponId): void {
     if (this.weapon === id) return;
+    this.cancelReload();
     this.weapon = id;
-    this.reloadTimer = 0;
-    this.fireCd = 0.24;
+    this.fireCd = 0.28;
+    this.burstShotIdx = 0;
     this.semiLocked = false;
     this.adsKey = false;
     this.ads = this.adsMouse;
@@ -1392,10 +1475,34 @@ export class BreakoutController {
     this.audio.playWeaponSwitch(id);
   }
 
+  private cancelReload(): void {
+    if (this.reloadTimer > 0) {
+      this.reloadTimer = 0;
+      this.reloadDuration = 0;
+      this.reloadIsTactical = false;
+      this.audio.stopReloadAudio();
+    }
+  }
+
   private startReload(): void {
     const spec = BREAKOUT_WEAPONS[this.weapon];
-    if (this.reloadTimer > 0 || this.ammo[this.weapon] >= spec.magSize) return;
-    const dur = spec.reloadSec * (this.adrenalineTimer > 0 ? 0.7 : 1.0);
+    const maxCap = this.weapon === 'sg' ? spec.magSize : spec.magSize + 1;
+    if (this.reloadTimer > 0 || this.ammo[this.weapon] >= maxCap) return;
+    const adrenalineMul = this.adrenalineTimer > 0 ? 0.7 : 1.0;
+    if (this.weapon === 'sg') {
+      // Shell-by-shell reload (interruptible at any moment by left-click fire!)
+      this.reloadIsTactical = false;
+      const dur = spec.reloadSec * adrenalineMul;
+      this.reloadDuration = dur;
+      this.reloadTimer = dur;
+      this.adsKey = false;
+      this.ads = false;
+      this.audio.playShellInsert();
+      return;
+    }
+    // Tactical reload: retaining 1 round in chamber speeds up mag swap by 25% and yields magSize+1
+    this.reloadIsTactical = this.ammo[this.weapon] > 0;
+    const dur = spec.reloadSec * (this.reloadIsTactical ? 0.75 : 1.0) * adrenalineMul;
     this.reloadDuration = dur;
     this.reloadTimer = dur;
     this.adsKey = false;
@@ -1619,6 +1726,7 @@ export class BreakoutController {
 
   private triggerMelee(): void {
     if (this.meleeCd > 0) return;
+    this.cancelReload();
     this.meleeCd = 0.62;
     this.viewmodel.triggerMelee();
     this.audio.playMelee();
@@ -1775,6 +1883,7 @@ export class BreakoutController {
     if (simDt > 0) {
       this.updateEncountersAndStages(simDt, elapsed);
       this.updateEnemies(simDt, elapsed);
+      this.updateProjectiles(simDt);
       this.physics.step(simDt);
       this.updateCarAlarm(simDt);
       this.updateCombatDrops(simDt, elapsed);
@@ -1790,6 +1899,7 @@ export class BreakoutController {
 
     // Decay HUD & screen effects
     this.damageFlash = Math.max(0, this.damageFlash - safeDt * 2.2);
+    this.suppressionFlash = Math.max(0, this.suppressionFlash - safeDt * 2.4);
     this.damageDirTimer = Math.max(0, this.damageDirTimer - safeDt);
     if (this.damageDirTimer <= 0) this.damageDirDeg = null;
     this.screenShake = Math.max(0, this.screenShake - safeDt * 4.5);
@@ -1809,12 +1919,21 @@ export class BreakoutController {
     this.syncSpatialAudio();
     this.refreshShadowsOnDemand(safeDt);
 
-    // Check if crosshair is directly over an enemy hitbox for crisp target-lock feedback
+    // Check if crosshair is directly over an enemy hitbox + update M110 live laser rangefinder
     this.hudEmitAccum += safeDt;
     if (this.hudEmitAccum >= 0.08) {
       this.hudEmitAccum = 0;
       const aimDir = this.tmpDir.set(0, 0, -1).applyQuaternion(this.opts.camera.quaternion).normalize();
-      this.aimingAtEnemy = this.raycastEnemies(this.opts.camera.position, aimDir, 150) !== null;
+      const enemyAim = this.raycastEnemies(this.opts.camera.position, aimDir, 260);
+      this.aimingAtEnemy = enemyAim !== null && enemyAim.dist <= 185;
+      if (this.weapon === 'dmr' && this.ads) {
+        this.tmpRay.set(this.opts.camera.position, aimDir);
+        const wallD = this.bvh.raycastFirst(this.tmpRay, THREE.DoubleSide, 0.2, 280)?.distance ?? 280;
+        const measured = enemyAim ? Math.min(wallD, enemyAim.dist) : wallD;
+        this.rangefinderDistM = measured < 279 ? Math.round(measured) : null;
+      } else {
+        this.rangefinderDistM = null;
+      }
       this.emitHud();
     }
   }
@@ -1925,6 +2044,9 @@ export class BreakoutController {
     if (this.keys.has('a')) inX -= 1;
 
     const sprinting = this.keys.has('shift') && inZ > 0 && !this.ads && !this.crouching && this.slideTimer <= 0;
+    if (sprinting && this.reloadTimer > 0 && this.ammo[this.weapon] > 0) {
+      this.cancelReload();
+    }
     if (this.slideTimer > 0) {
       this.slideTimer -= dt;
       const slideSpd =
@@ -2143,19 +2265,55 @@ export class BreakoutController {
     this.fireCd = Math.max(0, this.fireCd - dt);
     this.fragCd = Math.max(0, this.fragCd - dt);
     this.meleeCd = Math.max(0, this.meleeCd - dt);
-    this.spreadBloom = Math.max(0, this.spreadBloom - dt * 0.24);
+    this.spreadBloom = Math.max(0, this.spreadBloom - dt * 0.28);
+
+    // Burst shot counter resets smoothly after brief trigger pause (rewards controlled 3-round bursts!)
+    if (this.burstResetTimer > 0) {
+      this.burstResetTimer -= dt;
+      if (this.burstResetTimer <= 0) this.burstShotIdx = 0;
+    }
 
     // Recoil spring recovery (snappy COD kick + smooth return)
     this.recoilPitchOff += this.recoilPitchVel * dt;
-    this.recoilPitchVel += (-this.recoilPitchOff * 88 - this.recoilPitchVel * 14) * dt;
+    this.recoilPitchVel += (-this.recoilPitchOff * 92 - this.recoilPitchVel * 14.5) * dt;
     this.recoilYawOff += (0 - this.recoilYawOff) * Math.min(1, dt * 12);
 
-    // Reload progress
+    // M870 shell-by-shell reload can be interrupted immediately by pulling the trigger if >= 1 shell loaded!
+    if (
+      this.reloadTimer > 0 &&
+      this.weapon === 'sg' &&
+      this.triggerHeld &&
+      !this.semiLocked &&
+      this.ammo.sg > 0 &&
+      this.fireCd <= 0
+    ) {
+      this.cancelReload();
+    }
+
+    // Reload progress (shell-by-shell for M870, tactical +1 / dry full for AR & DMR)
     if (this.reloadTimer > 0) {
       this.reloadTimer -= dt;
       if (this.reloadTimer <= 0) {
-        this.reloadTimer = 0;
-        this.ammo[this.weapon] = spec.magSize;
+        if (this.weapon === 'sg') {
+          this.ammo.sg = Math.min(spec.magSize, this.ammo.sg + 1);
+          this.viewmodel.triggerShellInsert();
+          if (this.ammo.sg < spec.magSize) {
+            const dur = spec.reloadSec * (this.adrenalineTimer > 0 ? 0.7 : 1.0);
+            this.reloadDuration = dur;
+            this.reloadTimer = dur;
+            this.audio.playShellInsert();
+          } else {
+            this.reloadTimer = 0;
+            this.reloadDuration = 0;
+          }
+          this.emitHud();
+        } else {
+          this.reloadTimer = 0;
+          this.reloadDuration = 0;
+          this.ammo[this.weapon] = this.reloadIsTactical ? spec.magSize + 1 : spec.magSize;
+          this.reloadIsTactical = false;
+          this.emitHud();
+        }
       }
       return;
     }
@@ -2177,15 +2335,34 @@ export class BreakoutController {
     this.viewmodel.triggerFire();
     this.audio.playShot(this.weapon);
 
-    // Crisp controllable recoil (snappy visual spring kick, minimal permanent aim drift!)
-    const adsMul = this.ads ? 0.52 : 1.0;
+    // Learnable 3A staged recoil curve (COD/Apex feel):
+    // MK18 shots 1–3 are laser-tight; 4+ climb predictably with gentle learnable lateral sway
+    this.burstShotIdx++;
+    this.burstResetTimer = 0.24;
+    const adsMul = this.ads ? 0.54 : 1.0;
     const crouchMul = this.crouching ? 0.72 : 1.0;
-    const kickP = spec.recoilPitch * adsMul * crouchMul;
-    this.recoilPitchVel += kickP * 24;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + kickP * 0.18, -Math.PI * 0.46, Math.PI * 0.46);
-    const kickY = (Math.random() - 0.5) * 2 * spec.recoilYaw * adsMul;
-    this.yaw += kickY * 0.45;
-    this.recoilYawOff += kickY * 0.35;
+    let stagePitchMul = 1.0;
+    let stageYawSigned = (Math.random() - 0.5) * 2;
+    if (this.weapon === 'ar') {
+      if (this.burstShotIdx <= 3) {
+        stagePitchMul = 0.78;
+        stageYawSigned *= 0.28;
+      } else {
+        stagePitchMul = Math.min(1.28, 0.96 + (this.burstShotIdx - 3) * 0.045);
+        stageYawSigned = Math.sin((this.burstShotIdx - 3) * 0.58) * 0.75 + (Math.random() - 0.5) * 0.35;
+      }
+    }
+
+    const kickP = spec.recoilPitch * adsMul * crouchMul * stagePitchMul;
+    this.recoilPitchVel += kickP * 22;
+    this.pitch = THREE.MathUtils.clamp(
+      this.pitch + kickP * (this.weapon === 'ar' ? 0.42 : 0.34),
+      -Math.PI * 0.46,
+      Math.PI * 0.46,
+    );
+    const kickY = stageYawSigned * spec.recoilYaw * adsMul * crouchMul;
+    this.yaw += kickY * 0.52;
+    this.recoilYawOff += kickY * 0.38;
     this.screenShake = Math.min(0.38, this.screenShake + (this.weapon === 'sg' ? 0.22 : this.weapon === 'dmr' ? 0.14 : 0.055));
 
     // Alert nearby escaped zombies to gunshot noise (3-way chaos!)
@@ -2193,127 +2370,534 @@ export class BreakoutController {
 
     const origin = this.opts.camera.position;
     const muzzle = this.viewmodel.getMuzzleWorldPos(this.opts.camera, this.tmpV1);
-    // Flash dynamic world PointLight right outside the barrel (illuminates walls/cars/zombies within ~11m!)
+    // Flash dynamic world PointLight + subtle zero-DC muzzle smoke puff right outside the barrel
     this.muzzleWorldLight.position.copy(muzzle);
     this.muzzleWorldLight.intensity = this.weapon === 'sg' ? 10.5 : 6.8;
     this.muzzleLightTimer = 0.055;
+    this.spawnMuzzleSmoke(muzzle);
+
     const moveFactor = THREE.MathUtils.clamp(Math.hypot(this.pvx, this.pvz) / 8, 0, 1);
     const baseSpread =
-      ((this.ads ? spec.adsSpread : spec.hipSpread) + this.spreadBloom + moveFactor * (this.ads ? 0.0012 : 0.006)) *
+      ((this.ads ? spec.adsSpread : spec.hipSpread) + this.spreadBloom + moveFactor * (this.ads ? 0.0014 : 0.007)) *
       (this.crouching ? 0.65 : 1);
 
-    let bestMarker: BreakoutHudSnapshot['hitMarkerKind'] = 'none';
+    // Sightline zeroing pitch compensation so projectile crosses dead-center of reticle at spec.zeroRangeM!
+    const zeroPitchRad = (0.5 * spec.gravity * spec.zeroRangeM) / (spec.muzzleVel * spec.muzzleVel);
 
     for (let p = 0; p < spec.pellets; p++) {
-      const rx = (Math.random() - 0.5) * 2 * baseSpread;
-      const ry = (Math.random() - 0.5) * 2 * baseSpread;
-      const dir = new THREE.Vector3(rx, ry, -1).normalize().applyQuaternion(this.opts.camera.quaternion).normalize();
-
-      // 1. Static city BVH wall raycast (< 0.05ms)
-      this.tmpRay.set(origin, dir);
-      const wallHit = this.bvh.raycastFirst(this.tmpRay, THREE.DoubleSide, 0.15, spec.range);
-      let hitDist = wallHit ? wallHit.distance : spec.range;
-      let hitPoint = wallHit ? wallHit.point.clone() : origin.clone().addScaledVector(dir, spec.range);
-      const wallNormal = wallHit?.face?.normal ?? null;
-
-      // 2. Explosive Red Oil Drum test + Analytical Enemy Bone-Hitbox test
-      const drumHit = this.physics.raycastDrum(origin, dir, hitDist);
-      const enemyHit = this.raycastEnemies(origin, dir, drumHit ? drumHit.dist : hitDist);
-      if (enemyHit) {
-        hitDist = enemyHit.dist;
-        hitPoint = enemyHit.point;
-        if (enemyHit.shieldBlock) {
-          this.spawnImpactParticles(hitPoint, this.fxSparkColor, 6, 4.5);
-          if (this.weapon === 'dmr') {
-            // M110 7.62mm armor-piercing round penetrates Shadow Shield viewport & staggers guard!
-            const apDmg = Math.round(spec.damage * 0.65);
-            enemyHit.enemy.staggerTimer = Math.max(enemyHit.enemy.staggerTimer, 0.55);
-            const killed = this.damageEnemy(enemyHit.enemy, apDmg, false, hitPoint, false);
-            bestMarker = killed ? 'kill' : 'hit';
-          } else if (this.weapon === 'sg' && enemyHit.dist < 14) {
-            // Close-range M870 buckshot blast knocks back & staggers Shield Heavy open!
-            enemyHit.enemy.staggerTimer = Math.max(enemyHit.enemy.staggerTimer, 0.72);
-            const push = 0.22;
-            enemyHit.enemy.x += dir.x * push;
-            enemyHit.enemy.z += dir.z * push;
-            if (bestMarker === 'none') bestMarker = 'shield';
-          } else {
-            if (bestMarker === 'none') bestMarker = 'shield';
-          }
-        } else if (enemyHit.backpackHit && !enemyHit.enemy.backpackDetonated) {
-          // Shooting a Shadow Grenadier's red ammo drum backpack triggers instant chain detonation!
-          enemyHit.enemy.backpackDetonated = true;
-          if (enemyHit.enemy.mercRig?.backpackMesh) enemyHit.enemy.mercRig.backpackMesh.visible = false;
-          this.killFeed.unshift({
-            id: this.nextKillFeedId++,
-            text: '💥 打爆暗影榴弹兵背部弹药筒！连环殉爆！',
-            headshot: true,
-            age: 0,
-          });
-          if (this.killFeed.length > 5) this.killFeed.pop();
-          this.damageEnemy(enemyHit.enemy, 999, true, hitPoint, false);
-          this.detonateBlast(hitPoint.x, hitPoint.y, hitPoint.z, 7.6, 195, false, false, false);
-          bestMarker = 'kill';
+      let rx = 0;
+      let ry = 0;
+      if (spec.pellets > 1) {
+        // Modern 3A shotgun pattern: 1 tight core pellet + 7 evenly distributed ring pellets
+        if (p === 0) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = Math.random() * baseSpread * 0.24;
+          rx = Math.cos(ang) * rad;
+          ry = Math.sin(ang) * rad;
         } else {
-          const dmg = Math.round(spec.damage * (enemyHit.headshot ? spec.headMul : 1));
-          // Close-range M870 buckshot adds kinetic stagger & pushback against heavy Bronze Brutes!
-          if (this.weapon === 'sg' && enemyHit.dist < 14 && enemyHit.enemy.zombieKind === 'brute') {
-            enemyHit.enemy.staggerTimer = Math.max(enemyHit.enemy.staggerTimer, 0.45);
-            enemyHit.enemy.x += dir.x * 0.16;
-            enemyHit.enemy.z += dir.z * 0.16;
-          }
-          const killed = this.damageEnemy(enemyHit.enemy, dmg, enemyHit.headshot, hitPoint, enemyHit.legShot);
-          if (killed) bestMarker = 'kill';
-          else if (enemyHit.headshot && bestMarker !== 'kill') bestMarker = 'headshot';
-          else if (bestMarker === 'none') bestMarker = 'hit';
+          const sector = ((p - 1) / (spec.pellets - 1)) * Math.PI * 2 + (Math.random() - 0.5) * 0.42;
+          const rad = baseSpread * (0.58 + Math.random() * 0.42);
+          rx = Math.cos(sector) * rad;
+          ry = Math.sin(sector) * rad;
         }
-      } else if (drumHit) {
-        hitDist = drumHit.dist;
-        hitPoint = drumHit.point;
-        this.spawnImpactParticles(hitPoint, this.fxSparkColor, 8, 5.2);
-        const boom = this.physics.damageDrum(drumHit.drumId, spec.damage);
-        if (boom) bestMarker = 'kill';
-        else if (bestMarker === 'none') bestMarker = 'hit';
       } else {
-        // Knock around dynamic crates/cones/barricades if hit by gunfire
-        const propPt = this.physics.hitPropBullet(origin, dir, hitDist);
-        if (propPt) {
-          hitPoint = propPt;
-          this.spawnImpactParticles(hitPoint, this.fxDustColor, 5, 3.6);
-        } else if (wallHit && wallNormal) {
-          this.placeBulletDecal(hitPoint, wallNormal);
-          this.spawnImpactParticles(hitPoint, this.fxDustColor, 4, 2.8);
-          this.spawnImpactParticles(hitPoint, this.fxSparkColor, 2, 4.2);
-          if (p === 0) this.audio.playWallImpact(hitPoint);
-          // Shooting a parked car sets off its screaming anti-theft alarm to lure zombies!
-          if (!this.carAlarm && hitPoint.y < 2.2) {
-            const hitCar = this.findNearestParkedCar(hitPoint.x, hitPoint.z, 2.75);
-            if (hitCar) this.triggerCarAlarmAt(hitCar.x, hitCar.y, hitCar.z);
-          }
-        }
+        // True circular disk spread (never square!)
+        const ang = Math.random() * Math.PI * 2;
+        const rad = Math.sqrt(Math.random()) * baseSpread;
+        rx = Math.cos(ang) * rad;
+        ry = Math.sin(ang) * rad;
       }
 
-      // 3. Instanced bullet tracer
-      if (p < 4) this.spawnTracer(muzzle, hitPoint, true);
+      const dir = new THREE.Vector3(rx, ry + zeroPitchRad, -1)
+        .normalize()
+        .applyQuaternion(this.opts.camera.quaternion)
+        .normalize();
+
+      this.spawnProjectile({
+        fromPlayer: true,
+        weapon: this.weapon,
+        isSniper: this.weapon === 'dmr',
+        originX: origin.x,
+        originY: origin.y,
+        originZ: origin.z,
+        muzzleX: muzzle.x,
+        muzzleY: muzzle.y,
+        muzzleZ: muzzle.z,
+        dirX: dir.x,
+        dirY: dir.y,
+        dirZ: dir.z,
+        speed: spec.muzzleVel,
+        gravity: spec.gravity,
+        maxRange: spec.range,
+        baseDmg: spec.damage,
+        headMul: spec.headMul,
+        falloffStartM: spec.falloffStartM,
+        falloffEndM: spec.falloffEndM,
+        minDamageRatio: spec.minDamageRatio,
+        penetrationsLeft: spec.penetratesBodies,
+        srcX: this.px,
+        srcZ: this.pz,
+        isPrimaryPellet: p === 0,
+      });
     }
 
-    if (bestMarker !== 'none') {
-      this.hitMarkerKind = bestMarker;
-      this.hitMarkerSeq++;
-      this.hitMarkerTimer = 0.22;
-      this.audio.playHitMarker(bestMarker === 'headshot', bestMarker === 'kill', bestMarker === 'shield');
-    }
-
-    this.spreadBloom = Math.min(0.018, this.spreadBloom + (this.weapon === 'ar' ? 0.0032 : 0.008));
-    // Emit HUD immediately on shot so ammo counter & hitmarker respond with 0ms lag!
+    this.spreadBloom = Math.min(0.018, this.spreadBloom + (this.weapon === 'ar' ? 0.0028 : 0.0075));
+    // Emit HUD immediately on shot so ammo counter responds with 0ms lag!
     this.emitHud();
     if (this.ammo[this.weapon] <= 0) this.startReload();
   }
 
+  private spawnMuzzleSmoke(muzzle: THREE.Vector3): void {
+    const count = this.weapon === 'sg' ? 3 : 1;
+    for (let i = 0; i < count; i++) {
+      const idx = this.particleCursor;
+      this.particleCursor = (this.particleCursor + 1) % this.particleSlots.length;
+      const p = this.particleSlots[idx];
+      p.active = true;
+      p.x = muzzle.x + (Math.random() - 0.5) * 0.05;
+      p.y = muzzle.y + (Math.random() - 0.5) * 0.04;
+      p.z = muzzle.z + (Math.random() - 0.5) * 0.05;
+      p.vx = (Math.random() - 0.5) * 0.55;
+      p.vy = 0.55 + Math.random() * 0.45;
+      p.vz = (Math.random() - 0.5) * 0.55;
+      p.gravity = -0.6; // Gentle buoyant rising smoke!
+      p.maxLife = 0.24 + Math.random() * 0.14;
+      p.life = p.maxLife;
+      p.s0 = 0.55;
+      p.s1 = 1.95;
+      this.imParticles.setColorAt(idx, this.fxSmokeColor);
+    }
+    if (this.imParticles.instanceColor) this.imParticles.instanceColor.needsUpdate = true;
+  }
+
+  private spawnProjectile(cfg: {
+    fromPlayer: boolean;
+    weapon: BreakoutWeaponId;
+    isSniper: boolean;
+    originX: number;
+    originY: number;
+    originZ: number;
+    muzzleX: number;
+    muzzleY: number;
+    muzzleZ: number;
+    dirX: number;
+    dirY: number;
+    dirZ: number;
+    speed: number;
+    gravity: number;
+    maxRange: number;
+    baseDmg: number;
+    headMul: number;
+    falloffStartM: number;
+    falloffEndM: number;
+    minDamageRatio: number;
+    penetrationsLeft: number;
+    srcX: number;
+    srcZ: number;
+    isPrimaryPellet: boolean;
+  }): void {
+    const idx = this.projectileCursor;
+    this.projectileCursor = (this.projectileCursor + 1) % this.projectiles.length;
+    const p = this.projectiles[idx];
+    p.active = true;
+    p.fromPlayer = cfg.fromPlayer;
+    p.weapon = cfg.weapon;
+    p.isSniper = cfg.isSniper;
+    p.x = cfg.originX;
+    p.y = cfg.originY;
+    p.z = cfg.originZ;
+    p.vx = cfg.dirX * cfg.speed;
+    p.vy = cfg.dirY * cfg.speed;
+    p.vz = cfg.dirZ * cfg.speed;
+    p.gravity = cfg.gravity;
+    p.traveled = 0;
+    p.maxRange = cfg.maxRange;
+    p.baseDmg = cfg.baseDmg;
+    p.headMul = cfg.headMul;
+    p.falloffStartM = cfg.falloffStartM;
+    p.falloffEndM = cfg.falloffEndM;
+    p.minDamageRatio = cfg.minDamageRatio;
+    p.penetrationsLeft = cfg.penetrationsLeft;
+    p.hitEnemyIds.length = 0;
+    p.muzzleX = cfg.muzzleX;
+    p.muzzleY = cfg.muzzleY;
+    p.muzzleZ = cfg.muzzleZ;
+    p.age = 0;
+    p.srcX = cfg.srcX;
+    p.srcZ = cfg.srcZ;
+    p.whizPlayed = false;
+    p.isPrimaryPellet = cfg.isPrimaryPellet;
+
+    this.imTracers.setColorAt(
+      idx,
+      cfg.fromPlayer ? (cfg.isSniper ? this.fxDmrTracerColor : this.fxPlayerTracerColor) : this.fxEnemyTracerColor,
+    );
+    if (this.imTracers.instanceColor) this.imTracers.instanceColor.needsUpdate = true;
+  }
+
+  private registerHitMarker(kind: BreakoutHudSnapshot['hitMarkerKind']): void {
+    if (kind === 'none') return;
+    const rank = (k: BreakoutHudSnapshot['hitMarkerKind']) =>
+      k === 'kill' ? 4 : k === 'headshot' ? 3 : k === 'hit' ? 2 : k === 'shield' ? 1 : 0;
+    if (this.hitMarkerTimer <= 0.04 || rank(kind) >= rank(this.hitMarkerKind)) {
+      this.hitMarkerKind = kind;
+    }
+    this.hitMarkerSeq++;
+    this.hitMarkerTimer = 0.22;
+    this.audio.playHitMarker(kind === 'headshot', kind === 'kill', kind === 'shield');
+    this.emitHud();
+  }
+
+  private classifyImpactSurface(pt: THREE.Vector3, normal: THREE.Vector3 | null): 'metal' | 'glass' | 'concrete' {
+    // Parked car bodywork or metal street props -> metallic sparks + clang
+    if (pt.y < 2.25 && this.findNearestParkedCar(pt.x, pt.z, 2.85)) return 'metal';
+    // B1 panoramic tower lift glass shaft or hollow shop glazed storefronts
+    if (Math.abs(pt.x - TOWER_LIFT.shaftX) < 3.4 && Math.abs(pt.z - TOWER_LIFT.shaftZ) < 3.4 && pt.y > 0.6) {
+      return 'glass';
+    }
+    const nearVertical = normal ? Math.abs(normal.y) < 0.35 : false;
+    if (nearVertical && pt.y > 0.85 && pt.y < 3.45 && isInsideDoorwayOrHollowShop(pt.x, pt.z)) {
+      return 'glass';
+    }
+    if (nearVertical && pt.y > 3.6 && pt.y < 39.5 && pt.x < -82 && pt.z < -82) {
+      // B1 office curtain-wall glazing
+      return 'glass';
+    }
+    return 'concrete';
+  }
+
+  /** Advance all live physical player & enemy projectiles with continuous frame-to-frame BVH/hitbox sweeps. */
+  private updateProjectiles(dt: number): void {
+    let dirty = false;
+    const segOrigin = this.tmpV1;
+    const segDir = this.tmpDir;
+
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (!p.active) continue;
+      dirty = true;
+      p.age += dt;
+
+      // Integrate ballistic gravity & step displacement
+      p.vy -= p.gravity * dt;
+      const stepX = p.vx * dt;
+      const stepY = p.vy * dt;
+      const stepZ = p.vz * dt;
+      const segLen = Math.hypot(stepX, stepY, stepZ);
+      if (segLen < 1e-5) {
+        p.active = false;
+        this.imTracers.setMatrixAt(i, this.fxZeroMat);
+        continue;
+      }
+
+      segOrigin.set(p.x, p.y, p.z);
+      segDir.set(stepX / segLen, stepY / segLen, stepZ / segLen);
+      const nextX = p.x + stepX;
+      const nextY = p.y + stepY;
+      const nextZ = p.z + stepZ;
+
+      // 1. Static city BVH wall/cover collision along this frame's flight segment
+      this.tmpRay.set(segOrigin, segDir);
+      const wallHit = this.bvh.raycastFirst(this.tmpRay, THREE.DoubleSide, 0, segLen);
+      let limitDist = wallHit ? wallHit.distance : segLen;
+      const wallNormal = wallHit?.face?.normal ?? null;
+
+      if (p.fromPlayer) {
+        // Suppress Shadow Mercs if player fire snaps near their cover!
+        for (const e of this.enemies) {
+          if (e.state === 'dead' || e.faction !== 'merc') continue;
+          const ex = e.x - segOrigin.x;
+          const ey = e.y + 1.15 - segOrigin.y;
+          const ez = e.z - segOrigin.z;
+          const proj = ex * segDir.x + ey * segDir.y + ez * segDir.z;
+          if (proj > 0 && proj < limitDist) {
+            const dx = segOrigin.x + segDir.x * proj - e.x;
+            const dy = segOrigin.y + segDir.y * proj - (e.y + 1.15);
+            const dz = segOrigin.z + segDir.z * proj - e.z;
+            if (dx * dx + dy * dy + dz * dz < 2.35 * 2.35) {
+              e.suppressedTimer = Math.max(e.suppressedTimer, 1.5);
+            }
+          }
+        }
+
+        // 2. Explosive Red Oil Drum + Multi-Zone Fitted Enemy Hitbox sweep
+        const drumHit = this.physics.raycastDrum(segOrigin, segDir, limitDist);
+        const enemyHit = this.raycastEnemies(
+          segOrigin,
+          segDir,
+          drumHit ? drumHit.dist : limitDist,
+          p.hitEnemyIds,
+        );
+
+        if (enemyHit) {
+          const hitDistTotal = p.traveled + enemyHit.dist;
+          const falloffT = THREE.MathUtils.clamp(
+            (hitDistTotal - p.falloffStartM) / Math.max(1, p.falloffEndM - p.falloffStartM),
+            0,
+            1,
+          );
+          const distMul = THREE.MathUtils.lerp(1, p.minDamageRatio, falloffT);
+          const hitPoint = enemyHit.point;
+
+          if (enemyHit.shieldBlock) {
+            this.spawnImpactParticles(hitPoint, this.fxSparkColor, 7, 4.8);
+            this.audio.playSurfaceImpact(hitPoint, 'metal');
+            if (p.weapon === 'dmr') {
+              const apDmg = Math.round(p.baseDmg * distMul * 0.65);
+              enemyHit.enemy.staggerTimer = Math.max(enemyHit.enemy.staggerTimer, 0.55);
+              const killed = this.damageEnemy(enemyHit.enemy, apDmg, false, hitPoint, 'torso', segDir);
+              this.registerHitMarker(killed ? 'kill' : 'hit');
+            } else if (p.weapon === 'sg' && hitDistTotal < 14) {
+              enemyHit.enemy.staggerTimer = Math.max(enemyHit.enemy.staggerTimer, 0.72);
+              enemyHit.enemy.x += segDir.x * 0.22;
+              enemyHit.enemy.z += segDir.z * 0.22;
+              this.registerHitMarker('shield');
+            } else {
+              this.registerHitMarker('shield');
+            }
+            p.active = false;
+            this.imTracers.setMatrixAt(i, this.fxZeroMat);
+            continue;
+          }
+
+          if (enemyHit.backpackHit && !enemyHit.enemy.backpackDetonated) {
+            enemyHit.enemy.backpackDetonated = true;
+            if (enemyHit.enemy.mercRig?.backpackMesh) enemyHit.enemy.mercRig.backpackMesh.visible = false;
+            this.killFeed.unshift({
+              id: this.nextKillFeedId++,
+              text: '💥 打爆暗影榴弹兵背部弹药筒！连环殉爆！',
+              headshot: true,
+              age: 0,
+            });
+            if (this.killFeed.length > 5) this.killFeed.pop();
+            this.damageEnemy(enemyHit.enemy, 999, true, hitPoint, 'torso', segDir);
+            this.detonateBlast(hitPoint.x, hitPoint.y, hitPoint.z, 7.6, 195, false, false, false);
+            this.registerHitMarker('kill');
+            p.active = false;
+            this.imTracers.setMatrixAt(i, this.fxZeroMat);
+            continue;
+          }
+
+          const zoneMul = enemyHit.headshot ? p.headMul : enemyHit.legShot ? 0.75 : 1.0;
+          const dmg = Math.max(1, Math.round(p.baseDmg * distMul * zoneMul));
+          if (p.weapon === 'sg' && hitDistTotal < 14 && enemyHit.enemy.zombieKind === 'brute') {
+            enemyHit.enemy.staggerTimer = Math.max(enemyHit.enemy.staggerTimer, 0.45);
+            enemyHit.enemy.x += segDir.x * 0.16;
+            enemyHit.enemy.z += segDir.z * 0.16;
+          }
+          const hitZone: 'head' | 'torso' | 'leg' = enemyHit.headshot ? 'head' : enemyHit.legShot ? 'leg' : 'torso';
+          const killed = this.damageEnemy(enemyHit.enemy, dmg, enemyHit.headshot, hitPoint, hitZone, segDir);
+          this.registerHitMarker(killed ? 'kill' : enemyHit.headshot ? 'headshot' : 'hit');
+
+          // M110 7.62mm armor-piercing round penetrates first enemy body (collateral 65% dmg to second!)
+          p.hitEnemyIds.push(enemyHit.enemy.id);
+          p.penetrationsLeft--;
+          if (p.penetrationsLeft <= 0) {
+            p.active = false;
+            this.imTracers.setMatrixAt(i, this.fxZeroMat);
+            continue;
+          }
+          p.baseDmg *= 0.65;
+        } else if (drumHit) {
+          this.spawnImpactParticles(drumHit.point, this.fxSparkColor, 8, 5.2);
+          this.audio.playSurfaceImpact(drumHit.point, 'metal');
+          const boom = this.physics.damageDrum(drumHit.drumId, p.baseDmg);
+          this.registerHitMarker(boom ? 'kill' : 'hit');
+          p.active = false;
+          this.imTracers.setMatrixAt(i, this.fxZeroMat);
+          continue;
+        } else {
+          // Knock dynamic Rapier crates/cones/barricades if struck
+          const propPt = this.physics.hitPropBullet(segOrigin, segDir, limitDist);
+          if (propPt) {
+            this.spawnImpactParticles(propPt, this.fxDustColor, 5, 3.6);
+            if (p.isPrimaryPellet) this.audio.playSurfaceImpact(propPt, 'concrete');
+            p.active = false;
+            this.imTracers.setMatrixAt(i, this.fxZeroMat);
+            continue;
+          } else if (wallHit) {
+            const hitPt = wallHit.point;
+            const surface = this.classifyImpactSurface(hitPt, wallNormal);
+            if (surface === 'metal') {
+              this.spawnImpactParticles(hitPt, this.fxSparkColor, 9, 5.8);
+              if (p.isPrimaryPellet) this.audio.playSurfaceImpact(hitPt, 'metal');
+              if (!this.carAlarm && hitPt.y < 2.2) {
+                const hitCar = this.findNearestParkedCar(hitPt.x, hitPt.z, 2.85);
+                if (hitCar) this.triggerCarAlarmAt(hitCar.x, hitCar.y, hitCar.z);
+              }
+            } else if (surface === 'glass') {
+              this.spawnImpactParticles(hitPt, this.fxGlassColor, 8, 4.6);
+              if (p.isPrimaryPellet) this.audio.playSurfaceImpact(hitPt, 'glass');
+            } else {
+              if (wallNormal) this.placeBulletDecal(hitPt, wallNormal);
+              this.spawnImpactParticles(hitPt, this.fxDustColor, 4, 2.8);
+              this.spawnImpactParticles(hitPt, this.fxSparkColor, 2, 4.2);
+              if (p.isPrimaryPellet) this.audio.playSurfaceImpact(hitPt, 'concrete');
+            }
+            p.active = false;
+            this.imTracers.setMatrixAt(i, this.fxZeroMat);
+            continue;
+          }
+        }
+      } else {
+        // ENEMY PHYSICAL PROJECTILE: genuinely blocked by walls/cars/crates & dodgeable by strafe/slide!
+        const playerBotY = this.py + 0.28;
+        const playerTopY = this.py + this.eyeY + 0.12;
+        const capR = this.slideTimer > 0 ? 0.30 : 0.37;
+        const tPlayer = this.raycastVerticalCapsule(
+          segOrigin.x,
+          segOrigin.y,
+          segOrigin.z,
+          segDir.x,
+          segDir.y,
+          segDir.z,
+          limitDist,
+          this.px,
+          playerBotY,
+          playerTopY,
+          this.pz,
+          capR,
+        );
+        if (tPlayer !== null && this.stage !== 'boarding' && this.stage !== 'scenic_flight') {
+          this.damagePlayer(p.baseDmg, p.srcX, p.srcZ);
+          p.active = false;
+          this.imTracers.setMatrixAt(i, this.fxZeroMat);
+          continue;
+        }
+
+        // Near-miss supersonic crack + subtle suppression edge vignette when enemy round snaps past player's head!
+        if (!p.whizPlayed) {
+          const headY = this.py + this.eyeY;
+          const hx = this.px - segOrigin.x;
+          const hy = headY - segOrigin.y;
+          const hz = this.pz - segOrigin.z;
+          const proj = hx * segDir.x + hy * segDir.y + hz * segDir.z;
+          if (proj >= 0 && proj <= limitDist) {
+            const cx = segOrigin.x + segDir.x * proj;
+            const cy = segOrigin.y + segDir.y * proj;
+            const cz = segOrigin.z + segDir.z * proj;
+            const d2 = (cx - this.px) ** 2 + (cy - headY) ** 2 + (cz - this.pz) ** 2;
+            if (d2 < 1.65 * 1.65) {
+              p.whizPlayed = true;
+              this.audio.playBulletWhiz(this.tmpPtA.set(cx, cy, cz));
+              this.suppressionFlash = Math.min(1, this.suppressionFlash + (p.isSniper ? 0.52 : 0.24));
+            }
+          }
+        }
+
+        if (wallHit) {
+          const surface = this.classifyImpactSurface(wallHit.point, wallNormal);
+          this.spawnImpactParticles(
+            wallHit.point,
+            surface === 'metal' ? this.fxSparkColor : surface === 'glass' ? this.fxGlassColor : this.fxDustColor,
+            4,
+            3.5,
+          );
+          if (wallNormal && surface === 'concrete') this.placeBulletDecal(wallHit.point, wallNormal);
+          p.active = false;
+          this.imTracers.setMatrixAt(i, this.fxZeroMat);
+          continue;
+        }
+      }
+
+      // Advance live projectile position
+      p.x = nextX;
+      p.y = nextY;
+      p.z = nextZ;
+      p.traveled += segLen;
+      if (p.traveled >= p.maxRange || p.y < -4) {
+        p.active = false;
+        this.imTracers.setMatrixAt(i, this.fxZeroMat);
+        continue;
+      }
+
+      // Render crisp live streaking bolt converging smoothly from muzzle onto ballistic trajectory
+      const speed = Math.hypot(p.vx, p.vy, p.vz);
+      const boltLen = THREE.MathUtils.clamp(speed * (p.fromPlayer ? 0.022 : 0.032), 1.35, 7.8);
+      const blend = p.fromPlayer ? THREE.MathUtils.clamp(p.traveled / 14, 0, 1) : 1;
+      const visHeadX = THREE.MathUtils.lerp(p.muzzleX + segDir.x * p.traveled, p.x, blend);
+      const visHeadY = THREE.MathUtils.lerp(p.muzzleY + segDir.y * p.traveled, p.y, blend);
+      const visHeadZ = THREE.MathUtils.lerp(p.muzzleZ + segDir.z * p.traveled, p.z, blend);
+      const midDist = Math.min(p.traveled * 0.5, boltLen * 0.5);
+
+      this.fxDummy.position.set(
+        visHeadX - segDir.x * midDist,
+        visHeadY - segDir.y * midDist,
+        visHeadZ - segDir.z * midDist,
+      );
+      const thickness = p.isSniper ? 1.55 : p.fromPlayer ? 0.95 : 1.35;
+      this.fxDummy.scale.set(thickness, thickness, Math.min(p.traveled + 0.4, boltLen));
+      this.fxDummy.lookAt(visHeadX + segDir.x, visHeadY + segDir.y, visHeadZ + segDir.z);
+      this.fxDummy.updateMatrix();
+      this.imTracers.setMatrixAt(i, this.fxDummy.matrix);
+    }
+
+    if (dirty) this.imTracers.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Exact 3D ray-vs-vertical-capsule intersection (accurate even at steep rooftop/skyway pitch angles!). */
+  private raycastVerticalCapsule(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number,
+    cx: number,
+    yMin: number,
+    yMax: number,
+    cz: number,
+    radius: number,
+  ): number | null {
+    const r2 = radius * radius;
+    const fx = ox - cx;
+    const fz = oz - cz;
+    const a = dx * dx + dz * dz;
+    let bestT: number | null = null;
+
+    if (a > 1e-6) {
+      const b = 2 * (fx * dx + fz * dz);
+      const c = fx * fx + fz * fz - r2;
+      const disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        const sq = Math.sqrt(disc);
+        const t1 = (-b - sq) / (2 * a);
+        const t2 = (-b + sq) / (2 * a);
+        const t = t1 >= 0 ? t1 : t2 >= 0 ? t2 : -1;
+        if (t >= 0 && t <= maxDist) {
+          const hitY = oy + dy * t;
+          if (hitY >= yMin && hitY <= yMax) bestT = t;
+        }
+      }
+    }
+
+    // End-cap spheres (handles looking steeply down from B1 rooftop or Sky Coaster!)
+    for (const capY of [yMax, yMin]) {
+      const ex = ox - cx;
+      const ey = oy - capY;
+      const ez = oz - cz;
+      const b = 2 * (ex * dx + ey * dy + ez * dz);
+      const c = ex * ex + ey * ey + ez * ez - r2;
+      const disc = b * b - 4 * c;
+      if (disc >= 0) {
+        const sq = Math.sqrt(disc);
+        const t1 = (-b - sq) * 0.5;
+        const t = t1 >= 0 ? t1 : (-b + sq) * 0.5;
+        if (t >= 0 && t <= maxDist && (bestT === null || t < bestT)) {
+          bestT = t;
+        }
+      }
+    }
+    return bestT;
+  }
+
+  /** 3A Fitted Multi-Zone Enemy Hitboxes: Head Sphere, Torso Capsule, Leg Capsule, Oriented Shield Plane, Backpack. */
   private raycastEnemies(
     origin: THREE.Vector3,
     dir: THREE.Vector3,
     maxDist: number,
+    ignoreIds?: readonly number[],
   ): {
     enemy: EnemyUnit;
     dist: number;
@@ -2336,24 +2920,64 @@ export class BreakoutController {
 
     for (const e of this.enemies) {
       if (e.state === 'dead') continue;
-      // Quick distance reject
+      if (ignoreIds && ignoreIds.includes(e.id)) continue;
+
+      const crouchDrop = e.coverCrouch * 0.48;
+      const effHeadY = e.y + e.headY - crouchDrop;
+      const effTorsoTop = effHeadY - 0.14;
+      const effHipY = e.y + Math.max(0.42, 0.78 - crouchDrop * 0.5);
+
+      // Quick sphere-of-influence reject
       const ox = e.x - origin.x;
       const oy = e.y + e.height * 0.5 - origin.y;
       const oz = e.z - origin.z;
       const proj = ox * dir.x + oy * dir.y + oz * dir.z;
-      if (proj < -1 || proj > bestD + 1.5) continue;
+      if (proj < -1.2 || proj > bestD + 1.5) continue;
 
-      // 0) Shadow Grenadier explosive red backpack ammo-drum weakspot test!
+      // 0) True Oriented Ballistic Riot Shield Plane Intersection (allows shooting ankles, sides, or flanking!)
+      if (e.faction === 'merc' && e.mercKind === 'shield') {
+        const fwdX = Math.sin(e.yaw);
+        const fwdZ = Math.cos(e.yaw);
+        const denom = dir.x * fwdX + dir.z * fwdZ;
+        if (denom < -0.15) {
+          const sx = e.x + fwdX * 0.42;
+          const sz = e.z + fwdZ * 0.42;
+          const tSh = ((sx - origin.x) * fwdX + (sz - origin.z) * fwdZ) / denom;
+          if (tSh > 0 && tSh < bestD) {
+            const hx = origin.x + dir.x * tSh;
+            const hy = origin.y + dir.y * tSh;
+            const hz = origin.z + dir.z * tSh;
+            const rightX = Math.cos(e.yaw);
+            const rightZ = -Math.sin(e.yaw);
+            const lat = (hx - sx) * rightX + (hz - sz) * rightZ;
+            if (Math.abs(lat) <= 0.34 && hy >= e.y + 0.42 && hy <= e.y + 1.54) {
+              bestD = tSh;
+              best = {
+                enemy: e,
+                dist: tSh,
+                point: new THREE.Vector3(hx, hy, hz),
+                headshot: false,
+                shieldBlock: true,
+                legShot: false,
+                backpackHit: false,
+              };
+              continue;
+            }
+          }
+        }
+      }
+
+      // 1) Shadow Grenadier explosive red backpack ammo-drum weakspot test!
       if (e.faction === 'merc' && e.mercKind === 'grenadier' && !e.backpackDetonated) {
         const bx = e.x - Math.sin(e.yaw) * 0.28;
-        const by = e.y + 1.26;
+        const by = e.y + 1.26 - crouchDrop;
         const bz = e.z - Math.cos(e.yaw) * 0.28;
         const tBp = (bx - origin.x) * dir.x + (by - origin.y) * dir.y + (bz - origin.z) * dir.z;
         if (tBp > 0 && tBp < bestD) {
           const dpx = origin.x + dir.x * tBp - bx;
           const dpy = origin.y + dir.y * tBp - by;
           const dpz = origin.z + dir.z * tBp - bz;
-          if (dpx * dpx + dpy * dpy + dpz * dpz <= 0.28 * 0.28) {
+          if (dpx * dpx + dpy * dpy + dpz * dpz <= 0.26 * 0.26) {
             bestD = tBp;
             best = {
               enemy: e,
@@ -2369,17 +2993,17 @@ export class BreakoutController {
         }
       }
 
-      // 1) Head sphere test (generous crisp FPS headshot feel)
-      const hx = e.x - origin.x;
-      const hy = e.y + e.headY - origin.y;
-      const hz = e.z - origin.z;
-      const tHead = hx * dir.x + hy * dir.y + hz * dir.z;
-      if (tHead > 0 && tHead < bestD) {
-        const px = origin.x + dir.x * tHead - e.x;
-        const py = origin.y + dir.y * tHead - (e.y + e.headY);
-        const pz = origin.z + dir.z * tHead - e.z;
-        const r = e.headRadius;
-        if (px * px + py * py + pz * pz <= r * r) {
+      // 2) Fitted Head Sphere (0.19m merc / 0.20–0.24m zombie — crisp precision with fair forgiveness)
+      const ex = origin.x - e.x;
+      const ey = origin.y - effHeadY;
+      const ez = origin.z - e.z;
+      const hb = 2 * (ex * dir.x + ey * dir.y + ez * dir.z);
+      const hc = ex * ex + ey * ey + ez * ez - e.headRadius * e.headRadius;
+      const hDisc = hb * hb - 4 * hc;
+      if (hDisc >= 0) {
+        const sq = Math.sqrt(hDisc);
+        const tHead = (-hb - sq) * 0.5 >= 0 ? (-hb - sq) * 0.5 : (-hb + sq) * 0.5;
+        if (tHead > 0 && tHead < bestD) {
           bestD = tHead;
           best = {
             enemy: e,
@@ -2394,38 +3018,61 @@ export class BreakoutController {
         }
       }
 
-      // 2) Torso / legs cylinder test
-      const tBody = ox * dir.x + oz * dir.z;
-      const horizDirSq = dir.x * dir.x + dir.z * dir.z;
-      const t = horizDirSq > 1e-5 ? tBody / horizDirSq : proj;
-      if (t > 0 && t < bestD) {
-        const ix = origin.x + dir.x * t;
-        const iy = origin.y + dir.y * t;
-        const iz = origin.z + dir.z * t;
-        if (iy >= e.y && iy <= e.y + e.height) {
-          const dx = ix - e.x;
-          const dz = iz - e.z;
-          if (dx * dx + dz * dz <= e.radius * e.radius) {
-            // Check ballistic riot shield front block for Shield Heavy mercs
-            let shieldBlock = false;
-            if (e.faction === 'merc' && e.mercKind === 'shield' && iy >= e.y + 0.45 && iy <= e.y + 1.52) {
-              const eFwdX = Math.sin(e.yaw);
-              const eFwdZ = Math.cos(e.yaw);
-              const fromFront = -(dir.x * eFwdX + dir.z * eFwdZ);
-              if (fromFront > 0.42) shieldBlock = true;
-            }
-            bestD = t;
-            best = {
-              enemy: e,
-              dist: t,
-              point: new THREE.Vector3(ix, iy, iz),
-              headshot: false,
-              shieldBlock,
-              legShot: iy < e.y + 0.72,
-              backpackHit: false,
-            };
-          }
-        }
+      // 3) Fitted Torso Capsule (exact 3D capsule, 1.0x damage)
+      const tTorso = this.raycastVerticalCapsule(
+        origin.x,
+        origin.y,
+        origin.z,
+        dir.x,
+        dir.y,
+        dir.z,
+        bestD,
+        e.x,
+        effHipY,
+        effTorsoTop,
+        e.z,
+        e.radius,
+      );
+      if (tTorso !== null && tTorso < bestD) {
+        bestD = tTorso;
+        best = {
+          enemy: e,
+          dist: tTorso,
+          point: new THREE.Vector3(origin.x + dir.x * tTorso, origin.y + dir.y * tTorso, origin.z + dir.z * tTorso),
+          headshot: false,
+          shieldBlock: false,
+          legShot: false,
+          backpackHit: false,
+        };
+        continue;
+      }
+
+      // 4) Fitted Lower-Body / Legs Capsule (narrower 0.82x radius, 0.75x damage, cripples zombies & staggers mercs!)
+      const tLegs = this.raycastVerticalCapsule(
+        origin.x,
+        origin.y,
+        origin.z,
+        dir.x,
+        dir.y,
+        dir.z,
+        bestD,
+        e.x,
+        e.y + 0.04,
+        effHipY,
+        e.z,
+        e.radius * 0.82,
+      );
+      if (tLegs !== null && tLegs < bestD) {
+        bestD = tLegs;
+        best = {
+          enemy: e,
+          dist: tLegs,
+          point: new THREE.Vector3(origin.x + dir.x * tLegs, origin.y + dir.y * tLegs, origin.z + dir.z * tLegs),
+          headshot: false,
+          shieldBlock: false,
+          legShot: true,
+          backpackHit: false,
+        };
       }
     }
     return best;
@@ -2436,13 +3083,27 @@ export class BreakoutController {
     dmg: number,
     headshot: boolean,
     hitPoint: THREE.Vector3,
-    legShot = false,
+    hitZone: 'head' | 'torso' | 'leg' = 'torso',
+    shotDir?: THREE.Vector3,
   ): boolean {
     if (e.state === 'dead') return false;
     e.hp -= dmg;
     e.hitFlash = 0.14;
     e.state = 'combat';
     e.alertPos.set(this.px, this.py, this.pz);
+    // Directional anatomical flinch (head snaps back sharply; shoulder/torso twists from impact side!)
+    const rightX = Math.cos(e.yaw);
+    const rightZ = -Math.sin(e.yaw);
+    const latOffset = (hitPoint.x - e.x) * rightX + (hitPoint.z - e.z) * rightZ;
+    const sideSign = latOffset >= 0 ? 1 : -1;
+    e.flinchTimer = headshot ? 0.28 : 0.2;
+    e.flinchPitch = headshot ? -0.46 : hitZone === 'leg' ? 0.22 : -0.26;
+    e.flinchRoll = headshot ? sideSign * 0.24 : sideSign * 0.28;
+    if (shotDir) {
+      e.vx += shotDir.x * (headshot ? 1.8 : 1.1);
+      e.vz += shotDir.z * (headshot ? 1.8 : 1.1);
+    }
+
     this.spawnImpactParticles(hitPoint, e.zombieKind === 'boomer' ? this.fxToxicColor : this.fxIchorColor, headshot ? 10 : 5, 4.0);
 
     // Crisp 35ms headshot hitstop + popping merc tactical helmet flying off!
@@ -2452,7 +3113,7 @@ export class BreakoutController {
         e.helmetPopped = true;
         e.mercRig.helmetMesh.visible = false;
         const hMesh = createFlyingHelmetMesh();
-        hMesh.position.set(e.x, e.y + e.headY + 0.08, e.z);
+        hMesh.position.set(e.x, e.y + e.headY - e.coverCrouch * 0.48 + 0.08, e.z);
         this.root.add(hMesh);
         this.flyingHelmets.push({
           mesh: hMesh,
@@ -2466,18 +3127,22 @@ export class BreakoutController {
       }
     }
 
-    // Zombie Leg Cripple: shooting lower legs slows zombies 55% with hunched limp!
-    if (e.faction === 'zombie' && legShot && !e.crippled && e.hp > 0) {
-      e.crippled = true;
-      e.speed *= 0.45;
-      e.staggerTimer = 0.25;
-      this.killFeed.unshift({
-        id: this.nextKillFeedId++,
-        text: '🦵 命中下肢 · 古尸断腿减速！',
-        headshot: false,
-        age: 0,
-      });
-      if (this.killFeed.length > 5) this.killFeed.pop();
+    // Leg hits: slow zombies permanently with hunched limp; briefly stagger mercs!
+    if (hitZone === 'leg' && e.hp > 0) {
+      if (e.faction === 'zombie' && !e.crippled) {
+        e.crippled = true;
+        e.speed *= 0.45;
+        e.staggerTimer = 0.25;
+        this.killFeed.unshift({
+          id: this.nextKillFeedId++,
+          text: '🦵 命中下肢 · 古尸断腿减速！',
+          headshot: false,
+          age: 0,
+        });
+        if (this.killFeed.length > 5) this.killFeed.pop();
+      } else if (e.faction === 'merc') {
+        e.staggerTimer = Math.max(e.staggerTimer, 0.28);
+      }
     }
 
     if (e.hp <= 0) {
@@ -2855,10 +3520,10 @@ export class BreakoutController {
       this.root.add(zombieRig.root);
       hp = Math.round((zKind === 'brute' ? 210 : zKind === 'boomer' ? 115 : 85) * diff.hpMul);
       speed = (zKind === 'runner' ? 5.9 : zKind === 'boomer' ? 4.3 : 3.6) * diff.speedMul;
-      radius = zKind === 'brute' ? 0.66 : 0.54;
-      height = zombieRig.headHeight + 0.30;
+      radius = zKind === 'brute' ? 0.38 : 0.30;
+      height = zombieRig.headHeight + 0.24;
       headY = zombieRig.headHeight;
-      headRadius = zKind === 'brute' ? 0.34 : 0.30;
+      headRadius = zKind === 'brute' ? 0.24 : 0.20;
     } else {
       const mKind = kind as MercArchetype;
       mercRig = this.mercAssets.createMercRig(mKind);
@@ -2870,10 +3535,10 @@ export class BreakoutController {
       const baseSpd = mKind === 'shield' ? 2.8 : mKind === 'grenadier' ? 3.5 : mKind === 'sniper' ? 3.2 : 4.2;
       hp = Math.round(baseHp * diff.hpMul);
       speed = baseSpd * diff.speedMul;
-      radius = mKind === 'shield' ? 0.62 : 0.56;
+      radius = mKind === 'shield' ? 0.32 : 0.28;
       height = 1.84;
       headY = 1.64;
-      headRadius = 0.29;
+      headRadius = 0.19;
     }
 
     // Pick nearest street cover for Tactical Mercs
@@ -2919,6 +3584,9 @@ export class BreakoutController {
       strafeDir: Math.random() < 0.5 ? -1 : 1,
       strafeTimer: 1.5 + Math.random() * 2,
       hitFlash: 0,
+      flinchTimer: 0,
+      flinchPitch: 0,
+      flinchRoll: 0,
       staggerTimer: 0,
       muzzleTimer: 0,
       deathAge: 0,
@@ -2936,6 +3604,12 @@ export class BreakoutController {
       onSkyway,
       coverX,
       coverZ,
+      coverCrouch: 0,
+      peekPhase: 'peek',
+      peekTimer: 1.4 + Math.random() * 1.2,
+      suppressedTimer: 0,
+      sniperLockTimer: 0,
+      sniperWarned: false,
     });
   }
 
@@ -3110,22 +3784,60 @@ export class BreakoutController {
           }
         }
       } else {
-        // Tactical Shadow Mercenary (cover peeking + strafing + sniper laser warning + grenadier lob + gunfire)
+        // Tactical Shadow Mercenary (Cover-Peek crouch/lean + suppression + sniper 0.85s laser charge + live rounds!)
         const diff = getBreakoutDifficulty(this.difficulty);
         const desiredDist = e.mercKind === 'sniper' ? 42 : e.mercKind === 'grenadier' ? 28 : e.mercKind === 'shield' ? 12 : 24;
+        e.suppressedTimer = Math.max(0, e.suppressedTimer - dt);
         e.strafeTimer -= dt;
         if (e.strafeTimer <= 0) {
           e.strafeDir *= -1;
           e.strafeTimer = 1.6 + Math.random() * 1.8;
         }
+
+        // Cover-Peek Tactical State Machine (assault & grenadier crouch behind street cover, peek to burst, duck under suppression!)
+        const canUseCover =
+          !e.onRoof && !e.onSkyway && (e.mercKind === 'assault' || e.mercKind === 'grenadier') && e.coverX !== null && e.coverZ !== null;
+        const distToCover = canUseCover ? Math.hypot(e.coverX! - e.x, e.coverZ! - e.z) : 999;
+        let inCoverDuck = false;
+        if (canUseCover && distToCover < 3.6 && dist < 52 && dist > 11) {
+          e.peekTimer -= dt;
+          if (e.suppressedTimer > 0 && e.peekPhase === 'peek') {
+            e.peekPhase = 'crouch';
+            e.peekTimer = 1.1 + Math.random() * 0.8;
+            e.burstLeft = 0;
+          } else if (e.peekTimer <= 0) {
+            if (e.peekPhase === 'crouch') {
+              e.peekPhase = 'peek';
+              e.peekTimer = 1.65 + Math.random() * 0.9;
+            } else {
+              e.peekPhase = 'crouch';
+              e.peekTimer = 1.15 + Math.random() * 0.85;
+              e.burstLeft = 0;
+            }
+          }
+          inCoverDuck = e.peekPhase === 'crouch';
+        } else {
+          e.peekPhase = 'peek';
+        }
+        const targetCrouch = inCoverDuck ? 1 : 0;
+        e.coverCrouch += (targetCrouch - e.coverCrouch) * Math.min(1, dt * 10);
+
         let mx = 0;
         let mz = 0;
-        if (!playerVisible && e.coverX !== null && e.coverZ !== null && Math.hypot(e.coverX - e.x, e.coverZ - e.z) > 2.2) {
+        if (inCoverDuck && e.coverX !== null && e.coverZ !== null) {
+          // Hug cover spot while crouched
           const cdx = e.coverX - e.x;
           const cdz = e.coverZ - e.z;
           const cd = Math.hypot(cdx, cdz);
-          mx = (cdx / cd) * e.speed;
-          mz = (cdz / cd) * e.speed;
+          if (cd > 0.6) {
+            mx = (cdx / cd) * e.speed * 0.72;
+            mz = (cdz / cd) * e.speed * 0.72;
+          }
+        } else if (!playerVisible && e.coverX !== null && e.coverZ !== null && distToCover > 2.2) {
+          const cdx = e.coverX - e.x;
+          const cdz = e.coverZ - e.z;
+          mx = (cdx / distToCover) * e.speed;
+          mz = (cdz / distToCover) * e.speed;
         } else if (dist > desiredDist + 4) {
           mx = (dx / dist) * e.speed;
           mz = (dz / dist) * e.speed;
@@ -3133,23 +3845,44 @@ export class BreakoutController {
           mx = -(dx / dist) * e.speed * 0.7;
           mz = -(dz / dist) * e.speed * 0.7;
         } else {
-          // Tactical lateral strafe
+          // Tactical lateral strafe / cover peek sidestep
           mx = -(dz / dist) * e.strafeDir * e.speed * 0.55;
           mz = (dx / dist) * e.strafeDir * e.speed * 0.55;
         }
         e.x += mx * dt;
         e.z += mz * dt;
 
-        // Sniper crimson laser warning beam + Fake Bloom endpoint dot
+        // Sniper crimson laser warning beam: 0.85s lock-on telegraph + final 0.25s strobe & chirp before live 175 m/s round!
+        const sniperLockDur = 0.85;
+        if (e.mercKind === 'sniper' && playerVisible && e.attackCd <= 0) {
+          e.sniperLockTimer += dt;
+          if (e.sniperLockTimer >= sniperLockDur - 0.25 && !e.sniperWarned) {
+            e.sniperWarned = true;
+            this.audio.playSniperLockWarn();
+          }
+          if (e.sniperLockTimer >= sniperLockDur) {
+            e.sniperLockTimer = 0;
+            e.sniperWarned = false;
+            e.attackCd = (2.75 + Math.random() * 0.9) * diff.mercFireIntervalMul;
+            this.fireEnemyShot(e, true);
+          }
+        } else {
+          e.sniperLockTimer = Math.max(0, e.sniperLockTimer - dt * 2.5);
+          if (e.sniperLockTimer <= 0.1) e.sniperWarned = false;
+        }
+
         if (e.mercRig?.laserLine) {
           if (playerVisible && e.mercKind === 'sniper') {
-            e.mercRig.laserLine.visible = true;
+            const strobing = e.sniperLockTimer >= sniperLockDur - 0.25;
+            const strobeOn = !strobing || Math.floor(elapsed * 32) % 2 === 0;
+            e.mercRig.laserLine.visible = strobeOn;
             const posAttr = e.mercRig.laserLine.geometry.attributes.position as THREE.BufferAttribute;
             posAttr.setXYZ(0, e.x, e.y + 1.42, e.z);
             posAttr.setXYZ(1, this.px, playerEyeY - 0.14, this.pz);
             posAttr.needsUpdate = true;
             if (e.mercRig.laserDot) {
-              e.mercRig.laserDot.visible = true;
+              e.mercRig.laserDot.visible = strobeOn;
+              e.mercRig.laserDot.scale.setScalar(strobing ? 0.58 : 0.34);
               e.mercRig.laserDot.position.set(
                 THREE.MathUtils.lerp(e.x, this.px, 0.94),
                 THREE.MathUtils.lerp(e.y + 1.42, playerEyeY - 0.14, 0.94),
@@ -3167,7 +3900,7 @@ export class BreakoutController {
           e.muzzleTimer -= dt;
           if (e.mercRig && e.muzzleTimer <= 0) e.mercRig.muzzleFlash.visible = false;
         }
-        if (e.mercKind === 'grenadier') {
+        if (e.mercKind === 'grenadier' && !inCoverDuck) {
           e.grenadeCd -= dt;
           if (e.grenadeCd <= 0 && dist > 9 && dist < 44 && (playerVisible || dist < 26)) {
             e.grenadeCd = (5.6 + Math.random() * 1.8) * diff.mercFireIntervalMul;
@@ -3175,22 +3908,17 @@ export class BreakoutController {
           }
         }
         e.attackCd -= dt;
-        if (playerVisible && e.attackCd <= 0) {
-          if (e.mercKind === 'sniper') {
-            e.attackCd = (3.1 + Math.random() * 0.9) * diff.mercFireIntervalMul;
-            this.fireEnemyShot(e, true);
-          } else {
-            e.burstLeft = e.mercKind === 'grenadier' ? 2 : diff.mercBurstSize;
-            e.burstTimer = 0;
-            e.attackCd = (1.9 + Math.random() * 1.0) * diff.mercFireIntervalMul;
-          }
+        if (playerVisible && !inCoverDuck && e.mercKind !== 'sniper' && e.attackCd <= 0) {
+          e.burstLeft = e.mercKind === 'grenadier' ? 2 : diff.mercBurstSize;
+          e.burstTimer = 0;
+          e.attackCd = (1.85 + Math.random() * 0.95) * diff.mercFireIntervalMul;
         }
         if (e.burstLeft > 0) {
           e.burstTimer -= dt;
           if (e.burstTimer <= 0) {
             e.burstLeft--;
             e.burstTimer = 0.14;
-            if (playerVisible) this.fireEnemyShot(e, false);
+            if (playerVisible && !inCoverDuck) this.fireEnemyShot(e, false);
           }
         }
       }
@@ -3300,10 +4028,12 @@ export class BreakoutController {
     this.pushCallout('💣 注意！暗影榴弹兵投出高爆弹跳榴弹，迅速滑铲规避！', 'danger', 2.4);
   }
 
+  /** Launch a real physical dodgeable enemy ballistic projectile (zero RNG hit-rolls!). */
   private fireEnemyShot(e: EnemyUnit, isSniper: boolean): void {
     const diff = getBreakoutDifficulty(this.difficulty);
     e.lastFiredSec = this.elapsedSec;
-    const start = new THREE.Vector3(e.x, e.y + 1.42, e.z);
+    const muzzleY = e.y + 1.42 - e.coverCrouch * 0.44;
+    const start = new THREE.Vector3(e.x + Math.sin(e.yaw) * 0.35, muzzleY, e.z + Math.cos(e.yaw) * 0.35);
     if (e.mercRig) {
       e.mercRig.muzzleFlash.visible = true;
       e.muzzleTimer = 0.06;
@@ -3312,26 +4042,54 @@ export class BreakoutController {
     // Merc gunfire ALSO draws nearby zombies -> real 3-way chaos!
     this.alertZombiesBySound(e.x, e.z, 34);
 
-    // Fair tactical accuracy scaled by difficulty: moving/sliding/crouching player is harder to hit
-    const playerMove = Math.hypot(this.pvx, this.pvz);
-    const missRadius = ((isSniper ? 0.55 : 1.15) / diff.accMul) + playerMove * 0.14 + (this.slideTimer > 0 ? 1.4 : 0);
-    const aimPt = new THREE.Vector3(
-      this.px + (Math.random() - 0.5) * missRadius * 2,
-      this.py + this.eyeY - 0.25 + (Math.random() - 0.5) * missRadius,
-      this.pz + (Math.random() - 0.5) * missRadius * 2,
-    );
-    this.spawnTracer(start, aimPt, false);
+    // Physical ballistic round aimed at player's current chest position (with mild difficulty-tuned angular spread)
+    const targetY = this.py + this.eyeY - 0.28;
+    const dx = this.px - start.x;
+    const dy = targetY - start.y;
+    const dz = this.pz - start.z;
+    const dist = Math.max(0.5, Math.hypot(dx, dy, dz));
+    const speed = isSniper ? 175 : 68;
+    const grav = isSniper ? 4.2 : 2.2;
+    const flightT = dist / speed;
+    const aimDir = this.tmpDir.set(dx / dist, (dy + 0.5 * grav * flightT * flightT) / dist, dz / dist).normalize();
 
-    const hitChance = isSniper
-      ? THREE.MathUtils.clamp(0.32 * diff.accMul - playerMove * 0.03, 0.10, 0.58)
-      : THREE.MathUtils.clamp(0.20 * diff.accMul - playerMove * 0.02, 0.06, 0.42);
-    if (Math.random() < hitChance && this.stage !== 'boarding' && this.stage !== 'scenic_flight') {
-      const dmg = Math.round((isSniper ? 15 : 5) * diff.dmgMul);
-      this.damagePlayer(dmg, e.x, e.z);
-    } else if (Math.random() < (isSniper ? 0.85 : 0.45)) {
-      // Near-miss supersonic bullet crack / whiz past player's ears in 3D stereo!
-      this.audio.playBulletWhiz(aimPt);
-    }
+    const spreadRad = (isSniper ? 0.011 : 0.036) / Math.max(0.65, diff.accMul);
+    const ang = Math.random() * Math.PI * 2;
+    const rad = Math.sqrt(Math.random()) * spreadRad;
+    const rightX = Math.cos(e.yaw);
+    const rightZ = -Math.sin(e.yaw);
+    aimDir.x += rightX * Math.cos(ang) * rad;
+    aimDir.y += Math.sin(ang) * rad;
+    aimDir.z += rightZ * Math.cos(ang) * rad;
+    aimDir.normalize();
+
+    const dmg = Math.round((isSniper ? 17 : 7) * diff.dmgMul);
+    this.spawnProjectile({
+      fromPlayer: false,
+      weapon: isSniper ? 'dmr' : 'ar',
+      isSniper,
+      originX: start.x,
+      originY: start.y,
+      originZ: start.z,
+      muzzleX: start.x,
+      muzzleY: start.y,
+      muzzleZ: start.z,
+      dirX: aimDir.x,
+      dirY: aimDir.y,
+      dirZ: aimDir.z,
+      speed,
+      gravity: grav,
+      maxRange: isSniper ? 185 : 105,
+      baseDmg: dmg,
+      headMul: 1,
+      falloffStartM: 120,
+      falloffEndM: 200,
+      minDamageRatio: 1,
+      penetrationsLeft: 1,
+      srcX: e.x,
+      srcZ: e.z,
+      isPrimaryPellet: true,
+    });
   }
 
   private applyFallDamage(fallDmg: number, dropH: number): void {
@@ -3383,6 +4141,13 @@ export class BreakoutController {
     const c = Math.cos(e.animPhase);
     const amp = THREE.MathUtils.clamp(moveSpeed / 3.4, 0, 1.15);
 
+    // Decay directional anatomical bullet flinch smoothly
+    let flinchK = 0;
+    if (e.flinchTimer > 0) {
+      e.flinchTimer = Math.max(0, e.flinchTimer - dt);
+      flinchK = Math.sin(Math.min(1, e.flinchTimer / 0.22) * Math.PI);
+    }
+
     if (e.zombieRig) {
       const r = e.zombieRig;
       r.root.position.set(e.x, e.y, e.z);
@@ -3400,29 +4165,34 @@ export class BreakoutController {
           // Asymmetric hunched leg-crippled limp!
           r.leftLegPivot.rotation.x = stride * 0.45;
           r.rightLegPivot.rotation.x = -0.35 + Math.max(0, -s) * 0.35;
-          r.bodyPivot.rotation.x = 0.48;
-          r.bodyPivot.rotation.z = 0.22 + c * 0.16;
+          r.bodyPivot.rotation.x = 0.48 + e.flinchPitch * flinchK;
+          r.bodyPivot.rotation.z = 0.22 + c * 0.16 + e.flinchRoll * flinchK;
         } else {
           r.leftLegPivot.rotation.x = stride;
           r.rightLegPivot.rotation.x = -stride;
-          r.bodyPivot.rotation.x = 0.26 * amp;
-          r.bodyPivot.rotation.z = c * 0.14 * amp;
+          r.bodyPivot.rotation.x = 0.26 * amp + e.flinchPitch * flinchK;
+          r.bodyPivot.rotation.z = c * 0.14 * amp + e.flinchRoll * flinchK;
         }
         r.leftArmPivot.rotation.x = -1.25 + s * 0.42 * amp;
         r.rightArmPivot.rotation.x = -1.25 - s * 0.42 * amp;
-        r.headPivot.rotation.z = -c * 0.16 * amp;
+        r.headPivot.rotation.x = e.flinchPitch * flinchK * 1.15;
+        r.headPivot.rotation.z = -c * 0.16 * amp + e.flinchRoll * flinchK * 0.9;
         r.jawPivot.rotation.x = 0.15 + Math.abs(s) * 0.25;
       } else {
         r.leftLegPivot.rotation.x *= 0.85;
         r.rightLegPivot.rotation.x *= 0.85;
-        r.bodyPivot.rotation.z = Math.sin(e.animPhase) * 0.05;
+        r.bodyPivot.rotation.x = e.flinchPitch * flinchK;
+        r.bodyPivot.rotation.z = Math.sin(e.animPhase) * 0.05 + e.flinchRoll * flinchK;
+        r.headPivot.rotation.x = e.flinchPitch * flinchK * 1.15;
       }
     } else if (e.mercRig) {
       const r = e.mercRig;
       r.root.position.set(e.x, e.y, e.z);
       r.root.rotation.y = e.yaw;
       r.groundShadow.visible = dPlayer < 52;
+      const crouchY = e.coverCrouch * 0.42;
       if (farLod) {
+        r.bodyPivot.position.y = 0.86 - crouchY;
         if (moving) {
           r.leftLeg.rotation.x = s * 0.65 * amp;
           r.rightLeg.rotation.x = -s * 0.65 * amp;
@@ -3435,30 +4205,36 @@ export class BreakoutController {
         const swingL = s * amp;
         const swingR = -s * amp;
         // Forward/back thigh swing + prominent lateral side-stepping visible head-on!
-        r.leftLeg.rotation.x = swingL * 0.82 * (0.45 + 0.55 * Math.abs(fwdRatio)) * (fwdRatio < -0.2 ? -1 : 1);
-        r.rightLeg.rotation.x = swingR * 0.82 * (0.45 + 0.55 * Math.abs(fwdRatio)) * (fwdRatio < -0.2 ? -1 : 1);
+        r.leftLeg.rotation.x =
+          swingL * 0.82 * (0.45 + 0.55 * Math.abs(fwdRatio)) * (fwdRatio < -0.2 ? -1 : 1) - e.coverCrouch * 0.65;
+        r.rightLeg.rotation.x =
+          swingR * 0.82 * (0.45 + 0.55 * Math.abs(fwdRatio)) * (fwdRatio < -0.2 ? -1 : 1) - e.coverCrouch * 0.65;
         r.leftLeg.rotation.z = -Math.max(0, s) * 0.42 * amp * Math.abs(strafeRatio) - 0.05;
         r.rightLeg.rotation.z = Math.max(0, -s) * 0.42 * amp * Math.abs(strafeRatio) + 0.05;
-        // Dynamic knee flexion: bend trailing/lifted leg sharply so strides read clearly from 40m!
-        r.leftShin.rotation.x = 0.18 + Math.max(0, -s * (fwdRatio < -0.2 ? -1 : 1)) * 0.95 * amp + Math.abs(strafeRatio) * Math.max(0, s) * 0.55;
-        r.rightShin.rotation.x = 0.18 + Math.max(0, s * (fwdRatio < -0.2 ? -1 : 1)) * 0.95 * amp + Math.abs(strafeRatio) * Math.max(0, -s) * 0.55;
-        // Vertical hip bounce + tactical torso lean into strafe/sprint + weapon sway
-        r.bodyPivot.position.y = 0.84 + Math.abs(c) * 0.085 * amp;
-        r.bodyPivot.rotation.x = 0.10 * amp * Math.max(0, fwdRatio);
-        r.bodyPivot.rotation.z = -strafeRatio * 0.12 * amp + c * 0.045 * amp;
+        // Dynamic knee flexion: bend trailing/lifted leg sharply + deeper bend when ducked behind cover!
+        r.leftShin.rotation.x =
+          0.18 + Math.max(0, -s * (fwdRatio < -0.2 ? -1 : 1)) * 0.95 * amp + Math.abs(strafeRatio) * Math.max(0, s) * 0.55 + e.coverCrouch * 1.1;
+        r.rightShin.rotation.x =
+          0.18 + Math.max(0, s * (fwdRatio < -0.2 ? -1 : 1)) * 0.95 * amp + Math.abs(strafeRatio) * Math.max(0, -s) * 0.55 + e.coverCrouch * 1.1;
+        // Vertical hip bounce + cover crouch + tactical torso lean + bullet impact flinch!
+        r.bodyPivot.position.y = 0.84 + Math.abs(c) * 0.085 * amp - crouchY;
+        r.bodyPivot.rotation.x = 0.10 * amp * Math.max(0, fwdRatio) + e.coverCrouch * 0.24 + e.flinchPitch * flinchK;
+        r.bodyPivot.rotation.z = -strafeRatio * 0.12 * amp + c * 0.045 * amp + e.flinchRoll * flinchK;
         r.gunPivot.rotation.y = -c * 0.07 * amp;
+        r.headPivot.rotation.x = e.flinchPitch * flinchK * 1.2;
         r.headPivot.rotation.y = 0;
       } else {
-        // Relaxed alert breathing & subtle patrol head scan
-        r.leftLeg.rotation.x *= 0.82;
-        r.rightLeg.rotation.x *= 0.82;
+        // Relaxed alert breathing, cover-crouch stance & anatomical flinch
+        r.leftLeg.rotation.x = THREE.MathUtils.lerp(r.leftLeg.rotation.x, -e.coverCrouch * 0.85, Math.min(1, dt * 10));
+        r.rightLeg.rotation.x = THREE.MathUtils.lerp(r.rightLeg.rotation.x, -e.coverCrouch * 0.85, Math.min(1, dt * 10));
         r.leftLeg.rotation.z *= 0.82;
         r.rightLeg.rotation.z *= 0.82;
-        r.leftShin.rotation.x = 0.12;
-        r.rightShin.rotation.x = 0.12;
-        r.bodyPivot.position.y = 0.86 + s * 0.015;
-        r.bodyPivot.rotation.x *= 0.82;
-        r.bodyPivot.rotation.z *= 0.82;
+        r.leftShin.rotation.x = 0.12 + e.coverCrouch * 1.35;
+        r.rightShin.rotation.x = 0.12 + e.coverCrouch * 1.35;
+        r.bodyPivot.position.y = 0.86 + s * 0.015 - crouchY;
+        r.bodyPivot.rotation.x = e.coverCrouch * 0.28 + e.flinchPitch * flinchK;
+        r.bodyPivot.rotation.z = e.flinchRoll * flinchK;
+        r.headPivot.rotation.x = e.flinchPitch * flinchK * 1.2;
         r.headPivot.rotation.y = e.state === 'patrol' ? Math.sin(e.animPhase * 0.65) * 0.35 : 0;
       }
     }
@@ -3527,26 +4303,6 @@ export class BreakoutController {
         if (dmg > 2) this.damageEnemy(e, dmg, false, new THREE.Vector3(e.x, e.y + 1.0, e.z));
       }
     }
-  }
-
-  private spawnTracer(start: THREE.Vector3, end: THREE.Vector3, isPlayer: boolean): void {
-    const dist = start.distanceTo(end);
-    if (dist < 0.4) return;
-    const segLen = Math.min(dist, isPlayer ? 14 : 9);
-    const idx = this.tracerCursor;
-    this.tracerCursor = (this.tracerCursor + 1) % this.tracerSlots.length;
-    const slot = this.tracerSlots[idx];
-    slot.active = true;
-    slot.life = 0.055;
-
-    this.fxDummy.position.copy(start).lerp(end, Math.min(0.5, segLen / dist));
-    this.fxDummy.scale.set(1, 1, segLen);
-    this.fxDummy.lookAt(end);
-    this.fxDummy.updateMatrix();
-    this.imTracers.setMatrixAt(idx, this.fxDummy.matrix);
-    this.imTracers.setColorAt(idx, isPlayer ? this.fxPlayerTracerColor : this.fxEnemyTracerColor);
-    this.imTracers.instanceMatrix.needsUpdate = true;
-    if (this.imTracers.instanceColor) this.imTracers.instanceColor.needsUpdate = true;
   }
 
   private placeBulletDecal(point: THREE.Vector3, normal: THREE.Vector3): void {
@@ -3643,19 +4399,6 @@ export class BreakoutController {
   }
 
   private updateFx(dt: number): void {
-    let tracersDirty = false;
-    for (let i = 0; i < this.tracerSlots.length; i++) {
-      const tr = this.tracerSlots[i];
-      if (!tr.active) continue;
-      tr.life -= dt;
-      if (tr.life <= 0) {
-        tr.active = false;
-        this.imTracers.setMatrixAt(i, this.fxZeroMat);
-        tracersDirty = true;
-      }
-    }
-    if (tracersDirty) this.imTracers.instanceMatrix.needsUpdate = true;
-
     let particlesDirty = false;
     for (let i = 0; i < this.particleSlots.length; i++) {
       const p = this.particleSlots[i];
@@ -4007,6 +4750,8 @@ export class BreakoutController {
       ads: this.ads,
       dmrScoped: this.weapon === 'dmr' && this.ads && this.reloadTimer <= 0 && this.opts.camera.fov < 36,
       opticZoomLabel,
+      rangefinderDistM: this.rangefinderDistM,
+      suppressionFlash: this.suppressionFlash,
       aimingAtEnemy: this.aimingAtEnemy,
       crosshairSpreadPx: spreadPx,
       fragCooldown: this.fragCd,
