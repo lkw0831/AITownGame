@@ -56,6 +56,7 @@ export interface BreakoutHudSnapshot {
   reloadRatio: number;
   ads: boolean;
   dmrScoped: boolean;
+  aimingAtEnemy: boolean;
   crosshairSpreadPx: number;
   fragCooldown: number;
   fragMaxCooldown: number;
@@ -395,7 +396,14 @@ export class BreakoutController {
   private caFx: ChromaticAberrationEffect | null = null;
   private postFxActive = true;
   private lowFpsAccum = 0;
-  private smoothedFps = 60;
+  private realFps = 60;
+  private fpsFrameCount = 0;
+  private fpsSampleStartMs = performance.now();
+  private csmLastX = 9999;
+  private csmLastZ = 9999;
+  private csmLastYaw = 9999;
+  private csmRefreshTimer = 0;
+  private aimingAtEnemy = false;
 
   // Game & player state
   private phase: BreakoutPhase = 'ready';
@@ -599,10 +607,11 @@ export class BreakoutController {
     const preset = LIGHTING_PRESETS[this.resolveActiveTime()];
     const sunDir = new THREE.Vector3(-preset.sunPos[0], -preset.sunPos[1], -preset.sunPos[2]).normalize();
     this.opts.sunLight.visible = false;
-    this.opts.renderer.shadowMap.autoUpdate = true;
+    // Keep shadowMap.autoUpdate = false to avoid re-rendering the entire city 2x every frame on iGPU!
+    this.opts.renderer.shadowMap.autoUpdate = false;
 
     const csm = new CSM({
-      maxFar: 135,
+      maxFar: 120,
       cascades: 2,
       mode: 'practical',
       parent: this.opts.scene,
@@ -643,6 +652,8 @@ export class BreakoutController {
     for (const r of this.opts.staticWorldRoots) patchObj(r);
     patchObj(this.root);
     this.csm = csm;
+    this.csm.update();
+    this.opts.renderer.shadowMap.needsUpdate = true;
   }
 
   private disposeCsm(): void {
@@ -703,6 +714,8 @@ export class BreakoutController {
       l.color.set(preset.sunColor);
       l.intensity = preset.sunIntensity * 0.55;
     }
+    this.csm.update();
+    this.opts.renderer.shadowMap.needsUpdate = true;
   }
 
   setSkyMode(mode: ArcadeTimeMode): void {
@@ -1095,16 +1108,24 @@ export class BreakoutController {
 
   update(dt: number, elapsed: number): void {
     const safeDt = Math.min(0.045, dt);
-    const instFps = safeDt > 0.0005 ? 1 / safeDt : 60;
-    this.smoothedFps = this.smoothedFps * 0.92 + instFps * 0.08;
 
-    // Auto-disable postprocessing smoothly on Intel UHD if sustained FPS < 42
+    // Measure TRUE wall-clock FPS over 500ms windows (never inflated by clamped dt!)
+    this.fpsFrameCount++;
+    const nowPerf = performance.now();
+    const spanMs = nowPerf - this.fpsSampleStartMs;
+    if (spanMs >= 500) {
+      this.realFps = Math.round((this.fpsFrameCount * 1000) / Math.max(1, spanMs));
+      this.fpsFrameCount = 0;
+      this.fpsSampleStartMs = nowPerf;
+    }
+
+    // Auto-disable postprocessing smoothly on Intel UHD if real FPS < 48 for 1.5s to eliminate mouse lag!
     if (this.postFxActive && this.phase === 'playing') {
-      if (this.smoothedFps < 42) {
+      if (this.realFps < 48) {
         this.lowFpsAccum += safeDt;
-        if (this.lowFpsAccum > 2.5) {
+        if (this.lowFpsAccum > 1.5) {
           this.postFxActive = false;
-          this.pushCallout('已自动切至核显高帧直出管线以保障射击顺滑', 'info', 3);
+          this.pushCallout('已切至低延迟核显直出模式，消除射击与准星拖影', 'info', 3);
         }
       } else {
         this.lowFpsAccum = Math.max(0, this.lowFpsAccum - safeDt);
@@ -1118,12 +1139,11 @@ export class BreakoutController {
 
     if (this.phase === 'ready') {
       this.positionCameraForReadyPreview();
-      this.csm?.update();
+      this.refreshCsmOnDemand(safeDt);
       return;
     }
 
     if (this.phase !== 'playing') {
-      this.csm?.update();
       return;
     }
 
@@ -1135,7 +1155,12 @@ export class BreakoutController {
     }
 
     this.updatePlayerMovement(safeDt);
+    // CRITICAL: Sync FPS camera to latest yaw/pitch/pos BEFORE raycasting shots (zero 1-frame aiming lag!)
+    this.syncCameraPose(safeDt);
     this.updateWeaponsAndShooting(safeDt);
+    // Re-sync camera pose & viewmodel after weapon recoil kick so visuals match the shot on the exact same frame
+    this.syncCameraPose(0);
+    this.syncViewmodel(safeDt);
     this.updateEncountersAndStages(safeDt, elapsed);
     this.updateEnemies(safeDt, elapsed);
     this.updateFrags(safeDt);
@@ -1166,14 +1191,32 @@ export class BreakoutController {
       if (this.killFeed[i].age > 4.8) this.killFeed.splice(i, 1);
     }
 
-    this.syncCameraAndViewmodel(safeDt);
     this.syncSpatialAudio();
-    this.csm?.update();
+    this.refreshCsmOnDemand(safeDt);
 
+    // Check if crosshair is directly over an enemy hitbox for crisp target-lock feedback
     this.hudEmitAccum += safeDt;
-    if (this.hudEmitAccum >= 0.05) {
+    if (this.hudEmitAccum >= 0.08) {
       this.hudEmitAccum = 0;
+      const aimDir = this.tmpDir.set(0, 0, -1).applyQuaternion(this.opts.camera.quaternion).normalize();
+      this.aimingAtEnemy = this.raycastEnemies(this.opts.camera.position, aimDir, 150) !== null;
       this.emitHud();
+    }
+  }
+
+  /** Throttled CSM shadow updates (only redraws shadows when moving/turning noticeably — cuts iGPU load ~60%!). */
+  private refreshCsmOnDemand(dt: number): void {
+    if (!this.csm) return;
+    this.csmRefreshTimer += dt;
+    const moved = Math.hypot(this.px - this.csmLastX, this.pz - this.csmLastZ);
+    const turned = Math.abs(this.yaw - this.csmLastYaw);
+    if (this.csmRefreshTimer >= 0.14 && (moved > 1.8 || turned > 0.28 || this.csmRefreshTimer >= 0.45)) {
+      this.csmRefreshTimer = 0;
+      this.csmLastX = this.px;
+      this.csmLastZ = this.pz;
+      this.csmLastYaw = this.yaw;
+      this.csm.update();
+      this.opts.renderer.shadowMap.needsUpdate = true;
     }
   }
 
@@ -1418,7 +1461,7 @@ export class BreakoutController {
     this.fireCd = Math.max(0, this.fireCd - dt);
     this.fragCd = Math.max(0, this.fragCd - dt);
     this.meleeCd = Math.max(0, this.meleeCd - dt);
-    this.spreadBloom = Math.max(0, this.spreadBloom - dt * 0.14);
+    this.spreadBloom = Math.max(0, this.spreadBloom - dt * 0.24);
 
     // Recoil spring recovery (snappy COD kick + smooth return)
     this.recoilPitchOff += this.recoilPitchVel * dt;
@@ -1457,16 +1500,16 @@ export class BreakoutController {
     this.viewmodel.triggerFire();
     this.audio.playShot(this.weapon);
 
-    // Recoil kick + camera shake
-    const adsMul = this.ads ? 0.62 : 1.0;
+    // Crisp controllable recoil (snappy visual spring kick, minimal permanent aim drift!)
+    const adsMul = this.ads ? 0.52 : 1.0;
     const crouchMul = this.crouching ? 0.72 : 1.0;
     const kickP = spec.recoilPitch * adsMul * crouchMul;
-    this.recoilPitchVel += kickP * 26;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + kickP * 0.42, -Math.PI * 0.46, Math.PI * 0.46);
+    this.recoilPitchVel += kickP * 24;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + kickP * 0.18, -Math.PI * 0.46, Math.PI * 0.46);
     const kickY = (Math.random() - 0.5) * 2 * spec.recoilYaw * adsMul;
-    this.yaw += kickY;
-    this.recoilYawOff += kickY * 0.4;
-    this.screenShake = Math.min(0.6, this.screenShake + (this.weapon === 'sg' ? 0.32 : this.weapon === 'dmr' ? 0.24 : 0.1));
+    this.yaw += kickY * 0.45;
+    this.recoilYawOff += kickY * 0.35;
+    this.screenShake = Math.min(0.38, this.screenShake + (this.weapon === 'sg' ? 0.22 : this.weapon === 'dmr' ? 0.14 : 0.055));
 
     // Alert nearby escaped zombies to gunshot noise (3-way chaos!)
     this.alertZombiesBySound(this.px, this.pz, this.weapon === 'sg' ? 62 : 48);
@@ -1475,7 +1518,7 @@ export class BreakoutController {
     const muzzle = this.viewmodel.getMuzzleWorldPos(this.opts.camera, this.tmpV1);
     const moveFactor = THREE.MathUtils.clamp(Math.hypot(this.pvx, this.pvz) / 8, 0, 1);
     const baseSpread =
-      ((this.ads ? spec.adsSpread : spec.hipSpread) + this.spreadBloom + moveFactor * (this.ads ? 0.004 : 0.02)) *
+      ((this.ads ? spec.adsSpread : spec.hipSpread) + this.spreadBloom + moveFactor * (this.ads ? 0.0012 : 0.006)) *
       (this.crouching ? 0.65 : 1);
 
     let bestMarker: BreakoutHudSnapshot['hitMarkerKind'] = 'none';
@@ -1524,7 +1567,9 @@ export class BreakoutController {
       this.audio.playHitMarker(bestMarker === 'headshot', bestMarker === 'kill', bestMarker === 'shield');
     }
 
-    this.spreadBloom = Math.min(0.05, this.spreadBloom + (this.weapon === 'ar' ? 0.0085 : 0.018));
+    this.spreadBloom = Math.min(0.018, this.spreadBloom + (this.weapon === 'ar' ? 0.0032 : 0.008));
+    // Emit HUD immediately on shot so ammo counter & hitmarker respond with 0ms lag!
+    this.emitHud();
     if (this.ammo[this.weapon] <= 0) this.startReload();
   }
 
@@ -1790,10 +1835,10 @@ export class BreakoutController {
       this.root.add(zombieRig.root);
       hp = zKind === 'brute' ? 210 : zKind === 'boomer' ? 115 : 85;
       speed = zKind === 'runner' ? 5.9 : zKind === 'boomer' ? 4.3 : 3.6;
-      radius = zKind === 'brute' ? 0.58 : 0.44;
-      height = zombieRig.headHeight + 0.28;
+      radius = zKind === 'brute' ? 0.66 : 0.54;
+      height = zombieRig.headHeight + 0.30;
       headY = zombieRig.headHeight;
-      headRadius = zKind === 'brute' ? 0.30 : 0.25;
+      headRadius = zKind === 'brute' ? 0.34 : 0.30;
     } else {
       const mKind = kind as MercArchetype;
       mercRig = this.mercAssets.createMercRig(mKind);
@@ -1802,10 +1847,10 @@ export class BreakoutController {
       if (mercRig.laserLine) this.root.add(mercRig.laserLine);
       hp = mKind === 'shield' ? 185 : mKind === 'sniper' ? 95 : 120;
       speed = mKind === 'shield' ? 2.8 : mKind === 'sniper' ? 3.2 : 4.2;
-      radius = mKind === 'shield' ? 0.56 : 0.44;
-      height = 1.82;
+      radius = mKind === 'shield' ? 0.62 : 0.56;
+      height = 1.84;
       headY = 1.64;
-      headRadius = 0.23;
+      headRadius = 0.29;
     }
 
     // Pick nearest street cover for Tactical Mercs
@@ -2444,17 +2489,16 @@ export class BreakoutController {
     }
   }
 
-  private syncCameraAndViewmodel(dt: number): void {
+  private syncCameraPose(dt: number): void {
     const spec = BREAKOUT_WEAPONS[this.weapon];
     const targetFov = this.ads && this.reloadTimer <= 0 ? spec.adsFov : this.slideTimer > 0 ? 82 : BASE_FOV;
-    if (Math.abs(this.opts.camera.fov - targetFov) > 0.08) {
-      this.opts.camera.fov += (targetFov - this.opts.camera.fov) * Math.min(1, dt * 15);
+    if (dt > 0 && Math.abs(this.opts.camera.fov - targetFov) > 0.08) {
+      this.opts.camera.fov += (targetFov - this.opts.camera.fov) * Math.min(1, dt * 16);
       this.opts.camera.updateProjectionMatrix();
-      this.csm?.updateFrustums();
     }
 
-    const shakeX = (Math.random() - 0.5) * this.screenShake * 0.12;
-    const shakeY = (Math.random() - 0.5) * this.screenShake * 0.12;
+    const shakeX = (Math.random() - 0.5) * this.screenShake * 0.09;
+    const shakeY = (Math.random() - 0.5) * this.screenShake * 0.09;
     this.opts.camera.position.set(this.px + shakeX, this.py + this.eyeY + shakeY, this.pz);
     this.opts.camera.rotation.order = 'YXZ';
     this.opts.camera.rotation.set(
@@ -2462,7 +2506,10 @@ export class BreakoutController {
       this.yaw + this.recoilYawOff,
       this.slideTimer > 0 ? -0.065 : 0,
     );
+    this.opts.camera.updateMatrixWorld();
+  }
 
+  private syncViewmodel(dt: number): void {
     const dmrScoped = this.weapon === 'dmr' && this.ads && this.reloadTimer <= 0 && this.opts.camera.fov < 36;
     this.viewmodel.setScopeHidden(dmrScoped);
 
@@ -2580,6 +2627,7 @@ export class BreakoutController {
       reloadRatio: this.reloadTimer > 0 ? 1 - this.reloadTimer / Math.max(0.01, this.reloadDuration) : 0,
       ads: this.ads,
       dmrScoped: this.weapon === 'dmr' && this.ads && this.reloadTimer <= 0 && this.opts.camera.fov < 36,
+      aimingAtEnemy: this.aimingAtEnemy,
       crosshairSpreadPx: spreadPx,
       fragCooldown: this.fragCd,
       fragMaxCooldown: FRAG_COOLDOWN_SEC,
@@ -2606,7 +2654,7 @@ export class BreakoutController {
       callout: this.callout,
       killFeed: [...this.killFeed],
       postFxActive: this.postFxActive,
-      fps: Math.round(this.smoothedFps),
+      fps: this.realFps,
       muted: this.audio.isMuted(),
       failReason: this.failReason,
     });

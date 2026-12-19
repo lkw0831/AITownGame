@@ -248,28 +248,48 @@ export function BreakoutOverlay({
             </div>
           </div>
 
-          {/* Center Crosshair + Hitmarker + Directional Damage Arc */}
+          {/* Center Crosshair + ADS Pinpoint Dot + Hitmarker + Directional Damage Arc */}
           <div className="fixed inset-0 flex items-center justify-center">
             {!hud.dmrScoped && !hud.ads && (
               <div className="relative">
-                <div className="w-1 h-1 rounded-full bg-white/95 shadow-[0_0_4px_#000]" />
                 <div
-                  className="absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5 bg-white/90 shadow"
+                  className={`w-1.5 h-1.5 rounded-full shadow-[0_0_4px_#000] transition-colors ${
+                    hud.aimingAtEnemy ? 'bg-rose-500 scale-125' : 'bg-white/95'
+                  }`}
+                />
+                <div
+                  className={`absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5 shadow ${
+                    hud.aimingAtEnemy ? 'bg-rose-400' : 'bg-white/90'
+                  }`}
                   style={{ bottom: `${hud.crosshairSpreadPx}px` }}
                 />
                 <div
-                  className="absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5 bg-white/90 shadow"
+                  className={`absolute left-1/2 -translate-x-1/2 w-[2px] h-2.5 shadow ${
+                    hud.aimingAtEnemy ? 'bg-rose-400' : 'bg-white/90'
+                  }`}
                   style={{ top: `${hud.crosshairSpreadPx}px` }}
                 />
                 <div
-                  className="absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5 bg-white/90 shadow"
+                  className={`absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5 shadow ${
+                    hud.aimingAtEnemy ? 'bg-rose-400' : 'bg-white/90'
+                  }`}
                   style={{ right: `${hud.crosshairSpreadPx}px` }}
                 />
                 <div
-                  className="absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5 bg-white/90 shadow"
+                  className={`absolute top-1/2 -translate-y-1/2 h-[2px] w-2.5 shadow ${
+                    hud.aimingAtEnemy ? 'bg-rose-400' : 'bg-white/90'
+                  }`}
                   style={{ left: `${hud.crosshairSpreadPx}px` }}
                 />
               </div>
+            )}
+            {/* Crisp pinpoint center reticle during AR/SG ADS so exact bullet impact pixel is 100% clear */}
+            {!hud.dmrScoped && hud.ads && (
+              <div
+                className={`w-1.5 h-1.5 rounded-full shadow-[0_0_6px_rgba(239,68,68,0.95)] ${
+                  hud.aimingAtEnemy ? 'bg-amber-300 scale-125' : 'bg-red-500'
+                }`}
+              />
             )}
 
             {/* Hitmarker X */}
