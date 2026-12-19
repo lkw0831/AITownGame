@@ -2730,7 +2730,7 @@ export class BoutiqueDioramaStage {
     }
 
     if (this.basketball) {
-      this.basketball.update(dt, elapsed, nightFactor);
+      this.basketball.update(dt, elapsed);
       this.updateSharedWorldLandmarks(dt, elapsed, nightFactor);
       this.zombiePark.update(dt, elapsed, [], nightFactor);
       this.life.update({

@@ -354,7 +354,7 @@ export const GARAGE_TRIPS: readonly VehiclePath[] = [
     [-80.2, -49.2],
     [49.2, -49.2],
     [49.2, 49.2],
-    [-10.2, 49.2],
+    [-4.2, 49.2],
   ]),
   makeGarageTrip('b1_to_b7', 0, 2, [
     [-80.2, -54.8],
@@ -380,7 +380,7 @@ export const GARAGE_TRIPS: readonly VehiclePath[] = [
     [130.2, -R_OUT],
     [-R_OUT, -R_OUT],
     [-R_OUT, 54.8],
-    [-10.2, 54.8],
+    [-4.2, 54.8],
   ]),
   makeGarageTrip('b3_to_b7', 1, 2, [
     [130.2, -R_IN],
@@ -406,24 +406,24 @@ export const GARAGE_TRIPS: readonly VehiclePath[] = [
     [-106.1, R_OUT],
     [54.8, R_OUT],
     [54.8, 49.2],
-    [-10.2, 49.2],
+    [-4.2, 49.2],
   ]),
 
-  // From 3: B8 (-8, roadZ=+52, exit North)
+  // From 3: B8 (-2, roadZ=+52, exit North)
   makeGarageTrip('b8_to_b1', 3, 0, [
-    [-5.8, 54.8],
+    [0.2, 54.8],
     [54.8, 54.8],
     [54.8, -54.8],
     [-75.8, -54.8],
   ]),
   makeGarageTrip('b8_to_b3', 3, 1, [
-    [-5.8, 49.2],
+    [0.2, 49.2],
     [-49.2, 49.2],
     [-49.2, -R_IN],
     [125.8, -R_IN],
   ]),
   makeGarageTrip('b8_to_b7', 3, 2, [
-    [-5.8, 49.2],
+    [0.2, 49.2],
     [-54.8, 49.2],
     [-54.8, R_IN],
     [-101.9, R_IN],

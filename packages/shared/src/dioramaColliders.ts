@@ -113,7 +113,7 @@ export const UNDERGROUND_GARAGES: readonly UndergroundGarageSpec[] = [
     id: 'garage_b8',
     label: 'B8 锦里南街地下车库',
     subtitle: 'P 社区公共泊车 · 负一层',
-    x: -8,
+    x: -2,
     curbZ: 58.5,
     inDirZ: 1,
     roadZ: 52,

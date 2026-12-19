@@ -781,8 +781,20 @@ export function mergeGroupByMaterial(
       const count = g.attributes.position.count;
       g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
     }
+    const keepColor = 'vertexColors' in mat && Boolean((mat as THREE.MeshBasicMaterial).vertexColors);
+    if (keepColor && !g.attributes.color) {
+      const count = g.attributes.position.count;
+      const white = new Float32Array(count * 3);
+      white.fill(1);
+      g.setAttribute('color', new THREE.BufferAttribute(white, 3));
+    }
     for (const attrName of Object.keys(g.attributes)) {
-      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+      if (
+        attrName !== 'position' &&
+        attrName !== 'normal' &&
+        attrName !== 'uv' &&
+        !(keepColor && attrName === 'color')
+      ) {
         g.deleteAttribute(attrName);
       }
     }

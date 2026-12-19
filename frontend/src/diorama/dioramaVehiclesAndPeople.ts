@@ -1,16 +1,23 @@
 import * as THREE from 'three';
 import {
   BASKETBALL_COURT_SPOTS,
+  BUS_SURFACE_LOOPS,
+  DIORAMA_COLLIDERS,
+  DIORAMA_COURT,
   DIORAMA_WIRE_RUNS,
+  GARAGE_TRIPS,
   JOGGER_RING_CCW,
   JOGGER_RING_CW,
   PASSERBY_ROUTES,
   STREET_CITIZEN_SPECS,
-  STREET_VEHICLE_LOOP_HALF,
-  STREET_VEHICLE_LOOP_SPAN,
   STREET_VEHICLE_SPECS,
+  UNDERGROUND_GARAGES,
+  dioramaColliderAabb,
   dioramaCollidersOfKind,
   getTrafficSignals,
+  isInB9LakeWater,
+  isOnB9Boardwalk,
+  sampleVehiclePath,
   type DioramaCollider,
   type StreetLifeSnapshot,
 } from '@aitown/shared';
@@ -30,10 +37,12 @@ import { VrmFigure, VRM_PASSERBY_MODELS } from '../engine/vrmFigure';
 
 export interface MovingVehicleCollider {
   box: DioramaCollider;
-  axis: 'x' | 'z';
-  dir: 1 | -1;
-  roadCenter: number;
-  laneOffset: number;
+  /** True while vehicle is on surface / ramp crest (false while parked underground) */
+  active: boolean;
+  /** Unit forward heading X (sin(yaw)) */
+  dirX: number;
+  /** Unit forward heading Z (cos(yaw)) */
+  dirZ: number;
   curSpeed: number;
 }
 
@@ -65,13 +74,6 @@ export interface StreetLife300mHandle {
 }
 
 const GY = SIDEWALK_Y;
-
-function wrapDelta(target: number, cur: number, span: number): number {
-  let d = target - cur;
-  if (d > span * 0.5) d -= span;
-  if (d < -span * 0.5) d += span;
-  return d;
-}
 
 function lerpAngle(cur: number, target: number, alpha: number): number {
   const diff = Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
@@ -124,21 +126,35 @@ function playSpatialCarHorn(isBus: boolean, distM: number): void {
 interface MovingVehicle {
   group: THREE.Group;
   flashMesh: THREE.Group;
-  axis: 'x' | 'z';
-  dir: 1 | -1;
-  roadCenter: number;
-  laneOffset: number;
   length: number;
   width: number;
   isBus: boolean;
-  pos: number;
-  targetPos: number;
+  visible: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  targetYaw: number;
+  targetPitch: number;
   curSpeed: number;
+  extrapT: number;
   lastHornSeq: number;
   flashTimer: number;
   box: DioramaCollider;
   colliderView: MovingVehicleCollider;
   debugLine?: THREE.LineSegments;
+}
+
+interface GarageGateAnim {
+  x: number;
+  z: number;
+  arm: THREE.Object3D;
+  openSign: 1 | -1;
+  angle: number;
 }
 
 interface WalkingCitizen {
@@ -157,6 +173,12 @@ interface WalkingCitizen {
   z: number;
   targetX: number;
   targetZ: number;
+  snapX: number;
+  snapZ: number;
+  snapAtMs: number;
+  vx: number;
+  vz: number;
+  extrapT: number;
   yaw: number;
   targetYaw: number;
   moving: boolean;
@@ -215,7 +237,16 @@ export function buildVehiclesAndPeople(
   const contactMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.contactShadow, transparent: true, opacity: 0.46, depthWrite: false }));
   const lampBulbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fff5dc', emissive: '#ffbe61', emissiveIntensity: 0.0, roughness: 0.25 }));
   const festiveLampMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffdfc0', emissive: '#ff8a3d', emissiveIntensity: 0.0, roughness: 0.3 }));
-  const lampPoolMat = trackMat(new THREE.MeshBasicMaterial({ map: textures.lampPool, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const lampPoolMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: textures.lampPool,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
   const headLightMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fff8e3', emissive: '#ffe6ab', emissiveIntensity: 0.15, roughness: 0.18 }));
   const tailLightMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d93226', emissive: '#ff3624', emissiveIntensity: 0.2, roughness: 0.25 }));
   const busLedMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffcf66', emissive: '#ffb838', emissiveIntensity: 0.85, roughness: 0.3 }));
@@ -622,45 +653,53 @@ export function buildVehiclesAndPeople(
     flashMesh.visible = false;
     group.add(flashMesh);
 
-    const laneCoord = sp.roadCenter + sp.laneOffset;
-    const initX = sp.axis === 'x' ? sp.initPos : laneCoord;
-    const initZ = sp.axis === 'x' ? laneCoord : sp.initPos;
-    group.position.set(initX, 0.04, initZ);
-    group.rotation.y = sp.axis === 'x' ? (sp.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : sp.dir > 0 ? 0 : Math.PI;
+    const path =
+      sp.kind === 'bus'
+        ? BUS_SURFACE_LOOPS[sp.initPathIndex % BUS_SURFACE_LOOPS.length]
+        : GARAGE_TRIPS[sp.initPathIndex % GARAGE_TRIPS.length];
+    const initPose = sampleVehiclePath(path, sp.initProgress * path.totalLen);
+    group.rotation.order = 'YXZ';
+    group.position.set(initPose.x, initPose.y, initPose.z);
+    group.rotation.set(initPose.pitch, initPose.yaw, 0);
     root.add(group);
 
     const box: DioramaCollider = {
       kind: 'parkedCar',
-      x: initX,
-      z: initZ,
-      w: sp.axis === 'x' ? sp.length : sp.width,
-      d: sp.axis === 'x' ? sp.width : sp.length,
+      x: initPose.x,
+      z: initPose.z,
+      w: sp.width,
+      d: sp.length,
       h: sp.height,
-      rotY: 0,
+      rotY: initPose.yaw,
       blocking: true,
       variant: 0,
     };
     const colliderView: MovingVehicleCollider = {
       box,
-      axis: sp.axis,
-      dir: sp.dir,
-      roadCenter: sp.roadCenter,
-      laneOffset: sp.laneOffset,
+      active: true,
+      dirX: initPose.dirX,
+      dirZ: initPose.dirZ,
       curSpeed: 0,
     };
     return {
       group,
       flashMesh,
-      axis: sp.axis,
-      dir: sp.dir,
-      roadCenter: sp.roadCenter,
-      laneOffset: sp.laneOffset,
       length: sp.length,
       width: sp.width,
       isBus: sp.kind === 'bus',
-      pos: sp.initPos,
-      targetPos: sp.initPos,
+      visible: true,
+      x: initPose.x,
+      y: initPose.y,
+      z: initPose.z,
+      yaw: initPose.yaw,
+      pitch: initPose.pitch,
+      targetX: initPose.x,
+      targetY: initPose.y,
+      targetZ: initPose.z,
+      targetYaw: initPose.yaw,
+      targetPitch: initPose.pitch,
       curSpeed: 0,
+      extrapT: 0,
       lastHornSeq: 0,
       flashTimer: 0,
       box,
@@ -668,6 +707,131 @@ export function buildVehiclesAndPeople(
     };
   });
   const vehicleColliderList: MovingVehicleCollider[] = movingVehicles.map((mv) => mv.colliderView);
+
+  // =========================================================================
+  // 1A. 4 PERMANENT UNDERGROUND GARAGES (Static-Batched Portals + 8 Animated Barrier Arms)
+  // =========================================================================
+  const garageConcreteMat = trackMat(new THREE.MeshStandardMaterial({ color: '#c4bfb4', roughness: 0.82, metalness: 0.05 }));
+  const garageDarkAsphaltMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2b3038', roughness: 0.92, metalness: 0.04 }));
+  const garageVoidMat = trackMat(new THREE.MeshBasicMaterial({ color: '#0b0e14' }));
+  const garageCanopyMat = trackMat(new THREE.MeshStandardMaterial({ color: '#233245', roughness: 0.42, metalness: 0.35 }));
+  const garageHazardMat = trackMat(new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.55 }));
+  const garageSignMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#0f2744', emissive: '#38bdf8', emissiveIntensity: 0.65, roughness: 0.3 }),
+  );
+  const garageArmRedMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e11d48', roughness: 0.45 }));
+  const garageArmWhiteMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45 }));
+  const garageGates: GarageGateAnim[] = [];
+
+  for (const g of UNDERGROUND_GARAGES) {
+    const dir = g.inDirZ; // +1 = descends +Z, -1 = descends -Z
+    const gateZ = g.curbZ + dir * 2.5;
+    const endZ = gateZ + dir * g.rampLen;
+    const halfW = g.width * 0.5;
+    const apronLen = 3.2;
+
+    // 1. Flush dark driveway apron bridging road edge -> barrier gate
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(g.width - 0.3, 0.04, apronLen), garageDarkAsphaltMat);
+    apron.position.set(g.x, GY + 0.015, g.curbZ + dir * (apronLen * 0.5 - 0.35));
+    apron.receiveShadow = true;
+    staticBatch.add(apron);
+
+    // 2. Descending asphalt ramp slab (y: +0.04 -> -2.45)
+    const dropH = 2.49;
+    const slopeLen = Math.hypot(g.rampLen, dropH);
+    const slopeAngle = Math.atan2(dropH, g.rampLen);
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(g.width - 0.6, 0.14, slopeLen), garageDarkAsphaltMat);
+    ramp.position.set(g.x, (0.04 - 2.45) * 0.5 - 0.07, (gateZ + endZ) * 0.5);
+    ramp.rotation.x = dir > 0 ? slopeAngle : -slopeAngle;
+    ramp.receiveShadow = true;
+    staticBatch.add(ramp);
+
+    // 3. Left & Right concrete retaining walls + yellow safety curb trim
+    for (const sx of [-1, 1]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.35, g.rampLen + 0.6), garageConcreteMat);
+      wall.position.set(g.x + sx * (halfW - 0.15), GY + 0.55, (gateZ + endZ) * 0.5);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      staticBatch.add(wall);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.18, g.rampLen + 0.4), garageHazardMat);
+      stripe.position.set(g.x + sx * (halfW - 0.15), GY + 0.12, (gateZ + endZ) * 0.5);
+      staticBatch.add(stripe);
+    }
+
+    // 4. Center divider median island separating entry & exit lanes
+    const median = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, g.rampLen * 0.85), garageConcreteMat);
+    median.position.set(g.x, GY + 0.08, gateZ + dir * (g.rampLen * 0.44));
+    staticBatch.add(median);
+
+    // 5. Overhead concrete tunnel hood + dark subterranean void box at the deep end
+    const hoodLen = g.rampLen * 0.58;
+    const hoodCenterZ = endZ - dir * (hoodLen * 0.5);
+    const hoodRoof = new THREE.Mesh(new THREE.BoxGeometry(g.width + 0.6, 0.42, hoodLen + 0.4), garageCanopyMat);
+    hoodRoof.position.set(g.x, GY + 3.15, hoodCenterZ);
+    hoodRoof.castShadow = true;
+    hoodRoof.receiveShadow = true;
+    staticBatch.add(hoodRoof);
+
+    // Side structural pillars supporting portal hood
+    for (const sx of [-1, 1]) {
+      const hoodWall = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.15, hoodLen + 0.2), garageConcreteMat);
+      hoodWall.position.set(g.x + sx * (halfW - 0.05), GY + 1.55, hoodCenterZ);
+      hoodWall.castShadow = true;
+      staticBatch.add(hoodWall);
+    }
+    // Back bulkhead wall closing the underground tunnel cleanly
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(g.width + 0.4, 3.4, 0.45), garageConcreteMat);
+    backWall.position.set(g.x, GY + 1.65, endZ + dir * 0.15);
+    backWall.castShadow = true;
+    staticBatch.add(backWall);
+
+    // Deep blackout screen inside the tunnel mouth so descending cars vanish into realistic darkness
+    const voidScreen = new THREE.Mesh(new THREE.BoxGeometry(g.width - 0.9, 3.1, 0.2), garageVoidMat);
+    voidScreen.position.set(g.x, GY + 1.0, endZ - dir * 0.35);
+    staticBatch.add(voidScreen);
+
+    // Backlit architectural "P 地下车库" fascia sign facing the road
+    const fasciaZ = hoodCenterZ - dir * (hoodLen * 0.5 + 0.24);
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(g.width + 0.4, 0.62, 0.18), garageSignMat);
+    fascia.position.set(g.x, GY + 3.18, fasciaZ);
+    staticBatch.add(fascia);
+
+    // Glowing overhead portal tube strip underneath the canopy lip
+    const portalStrip = new THREE.Mesh(new THREE.BoxGeometry(g.width - 1.2, 0.12, 0.24), lampBulbMat);
+    portalStrip.position.set(g.x, GY + 2.9, fasciaZ + dir * 0.35);
+    staticBatch.add(portalStrip);
+
+    // 6. Two automatic barrier gate pedestals + animated red/white boom arms (left & right lanes)
+    for (const sx of [-1, 1] as const) {
+      const pedX = g.x + sx * (halfW - 0.55);
+      const ped = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.02, 0.36), garageHazardMat);
+      ped.position.set(pedX, GY + 0.51, gateZ);
+      staticBatch.add(ped);
+
+      const pivot = new THREE.Group();
+      pivot.position.set(pedX, GY + 0.92, gateZ);
+      const armLen = g.width * 0.42;
+      const armDirX = -sx;
+      for (let seg = 0; seg < 4; seg++) {
+        const segLen = armLen / 4;
+        const bar = new THREE.Mesh(
+          new THREE.BoxGeometry(segLen, 0.085, 0.07),
+          seg % 2 === 0 ? garageArmRedMat : garageArmWhiteMat,
+        );
+        bar.position.set(armDirX * (seg * segLen + segLen * 0.5), 0, 0);
+        pivot.add(bar);
+      }
+      root.add(pivot);
+      garageGates.push({
+        x: g.x,
+        z: gateZ,
+        arm: pivot,
+        openSign: sx === -1 ? 1 : -1,
+        angle: 0,
+      });
+    }
+  }
 
   // =========================================================================
   // 1B. 4 MAJOR INTERSECTION TRAFFIC LIGHTS (16 L-Arm Gantries + Vehicle & Pedestrian Signals!)
@@ -842,6 +1006,12 @@ export function buildVehiclesAndPeople(
       z: initPt[1],
       targetX: initPt[0],
       targetZ: initPt[1],
+      snapX: initPt[0],
+      snapZ: initPt[1],
+      snapAtMs: 0,
+      vx: 0,
+      vz: 0,
+      extrapT: 0,
       yaw: 0,
       targetYaw: 0,
       moving: sp.initialActive,
@@ -1046,20 +1216,78 @@ export function buildVehiclesAndPeople(
   }
 
   // =========================================================================
-  // 5. CURVED STREETLAMPS + WARM NIGHT POOLS + FESTIVE AMBIENT LIGHTS + NIGHT POINT LIGHTS
+  // 5. CURVED STREETLAMPS + STRICT VERTICAL TERRAIN-HUGGING LIGHT POOLS + NIGHT POINT LIGHTS
   // =========================================================================
   const lampBulbsRaw = new THREE.Group();
   const festiveBulbsRaw = new THREE.Group();
   const lampPoolsRaw = new THREE.Group();
-  const addGroundPool = (x: number, z: number, size: number) => {
-    const half = size / 2;
-    const px = THREE.MathUtils.clamp(x, -149.5 + half, 149.5 - half);
-    const pz = THREE.MathUtils.clamp(z, -149.5 + half, 149.5 - half);
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(size, size), lampPoolMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(px, getDioramaGroundY(px, pz) + 0.03, pz);
+
+  // Solid building / garage / zombiePark footprints used to mask out light-pool bleed inside walls
+  const poolOpaqueBoxes = DIORAMA_COLLIDERS.filter(
+    (c) => c.kind === 'building' || c.kind === 'zombiePark' || c.kind === 'garageRamp',
+  ).map((c) => dioramaColliderAabb(c));
+
+  const isInsideOpaqueStructure = (wx: number, wz: number): boolean => {
+    for (let i = 0; i < poolOpaqueBoxes.length; i++) {
+      const b = poolOpaqueBoxes[i];
+      if (wx >= b.minX - 0.1 && wx <= b.maxX + 0.1 && wz >= b.minZ - 0.1 && wz <= b.maxZ + 0.1) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  interface GroundPoolOptions {
+    clipRect?: readonly [number, number, number, number];
+    boardwalkOnly?: boolean;
+    intensity?: number;
+  }
+
+  /**
+   * Builds a subdivided terrain-hugging circular light pool centered strictly under its fixture (cx, cz).
+   * Every vertex samples exact ground elevation (sidewalk vs road vs boardwalk) and masks to black (0,0,0)
+   * over buildings, lake water, or outside optional clip bounds — 0 extra draw calls after static merge!
+   */
+  const addGroundPool = (cx: number, cz: number, diameter: number, opts?: GroundPoolOptions) => {
+    const segs = diameter >= 12 ? 6 : 4;
+    const geo = new THREE.PlaneGeometry(diameter, diameter, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+    const gain = opts?.intensity ?? 1.0;
+    const clip = opts?.clipRect;
+    let anyLit = false;
+
+    for (let i = 0; i < pos.count; i++) {
+      const wx = cx + pos.getX(i);
+      const wz = cz + pos.getZ(i);
+      const onDeck = isOnB9Boardwalk(wx, wz);
+      const gy = getDioramaGroundY(wx, wz) + (onDeck ? 0.045 : 0.036);
+      pos.setXYZ(i, wx, gy, wz);
+
+      let mask = gain;
+      if (opts?.boardwalkOnly) {
+        if (!onDeck) mask = 0;
+      } else {
+        if (isInB9LakeWater(wx, wz, 0.15) || isInsideOpaqueStructure(wx, wz)) mask = 0;
+      }
+      if (clip && (wx < clip[0] || wx > clip[1] || wz < clip[2] || wz > clip[3])) {
+        mask = 0;
+      }
+      if (mask > 0) anyLit = true;
+      colors[i * 3] = mask;
+      colors[i * 3 + 1] = mask;
+      colors[i * 3 + 2] = mask;
+    }
+    if (!anyLit) {
+      geo.dispose();
+      return;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const pool = new THREE.Mesh(geo, lampPoolMat);
     lampPoolsRaw.add(pool);
   };
+
   const addStreetLamp = (lx: number, lz: number, rotY: number) => {
     const baseY = getDioramaGroundY(lx, lz);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.0, 8), metalDark);
@@ -1071,20 +1299,35 @@ export function buildVehiclesAndPeople(
     arm.position.set(lx + dx * 0.78, baseY + 5.95, lz + dz * 0.78);
     arm.rotation.y = rotY;
     staticBatch.add(arm);
+    const bulbX = lx + dx * 1.55;
+    const bulbZ = lz + dz * 1.55;
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.64), metalDark);
-    head.position.set(lx + dx * 1.55, baseY + 5.94, lz + dz * 1.55);
+    head.position.set(bulbX, baseY + 5.94, bulbZ);
     head.rotation.y = rotY;
     staticBatch.add(head);
     const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.54), lampBulbMat);
-    bulb.position.set(lx + dx * 1.55, baseY + 5.82, lz + dz * 1.55);
+    bulb.position.set(bulbX, baseY + 5.82, bulbZ);
     bulb.rotation.y = rotY;
     lampBulbsRaw.add(bulb);
-    addGroundPool(lx + dx * 2.1, lz + dz * 2.1, 20);
+    // Strict vertical drop directly underneath LED head (diameter 9.5m, never clamped or skewed)
+    addGroundPool(bulbX, bulbZ, 9.5);
   };
   for (const c of dioramaCollidersOfKind('streetLamp')) addStreetLamp(c.x, c.z, c.rotY);
-  for (const [cx, , cz] of courtLampPositions) addGroundPool(cx, cz, 18);
 
-  // B9 滨水木栈桥与观景台暖琥珀栏杆柱灯
+  // B5 Basketball court corner floodlamps: projected inward strictly inside the fenced court bounds
+  const courtClip: readonly [number, number, number, number] = [
+    DIORAMA_COURT.cx - DIORAMA_COURT.w / 2 + 0.1,
+    DIORAMA_COURT.cx + DIORAMA_COURT.w / 2 - 0.1,
+    DIORAMA_COURT.cz - DIORAMA_COURT.d / 2 + 0.1,
+    DIORAMA_COURT.cz + DIORAMA_COURT.d / 2 - 0.1,
+  ];
+  for (const [cx, , cz] of courtLampPositions) {
+    const inX = Math.sign(DIORAMA_COURT.cx - cx);
+    const inZ = Math.sign(DIORAMA_COURT.cz - cz);
+    addGroundPool(cx + inX * 3.8, cz + inZ * 3.2, 15.0, { clipRect: courtClip, intensity: 0.92 });
+  }
+
+  // B9 滨水木栈桥与观景台暖琥珀栏杆柱灯（每个柱灯正下方 3.6m 垂直光斑，严禁溢出湖面）
   for (const [px, pz] of [
     [71, 108.5], [71, 111.5], [82, 108.5], [82, 111.5],
     [90.2, 106.3], [97.8, 106.3], [90.2, 113.7], [97.8, 113.7],
@@ -1093,8 +1336,13 @@ export function buildVehiclesAndPeople(
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), festiveLampMat);
     cap.position.set(px, 1.62, pz);
     festiveBulbsRaw.add(cap);
+    addGroundPool(px, pz, 3.6, { boardwalkOnly: true, intensity: 0.85 });
   }
-  for (const bx of [74, 84, 94, 106]) addGroundPool(bx, 110, 14);
+
+  // 4 座地下车库入口雨棚正下方暖光斑
+  for (const g of UNDERGROUND_GARAGES) {
+    addGroundPool(g.x, g.curbZ + g.inDirZ * 2.2, 8.2, { intensity: 0.85 });
+  }
 
   // 烟火夜市/文化/住宅小巷高空暖光串灯（合批零额外开销）
   const addFestoonRun = (x1: number, z1: number, x2: number, z2: number, count: number) => {
@@ -1278,24 +1526,39 @@ export function buildVehiclesAndPeople(
       serverHydrated = true;
       serverElapsed = snap.t;
 
+      const nowMs = performance.now();
       const nVeh = Math.min(movingVehicles.length, snap.v.length);
       for (let i = 0; i < nVeh; i++) {
         const mv = movingVehicles[i];
         const sv = snap.v[i];
-        mv.targetPos = sv.p;
+        const wasVisible = mv.visible;
+        mv.visible = sv.v === 1;
+        mv.targetX = sv.x;
+        mv.targetY = sv.y;
+        mv.targetZ = sv.z;
+        mv.targetYaw = sv.r;
+        mv.targetPitch = sv.p ?? 0;
         mv.curSpeed = sv.s;
+        mv.extrapT = 0;
         mv.colliderView.curSpeed = sv.s;
-        if (firstSync) {
-          mv.pos = sv.p;
-          mv.lastHornSeq = sv.h;
-        } else if (sv.h > mv.lastHornSeq) {
+        mv.colliderView.active = mv.visible && sv.y > -0.8;
+        if (firstSync || (!wasVisible && mv.visible) || Math.hypot(sv.x - mv.x, sv.z - mv.z) > 18) {
+          mv.x = sv.x;
+          mv.y = sv.y;
+          mv.z = sv.z;
+          mv.yaw = sv.r;
+          mv.pitch = sv.p ?? 0;
+          if (firstSync) mv.lastHornSeq = sv.h;
+        }
+        if (!firstSync && sv.h > mv.lastHornSeq) {
           mv.lastHornSeq = sv.h;
           mv.flashTimer = 0.45;
-          if (dynamicActorsVisible) {
-            const dist = Math.hypot(mv.box.x - lastFocusX, mv.box.z - lastFocusZ);
+          if (dynamicActorsVisible && mv.visible) {
+            const dist = Math.hypot(mv.x - lastFocusX, mv.z - lastFocusZ);
             playSpatialCarHorn(mv.isBus, dist);
           }
         }
+        mv.group.visible = dynamicActorsVisible && mv.visible;
       }
 
       const nCit = Math.min(citizens.length, snap.c.length);
@@ -1304,13 +1567,35 @@ export function buildVehiclesAndPeople(
         const sc = snap.c[i];
         const wasActive = c.active;
         c.active = sc.a === 1;
+        const jumpSnap = firstSync || (!wasActive && c.active) || Math.hypot(sc.x - c.x, sc.z - c.z) > 6.5;
+        if (jumpSnap || !c.snapAtMs) {
+          c.vx = 0;
+          c.vz = 0;
+        } else {
+          const dtSnap = (nowMs - c.snapAtMs) / 1000;
+          if (dtSnap >= 0.03 && dtSnap <= 0.6) {
+            const rawVx = sc.m === 1 ? (sc.x - c.snapX) / dtSnap : 0;
+            const rawVz = sc.m === 1 ? (sc.z - c.snapZ) / dtSnap : 0;
+            const spd = Math.hypot(rawVx, rawVz);
+            const clampScale = spd > 4.5 ? 4.5 / spd : 1;
+            c.vx = c.vx * 0.35 + rawVx * clampScale * 0.65;
+            c.vz = c.vz * 0.35 + rawVz * clampScale * 0.65;
+          } else {
+            c.vx = 0;
+            c.vz = 0;
+          }
+        }
+        c.snapX = sc.x;
+        c.snapZ = sc.z;
+        c.snapAtMs = nowMs;
         c.targetX = sc.x;
         c.targetZ = sc.z;
+        c.extrapT = 0;
         c.targetYaw = sc.r;
         c.moving = sc.m === 1;
         c.sprinting = sc.f === 1;
         c.jumpOffset = sc.j ?? 0;
-        if (firstSync || (!wasActive && c.active) || Math.hypot(sc.x - c.x, sc.z - c.z) > 6.5) {
+        if (jumpSnap) {
           c.x = sc.x;
           c.z = sc.z;
           c.yaw = sc.r;
@@ -1371,30 +1656,38 @@ export function buildVehiclesAndPeople(
       matEwYel.emissiveIntensity = sig.ew === 'yellow' ? lensGlow : 0.0;
       matEwGrn.emissiveIntensity = sig.ew === 'green' ? lensGlow : 0.0;
 
-      // 2. Smooth 60fps interpolation of the 15 server-driven vehicles + headlight flash
-      const vehBlend = Math.min(1, dt * 12);
+      // 2. Smooth 60fps velocity dead-reckoning for the 15 server-driven vehicles + garage barrier arms
+      const vehK = 1 - Math.exp(-15 * dt);
       for (const mv of movingVehicles) {
+        if (!mv.visible) {
+          mv.group.visible = false;
+          mv.colliderView.active = false;
+          if (mv.debugLine) mv.debugLine.visible = false;
+          continue;
+        }
         if (serverHydrated) {
-          mv.pos += mv.dir * mv.curSpeed * dt;
-          const err = wrapDelta(mv.targetPos, mv.pos, STREET_VEHICLE_LOOP_SPAN);
-          mv.pos += Math.abs(err) > 16 ? err : err * vehBlend;
-          if (mv.pos > STREET_VEHICLE_LOOP_HALF) mv.pos -= STREET_VEHICLE_LOOP_SPAN;
-          if (mv.pos < -STREET_VEHICLE_LOOP_HALF) mv.pos += STREET_VEHICLE_LOOP_SPAN;
+          if (mv.extrapT < 0.22 && mv.curSpeed > 0.05) {
+            mv.targetX += Math.sin(mv.targetYaw) * mv.curSpeed * dt;
+            mv.targetZ += Math.cos(mv.targetYaw) * mv.curSpeed * dt;
+            mv.extrapT += dt;
+          }
+          mv.x += (mv.targetX - mv.x) * vehK;
+          mv.y += (mv.targetY - mv.y) * vehK;
+          mv.z += (mv.targetZ - mv.z) * vehK;
+          mv.yaw = lerpAngle(mv.yaw, mv.targetYaw, vehK);
+          mv.pitch += (mv.targetPitch - mv.pitch) * vehK;
         }
-        const laneCoord = mv.roadCenter + mv.laneOffset;
-        if (mv.axis === 'x') {
-          mv.group.position.set(mv.pos, 0.04, laneCoord);
-          mv.box.x = mv.pos;
-          mv.box.z = laneCoord;
-          mv.box.w = mv.length;
-          mv.box.d = mv.width;
-        } else {
-          mv.group.position.set(laneCoord, 0.04, mv.pos);
-          mv.box.x = laneCoord;
-          mv.box.z = mv.pos;
-          mv.box.w = mv.width;
-          mv.box.d = mv.length;
-        }
+        mv.group.visible = dynamicActorsVisible;
+        mv.group.position.set(mv.x, mv.y, mv.z);
+        mv.group.rotation.set(mv.pitch, mv.yaw, 0);
+        mv.box.x = mv.x;
+        mv.box.z = mv.z;
+        mv.box.w = mv.width;
+        mv.box.d = mv.length;
+        mv.box.rotY = mv.yaw;
+        mv.colliderView.active = mv.y > -0.8;
+        mv.colliderView.dirX = Math.sin(mv.yaw);
+        mv.colliderView.dirZ = Math.cos(mv.yaw);
         if (mv.flashTimer > 0) {
           mv.flashTimer = Math.max(0, mv.flashTimer - dt);
           mv.flashMesh.visible = mv.flashTimer > 0 && Math.floor(mv.flashTimer * 12) % 2 === 0;
@@ -1402,18 +1695,36 @@ export function buildVehiclesAndPeople(
           mv.flashMesh.visible = false;
         }
         if (mv.debugLine) {
-          mv.debugLine.position.set(mv.box.x, mv.box.h / 2, mv.box.z);
+          mv.debugLine.visible = dynamicActorsVisible && mv.y > -0.8;
+          mv.debugLine.position.set(mv.box.x, mv.y + mv.box.h / 2, mv.box.z);
+          mv.debugLine.rotation.y = mv.box.rotY;
           mv.debugLine.scale.set(mv.box.w, mv.box.h, mv.box.d);
         }
+      }
+
+      // Automatic barrier arms on all 4 underground garages raise smoothly for approaching vehicles
+      const gateK = 1 - Math.exp(-9 * dt);
+      for (const gate of garageGates) {
+        let carNear = false;
+        for (const mv of movingVehicles) {
+          if (!mv.visible) continue;
+          if (Math.hypot(mv.x - gate.x, mv.z - gate.z) < 8.8) {
+            carNear = true;
+            break;
+          }
+        }
+        const targetAng = carNear ? gate.openSign * 1.38 : 0;
+        gate.angle += (targetAng - gate.angle) * gateK;
+        gate.arm.rotation.z = gate.angle;
       }
 
       // 3. Smooth 60fps interpolation of B5 Basketball & 36 Server-Driven Citizens
       bballMesh.visible = dynamicActorsVisible && !courtOccupied && ballServerVisible;
       if (bballMesh.visible) {
-        bballMesh.position.lerp(ballTarget, Math.min(1, dt * 16));
+        bballMesh.position.lerp(ballTarget, 1 - Math.exp(-16 * dt));
       }
 
-      const citBlend = Math.min(1, dt * 11);
+      const citBlend = 1 - Math.exp(-12 * dt);
       let ballerSlotIdx = 0;
       for (const c of citizens) {
         if (!c.active) continue;
@@ -1464,6 +1775,11 @@ export function buildVehiclesAndPeople(
           continue;
         }
 
+        if (c.extrapT < 0.22) {
+          c.targetX += c.vx * dt;
+          c.targetZ += c.vz * dt;
+          c.extrapT += dt;
+        }
         c.x += (c.targetX - c.x) * citBlend;
         c.z += (c.targetZ - c.z) * citBlend;
         c.yaw = lerpAngle(c.yaw, c.targetYaw, citBlend);
@@ -1515,7 +1831,8 @@ export function buildVehiclesAndPeople(
       headLightMat.emissiveIntensity = 0.2 + preset.lampGlow * 2.5;
       tailLightMat.emissiveIntensity = 0.25 + preset.lampGlow * 2.3;
       carGlassMat.envMapIntensity = preset.glassEnvIntensity;
-      nightLightBase = preset.lampGlow * 32;
+      garageSignMat.emissiveIntensity = 0.45 + preset.lampGlow * 1.4;
+      nightLightBase = preset.lampGlow * 16;
       for (const pl of nightPointLights) {
         pl.intensity = nightLightBase;
         pl.visible = nightLightBase > 0.01;
@@ -1528,7 +1845,7 @@ export function buildVehiclesAndPeople(
     },
     setDynamicActorsVisible: (visible: boolean) => {
       dynamicActorsVisible = visible;
-      for (const v of movingVehicles) v.group.visible = visible;
+      for (const v of movingVehicles) v.group.visible = visible && v.visible;
       for (const c of citizens) c.group.visible = visible ? c.active : false;
       bballMesh.visible = visible && ballServerVisible;
     },

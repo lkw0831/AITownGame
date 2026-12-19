@@ -531,7 +531,7 @@ export class BasketballController {
     }
   }
 
-  update(dt: number, elapsed: number, nightFactor: number): void {
+  update(dt: number, elapsed: number): void {
     if (this.destroyed) return;
     const clampedDt = Math.min(0.04, Math.max(0.001, dt));
     const events = stepStreetballSim(this.sim, clampedDt);
