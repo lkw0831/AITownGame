@@ -593,20 +593,17 @@ export function App() {
       'honor:celebration',
       (payload: {
         celebration: RecordCelebrationEvent;
-        activeDrones: RecordCelebrationEvent[];
         serverNowMs: number;
       }) => {
         if (honorWorldRef.current) {
           honorWorldRef.current = {
             ...honorWorldRef.current,
             activeCelebration: payload.celebration,
-            activeDrones: payload.activeDrones,
             serverNowMs: payload.serverNowMs,
           };
         }
         stageRef.current?.triggerHonorCelebration(
           payload.celebration,
-          payload.activeDrones,
           payload.serverNowMs,
         );
         setCelebrationBanner(payload.celebration);

@@ -4,7 +4,6 @@ import {
   CHAT_NEARBY_RADIUS_PX,
   CHAT_WHISPER_RADIUS_PX,
   HONOR_BILLBOARD_DURATION_MS,
-  HONOR_DRONE_DURATION_MS,
   HONOR_FIREWORKS_DURATION_MS,
   HONOR_PENDING_TTL_MS,
   INTERACT_RADIUS_PX,
@@ -44,7 +43,7 @@ interface PhoneThreadRemovedPayload {
   reason: 'kicked' | 'disbanded' | 'left';
 }
 
-interface PendingCelebration extends Omit<RecordCelebrationEvent, 'startedAt' | 'droneLane'> {
+interface PendingCelebration extends Omit<RecordCelebrationEvent, 'startedAt'> {
   stagedAt: number;
 }
 
@@ -86,8 +85,6 @@ export class TownRealtime {
   private tickTimer: ReturnType<typeof setInterval>;
   private pendingCelebrations = new Map<string, PendingCelebration>();
   private activeCelebration: RecordCelebrationEvent | null = null;
-  private activeDrones: RecordCelebrationEvent[] = [];
-  private nextDroneLane: 0 | 1 = 0;
 
   /** Viewer-aware thread push: each recipient gets their own title / unread count. */
   upsertThread(threadId: string, accountIds: string[]): void {
@@ -376,11 +373,9 @@ export class TownRealtime {
     if (this.activeCelebration && now - this.activeCelebration.startedAt >= this.activeCelebration.billboardDurationMs) {
       this.activeCelebration = null;
     }
-    this.activeDrones = this.activeDrones.filter((d) => now - d.startedAt < d.droneDurationMs);
     return {
       slots: this.db.getHonorBoardSlots(),
       activeCelebration: this.activeCelebration,
-      activeDrones: this.activeDrones,
       serverNowMs: now,
     };
   }
@@ -411,7 +406,6 @@ export class TownRealtime {
       prevChampionName: input.prevChampionName,
       billboardDurationMs: HONOR_BILLBOARD_DURATION_MS,
       fireworksDurationMs: HONOR_FIREWORKS_DURATION_MS,
-      droneDurationMs: HONOR_DRONE_DURATION_MS,
       stagedAt: now,
     };
 
@@ -434,23 +428,14 @@ export class TownRealtime {
 
   private launchRecordCelebration(pending: PendingCelebration): void {
     const now = Date.now();
-    const droneLane: 0 | 1 = this.nextDroneLane;
-    this.nextDroneLane = droneLane === 0 ? 1 : 0;
     const { stagedAt: _ignored, ...base } = pending;
     const event: RecordCelebrationEvent = {
       ...base,
       startedAt: now,
-      droneLane,
     };
     this.activeCelebration = event;
-    this.activeDrones = this.activeDrones.filter((d) => now - d.startedAt < d.droneDurationMs);
-    this.activeDrones.push(event);
-    if (this.activeDrones.length > 2) {
-      this.activeDrones.shift();
-    }
     this.io.emit('honor:celebration', {
       celebration: event,
-      activeDrones: this.activeDrones,
       serverNowMs: now,
     });
   }

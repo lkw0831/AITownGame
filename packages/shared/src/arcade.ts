@@ -385,8 +385,7 @@ export interface HonorBoardSlotSpec {
 }
 
 export const HONOR_BILLBOARD_DURATION_MS = 45_000;
-export const HONOR_FIREWORKS_DURATION_MS = 25_000;
-export const HONOR_DRONE_DURATION_MS = 60_000;
+export const HONOR_FIREWORKS_DURATION_MS = 30_000;
 export const HONOR_PENDING_TTL_MS = 5 * 60_000;
 
 export const HONOR_BOARD_SLOTS: readonly HonorBoardSlotSpec[] = [
@@ -557,14 +556,11 @@ export interface RecordCelebrationEvent {
   startedAt: number;
   billboardDurationMs: number;
   fireworksDurationMs: number;
-  droneDurationMs: number;
-  droneLane: 0 | 1;
 }
 
 export interface HonorWorldState {
   slots: HonorChampionSlot[];
   activeCelebration: RecordCelebrationEvent | null;
-  activeDrones: RecordCelebrationEvent[];
   serverNowMs: number;
 }
 

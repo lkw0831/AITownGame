@@ -7,64 +7,62 @@ import {
 } from '@aitown/shared';
 import { ArcadeSfxBase, createNoiseBuffer } from '../components/arcade/arcadeAudioBase';
 
-/** World-space position of the B2 MixC crown LED screen center & B5 fountain fireworks center. */
+/** World-space position of the B2 MixC crown LED screen center & plaza interaction zone. */
 export const HONOR_BILLBOARD_WORLD = { x: -16, y: 16.25, z: -88.58, w: 31.6, h: 10.9 } as const;
 export const HONOR_PLAZA_INTERACT_WORLD = { x: -16, z: -84.5, radiusM: 12.5 } as const;
-const FOUNTAIN_CENTER = { x: -14.5, z: 24.0 } as const;
 
-// Exact 1:1 square-pixel canvas ratios matching 31.6×10.9m billboard (2.899:1) and 14.5×2.9m banner (5.0:1)
+// Exact 1:1 square-pixel canvas ratio matching 31.6×10.9m billboard (2.899:1)
 const BILLBOARD_W = 1536;
 const BILLBOARD_H = 530;
-const BANNER_W = 1280;
-const BANNER_H = 256;
-const FIREWORK_POOL = 280;
-const FIREWORK_COLORS = ['#fbbf24', '#fb7185', '#22d3ee', '#34d399', '#c084fc', '#fb923c', '#fde047'] as const;
 
-class CelebrationSfx extends ArcadeSfxBase {
-  private noiseBuf: AudioBuffer | null = null;
+// High-altitude multi-pattern radiant fireworks (2 InstancedMesh Draw Calls when active, 0 when idle)
+const SPARK_POOL = 1500;
+const FLASH_POOL = 18;
+const LAUNCH_SITES: ReadonlyArray<{ x: number; z: number; spreadX: number; spreadZ: number }> = [
+  { x: -14.5, z: 24.0, spreadX: 9.5, spreadZ: 8.0 }, // B5 Pocket Park circular fountain
+  { x: -24.0, z: -18.0, spreadX: 5.5, spreadZ: 5.0 }, // B5 West promenade framing MixC billboard
+  { x: -6.0, z: -18.0, spreadX: 5.5, spreadZ: 5.0 }, // B5 East promenade framing MixC billboard
+];
 
-  playRecordCelebration(): void {
-    const ctx = this.ensure();
-    if (!ctx || ctx.state !== 'running') return;
-    if (!this.noiseBuf) this.noiseBuf = createNoiseBuffer(ctx, 0.55);
-
-    const now = ctx.currentTime;
-    // Short celebratory pentatonic fanfare
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((freq, idx) => {
-      this.tone(
-        freq,
-        freq,
-        idx === notes.length - 1 ? 0.55 : 0.16,
-        idx === notes.length - 1 ? 0.09 : 0.065,
-        'triangle',
-        idx * 0.085,
-      );
-    });
-
-    // 3 soft firework pops spaced naturally over 2.6 seconds
-    [0.35, 1.25, 2.25].forEach((delay, idx) => {
-      const t0 = now + delay;
-      const src = ctx.createBufferSource();
-      src.buffer = this.noiseBuf!;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(620 + idx * 180, t0);
-      filter.frequency.exponentialRampToValueAtTime(160, t0 + 0.42);
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.linearRampToValueAtTime(0.085, t0 + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.48);
-      src.connect(filter).connect(gain).connect(ctx.destination);
-      src.start(t0);
-      src.stop(t0 + 0.5);
-    });
-  }
+interface FireworkPalette {
+  outer: string;
+  inner: string;
+  sparkle: string;
 }
+
+const FIREWORK_PALETTES: readonly FireworkPalette[] = [
+  { outer: '#ff2a55', inner: '#ffd166', sparkle: '#fff7d6' }, // 蓉城红金
+  { outer: '#00f0ff', inner: '#ff3df0', sparkle: '#e0faff' }, // 赛博霓虹
+  { outer: '#10f5a0', inner: '#fbbf24', sparkle: '#d1fae5' }, // 翠玉流金
+  { outer: '#a855f7', inner: '#fb7185', sparkle: '#fef3c7' }, // 紫罗兰星云
+  { outer: '#ff6b00', inner: '#fde047', sparkle: '#ffedd5' }, // 烈日橘焰
+  { outer: '#38bdf8', inner: '#818cf8', sparkle: '#f8fafc' }, // 湛蓝银河
+];
+
+type FireworkPattern =
+  | 'double_peony'
+  | 'golden_willow'
+  | 'saturn_ring'
+  | 'chrysanthemum_crackle'
+  | 'crossette_cluster'
+  | 'heart_bloom';
+
+const PATTERN_SEQUENCE: readonly FireworkPattern[] = [
+  'double_peony',
+  'golden_willow',
+  'saturn_ring',
+  'chrysanthemum_crackle',
+  'crossette_cluster',
+  'heart_bloom',
+];
+
+type ParticleKind = 'rocket' | 'bomblet' | 'star' | 'trail';
 
 interface FireworkParticle {
   alive: boolean;
-  isRocket: boolean;
+  kind: ParticleKind;
+  pattern: FireworkPattern;
+  paletteIdx: number;
   x: number;
   y: number;
   z: number;
@@ -73,19 +71,76 @@ interface FireworkParticle {
   vz: number;
   age: number;
   life: number;
-  scale: number;
+  gravity: number;
+  drag: number;
+  baseScale: number;
+  stretchFactor: number;
+  strobe: boolean;
+  shedTrail: boolean;
+  trailTimer: number;
+  color: THREE.Color;
+  endColor: THREE.Color;
+}
+
+interface BurstFlash {
+  alive: boolean;
+  x: number;
+  y: number;
+  z: number;
+  age: number;
+  life: number;
+  maxScale: number;
   color: THREE.Color;
 }
 
-interface ActiveDroneVisual {
-  event: RecordCelebrationEvent;
-  group: THREE.Group;
-  rotors: THREE.Group[];
-  bannerGeo: THREE.PlaneGeometry;
-  bannerBasePos: Float32Array;
-  bannerTex: THREE.CanvasTexture;
-  bannerMat: THREE.MeshBasicMaterial;
-  strobeMat: THREE.MeshBasicMaterial;
+class CelebrationSfx extends ArcadeSfxBase {
+  private noiseBuf: AudioBuffer | null = null;
+  private lastBurstAt = 0;
+
+  playRecordFanfare(): void {
+    const ctx = this.ensure();
+    if (!ctx || ctx.state !== 'running') return;
+    if (!this.noiseBuf) this.noiseBuf = createNoiseBuffer(ctx, 0.7);
+
+    // Celebratory pentatonic chime fanfare
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, idx) => {
+      this.tone(
+        freq,
+        freq,
+        idx === notes.length - 1 ? 0.58 : 0.16,
+        idx === notes.length - 1 ? 0.085 : 0.06,
+        'triangle',
+        idx * 0.085,
+      );
+    });
+  }
+
+  playShellBurst(isFinale = false): void {
+    const ctx = this.ensure();
+    if (!ctx || ctx.state !== 'running') return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastBurstAt < 380) return;
+    this.lastBurstAt = nowMs;
+    if (!this.noiseBuf) this.noiseBuf = createNoiseBuffer(ctx, 0.7);
+
+    const t0 = ctx.currentTime;
+    // Deep warm boom + bright airy crackle
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(isFinale ? 780 : 560, t0);
+    filter.frequency.exponentialRampToValueAtTime(115, t0 + 0.52);
+    const gain = ctx.createGain();
+    const peak = isFinale ? 0.095 : 0.072;
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(peak, t0 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.58);
+    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.start(t0);
+    src.stop(t0 + 0.62);
+  }
 }
 
 function drawRoundedRect(
@@ -114,18 +169,6 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxW: number)
   return `${s}…`;
 }
 
-/** Deterministic closed clockwise stadium loop around B5 & all 4 avenues (stays clear of B1 39m tower). */
-function samplePatrolOrbit(phaseRad: number, out: THREE.Vector3): void {
-  // Superellipse-like rounded rectangle centered at (0, -10), spanning x:[-58, 58], z:[-66, 46]
-  const c = Math.cos(phaseRad);
-  const s = Math.sin(phaseRad);
-  const rx = 58;
-  const rz = 56;
-  const n = 0.72; // <1 rounds rectangle corners cleanly
-  out.x = Math.sign(c) * Math.pow(Math.abs(c), n) * rx;
-  out.z = -10 + Math.sign(s) * Math.pow(Math.abs(s), n) * rz;
-}
-
 export class HonorCelebrationSystem {
   readonly group = new THREE.Group();
   readonly billboardHitMesh: THREE.Mesh;
@@ -136,28 +179,28 @@ export class HonorCelebrationSystem {
   private readonly billboardMat: THREE.MeshBasicMaterial;
   private readonly billboardGeo: THREE.PlaneGeometry;
 
-  private readonly fireworkMesh: THREE.InstancedMesh;
-  private readonly fireworkGeo: THREE.IcosahedronGeometry;
-  private readonly fireworkMat: THREE.MeshBasicMaterial;
+  private readonly sparkMesh: THREE.InstancedMesh;
+  private readonly sparkGeo: THREE.OctahedronGeometry;
+  private readonly sparkMat: THREE.MeshBasicMaterial;
   private readonly particles: FireworkParticle[] = [];
-  private readonly dummyObj = new THREE.Object3D();
-  private fireworkSpawnAccum = 0;
+  private particleCursor = 0;
 
-  private readonly droneRoot = new THREE.Group();
-  private readonly sharedDroneGeos: THREE.BufferGeometry[] = [];
-  private readonly sharedDroneMats: THREE.Material[] = [];
-  private readonly droneBodyGeo: THREE.ExtrudeGeometry;
-  private readonly droneArmGeo: THREE.CylinderGeometry;
-  private readonly droneDuctGeo: THREE.TorusGeometry;
-  private readonly droneBladeGeo: THREE.BoxGeometry;
-  private readonly droneBlurGeo: THREE.CircleGeometry;
-  private readonly droneCableGeo: THREE.CylinderGeometry;
-  private readonly droneStrobeGeo: THREE.SphereGeometry;
-  private readonly droneCarbonMat: THREE.MeshStandardMaterial;
-  private readonly droneGoldMat: THREE.MeshStandardMaterial;
-  private readonly dronePropMat: THREE.MeshBasicMaterial;
-  private readonly droneCableMat: THREE.MeshBasicMaterial;
-  private readonly drones = new Map<string, ActiveDroneVisual>();
+  private readonly flashMesh: THREE.InstancedMesh;
+  private readonly flashGeo: THREE.IcosahedronGeometry;
+  private readonly flashMat: THREE.MeshBasicMaterial;
+  private readonly flashes: BurstFlash[] = [];
+
+  private readonly dummyObj = new THREE.Object3D();
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpColor = new THREE.Color();
+  private readonly upVec = new THREE.Vector3(0, 1, 0);
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpScale = new THREE.Vector3();
+  private readonly tmpMat = new THREE.Matrix4();
+
+  private fireworkSpawnAccum = 0;
+  private shellSeq = 0;
 
   private readonly sfx = new CelebrationSfx();
   private slots: HonorChampionSlot[] = HONOR_BOARD_SLOTS.map((s) => ({
@@ -169,11 +212,7 @@ export class HonorCelebrationSystem {
   private serverClockOffsetMs = 0;
   private lastBillboardDrawMs = 0;
   private marqueeOffsetPx = 0;
-  private liveStageHidden = false;
   private soundEnabled = true;
-
-  private readonly tmpPos = new THREE.Vector3();
-  private readonly tmpNext = new THREE.Vector3();
 
   constructor() {
     this.group.name = 'CommunityHonorCelebrationSystem';
@@ -200,21 +239,31 @@ export class HonorCelebrationSystem {
     this.billboardHitMesh.userData = { honorBillboard: true };
     this.group.add(this.billboardHitMesh);
 
-    // 2. B5 Fountain Plaza Fireworks — 1 InstancedMesh Draw Call (0 Draw Calls when idle)
-    this.fireworkGeo = new THREE.IcosahedronGeometry(0.24, 0);
-    this.fireworkMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
-    this.fireworkMesh = new THREE.InstancedMesh(this.fireworkGeo, this.fireworkMat, FIREWORK_POOL);
-    this.fireworkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.fireworkMesh.frustumCulled = false;
-    this.fireworkMesh.visible = false;
+    // 2. Fine Velocity-Stretched Additive Fireworks Pool — 1 Draw Call (0 when idle)
+    this.sparkGeo = new THREE.OctahedronGeometry(0.115, 0);
+    this.sparkMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      toneMapped: false,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.sparkMesh = new THREE.InstancedMesh(this.sparkGeo, this.sparkMat, SPARK_POOL);
+    this.sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.sparkMesh.frustumCulled = false;
+    this.sparkMesh.visible = false;
+
     const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
     const white = new THREE.Color('#ffffff');
-    for (let i = 0; i < FIREWORK_POOL; i++) {
-      this.fireworkMesh.setMatrixAt(i, zeroMat);
-      this.fireworkMesh.setColorAt(i, white);
+    for (let i = 0; i < SPARK_POOL; i++) {
+      this.sparkMesh.setMatrixAt(i, zeroMat);
+      this.sparkMesh.setColorAt(i, white);
       this.particles.push({
         alive: false,
-        isRocket: false,
+        kind: 'star',
+        pattern: 'double_peony',
+        paletteIdx: 0,
         x: 0,
         y: -100,
         z: 0,
@@ -223,80 +272,54 @@ export class HonorCelebrationSystem {
         vz: 0,
         age: 0,
         life: 1,
-        scale: 1,
-        color: new THREE.Color('#fbbf24'),
+        gravity: 6.5,
+        drag: 0.96,
+        baseScale: 1,
+        stretchFactor: 1,
+        strobe: false,
+        shedTrail: false,
+        trailTimer: 0,
+        color: new THREE.Color('#ffd166'),
+        endColor: new THREE.Color('#ff2a55'),
       });
     }
-    this.group.add(this.fireworkMesh);
+    this.group.add(this.sparkMesh);
 
-    // 3. Shared geometry/material pool for up to 2 Banner Patrol Drones
-    const bodyShape = new THREE.Shape();
-    bodyShape.moveTo(0, 0.95);
-    bodyShape.quadraticCurveTo(0.48, 0.72, 0.42, -0.3);
-    bodyShape.quadraticCurveTo(0.32, -0.86, 0, -0.92);
-    bodyShape.quadraticCurveTo(-0.32, -0.86, -0.42, -0.3);
-    bodyShape.quadraticCurveTo(-0.48, 0.72, 0, 0.95);
-    this.droneBodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
-      depth: 0.28,
-      bevelEnabled: true,
-      bevelThickness: 0.08,
-      bevelSize: 0.07,
-      bevelSegments: 2,
-    });
-    this.droneBodyGeo.rotateX(Math.PI / 2);
-    this.droneBodyGeo.translate(0, 0.14, 0);
-
-    this.droneArmGeo = new THREE.CylinderGeometry(0.055, 0.065, 1.25, 7);
-    this.droneArmGeo.rotateZ(Math.PI / 2);
-    this.droneDuctGeo = new THREE.TorusGeometry(0.48, 0.075, 8, 18);
-    this.droneDuctGeo.rotateX(Math.PI / 2);
-    this.droneBladeGeo = new THREE.BoxGeometry(0.82, 0.022, 0.095);
-    this.droneBlurGeo = new THREE.CircleGeometry(0.42, 14);
-    this.droneBlurGeo.rotateX(-Math.PI / 2);
-    this.droneCableGeo = new THREE.CylinderGeometry(0.024, 0.024, 3.0, 5);
-    this.droneCableGeo.rotateX(Math.PI / 2);
-    this.droneStrobeGeo = new THREE.SphereGeometry(0.14, 8, 8);
-    this.sharedDroneGeos.push(
-      this.droneBodyGeo,
-      this.droneArmGeo,
-      this.droneDuctGeo,
-      this.droneBladeGeo,
-      this.droneBlurGeo,
-      this.droneCableGeo,
-      this.droneStrobeGeo,
-    );
-
-    this.droneCarbonMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.35, metalness: 0.65 });
-    this.droneGoldMat = new THREE.MeshStandardMaterial({
-      color: '#fbbf24',
-      emissive: '#d97706',
-      emissiveIntensity: 0.65,
-      roughness: 0.25,
-      metalness: 0.45,
-    });
-    this.dronePropMat = new THREE.MeshBasicMaterial({
-      color: '#fde68a',
+    // 3. Soft Luminous Detonation Flash Halos — 1 Draw Call (0 when idle)
+    this.flashGeo = new THREE.IcosahedronGeometry(1.0, 1);
+    this.flashMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      toneMapped: false,
       transparent: true,
-      opacity: 0.38,
-      side: THREE.DoubleSide,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.droneCableMat = new THREE.MeshBasicMaterial({ color: '#fcd34d', toneMapped: false });
-    this.sharedDroneMats.push(this.droneCarbonMat, this.droneGoldMat, this.dronePropMat, this.droneCableMat);
-
-    this.droneRoot.name = 'BannerPatrolDrones';
-    this.group.add(this.droneRoot);
+    this.flashMesh = new THREE.InstancedMesh(this.flashGeo, this.flashMat, FLASH_POOL);
+    this.flashMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.flashMesh.frustumCulled = false;
+    this.flashMesh.visible = false;
+    for (let i = 0; i < FLASH_POOL; i++) {
+      this.flashMesh.setMatrixAt(i, zeroMat);
+      this.flashMesh.setColorAt(i, white);
+      this.flashes.push({
+        alive: false,
+        x: 0,
+        y: -100,
+        z: 0,
+        age: 0,
+        life: 0.35,
+        maxScale: 5.5,
+        color: new THREE.Color('#fde047'),
+      });
+    }
+    this.group.add(this.flashMesh);
 
     this.redrawBillboard(Date.now());
   }
 
   private nowServerMs(): number {
     return Date.now() + this.serverClockOffsetMs;
-  }
-
-  setLiveStageHidden(hidden: boolean): void {
-    this.liveStageHidden = hidden;
-    this.droneRoot.visible = !hidden;
   }
 
   setSoundEnabled(enabled: boolean): void {
@@ -307,7 +330,6 @@ export class HonorCelebrationSystem {
     this.serverClockOffsetMs = state.serverNowMs - Date.now();
     this.slots = state.slots;
     this.activeCelebration = state.activeCelebration;
-    this.syncActiveDrones(state.activeDrones);
     this.redrawBillboard(this.nowServerMs());
   }
 
@@ -316,161 +338,14 @@ export class HonorCelebrationSystem {
     this.redrawBillboard(this.nowServerMs());
   }
 
-  triggerCelebration(
-    event: RecordCelebrationEvent,
-    activeDrones: RecordCelebrationEvent[],
-    serverNowMs: number,
-  ): void {
+  triggerCelebration(event: RecordCelebrationEvent, serverNowMs: number): void {
     this.serverClockOffsetMs = serverNowMs - Date.now();
     this.activeCelebration = event;
-    this.fireworkSpawnAccum = 1.2; // immediately launch opening volley
-    this.syncActiveDrones(activeDrones);
+    this.fireworkSpawnAccum = 1.2; // immediately fire opening 3-shell salute
     this.redrawBillboard(this.nowServerMs());
-    if (this.soundEnabled && !this.liveStageHidden) {
-      this.sfx.playRecordCelebration();
+    if (this.soundEnabled) {
+      this.sfx.playRecordFanfare();
     }
-  }
-
-  private syncActiveDrones(events: RecordCelebrationEvent[]): void {
-    const keepIds = new Set(events.map((e) => e.id));
-    for (const [id, vis] of this.drones) {
-      if (!keepIds.has(id)) {
-        this.disposeDroneVisual(vis);
-        this.drones.delete(id);
-      }
-    }
-    for (const ev of events) {
-      if (!this.drones.has(ev.id)) {
-        const vis = this.createDroneVisual(ev);
-        this.drones.set(ev.id, vis);
-        this.droneRoot.add(vis.group);
-      }
-    }
-    this.droneRoot.visible = !this.liveStageHidden;
-  }
-
-  private createDroneVisual(event: RecordCelebrationEvent): ActiveDroneVisual {
-    const group = new THREE.Group();
-
-    const body = new THREE.Mesh(this.droneBodyGeo, this.droneGoldMat);
-    group.add(body);
-
-    const strobeMat = new THREE.MeshBasicMaterial({ color: '#fef08a', toneMapped: false });
-    const noseStrobe = new THREE.Mesh(this.droneStrobeGeo, strobeMat);
-    noseStrobe.position.set(0, 0.08, 0.98);
-    group.add(noseStrobe);
-
-    const rotors: THREE.Group[] = [];
-    const mounts: Array<[number, number]> = [
-      [-0.82, 0.68],
-      [0.82, 0.68],
-      [-0.82, -0.68],
-      [0.82, -0.68],
-    ];
-    for (const [mx, mz] of mounts) {
-      const arm = new THREE.Mesh(this.droneArmGeo, this.droneCarbonMat);
-      arm.position.set(mx * 0.5, -0.02, mz * 0.5);
-      arm.rotation.y = Math.atan2(-mz, mx);
-      const duct = new THREE.Mesh(this.droneDuctGeo, this.droneCarbonMat);
-      duct.position.set(mx, 0.04, mz);
-      group.add(arm, duct);
-
-      const rotor = new THREE.Group();
-      rotor.position.set(mx, 0.07, mz);
-      const b1 = new THREE.Mesh(this.droneBladeGeo, this.droneCarbonMat);
-      const b2 = new THREE.Mesh(this.droneBladeGeo, this.droneCarbonMat);
-      b2.rotation.y = Math.PI / 2;
-      const blur = new THREE.Mesh(this.droneBlurGeo, this.dronePropMat);
-      blur.position.y = 0.02;
-      rotor.add(b1, b2, blur);
-      group.add(rotor);
-      rotors.push(rotor);
-    }
-
-    // Twin glowing tow cables behind drone (-Z)
-    for (const dy of [-0.65, 0.65]) {
-      const cable = new THREE.Mesh(this.droneCableGeo, this.droneCableMat);
-      cable.position.set(0, dy * 0.32, -2.25);
-      cable.rotation.x = -dy * 0.16;
-      group.add(cable);
-    }
-
-    // Double-sided glowing red-gold celebratory banner trailing along -Z
-    const bannerCanvas = document.createElement('canvas');
-    bannerCanvas.width = BANNER_W;
-    bannerCanvas.height = BANNER_H;
-    const bctx = bannerCanvas.getContext('2d')!;
-    const bgGrad = bctx.createLinearGradient(0, 0, BANNER_W, BANNER_H);
-    bgGrad.addColorStop(0, '#991b1b');
-    bgGrad.addColorStop(0.5, '#dc2626');
-    bgGrad.addColorStop(1, '#b45309');
-    bctx.fillStyle = bgGrad;
-    bctx.fillRect(0, 0, BANNER_W, BANNER_H);
-
-    // Ornate double gold trim border
-    bctx.strokeStyle = '#fde047';
-    bctx.lineWidth = 8;
-    bctx.strokeRect(8, 8, BANNER_W - 16, BANNER_H - 16);
-    bctx.strokeStyle = 'rgba(254, 240, 138, 0.55)';
-    bctx.lineWidth = 2;
-    bctx.strokeRect(18, 18, BANNER_W - 36, BANNER_H - 36);
-
-    bctx.textAlign = 'center';
-    bctx.textBaseline = 'middle';
-    bctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-    bctx.shadowBlur = 10;
-    bctx.font = '900 68px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    bctx.fillStyle = '#fef9c3';
-    const headline = truncateText(
-      bctx,
-      `🎉 恭喜【${event.displayName}】刷新「${event.shortTitle}」纪录！`,
-      BANNER_W - 96,
-    );
-    bctx.fillText(headline, BANNER_W / 2, 98);
-
-    bctx.font = '800 48px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
-    bctx.fillStyle = '#fde047';
-    const subline = truncateText(
-      bctx,
-      `${event.icon} 历史最佳：${event.metricLabel}   ·   成都玉林社区荣耀巡游 🏆`,
-      BANNER_W - 96,
-    );
-    bctx.fillText(subline, BANNER_W / 2, 180);
-
-    const bannerTex = new THREE.CanvasTexture(bannerCanvas);
-    bannerTex.colorSpace = THREE.SRGBColorSpace;
-    bannerTex.anisotropy = 8;
-    const bannerMat = new THREE.MeshBasicMaterial({
-      map: bannerTex,
-      side: THREE.DoubleSide,
-      toneMapped: false,
-    });
-    // Width = 14.5m along local -Z (vertical banner facing sideways so both sides read clearly from ground)
-    const bannerGeo = new THREE.PlaneGeometry(14.5, 2.9, 14, 1);
-    bannerGeo.rotateY(Math.PI / 2);
-    bannerGeo.translate(0, 0, -10.9);
-    const bannerBasePos = new Float32Array(bannerGeo.attributes.position.array as Float32Array);
-    const bannerMesh = new THREE.Mesh(bannerGeo, bannerMat);
-    group.add(bannerMesh);
-
-    return {
-      event,
-      group,
-      rotors,
-      bannerGeo,
-      bannerBasePos,
-      bannerTex,
-      bannerMat,
-      strobeMat,
-    };
-  }
-
-  private disposeDroneVisual(vis: ActiveDroneVisual): void {
-    this.droneRoot.remove(vis.group);
-    vis.bannerGeo.dispose();
-    vis.bannerTex.dispose();
-    vis.bannerMat.dispose();
-    vis.strobeMat.dispose();
   }
 
   update(dt: number, elapsed: number): void {
@@ -491,176 +366,566 @@ export class HonorCelebrationSystem {
       this.redrawBillboard(nowMs);
     }
 
-    // 3. B5 Fountain Plaza Fireworks
-    const fireworksActive =
-      this.activeCelebration !== null &&
-      nowMs - this.activeCelebration.startedAt < this.activeCelebration.fireworksDurationMs;
-    if (fireworksActive) {
-      this.fireworkSpawnAccum += dt;
-      if (this.fireworkSpawnAccum >= 0.95) {
-        this.fireworkSpawnAccum = 0;
-        this.launchFireworkRocket();
-        if (Math.random() < 0.45) this.launchFireworkRocket();
-      }
-    }
-    this.updateFireworks(dt);
-
-    // 4. Deterministic High-Altitude Banner Patrol Drones
-    if (this.drones.size > 0) {
-      for (const [id, vis] of this.drones) {
-        const ageMs = nowMs - vis.event.startedAt;
-        if (ageMs >= vis.event.droneDurationMs) {
-          this.disposeDroneVisual(vis);
-          this.drones.delete(id);
-          continue;
-        }
-        const ageSec = Math.max(0, ageMs / 1000);
-        const durSec = vis.event.droneDurationMs / 1000;
-        // 2 full clockwise laps over 60s; lane 1 starts opposite phase so 2 drones stay separated
-        const basePhase = vis.event.droneLane === 1 ? Math.PI : -Math.PI * 0.5;
-        const phase = basePhase + (ageSec / durSec) * Math.PI * 4;
-        samplePatrolOrbit(phase, this.tmpPos);
-        samplePatrolOrbit(phase + 0.04, this.tmpNext);
-
-        const cruiseY = vis.event.droneLane === 1 ? 33.5 : 28.0;
-        let y = cruiseY + Math.sin(elapsed * 2.1 + vis.event.droneLane * 1.7) * 0.55;
-        let scale = 1.0;
-        if (ageSec < 3.5) {
-          const t = ageSec / 3.5;
-          const ease = 1 - Math.pow(1 - t, 3);
-          y = 14 + (cruiseY - 14) * ease;
-          scale = 0.25 + 0.75 * ease;
-        } else if (ageSec > durSec - 4.5) {
-          const t = (ageSec - (durSec - 4.5)) / 4.5;
-          y = cruiseY + t * t * 30;
-          scale = Math.max(0.05, 1 - t);
-        }
-
-        vis.group.position.set(this.tmpPos.x, y, this.tmpPos.z);
-        vis.group.scale.setScalar(scale);
-        const yaw = Math.atan2(this.tmpNext.x - this.tmpPos.x, this.tmpNext.z - this.tmpPos.z);
-        vis.group.rotation.set(0.06, yaw, 0);
-
-        for (let r = 0; r < vis.rotors.length; r++) {
-          vis.rotors[r].rotation.y += dt * (r % 2 === 0 ? 34 : -34);
-        }
-        const strobePulse = Math.sin(elapsed * 10 + vis.event.droneLane) > 0;
-        vis.strobeMat.color.set(strobePulse ? '#fef08a' : '#ef4444');
-
-        // Gentle cloth flutter wave on banner vertices (leading edge anchored near z=-3.65, tail at -18.15)
-        if (!this.liveStageHidden) {
-          const posAttr = vis.bannerGeo.attributes.position as THREE.BufferAttribute;
-          const arr = posAttr.array as Float32Array;
-          const base = vis.bannerBasePos;
-          for (let i = 0; i < posAttr.count; i++) {
-            const bi = i * 3;
-            const distFromLead = Math.max(0, -3.65 - base[bi + 2]);
-            const amp = Math.min(0.68, distFromLead * 0.045);
-            arr[bi] = base[bi] + Math.sin(elapsed * 5.8 - distFromLead * 0.62) * amp;
+    // 3. Choreographed High-Altitude Sky Fireworks (with Grand Finale barrage in final 5 seconds)
+    if (this.activeCelebration) {
+      const celAgeMs = nowMs - this.activeCelebration.startedAt;
+      const fwDurMs = this.activeCelebration.fireworksDurationMs;
+      if (celAgeMs >= 0 && celAgeMs < fwDurMs) {
+        const isFinale = celAgeMs >= fwDurMs - 5_000;
+        const cadence = isFinale ? 0.48 : 0.88;
+        this.fireworkSpawnAccum += dt;
+        if (this.fireworkSpawnAccum >= cadence) {
+          this.fireworkSpawnAccum = 0;
+          if (isFinale) {
+            this.launchFireworkShell(true);
+            this.launchFireworkShell(true);
+          } else {
+            this.launchFireworkShell(false);
+            if (Math.random() < 0.55) this.launchFireworkShell(false);
           }
-          posAttr.needsUpdate = true;
         }
       }
     }
+    this.updateFireworks(dt, elapsed);
   }
 
   private allocParticle(): FireworkParticle | null {
-    for (let i = 0; i < this.particles.length; i++) {
-      if (!this.particles[i].alive) return this.particles[i];
+    const len = this.particles.length;
+    for (let n = 0; n < len; n++) {
+      const idx = (this.particleCursor + n) % len;
+      if (!this.particles[idx].alive) {
+        this.particleCursor = (idx + 1) % len;
+        return this.particles[idx];
+      }
     }
     return null;
   }
 
-  private launchFireworkRocket(): void {
-    const p = this.allocParticle();
-    if (!p) return;
-    const ang = Math.random() * Math.PI * 2;
-    const rad = 2.0 + Math.random() * 5.8;
-    p.alive = true;
-    p.isRocket = true;
-    p.x = FOUNTAIN_CENTER.x + Math.cos(ang) * rad;
-    p.y = 2.2;
-    p.z = FOUNTAIN_CENTER.z + Math.sin(ang) * rad;
-    p.vx = (Math.random() - 0.5) * 2.2;
-    p.vy = 16.5 + Math.random() * 6.5;
-    p.vz = (Math.random() - 0.5) * 2.2;
-    p.age = 0;
-    p.life = 0.78 + Math.random() * 0.34;
-    p.scale = 1.45;
-    p.color.set('#fef08a');
-  }
-
-  private burstFirework(x: number, y: number, z: number): void {
-    const primary = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
-    const secondary = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
-    const count = 26;
-    for (let i = 0; i < count; i++) {
-      const p = this.allocParticle();
-      if (!p) break;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      const speed = 5.5 + Math.random() * 7.5;
-      p.alive = true;
-      p.isRocket = false;
-      p.x = x;
-      p.y = y;
-      p.z = z;
-      p.vx = Math.sin(phi) * Math.cos(theta) * speed;
-      p.vy = Math.cos(phi) * speed + 1.8;
-      p.vz = Math.sin(phi) * Math.sin(theta) * speed;
-      p.age = 0;
-      p.life = 1.15 + Math.random() * 0.65;
-      p.scale = 1.1 + Math.random() * 0.9;
-      p.color.set(i % 3 === 0 ? secondary : primary);
+  private spawnFlash(x: number, y: number, z: number, hex: string, maxScale: number): void {
+    for (let i = 0; i < this.flashes.length; i++) {
+      const f = this.flashes[i];
+      if (!f.alive) {
+        f.alive = true;
+        f.x = x;
+        f.y = y;
+        f.z = z;
+        f.age = 0;
+        f.life = 0.34;
+        f.maxScale = maxScale;
+        f.color.set(hex);
+        return;
+      }
     }
   }
 
-  private updateFireworks(dt: number): void {
-    let anyAlive = false;
+  private launchFireworkShell(isFinale: boolean): void {
+    const p = this.allocParticle();
+    if (!p) return;
+    const site = LAUNCH_SITES[this.shellSeq % LAUNCH_SITES.length];
+    const pattern = PATTERN_SEQUENCE[this.shellSeq % PATTERN_SEQUENCE.length];
+    const paletteIdx = (this.shellSeq + Math.floor(Math.random() * 2)) % FIREWORK_PALETTES.length;
+    this.shellSeq++;
+
+    const ox = (Math.random() - 0.5) * 2 * site.spreadX;
+    const oz = (Math.random() - 0.5) * 2 * site.spreadZ;
+    // Towering burst altitude: y = 30m..48m (soaring high above the 22m MixC LED crown!)
+    const ascendLife = 1.05 + Math.random() * 0.4;
+    const vy = (isFinale ? 36 : 33) + Math.random() * 11;
+
+    p.alive = true;
+    p.kind = 'rocket';
+    p.pattern = pattern;
+    p.paletteIdx = paletteIdx;
+    p.x = site.x + ox;
+    p.y = 2.2;
+    p.z = site.z + oz;
+    p.vx = (Math.random() - 0.5) * 3.8;
+    p.vy = vy;
+    p.vz = (Math.random() - 0.5) * 3.8;
+    p.age = 0;
+    p.life = ascendLife;
+    p.gravity = 7.4;
+    p.drag = 0.994;
+    p.baseScale = 1.7;
+    p.stretchFactor = 3.2;
+    p.strobe = false;
+    p.shedTrail = true;
+    p.trailTimer = 0;
+    p.color.set('#fff7d6');
+    p.endColor.set('#f59e0b');
+  }
+
+  private spawnTrailSpark(x: number, y: number, z: number, colorHex: string, scale = 0.62, life = 0.42): void {
+    const t = this.allocParticle();
+    if (!t) return;
+    t.alive = true;
+    t.kind = 'trail';
+    t.pattern = 'double_peony';
+    t.paletteIdx = 0;
+    t.x = x + (Math.random() - 0.5) * 0.25;
+    t.y = y + (Math.random() - 0.5) * 0.25;
+    t.z = z + (Math.random() - 0.5) * 0.25;
+    t.vx = (Math.random() - 0.5) * 1.4;
+    t.vy = -0.6 + (Math.random() - 0.5) * 1.2;
+    t.vz = (Math.random() - 0.5) * 1.4;
+    t.age = 0;
+    t.life = life + Math.random() * 0.18;
+    t.gravity = 2.6;
+    t.drag = 0.92;
+    t.baseScale = scale;
+    t.stretchFactor = 1.2;
+    t.strobe = true;
+    t.shedTrail = false;
+    t.trailTimer = 0;
+    t.color.set(colorHex);
+    t.endColor.set('#f97316');
+  }
+
+  private spawnStar(opts: {
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    life: number;
+    gravity: number;
+    drag: number;
+    scale: number;
+    stretch: number;
+    strobe: boolean;
+    shedTrail: boolean;
+    colorHex: string;
+    endColorHex: string;
+  }): void {
+    const p = this.allocParticle();
+    if (!p) return;
+    p.alive = true;
+    p.kind = 'star';
+    p.pattern = 'double_peony';
+    p.paletteIdx = 0;
+    p.x = opts.x;
+    p.y = opts.y;
+    p.z = opts.z;
+    p.vx = opts.vx;
+    p.vy = opts.vy;
+    p.vz = opts.vz;
+    p.age = 0;
+    p.life = opts.life;
+    p.gravity = opts.gravity;
+    p.drag = opts.drag;
+    p.baseScale = opts.scale;
+    p.stretchFactor = opts.stretch;
+    p.strobe = opts.strobe;
+    p.shedTrail = opts.shedTrail;
+    p.trailTimer = Math.random() * 0.06;
+    p.color.set(opts.colorHex);
+    p.endColor.set(opts.endColorHex);
+  }
+
+  private detonateShell(rocket: FireworkParticle): void {
+    const { x, y, z, pattern, paletteIdx } = rocket;
+    const pal = FIREWORK_PALETTES[paletteIdx % FIREWORK_PALETTES.length];
+    const isFinale =
+      this.activeCelebration !== null &&
+      this.nowServerMs() - this.activeCelebration.startedAt >= this.activeCelebration.fireworksDurationMs - 5_000;
+
+    this.spawnFlash(x, y, z, pal.sparkle, pattern === 'golden_willow' ? 7.2 : 6.0);
+    if (this.soundEnabled) {
+      this.sfx.playShellBurst(isFinale);
+    }
+
+    if (pattern === 'double_peony') {
+      // Dense outer jewel sphere (72 fine streaks) + bright contrasting inner core (30)
+      for (let i = 0; i < 72; i++) {
+        const u = Math.random();
+        const v = Math.random();
+        const theta = u * Math.PI * 2;
+        const phi = Math.acos(2 * v - 1);
+        const speed = 13.5 + Math.random() * 4.2;
+        this.spawnStar({
+          x,
+          y,
+          z,
+          vx: Math.sin(phi) * Math.cos(theta) * speed,
+          vy: Math.cos(phi) * speed + 1.5,
+          vz: Math.sin(phi) * Math.sin(theta) * speed,
+          life: 1.55 + Math.random() * 0.55,
+          gravity: 5.2,
+          drag: 0.962,
+          scale: 0.95 + Math.random() * 0.45,
+          stretch: 3.4,
+          strobe: i % 4 === 0,
+          shedTrail: i % 5 === 0,
+          colorHex: pal.outer,
+          endColorHex: pal.sparkle,
+        });
+      }
+      for (let i = 0; i < 30; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const speed = 6.2 + Math.random() * 2.8;
+        this.spawnStar({
+          x,
+          y,
+          z,
+          vx: Math.sin(phi) * Math.cos(theta) * speed,
+          vy: Math.cos(phi) * speed + 1.2,
+          vz: Math.sin(phi) * Math.sin(theta) * speed,
+          life: 1.25 + Math.random() * 0.45,
+          gravity: 4.5,
+          drag: 0.96,
+          scale: 1.15,
+          stretch: 2.2,
+          strobe: true,
+          shedTrail: false,
+          colorHex: pal.sparkle,
+          endColorHex: pal.inner,
+        });
+      }
+      return;
+    }
+
+    if (pattern === 'golden_willow') {
+      // Long-hanging weeping willow canopy of shimmering champagne gold strands
+      for (let i = 0; i < 68; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const speed = 9.5 + Math.random() * 6.5;
+        this.spawnStar({
+          x,
+          y,
+          z,
+          vx: Math.sin(phi) * Math.cos(theta) * speed,
+          vy: Math.cos(phi) * speed * 0.85 + 2.8,
+          vz: Math.sin(phi) * Math.sin(theta) * speed,
+          life: 2.35 + Math.random() * 0.85,
+          gravity: 6.4,
+          drag: 0.952,
+          scale: 0.9 + Math.random() * 0.35,
+          stretch: 4.2,
+          strobe: true,
+          shedTrail: i % 3 === 0,
+          colorHex: '#fff7d6',
+          endColorHex: '#f59e0b',
+        });
+      }
+      return;
+    }
+
+    if (pattern === 'saturn_ring') {
+      // Crisp tilted glowing ring + contrasting central star globe
+      const tiltX = (Math.random() - 0.5) * 1.1;
+      const tiltZ = (Math.random() - 0.5) * 1.1;
+      const euler = new THREE.Euler(tiltX, Math.random() * Math.PI, tiltZ);
+      for (let i = 0; i < 52; i++) {
+        const a = (i / 52) * Math.PI * 2;
+        const speed = 15.0 + (Math.random() - 0.5) * 1.2;
+        this.tmpDir.set(Math.cos(a) * speed, 0, Math.sin(a) * speed).applyEuler(euler);
+        this.spawnStar({
+          x,
+          y,
+          z,
+          vx: this.tmpDir.x,
+          vy: this.tmpDir.y + 1.5,
+          vz: this.tmpDir.z,
+          life: 1.65 + Math.random() * 0.35,
+          gravity: 4.2,
+          drag: 0.965,
+          scale: 1.05,
+          stretch: 3.1,
+          strobe: i % 3 === 0,
+          shedTrail: i % 6 === 0,
+          colorHex: pal.inner,
+          endColorHex: pal.sparkle,
+        });
+      }
+      for (let i = 0; i < 30; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const speed = 7.5 + Math.random() * 2.5;
+        this.spawnStar({
+          x,
+          y,
+          z,
+          vx: Math.sin(phi) * Math.cos(theta) * speed,
+          vy: Math.cos(phi) * speed + 1.5,
+          vz: Math.sin(phi) * Math.sin(theta) * speed,
+          life: 1.45 + Math.random() * 0.4,
+          gravity: 4.8,
+          drag: 0.96,
+          scale: 1.0,
+          stretch: 2.2,
+          strobe: false,
+          shedTrail: false,
+          colorHex: pal.outer,
+          endColorHex: pal.sparkle,
+        });
+      }
+      return;
+    }
+
+    if (pattern === 'chrysanthemum_crackle') {
+      // High-velocity wide starburst that glitters & crackles as it expands
+      for (let i = 0; i < 76; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const speed = 15.5 + Math.random() * 5.0;
+        this.spawnStar({
+          x,
+          y,
+          z,
+          vx: Math.sin(phi) * Math.cos(theta) * speed,
+          vy: Math.cos(phi) * speed + 1.8,
+          vz: Math.sin(phi) * Math.sin(theta) * speed,
+          life: 1.7 + Math.random() * 0.65,
+          gravity: 5.0,
+          drag: 0.958,
+          scale: 0.95 + Math.random() * 0.45,
+          stretch: 3.8,
+          strobe: true,
+          shedTrail: i % 4 === 0,
+          colorHex: i % 2 === 0 ? pal.outer : pal.inner,
+          endColorHex: '#ffffff',
+        });
+      }
+      return;
+    }
+
+    if (pattern === 'crossette_cluster') {
+      // 8 bright sub-bomblets burst outward and each splits into a secondary glitter flower!
+      for (let i = 0; i < 8; i++) {
+        const p = this.allocParticle();
+        if (!p) break;
+        const a = (i / 8) * Math.PI * 2 + Math.random() * 0.2;
+        const elev = (i % 2 === 0 ? 0.32 : -0.22) + (Math.random() - 0.5) * 0.2;
+        const speed = 13.5 + Math.random() * 2.5;
+        p.alive = true;
+        p.kind = 'bomblet';
+        p.pattern = pattern;
+        p.paletteIdx = (paletteIdx + (i % 2)) % FIREWORK_PALETTES.length;
+        p.x = x;
+        p.y = y;
+        p.z = z;
+        p.vx = Math.cos(a) * Math.cos(elev) * speed;
+        p.vy = Math.sin(elev) * speed + 3.2;
+        p.vz = Math.sin(a) * Math.cos(elev) * speed;
+        p.age = 0;
+        p.life = 0.42 + Math.random() * 0.14;
+        p.gravity = 4.6;
+        p.drag = 0.975;
+        p.baseScale = 1.65;
+        p.stretchFactor = 2.6;
+        p.strobe = false;
+        p.shedTrail = true;
+        p.trailTimer = 0;
+        p.color.set(pal.sparkle);
+        p.endColor.set(pal.outer);
+      }
+      return;
+    }
+
+    // heart_bloom: Radiant 3D parametric heart facing the B5/B2 plaza camera
+    const yaw = (Math.random() - 0.5) * 0.55;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    for (let i = 0; i < 56; i++) {
+      const t = (i / 56) * Math.PI * 2;
+      const hx = 16 * Math.pow(Math.sin(t), 3) * 0.82;
+      const hy = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 0.82;
+      this.spawnStar({
+        x,
+        y,
+        z,
+        vx: hx * cosY,
+        vy: hy + 2.2,
+        vz: -hx * sinY,
+        life: 1.85 + Math.random() * 0.4,
+        gravity: 3.6,
+        drag: 0.962,
+        scale: 1.15,
+        stretch: 2.3,
+        strobe: i % 3 === 0,
+        shedTrail: i % 5 === 0,
+        colorHex: '#ff3b7f',
+        endColorHex: '#fde047',
+      });
+    }
+    for (let i = 0; i < 18; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const speed = 5.5 + Math.random() * 3.0;
+      this.spawnStar({
+        x,
+        y,
+        z,
+        vx: Math.sin(phi) * Math.cos(theta) * speed,
+        vy: Math.cos(phi) * speed + 1.5,
+        vz: Math.sin(phi) * Math.sin(theta) * speed,
+        life: 1.4 + Math.random() * 0.4,
+        gravity: 4.0,
+        drag: 0.96,
+        scale: 0.9,
+        stretch: 1.8,
+        strobe: true,
+        shedTrail: false,
+        colorHex: '#fef08a',
+        endColorHex: '#fb7185',
+      });
+    }
+  }
+
+  private detonateBomblet(b: FireworkParticle): void {
+    const pal = FIREWORK_PALETTES[b.paletteIdx % FIREWORK_PALETTES.length];
+    this.spawnFlash(b.x, b.y, b.z, pal.sparkle, 3.0);
+    for (let i = 0; i < 14; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const speed = 6.5 + Math.random() * 4.5;
+      this.spawnStar({
+        x: b.x,
+        y: b.y,
+        z: b.z,
+        vx: Math.sin(phi) * Math.cos(theta) * speed,
+        vy: Math.cos(phi) * speed + 0.8,
+        vz: Math.sin(phi) * Math.sin(theta) * speed,
+        life: 0.95 + Math.random() * 0.45,
+        gravity: 5.5,
+        drag: 0.952,
+        scale: 0.85,
+        stretch: 2.6,
+        strobe: true,
+        shedTrail: false,
+        colorHex: pal.outer,
+        endColorHex: pal.sparkle,
+      });
+    }
+  }
+
+  private updateFireworks(dt: number, elapsed: number): void {
+    const step = Math.min(dt, 0.05);
+    const frameDragPow = step * 60;
+    let anySpark = false;
+
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
       if (!p.alive) {
-        this.dummyObj.position.set(0, -100, 0);
-        this.dummyObj.scale.setScalar(0);
-        this.dummyObj.updateMatrix();
-        this.fireworkMesh.setMatrixAt(i, this.dummyObj.matrix);
+        this.tmpMat.makeScale(0, 0, 0);
+        this.sparkMesh.setMatrixAt(i, this.tmpMat);
         continue;
       }
-      p.age += dt;
+
+      p.age += step;
       if (p.age >= p.life) {
         p.alive = false;
-        if (p.isRocket) {
-          this.burstFirework(p.x, p.y, p.z);
+        if (p.kind === 'rocket') {
+          this.detonateShell(p);
+        } else if (p.kind === 'bomblet') {
+          this.detonateBomblet(p);
         }
+        this.tmpMat.makeScale(0, 0, 0);
+        this.sparkMesh.setMatrixAt(i, this.tmpMat);
+        continue;
+      }
+
+      anySpark = true;
+      const dragMul = Math.pow(p.drag, frameDragPow);
+      p.vx *= dragMul;
+      p.vz *= dragMul;
+      p.vy = p.vy * dragMul - p.gravity * step;
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+      p.z += p.vz * step;
+
+      if (p.shedTrail) {
+        p.trailTimer -= step;
+        if (p.trailTimer <= 0) {
+          p.trailTimer = p.kind === 'rocket' ? 0.03 : 0.085;
+          this.spawnTrailSpark(
+            p.x,
+            p.y,
+            p.z,
+            p.kind === 'rocket' ? '#fde68a' : '#fef3c7',
+            p.kind === 'rocket' ? 0.72 : 0.45,
+            p.kind === 'rocket' ? 0.36 : 0.28,
+          );
+        }
+      }
+
+      const t = p.age / p.life;
+      const fade = p.kind === 'rocket' || p.kind === 'bomblet' ? 1 : Math.max(0.02, 1 - t * t);
+      const twinkle =
+        p.strobe && t > 0.38
+          ? 0.35 + 0.85 * Math.max(0, Math.sin(elapsed * 28 + i * 3.7))
+          : 1;
+      const s = p.baseScale * fade * twinkle;
+
+      // Align fine octahedron spark along its velocity vector for silky comet streaks
+      const speed = Math.hypot(p.vx, p.vy, p.vz);
+      this.tmpPos.set(p.x, p.y, p.z);
+      if (speed > 0.4) {
+        this.tmpDir.set(p.vx / speed, p.vy / speed, p.vz / speed);
+        this.tmpQuat.setFromUnitVectors(this.upVec, this.tmpDir);
+        const stretch = 1 + Math.min(p.stretchFactor, speed * 0.16);
+        this.tmpScale.set(s * 0.85, s * stretch, s * 0.85);
+      } else {
+        this.tmpQuat.identity();
+        this.tmpScale.setScalar(s);
+      }
+      this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      this.sparkMesh.setMatrixAt(i, this.tmpMat);
+
+      this.tmpColor.copy(p.color).lerp(p.endColor, Math.min(1, t * 1.15));
+      if (p.strobe && t > 0.5 && twinkle > 0.95) {
+        this.tmpColor.setRGB(
+          Math.min(1, this.tmpColor.r + 0.45),
+          Math.min(1, this.tmpColor.g + 0.45),
+          Math.min(1, this.tmpColor.b + 0.45),
+        );
+      }
+      this.sparkMesh.setColorAt(i, this.tmpColor);
+    }
+
+    this.sparkMesh.visible = anySpark;
+    if (anySpark) {
+      this.sparkMesh.instanceMatrix.needsUpdate = true;
+      if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
+    }
+
+    // Update transient detonation flash halos
+    let anyFlash = false;
+    for (let i = 0; i < this.flashes.length; i++) {
+      const f = this.flashes[i];
+      if (!f.alive) {
         this.dummyObj.position.set(0, -100, 0);
         this.dummyObj.scale.setScalar(0);
         this.dummyObj.updateMatrix();
-        this.fireworkMesh.setMatrixAt(i, this.dummyObj.matrix);
+        this.flashMesh.setMatrixAt(i, this.dummyObj.matrix);
         continue;
       }
-      anyAlive = true;
-      const gravity = p.isRocket ? 4.5 : 6.8;
-      const drag = p.isRocket ? 0.992 : 0.965;
-      p.vx *= drag;
-      p.vz *= drag;
-      p.vy = p.vy * drag - gravity * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-
-      const t = p.age / p.life;
-      const s = p.isRocket ? p.scale : p.scale * (1 - t * t);
-      this.dummyObj.position.set(p.x, p.y, p.z);
-      this.dummyObj.scale.setScalar(Math.max(0.01, s));
+      f.age += step;
+      if (f.age >= f.life) {
+        f.alive = false;
+        this.dummyObj.position.set(0, -100, 0);
+        this.dummyObj.scale.setScalar(0);
+        this.dummyObj.updateMatrix();
+        this.flashMesh.setMatrixAt(i, this.dummyObj.matrix);
+        continue;
+      }
+      anyFlash = true;
+      const t = f.age / f.life;
+      const scale = f.maxScale * Math.sin(t * Math.PI);
+      this.dummyObj.position.set(f.x, f.y, f.z);
+      this.dummyObj.scale.setScalar(Math.max(0.05, scale));
       this.dummyObj.updateMatrix();
-      this.fireworkMesh.setMatrixAt(i, this.dummyObj.matrix);
-      this.fireworkMesh.setColorAt(i, p.color);
+      this.flashMesh.setMatrixAt(i, this.dummyObj.matrix);
+      this.tmpColor.copy(f.color).multiplyScalar(Math.max(0.05, 1 - t));
+      this.flashMesh.setColorAt(i, this.tmpColor);
     }
-
-    this.fireworkMesh.visible = anyAlive;
-    if (anyAlive) {
-      this.fireworkMesh.instanceMatrix.needsUpdate = true;
-      if (this.fireworkMesh.instanceColor) this.fireworkMesh.instanceColor.needsUpdate = true;
+    this.flashMesh.visible = anyFlash;
+    if (anyFlash) {
+      this.flashMesh.instanceMatrix.needsUpdate = true;
+      if (this.flashMesh.instanceColor) this.flashMesh.instanceColor.needsUpdate = true;
     }
   }
 
@@ -684,15 +949,20 @@ export class HonorCelebrationSystem {
     const progress = Math.min(1, elapsedSec / totalSec);
     const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 7.5);
 
-    // Rich crimson-gold radial backdrop
-    const grad = ctx.createRadialGradient(BILLBOARD_W / 2, BILLBOARD_H * 0.45, 60, BILLBOARD_W / 2, BILLBOARD_H / 2, 900);
+    const grad = ctx.createRadialGradient(
+      BILLBOARD_W / 2,
+      BILLBOARD_H * 0.45,
+      60,
+      BILLBOARD_W / 2,
+      BILLBOARD_H / 2,
+      900,
+    );
     grad.addColorStop(0, '#b91c1c');
     grad.addColorStop(0.55, '#7f1d1d');
     grad.addColorStop(1, '#290a0a');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, BILLBOARD_W, BILLBOARD_H);
 
-    // Animated golden confetti sparkles on the LED matrix
     for (let i = 0; i < 42; i++) {
       const seed = i * 97.3;
       const sx = ((seed * 18.7 + elapsedSec * (60 + (i % 5) * 20)) % (BILLBOARD_W + 60)) - 30;
@@ -703,7 +973,6 @@ export class HonorCelebrationSystem {
     }
     ctx.globalAlpha = 1;
 
-    // Pulsing double gold frame
     ctx.strokeStyle = pulse > 0.5 ? '#fde047' : '#f59e0b';
     ctx.lineWidth = 10;
     ctx.strokeRect(14, 14, BILLBOARD_W - 28, BILLBOARD_H - 28);
@@ -711,7 +980,6 @@ export class HonorCelebrationSystem {
     ctx.lineWidth = 3;
     ctx.strokeRect(30, 30, BILLBOARD_W - 60, BILLBOARD_H - 60);
 
-    // Top festive ribbon
     drawRoundedRect(ctx, 250, 42, BILLBOARD_W - 500, 66, 33);
     ctx.fillStyle = '#f59e0b';
     ctx.fill();
@@ -721,7 +989,6 @@ export class HonorCelebrationSystem {
     ctx.fillStyle = '#450a0a';
     ctx.fillText('🎊 全城号外 · 刷新社区历史最高纪录！ 🎊', BILLBOARD_W / 2, 76);
 
-    // Main Hero Champion + Score
     ctx.shadowColor = 'rgba(0,0,0,0.6)';
     ctx.shadowBlur = 16;
     ctx.font = '900 92px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
@@ -729,7 +996,6 @@ export class HonorCelebrationSystem {
     const heroLine = truncateText(ctx, `🏆 ${ev.displayName} 🏆`, BILLBOARD_W - 160);
     ctx.fillText(heroLine, BILLBOARD_W / 2, 198);
 
-    // Slot badge + Giant score pill
     drawRoundedRect(ctx, 150, 272, BILLBOARD_W - 300, 102, 24);
     ctx.fillStyle = 'rgba(24, 9, 9, 0.74)';
     ctx.fill();
@@ -747,7 +1013,6 @@ export class HonorCelebrationSystem {
     );
     ctx.fillText(scoreLine, BILLBOARD_W / 2, 324);
 
-    // Narrative subtitle
     const subText =
       ev.prevChampionName && ev.prevChampionName !== ev.displayName
         ? `力克原榜首【${ev.prevChampionName}】，强势登顶玉林社区历史第一！`
@@ -758,7 +1023,6 @@ export class HonorCelebrationSystem {
     ctx.fillStyle = '#fecaca';
     ctx.fillText(truncateText(ctx, subText, BILLBOARD_W - 140), BILLBOARD_W / 2, 424);
 
-    // Countdown progress bar at bottom
     const barX = 92;
     const barY = 474;
     const barW = BILLBOARD_W - 184;
@@ -769,7 +1033,6 @@ export class HonorCelebrationSystem {
   }
 
   private drawRegularRotationScreen(ctx: CanvasRenderingContext2D, nowMs: number): void {
-    // Deep cyber-obsidian backdrop
     const bg = ctx.createLinearGradient(0, 0, 0, BILLBOARD_H);
     bg.addColorStop(0, '#0b1120');
     bg.addColorStop(0.55, '#111827');
@@ -777,18 +1040,15 @@ export class HonorCelebrationSystem {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, BILLBOARD_W, BILLBOARD_H);
 
-    // Subtle LED scanlines
     ctx.fillStyle = 'rgba(255,255,255,0.025)';
     for (let y = 0; y < BILLBOARD_H; y += 8) {
       ctx.fillRect(0, y, BILLBOARD_W, 2);
     }
 
-    // Outer gold accent border
     ctx.strokeStyle = '#d97706';
     ctx.lineWidth = 7;
     ctx.strokeRect(8, 8, BILLBOARD_W - 16, BILLBOARD_H - 16);
 
-    // Top Header Bar
     const hdrGrad = ctx.createLinearGradient(0, 0, BILLBOARD_W, 0);
     hdrGrad.addColorStop(0, '#1e293b');
     hdrGrad.addColorStop(0.5, '#78350f');
@@ -802,7 +1062,6 @@ export class HonorCelebrationSystem {
     ctx.fillStyle = '#fde68a';
     ctx.fillText('★ 成都·玉林社区 荣耀巨幕 · 全城历史榜首', 38, 51);
 
-    // Page indicator dots (4 pages covering 11 slots: 3+3+3+2)
     const totalPages = Math.ceil(HONOR_BOARD_SLOTS.length / 3);
     const pageIdx = Math.floor(nowMs / 6500) % totalPages;
     ctx.textAlign = 'right';
@@ -816,7 +1075,6 @@ export class HonorCelebrationSystem {
       ctx.fill();
     }
 
-    // 3 Spotlight Cards for the active page
     const slotMap = new Map(this.slots.map((s) => [s.slotId, s]));
     const pageSpecs = HONOR_BOARD_SLOTS.slice(pageIdx * 3, pageIdx * 3 + 3);
     const cardCount = pageSpecs.length;
@@ -838,12 +1096,10 @@ export class HonorCelebrationSystem {
       ctx.lineWidth = champ ? 4 : 2.5;
       ctx.stroke();
 
-      // Top color accent strip
       drawRoundedRect(ctx, cx + 20, cardY + 16, cardW - 40, 8, 4);
       ctx.fillStyle = spec.accentHex;
       ctx.fill();
 
-      // Venue + slot title
       ctx.textAlign = 'left';
       ctx.font = '800 34px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
       ctx.fillStyle = '#f8fafc';
@@ -877,11 +1133,10 @@ export class HonorCelebrationSystem {
 
         ctx.font = '700 25px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif';
         ctx.fillStyle = '#cbd5e1';
-        ctx.fillText('快来刷榜，赢全城礼花与无人机巡游！', cx + cardW / 2, cardY + 264);
+        ctx.fillText('快来刷榜，赢全城高空绚烂礼花秀！', cx + cardW / 2, cardY + 264);
       }
     });
 
-    // Bottom scrolling red-gold marquee ticker
     ctx.fillStyle = '#7f1d1d';
     ctx.fillRect(14, BILLBOARD_H - 74, BILLBOARD_W - 28, 60);
     ctx.fillStyle = '#f59e0b';
@@ -896,8 +1151,8 @@ export class HonorCelebrationSystem {
     }
     const tickerText =
       tickerParts.length > 0
-        ? `🏆 玉林荣耀实况：  ${tickerParts.join('   ★   ')}   ★   刷新任意核心榜首即触发万象汇喜报插播、广场礼花与高空横幅无人机巡游！      `
-        : '✨ 成都·玉林社区 11 大竞技荣耀榜全面开放！前往各场馆刷新全服纪录，即刻触发万象汇巨幕喜报、B5 广场礼花与高空横幅无人机绕城巡游！      ';
+        ? `🏆 玉林荣耀实况：  ${tickerParts.join('   ★   ')}   ★   刷新任意核心榜首即触发万象汇喜报插播与全城高空绚烂礼花秀！      `
+        : '✨ 成都·玉林社区 11 大竞技荣耀榜全面开放！前往各场馆刷新全服纪录，即刻触发万象汇巨幕喜报与高空绚烂礼花秀！      ';
 
     ctx.save();
     ctx.beginPath();
@@ -915,17 +1170,13 @@ export class HonorCelebrationSystem {
   }
 
   dispose(): void {
-    for (const vis of this.drones.values()) {
-      this.disposeDroneVisual(vis);
-    }
-    this.drones.clear();
     this.billboardGeo.dispose();
     this.billboardMat.dispose();
     this.billboardTex.dispose();
-    this.fireworkGeo.dispose();
-    this.fireworkMat.dispose();
-    this.sharedDroneGeos.forEach((g) => g.dispose());
-    this.sharedDroneMats.forEach((m) => m.dispose());
+    this.sparkGeo.dispose();
+    this.sparkMat.dispose();
+    this.flashGeo.dispose();
+    this.flashMat.dispose();
     this.sfx.dispose();
   }
 }

@@ -91,7 +91,7 @@ export function HonorBoardModal({
               )}
             </h2>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              刷新任意核心榜首并退回社区沙盘，即刻触发万象汇巨幕喜报、B5 广场礼花与高空横幅无人机巡游
+              刷新任意核心榜首并退回社区沙盘，即刻触发万象汇巨幕喜报与高空绚烂礼花秀
             </p>
           </div>
           <div className="flex items-center gap-2">

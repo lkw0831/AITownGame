@@ -583,19 +583,18 @@ export class BoutiqueDioramaStage {
 
   triggerHonorCelebration(
     event: RecordCelebrationEvent,
-    activeDrones: RecordCelebrationEvent[],
     serverNowMs: number,
   ): void {
-    this.honor.triggerCelebration(event, activeDrones, serverNowMs);
+    this.honor.triggerCelebration(event, serverNowMs);
   }
 
-  /** Smoothly pans & orbits camera to frame both B5 fountain fireworks and B2 MixC giant LED billboard. */
+  /** Smoothly pans & orbits camera to frame both B2 MixC giant LED billboard and towering sky-high fireworks. */
   flyToHonorCelebration(): void {
     this.followPlayer = false;
-    this.desiredTarget.set(-15, 9.5, -36);
+    this.desiredTarget.set(-15, 18, -32);
     this.desiredYaw = 0.06;
-    this.desiredPitch = 0.24;
-    this.desiredDist = 86;
+    this.desiredPitch = 0.17;
+    this.desiredDist = 98;
   }
 
   private upsertTrackedAvatar<TSnap extends { x: number; y: number; yawRad: number }>(
@@ -855,7 +854,6 @@ export class BoutiqueDioramaStage {
       venueId === 'drone' ||
       venueId === 'kart' ||
       venueId === 'zombie';
-    this.honor.setLiveStageHidden(isLiveStage);
     this.honor.setSoundEnabled(!this.audioMuted && venueId === null);
     if (venueId) {
       this.keys.clear();
