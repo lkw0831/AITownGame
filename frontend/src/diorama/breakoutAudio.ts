@@ -494,6 +494,35 @@ export class BreakoutAudio {
     this.playOneShot2D(key, 0.78, 0.92 + Math.random() * 0.12);
   }
 
+  playCarAlarmPulse(worldPos: THREE.Vector3): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const panner = this.createPanner(worldPos, 10, 95);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.32, t + 0.02);
+    gain.gain.setValueAtTime(0.28, t + 0.19);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+    gain.connect(panner);
+    panner.connect(this.masterGain);
+    if (this.reverbSend) panner.connect(this.reverbSend);
+
+    for (const freq of [510, 642]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1150;
+      bp.Q.value = 1.6;
+      osc.connect(bp);
+      bp.connect(gain);
+      osc.start(t);
+      osc.stop(t + 0.27);
+    }
+  }
+
   playUiConfirm(pitch = 680): void {
     if (this.muted || !this.ctx || !this.masterGain) return;
     const ctx = this.ctx;

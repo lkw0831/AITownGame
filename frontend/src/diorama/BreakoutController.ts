@@ -427,7 +427,7 @@ export class BreakoutController {
   private worldLodTimer = 0;
   private aimingAtEnemy = false;
   private prevSunSpan = 95;
-  private prevFog: THREE.FogBase | null = null;
+  private prevFog: THREE.Fog | THREE.FogExp2 | null = null;
   private prevShadowType: THREE.ShadowMapType = THREE.PCFSoftShadowMap;
   private readonly muzzleWorldLight = new THREE.PointLight('#ffaa44', 0, 11.5, 1.7);
   private muzzleLightTimer = 0;
@@ -665,6 +665,7 @@ export class BreakoutController {
     this.bindInput();
     this.applySkyMode('community');
     this.viewmodel.setEnvironment(this.opts.scene.environment);
+    this.audio.preload();
     this.positionCameraForReadyPreview();
     this.refreshShadowsOnDemand(1);
     this.emitHud();
@@ -946,6 +947,7 @@ export class BreakoutController {
         this.ads = this.adsMouse || this.adsKey;
       } else if (code === 'KeyV') this.triggerMelee();
       else if (code === 'KeyE') this.tryInteractLift();
+      else if (code === 'KeyH') this.tryTriggerNearbyCarAlarm();
       else if (code === 'ControlLeft' || code === 'ControlRight') {
         const speedHoriz = Math.hypot(this.pvx, this.pvz);
         if (this.grounded && this.slideTimer <= 0 && this.keys.has('shift') && speedHoriz > 5.8 && this.stage !== 'lift_ride') {
@@ -1056,22 +1058,86 @@ export class BreakoutController {
     this.fragCd = FRAG_COOLDOWN_SEC;
     this.audio.playFragThrow();
     const dir = this.tmpDir.set(0, 0, -1).applyQuaternion(this.opts.camera.quaternion).normalize();
-    const mesh = new THREE.Mesh(this.fragGeo, this.fragMat);
-    const sx = this.px + dir.x * 0.7;
-    const sy = this.py + this.eyeY - 0.1 + dir.y * 0.5;
-    const sz = this.pz + dir.z * 0.7;
-    mesh.position.set(sx, sy, sz);
-    this.root.add(mesh);
-    this.frags.push({
-      mesh,
-      x: sx,
-      y: sy,
-      z: sz,
-      vx: dir.x * 22 + this.pvx * 0.35,
-      vy: dir.y * 20 + 4.8,
-      vz: dir.z * 22 + this.pvz * 0.35,
-      fuse: 1.75,
-    });
+    const origin = new THREE.Vector3(
+      this.px + dir.x * 0.7,
+      this.py + this.eyeY - 0.1 + dir.y * 0.5,
+      this.pz + dir.z * 0.7,
+    );
+    const vel = new THREE.Vector3(
+      dir.x * 22 + this.pvx * 0.35,
+      dir.y * 20 + 4.8,
+      dir.z * 22 + this.pvz * 0.35,
+    );
+    this.physics.spawnGrenade(origin, vel, 1.85);
+  }
+
+  private findNearestParkedCar(x: number, z: number, maxDist: number): { x: number; y: number; z: number } | null {
+    let best: { x: number; y: number; z: number } | null = null;
+    let bestD2 = maxDist * maxDist;
+    for (const car of PARKED_CARS) {
+      const dx = car.x - x;
+      const dz = car.z - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = car;
+      }
+    }
+    return best;
+  }
+
+  private tryTriggerNearbyCarAlarm(): void {
+    if (this.stage !== 'street_assault') return;
+    const car = this.findNearestParkedCar(this.px, this.pz, 5.4);
+    if (!car) return;
+    this.triggerCarAlarmAt(car.x, car.y, car.z);
+  }
+
+  private triggerCarAlarmAt(x: number, y: number, z: number): void {
+    if (this.carAlarm) {
+      this.root.remove(this.carAlarm.sprite);
+      this.carAlarm.sprite.material.dispose();
+    }
+    const sprite = createGlowSprite(getSharedGlowTexture(), '#ff3b30', 2.6, 0.92);
+    sprite.position.set(x, y + 0.55, z);
+    this.root.add(sprite);
+    this.carAlarm = { x, y, z, timer: 9.0, pulseCd: 0, sprite };
+    this.audio.playCarAlarmPulse(new THREE.Vector3(x, y, z));
+    this.alertZombiesBySound(x, z, 68);
+    this.pushCallout('🚨 路边车警大作！68m 内古尸潮正蜂拥扑向声源！', 'info', 3.4);
+  }
+
+  private updateCarAlarm(dt: number): void {
+    if (!this.carAlarm) return;
+    const a = this.carAlarm;
+    a.timer -= dt;
+    a.pulseCd -= dt;
+    if (a.pulseCd <= 0) {
+      a.pulseCd = 0.44;
+      this.audio.playCarAlarmPulse(new THREE.Vector3(a.x, a.y, a.z));
+      this.alertZombiesBySound(a.x, a.z, 68);
+    }
+    const flash = Math.sin(a.timer * 18) > 0;
+    a.sprite.visible = flash;
+    a.sprite.material.color.set(Math.sin(a.timer * 9) > 0 ? '#ff3b30' : '#f59e0b');
+    if (a.timer <= 0) {
+      this.root.remove(a.sprite);
+      a.sprite.material.dispose();
+      this.carAlarm = null;
+    }
+  }
+
+  private handlePhysicsExplosion(ev: PhysicsExplosionEvent): void {
+    this.detonateBlast(ev.x, ev.y, ev.z, ev.radius, ev.damage, false, true);
+    if (ev.isDrum) {
+      this.killFeed.unshift({
+        id: this.nextKillFeedId++,
+        text: '🔥 引爆街头红油桶！范围震飞周边杂物',
+        headshot: false,
+        age: 0,
+      });
+      if (this.killFeed.length > 5) this.killFeed.pop();
+    }
   }
 
   private triggerMelee(): void {
@@ -1169,6 +1235,28 @@ export class BreakoutController {
       return;
     }
 
+    // Throttled 9-block sector + 45m hollow shop interior + 65m tree canopy LOD culling
+    this.worldLodTimer += safeDt;
+    if (this.worldLodTimer >= 0.22) {
+      this.worldLodTimer = 0;
+      this.opts.onUpdateWorldLod?.(this.px, this.pz, -Math.sin(this.yaw), -Math.cos(this.yaw), highAlt);
+    }
+
+    // Muzzle flash dynamic world PointLight decay (0.055s warm glow!)
+    if (this.muzzleLightTimer > 0) {
+      this.muzzleLightTimer = Math.max(0, this.muzzleLightTimer - safeDt);
+      this.muzzleWorldLight.intensity = (this.muzzleLightTimer / 0.055) * (this.weapon === 'sg' ? 10.5 : 6.8);
+    } else if (this.muzzleWorldLight.intensity > 0) {
+      this.muzzleWorldLight.intensity = 0;
+    }
+
+    // 35ms crisp headshot hitstop: momentarily freezes combat sim while keeping camera/audio snappy!
+    let simDt = safeDt;
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - safeDt);
+      simDt = 0;
+    }
+
     this.elapsedSec += safeDt;
     this.timeRemaining = Math.max(0, this.timeRemaining - safeDt);
     if (this.timeRemaining <= 0) {
@@ -1183,10 +1271,13 @@ export class BreakoutController {
     // Re-sync camera pose & viewmodel after weapon recoil kick so visuals match the shot on the exact same frame
     this.syncCameraPose(0);
     this.syncViewmodel(safeDt);
-    this.updateEncountersAndStages(safeDt, elapsed);
-    this.updateEnemies(safeDt, elapsed);
-    this.updateFrags(safeDt);
-    this.updateFx(safeDt);
+    if (simDt > 0) {
+      this.updateEncountersAndStages(simDt, elapsed);
+      this.updateEnemies(simDt, elapsed);
+      this.physics.step(simDt);
+      this.updateCarAlarm(simDt);
+      this.updateFx(simDt);
+    }
 
     // Health regeneration (COD-style: 3.0s out of combat -> brisk regen)
     this.timeSinceHit += safeDt;
@@ -1532,6 +1623,10 @@ export class BreakoutController {
 
     const origin = this.opts.camera.position;
     const muzzle = this.viewmodel.getMuzzleWorldPos(this.opts.camera, this.tmpV1);
+    // Flash dynamic world PointLight right outside the barrel (illuminates walls/cars/zombies within ~11m!)
+    this.muzzleWorldLight.position.copy(muzzle);
+    this.muzzleWorldLight.intensity = this.weapon === 'sg' ? 10.5 : 6.8;
+    this.muzzleLightTimer = 0.055;
     const moveFactor = THREE.MathUtils.clamp(Math.hypot(this.pvx, this.pvz) / 8, 0, 1);
     const baseSpread =
       ((this.ads ? spec.adsSpread : spec.hipSpread) + this.spreadBloom + moveFactor * (this.ads ? 0.0012 : 0.006)) *
@@ -1551,29 +1646,49 @@ export class BreakoutController {
       let hitPoint = wallHit ? wallHit.point.clone() : origin.clone().addScaledVector(dir, spec.range);
       const wallNormal = wallHit?.face?.normal ?? null;
 
-      // 2. Analytical bone-hitbox ray intersection (head sphere / shield / torso cylinder)
-      const enemyHit = this.raycastEnemies(origin, dir, hitDist);
+      // 2. Explosive Red Oil Drum test + Analytical Enemy Bone-Hitbox test
+      const drumHit = this.physics.raycastDrum(origin, dir, hitDist);
+      const enemyHit = this.raycastEnemies(origin, dir, drumHit ? drumHit.dist : hitDist);
       if (enemyHit) {
         hitDist = enemyHit.dist;
         hitPoint = enemyHit.point;
         if (enemyHit.shieldBlock) {
-          this.spawnImpactParticles(hitPoint, this.sparkMat, 6, 4.5);
+          this.spawnImpactParticles(hitPoint, this.fxSparkColor, 6, 4.5);
           if (bestMarker === 'none') bestMarker = 'shield';
         } else {
           const dmg = Math.round(spec.damage * (enemyHit.headshot ? spec.headMul : 1));
-          const killed = this.damageEnemy(enemyHit.enemy, dmg, enemyHit.headshot, hitPoint);
+          const killed = this.damageEnemy(enemyHit.enemy, dmg, enemyHit.headshot, hitPoint, enemyHit.legShot);
           if (killed) bestMarker = 'kill';
           else if (enemyHit.headshot && bestMarker !== 'kill') bestMarker = 'headshot';
           else if (bestMarker === 'none') bestMarker = 'hit';
         }
-      } else if (wallHit && wallNormal) {
-        this.placeBulletDecal(hitPoint, wallNormal);
-        this.spawnImpactParticles(hitPoint, this.dustMat, 4, 2.8);
-        this.spawnImpactParticles(hitPoint, this.sparkMat, 2, 4.2);
-        if (p === 0) this.audio.playWallImpact(hitPoint);
+      } else if (drumHit) {
+        hitDist = drumHit.dist;
+        hitPoint = drumHit.point;
+        this.spawnImpactParticles(hitPoint, this.fxSparkColor, 8, 5.2);
+        const boom = this.physics.damageDrum(drumHit.drumId, spec.damage);
+        if (boom) bestMarker = 'kill';
+        else if (bestMarker === 'none') bestMarker = 'hit';
+      } else {
+        // Knock around dynamic crates/cones/barricades if hit by gunfire
+        const propPt = this.physics.hitPropBullet(origin, dir, hitDist);
+        if (propPt) {
+          hitPoint = propPt;
+          this.spawnImpactParticles(hitPoint, this.fxDustColor, 5, 3.6);
+        } else if (wallHit && wallNormal) {
+          this.placeBulletDecal(hitPoint, wallNormal);
+          this.spawnImpactParticles(hitPoint, this.fxDustColor, 4, 2.8);
+          this.spawnImpactParticles(hitPoint, this.fxSparkColor, 2, 4.2);
+          if (p === 0) this.audio.playWallImpact(hitPoint);
+          // Shooting a parked car sets off its screaming anti-theft alarm to lure zombies!
+          if (!this.carAlarm && hitPoint.y < 2.2) {
+            const hitCar = this.findNearestParkedCar(hitPoint.x, hitPoint.z, 2.75);
+            if (hitCar) this.triggerCarAlarmAt(hitCar.x, hitCar.y, hitCar.z);
+          }
+        }
       }
 
-      // 3. Glowing HDR bullet tracer (blooms brightly!)
+      // 3. Instanced bullet tracer
       if (p < 4) this.spawnTracer(muzzle, hitPoint, true);
     }
 
@@ -1594,8 +1709,8 @@ export class BreakoutController {
     origin: THREE.Vector3,
     dir: THREE.Vector3,
     maxDist: number,
-  ): { enemy: EnemyUnit; dist: number; point: THREE.Vector3; headshot: boolean; shieldBlock: boolean } | null {
-    let best: { enemy: EnemyUnit; dist: number; point: THREE.Vector3; headshot: boolean; shieldBlock: boolean } | null = null;
+  ): { enemy: EnemyUnit; dist: number; point: THREE.Vector3; headshot: boolean; shieldBlock: boolean; legShot: boolean } | null {
+    let best: { enemy: EnemyUnit; dist: number; point: THREE.Vector3; headshot: boolean; shieldBlock: boolean; legShot: boolean } | null = null;
     let bestD = maxDist;
 
     for (const e of this.enemies) {
@@ -1625,6 +1740,7 @@ export class BreakoutController {
             point: new THREE.Vector3(origin.x + dir.x * tHead, origin.y + dir.y * tHead, origin.z + dir.z * tHead),
             headshot: true,
             shieldBlock: false,
+            legShot: false,
           };
           continue;
         }
@@ -1657,6 +1773,7 @@ export class BreakoutController {
               point: new THREE.Vector3(ix, iy, iz),
               headshot: false,
               shieldBlock,
+              legShot: iy < e.y + 0.72,
             };
           }
         }
@@ -1665,13 +1782,54 @@ export class BreakoutController {
     return best;
   }
 
-  private damageEnemy(e: EnemyUnit, dmg: number, headshot: boolean, hitPoint: THREE.Vector3): boolean {
+  private damageEnemy(
+    e: EnemyUnit,
+    dmg: number,
+    headshot: boolean,
+    hitPoint: THREE.Vector3,
+    legShot = false,
+  ): boolean {
     if (e.state === 'dead') return false;
     e.hp -= dmg;
     e.hitFlash = 0.14;
     e.state = 'combat';
     e.alertPos.set(this.px, this.py, this.pz);
-    this.spawnImpactParticles(hitPoint, e.zombieKind === 'boomer' ? this.toxicMat : this.ichorMat, headshot ? 10 : 5, 4.0);
+    this.spawnImpactParticles(hitPoint, e.zombieKind === 'boomer' ? this.fxToxicColor : this.fxIchorColor, headshot ? 10 : 5, 4.0);
+
+    // Crisp 35ms headshot hitstop + popping merc tactical helmet flying off!
+    if (headshot) {
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.035);
+      if (e.faction === 'merc' && e.mercRig && !e.helmetPopped) {
+        e.helmetPopped = true;
+        e.mercRig.helmetMesh.visible = false;
+        const hMesh = createFlyingHelmetMesh();
+        hMesh.position.set(e.x, e.y + e.headY + 0.08, e.z);
+        this.root.add(hMesh);
+        this.flyingHelmets.push({
+          mesh: hMesh,
+          vx: (Math.random() - 0.5) * 4.2 + (e.x - this.px) * 0.12,
+          vy: 4.8 + Math.random() * 2.2,
+          vz: (Math.random() - 0.5) * 4.2 + (e.z - this.pz) * 0.12,
+          rx: (Math.random() - 0.5) * 14,
+          rz: (Math.random() - 0.5) * 14,
+          life: 2.6,
+        });
+      }
+    }
+
+    // Zombie Leg Cripple: shooting lower legs slows zombies 55% with hunched limp!
+    if (e.faction === 'zombie' && legShot && !e.crippled && e.hp > 0) {
+      e.crippled = true;
+      e.speed *= 0.45;
+      e.staggerTimer = 0.25;
+      this.killFeed.unshift({
+        id: this.nextKillFeedId++,
+        text: '🦵 命中下肢 · 古尸断腿减速！',
+        headshot: false,
+        age: 0,
+      });
+      if (this.killFeed.length > 5) this.killFeed.pop();
+    }
 
     if (e.hp <= 0) {
       e.state = 'dead';
@@ -1679,19 +1837,24 @@ export class BreakoutController {
       e.deathRoll = (Math.random() - 0.5) * 0.55;
       e.corpseSettled = false;
       if (e.mercRig?.laserLine) e.mercRig.laserLine.visible = false;
-      // Disable shadow casting on fallen corpse immediately to save 100% CSM shadow passes!
+      if (e.mercRig?.laserDot) e.mercRig.laserDot.visible = false;
+      // Disable shadow casting on fallen corpse immediately to save 100% shadow passes!
       const deadRoot = e.zombieRig?.root ?? e.mercRig?.root;
       if (deadRoot) {
         deadRoot.traverse((obj) => {
           if (obj instanceof THREE.Mesh) obj.castShadow = false;
         });
       }
-      // Subtle battlefield blood/ichor pool underneath the fallen body
-      const pool = new THREE.Mesh(this.bloodPoolGeo, this.bloodPoolMat);
-      pool.position.set(e.x, e.y + 0.035, e.z);
-      pool.scale.setScalar(0.25);
-      this.root.add(pool);
-      e.bloodPool = pool;
+      // Allocate instanced ground blood pool slot (0 extra Draw Calls!)
+      const bIdx = this.bloodCursor;
+      this.bloodCursor = (this.bloodCursor + 1) % 40;
+      e.bloodPoolIdx = bIdx;
+      this.fxDummy.position.set(e.x, e.y + 0.035, e.z);
+      this.fxDummy.rotation.set(0, 0, 0);
+      this.fxDummy.scale.setScalar(0.25);
+      this.fxDummy.updateMatrix();
+      this.imBloodPools.setMatrixAt(bIdx, this.fxDummy.matrix);
+      this.imBloodPools.instanceMatrix.needsUpdate = true;
       this.enforceCorpseBudget();
       this.kills++;
       this.streak++;
@@ -1862,6 +2025,7 @@ export class BreakoutController {
       mercRig.root.position.set(x, y, z);
       this.root.add(mercRig.root);
       if (mercRig.laserLine) this.root.add(mercRig.laserLine);
+      if (mercRig.laserDot) this.root.add(mercRig.laserDot);
       hp = mKind === 'shield' ? 185 : mKind === 'sniper' ? 95 : 120;
       speed = mKind === 'shield' ? 2.8 : mKind === 'sniper' ? 3.2 : 4.2;
       radius = mKind === 'shield' ? 0.62 : 0.56;
@@ -1918,7 +2082,10 @@ export class BreakoutController {
       deathAge: 0,
       deathRoll: 0,
       corpseSettled: false,
-      bloodPool: null,
+      bloodPoolIdx: -1,
+      crippled: false,
+      helmetPopped: false,
+      lastFiredSec: -99,
       animPhase: Math.random() * Math.PI * 2,
       onRoof,
       coverX,
@@ -1964,6 +2131,8 @@ export class BreakoutController {
       // Persistent battlefield corpse: smooth 0.45s fall, then 0-CPU rest + 85m distance cull
       if (e.state === 'dead') {
         const rigRoot = e.zombieRig?.root ?? e.mercRig?.root;
+        const distSq = (e.x - this.px) * (e.x - this.px) + (e.z - this.pz) * (e.z - this.pz);
+        const vis = distSq < CORPSE_VISIBLE_RANGE_M * CORPSE_VISIBLE_RANGE_M;
         if (!e.corpseSettled) {
           e.deathAge += dt;
           const fall = THREE.MathUtils.clamp(e.deathAge / 0.42, 0, 1);
@@ -1973,16 +2142,32 @@ export class BreakoutController {
             rigRoot.rotation.z = ease * e.deathRoll;
             rigRoot.position.y = e.y + (1 - ease) * 0.12 + 0.1;
           }
-          if (e.bloodPool) {
-            e.bloodPool.scale.setScalar(0.25 + ease * 0.85);
+          if (e.bloodPoolIdx >= 0) {
+            this.fxDummy.position.set(e.x, e.y + 0.035, e.z);
+            this.fxDummy.rotation.set(0, 0, 0);
+            this.fxDummy.scale.setScalar(vis ? 0.25 + ease * 0.85 : 0);
+            this.fxDummy.updateMatrix();
+            this.imBloodPools.setMatrixAt(e.bloodPoolIdx, this.fxDummy.matrix);
+            this.imBloodPools.instanceMatrix.needsUpdate = true;
           }
           if (fall >= 1) e.corpseSettled = true;
         }
         // Distance cull distant settled corpses so GPU Draw Calls stay tiny even with 36 bodies on map
-        const distSq = (e.x - this.px) * (e.x - this.px) + (e.z - this.pz) * (e.z - this.pz);
-        const vis = distSq < CORPSE_VISIBLE_RANGE_M * CORPSE_VISIBLE_RANGE_M;
-        if (rigRoot) rigRoot.visible = vis;
-        if (e.bloodPool) e.bloodPool.visible = vis;
+        if (rigRoot && rigRoot.visible !== vis) {
+          rigRoot.visible = vis;
+          if (e.bloodPoolIdx >= 0) {
+            if (vis) {
+              this.fxDummy.position.set(e.x, e.y + 0.035, e.z);
+              this.fxDummy.rotation.set(0, 0, 0);
+              this.fxDummy.scale.setScalar(1.1);
+              this.fxDummy.updateMatrix();
+              this.imBloodPools.setMatrixAt(e.bloodPoolIdx, this.fxDummy.matrix);
+            } else {
+              this.imBloodPools.setMatrixAt(e.bloodPoolIdx, this.fxZeroMat);
+            }
+            this.imBloodPools.instanceMatrix.needsUpdate = true;
+          }
+        }
         continue;
       }
 
@@ -2003,7 +2188,7 @@ export class BreakoutController {
         e.vz *= Math.max(0, 1 - dt * 6);
         e.x += e.vx * dt;
         e.z += e.vz * dt;
-        this.syncEnemyVisual(e, dt, 0, 0);
+        this.syncEnemyVisual(e, dt, 0, 0, Math.hypot(this.px - e.x, this.pz - e.z));
         continue;
       }
 
@@ -2019,17 +2204,23 @@ export class BreakoutController {
         e.alertPos.set(this.px, this.py, this.pz);
       }
 
-      // Three-way chaos: zombies also target nearby firing Shadow Mercs if closer than player!
+      // Three-way chaos: zombies chase screaming Car Alarm first, or maul nearby Shadow Mercs!
       let targetX = this.px;
       let targetY = this.py;
       let targetZ = this.pz;
       let targetEnemy: EnemyUnit | null = null;
       if (e.faction === 'zombie' && !e.onRoof) {
-        let bestD = dPlayer * 0.72;
+        if (this.carAlarm && Math.hypot(this.carAlarm.x - e.x, this.carAlarm.z - e.z) < 68 && dPlayer > 6.5) {
+          targetX = this.carAlarm.x;
+          targetY = this.carAlarm.y;
+          targetZ = this.carAlarm.z;
+          e.state = 'combat';
+        }
+        let bestD = Math.min(dPlayer * 0.78, 26);
         for (const other of this.enemies) {
           if (other.state === 'dead' || other.faction !== 'merc' || other.onRoof) continue;
           const dm = Math.hypot(other.x - e.x, other.z - e.z);
-          if (dm < bestD && dm < 24) {
+          if (dm < bestD) {
             bestD = dm;
             targetEnemy = other;
             targetX = other.x;
@@ -2041,7 +2232,7 @@ export class BreakoutController {
 
       if (e.state === 'patrol') {
         e.animPhase += dt * 2.2;
-        this.syncEnemyVisual(e, dt, 0, 0);
+        this.syncEnemyVisual(e, dt, 0, 0, dPlayer);
         continue;
       }
 
@@ -2097,7 +2288,7 @@ export class BreakoutController {
         e.x += mx * dt;
         e.z += mz * dt;
 
-        // Sniper crimson laser warning beam
+        // Sniper crimson laser warning beam + Fake Bloom endpoint dot
         if (e.mercRig?.laserLine) {
           if (playerVisible && e.mercKind === 'sniper') {
             e.mercRig.laserLine.visible = true;
@@ -2105,8 +2296,17 @@ export class BreakoutController {
             posAttr.setXYZ(0, e.x, e.y + 1.42, e.z);
             posAttr.setXYZ(1, this.px, playerEyeY - 0.14, this.pz);
             posAttr.needsUpdate = true;
+            if (e.mercRig.laserDot) {
+              e.mercRig.laserDot.visible = true;
+              e.mercRig.laserDot.position.set(
+                THREE.MathUtils.lerp(e.x, this.px, 0.94),
+                THREE.MathUtils.lerp(e.y + 1.42, playerEyeY - 0.14, 0.94),
+                THREE.MathUtils.lerp(e.z, this.pz, 0.94),
+              );
+            }
           } else {
             e.mercRig.laserLine.visible = false;
+            if (e.mercRig.laserDot) e.mercRig.laserDot.visible = false;
           }
         }
 
@@ -2170,7 +2370,7 @@ export class BreakoutController {
       const strafeSpd = actualVx * rightX + actualVz * rightZ;
 
       void elapsed;
-      this.syncEnemyVisual(e, dt, fwdSpd, strafeSpd);
+      this.syncEnemyVisual(e, dt, fwdSpd, strafeSpd, dPlayer);
     }
   }
 
@@ -2197,13 +2397,18 @@ export class BreakoutController {
       if (dead.mercRig) {
         this.root.remove(dead.mercRig.root);
         if (dead.mercRig.laserLine) this.root.remove(dead.mercRig.laserLine);
+        if (dead.mercRig.laserDot) this.root.remove(dead.mercRig.laserDot);
       }
-      if (dead.bloodPool) this.root.remove(dead.bloodPool);
+      if (dead.bloodPoolIdx >= 0) {
+        this.imBloodPools.setMatrixAt(dead.bloodPoolIdx, this.fxZeroMat);
+        this.imBloodPools.instanceMatrix.needsUpdate = true;
+      }
       this.enemies.splice(oldestIdx, 1);
     }
   }
 
   private fireEnemyShot(e: EnemyUnit, isSniper: boolean): void {
+    e.lastFiredSec = this.elapsedSec;
     const start = new THREE.Vector3(e.x, e.y + 1.42, e.z);
     if (e.mercRig) {
       e.mercRig.muzzleFlash.visible = true;
@@ -2261,9 +2466,10 @@ export class BreakoutController {
     }
   }
 
-  private syncEnemyVisual(e: EnemyUnit, dt: number, fwdSpd: number, strafeSpd: number): void {
+  private syncEnemyVisual(e: EnemyUnit, dt: number, fwdSpd: number, strafeSpd: number, dPlayer: number): void {
     const moveSpeed = Math.hypot(fwdSpd, strafeSpd);
     const moving = moveSpeed > 0.22;
+    const farLod = dPlayer > 55;
     e.animPhase += dt * (moving ? 3.2 + moveSpeed * 2.1 : 2.0);
     const s = Math.sin(e.animPhase);
     const c = Math.cos(e.animPhase);
@@ -2273,14 +2479,29 @@ export class BreakoutController {
       const r = e.zombieRig;
       r.root.position.set(e.x, e.y, e.z);
       r.root.rotation.y = e.yaw;
+      if (farLod) {
+        if (moving) {
+          r.leftLegPivot.rotation.x = s * 0.75 * amp;
+          r.rightLegPivot.rotation.x = -s * 0.75 * amp;
+        }
+        return;
+      }
       if (moving) {
         const stride = s * 0.92 * amp;
-        r.leftLegPivot.rotation.x = stride;
-        r.rightLegPivot.rotation.x = -stride;
+        if (e.crippled) {
+          // Asymmetric hunched leg-crippled limp!
+          r.leftLegPivot.rotation.x = stride * 0.45;
+          r.rightLegPivot.rotation.x = -0.35 + Math.max(0, -s) * 0.35;
+          r.bodyPivot.rotation.x = 0.48;
+          r.bodyPivot.rotation.z = 0.22 + c * 0.16;
+        } else {
+          r.leftLegPivot.rotation.x = stride;
+          r.rightLegPivot.rotation.x = -stride;
+          r.bodyPivot.rotation.x = 0.26 * amp;
+          r.bodyPivot.rotation.z = c * 0.14 * amp;
+        }
         r.leftArmPivot.rotation.x = -1.25 + s * 0.42 * amp;
         r.rightArmPivot.rotation.x = -1.25 - s * 0.42 * amp;
-        r.bodyPivot.rotation.x = 0.26 * amp;
-        r.bodyPivot.rotation.z = c * 0.14 * amp; // Aggressive lurching zombie sway
         r.headPivot.rotation.z = -c * 0.16 * amp;
         r.jawPivot.rotation.x = 0.15 + Math.abs(s) * 0.25;
       } else {
@@ -2292,6 +2513,14 @@ export class BreakoutController {
       const r = e.mercRig;
       r.root.position.set(e.x, e.y, e.z);
       r.root.rotation.y = e.yaw;
+      r.groundShadow.visible = dPlayer < 52;
+      if (farLod) {
+        if (moving) {
+          r.leftLeg.rotation.x = s * 0.65 * amp;
+          r.rightLeg.rotation.x = -s * 0.65 * amp;
+        }
+        return;
+      }
       if (moving) {
         const fwdRatio = fwdSpd / moveSpeed;
         const strafeRatio = strafeSpd / moveSpeed;
@@ -2328,66 +2557,24 @@ export class BreakoutController {
   }
 
   // ===========================================================================
-  // FRAG GRENADES, EXPLOSIONS, DECALS, TRACERS & PARTICLES
+  // EXPLOSIONS & FULL INSTANCED ZERO-GC FX POOLS (4 DRAW CALLS TOTAL)
   // ===========================================================================
 
-  private updateFrags(dt: number): void {
-    for (let i = this.frags.length - 1; i >= 0; i--) {
-      const f = this.frags[i];
-      f.fuse -= dt;
-      f.vy -= 18.0 * dt;
-      const nx = f.x + f.vx * dt;
-      const ny = f.y + f.vy * dt;
-      const nz = f.z + f.vz * dt;
-
-      // Swept BVH bounce
-      const stepDx = nx - f.x;
-      const stepDy = ny - f.y;
-      const stepDz = nz - f.z;
-      const stepLen = Math.hypot(stepDx, stepDy, stepDz);
-      if (stepLen > 1e-4) {
-        this.tmpV1.set(f.x, f.y, f.z);
-        this.tmpDir.set(stepDx / stepLen, stepDy / stepLen, stepDz / stepLen);
-        this.tmpRay.set(this.tmpV1, this.tmpDir);
-        const hit = this.bvh.raycastFirst(this.tmpRay, THREE.DoubleSide, 0, stepLen + 0.14);
-        if (hit && hit.face) {
-          const n = hit.face.normal;
-          const dot = f.vx * n.x + f.vy * n.y + f.vz * n.z;
-          f.vx = (f.vx - 2 * dot * n.x) * 0.45;
-          f.vy = (f.vy - 2 * dot * n.y) * 0.45;
-          f.vz = (f.vz - 2 * dot * n.z) * 0.45;
-          f.x = hit.point.x + n.x * 0.12;
-          f.y = hit.point.y + n.y * 0.12;
-          f.z = hit.point.z + n.z * 0.12;
-        } else {
-          f.x = nx;
-          f.y = ny;
-          f.z = nz;
-        }
-      }
-      const floorY = f.y > 30 ? TOWER_LIFT.roofY + 0.1 : getDioramaGroundY(f.x, f.z) + 0.1;
-      if (f.y < floorY) {
-        f.y = floorY;
-        f.vy = Math.abs(f.vy) * 0.36;
-        f.vx *= 0.65;
-        f.vz *= 0.65;
-      }
-      f.mesh.position.set(f.x, f.y, f.z);
-      f.mesh.rotation.x += dt * 8;
-      f.mesh.rotation.z += dt * 6;
-
-      if (f.fuse <= 0) {
-        this.root.remove(f.mesh);
-        this.frags.splice(i, 1);
-        this.detonateBlast(f.x, f.y + 0.25, f.z, 9.5, 220, false);
-      }
-    }
-  }
-
-  private detonateBlast(x: number, y: number, z: number, radius: number, maxDmg: number, toxic: boolean): void {
+  private detonateBlast(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    maxDmg: number,
+    toxic: boolean,
+    fromPhysics = false,
+  ): void {
     const pos = new THREE.Vector3(x, y, z);
     this.audio.playExplosion(pos);
     this.alertZombiesBySound(x, z, 75);
+    if (!fromPhysics) {
+      this.physics.applyExplosionImpulse(x, y, z, radius * 1.3, 18);
+    }
 
     const ringMat = new THREE.MeshBasicMaterial({
       color: toxic ? new THREE.Color(1.0, 3.2, 0.5) : new THREE.Color(3.6, 1.5, 0.3),
@@ -2402,14 +2589,14 @@ export class BreakoutController {
     this.root.add(ring);
     this.rings.push({ mesh: ring, mat: ringMat, life: 0.45, maxLife: 0.45, maxR: radius });
 
-    this.spawnImpactParticles(pos, toxic ? this.toxicMat : this.sparkMat, 18, 9.5);
-    this.spawnImpactParticles(pos, this.dustMat, 12, 6.0);
+    this.spawnImpactParticles(pos, toxic ? this.fxToxicColor : this.fxSparkColor, 20, 9.8);
+    this.spawnImpactParticles(pos, this.fxDustColor, 14, 6.2);
 
     // Camera shake if player is close
     const dPlayer = Math.hypot(this.px - x, this.py - y, this.pz - z);
-    if (dPlayer < 26) {
-      const k = 1 - dPlayer / 26;
-      this.screenShake = Math.min(0.85, this.screenShake + k * 0.65);
+    if (dPlayer < 28) {
+      const k = 1 - dPlayer / 28;
+      this.screenShake = Math.min(0.85, this.screenShake + k * 0.68);
     }
     if (dPlayer < radius) {
       const selfDmg = Math.round((1 - dPlayer / radius) * (toxic ? 18 : 26));
@@ -2431,67 +2618,120 @@ export class BreakoutController {
     const dist = start.distanceTo(end);
     if (dist < 0.4) return;
     const segLen = Math.min(dist, isPlayer ? 14 : 9);
-    const mesh = new THREE.Mesh(this.tracerGeo, isPlayer ? this.tracerMatPlayer : this.tracerMatEnemy);
-    const mid = start.clone().lerp(end, Math.min(0.5, segLen / dist));
-    mesh.position.copy(mid);
-    mesh.scale.set(1, 1, segLen);
-    mesh.lookAt(end);
-    this.root.add(mesh);
-    this.tracers.push({ mesh, life: 0.055, maxLife: 0.055 });
+    const idx = this.tracerCursor;
+    this.tracerCursor = (this.tracerCursor + 1) % this.tracerSlots.length;
+    const slot = this.tracerSlots[idx];
+    slot.active = true;
+    slot.life = 0.055;
+
+    this.fxDummy.position.copy(start).lerp(end, Math.min(0.5, segLen / dist));
+    this.fxDummy.scale.set(1, 1, segLen);
+    this.fxDummy.lookAt(end);
+    this.fxDummy.updateMatrix();
+    this.imTracers.setMatrixAt(idx, this.fxDummy.matrix);
+    this.imTracers.setColorAt(idx, isPlayer ? this.fxPlayerTracerColor : this.fxEnemyTracerColor);
+    this.imTracers.instanceMatrix.needsUpdate = true;
+    if (this.imTracers.instanceColor) this.imTracers.instanceColor.needsUpdate = true;
   }
 
   private placeBulletDecal(point: THREE.Vector3, normal: THREE.Vector3): void {
-    const m = this.decals[this.decalCursor];
-    this.decalCursor = (this.decalCursor + 1) % this.decals.length;
-    m.visible = true;
-    m.position.copy(point).addScaledVector(normal, 0.018);
-    m.lookAt(point.x + normal.x, point.y + normal.y, point.z + normal.z);
+    const idx = this.decalCursor;
+    this.decalCursor = (this.decalCursor + 1) % 96;
+    this.fxDummy.position.copy(point).addScaledVector(normal, 0.018);
+    this.fxDummy.scale.set(1, 1, 1);
+    this.fxDummy.lookAt(point.x + normal.x, point.y + normal.y, point.z + normal.z);
+    this.fxDummy.updateMatrix();
+    this.imDecals.setMatrixAt(idx, this.fxDummy.matrix);
+    this.imDecals.instanceMatrix.needsUpdate = true;
   }
 
-  private spawnImpactParticles(pos: THREE.Vector3, mat: THREE.Material, count: number, speed: number): void {
-    if (this.particles.length > 90) return;
+  private spawnImpactParticles(pos: THREE.Vector3, color: THREE.Color, count: number, speed: number): void {
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(this.particleGeo, mat);
-      m.position.copy(pos);
-      this.root.add(m);
-      this.particles.push({
-        mesh: m,
-        vx: (Math.random() - 0.5) * speed * 2,
-        vy: 1.4 + Math.random() * speed,
-        vz: (Math.random() - 0.5) * speed * 2,
-        gravity: 14,
-        life: 0.35 + Math.random() * 0.25,
-        maxLife: 0.55,
-        s0: 0.8 + Math.random() * 0.7,
-        s1: 0.05,
-      });
+      const idx = this.particleCursor;
+      this.particleCursor = (this.particleCursor + 1) % this.particleSlots.length;
+      const p = this.particleSlots[idx];
+      p.active = true;
+      p.x = pos.x;
+      p.y = pos.y;
+      p.z = pos.z;
+      p.vx = (Math.random() - 0.5) * speed * 2;
+      p.vy = 1.4 + Math.random() * speed;
+      p.vz = (Math.random() - 0.5) * speed * 2;
+      p.gravity = 14;
+      p.maxLife = 0.35 + Math.random() * 0.25;
+      p.life = p.maxLife;
+      p.s0 = 0.8 + Math.random() * 0.7;
+      p.s1 = 0.05;
+      this.imParticles.setColorAt(idx, color);
     }
+    if (this.imParticles.instanceColor) this.imParticles.instanceColor.needsUpdate = true;
   }
 
   private updateFx(dt: number): void {
-    for (let i = this.tracers.length - 1; i >= 0; i--) {
-      const tr = this.tracers[i];
+    let tracersDirty = false;
+    for (let i = 0; i < this.tracerSlots.length; i++) {
+      const tr = this.tracerSlots[i];
+      if (!tr.active) continue;
       tr.life -= dt;
       if (tr.life <= 0) {
-        this.root.remove(tr.mesh);
-        this.tracers.splice(i, 1);
+        tr.active = false;
+        this.imTracers.setMatrixAt(i, this.fxZeroMat);
+        tracersDirty = true;
       }
     }
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+    if (tracersDirty) this.imTracers.instanceMatrix.needsUpdate = true;
+
+    let particlesDirty = false;
+    for (let i = 0; i < this.particleSlots.length; i++) {
+      const p = this.particleSlots[i];
+      if (!p.active) continue;
+      particlesDirty = true;
       p.life -= dt;
       if (p.life <= 0) {
-        this.root.remove(p.mesh);
-        this.particles.splice(i, 1);
+        p.active = false;
+        this.imParticles.setMatrixAt(i, this.fxZeroMat);
         continue;
       }
       p.vy -= p.gravity * dt;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += p.vz * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
       const t = 1 - p.life / p.maxLife;
-      p.mesh.scale.setScalar(THREE.MathUtils.lerp(p.s0, p.s1, t));
+      this.fxDummy.position.set(p.x, p.y, p.z);
+      this.fxDummy.rotation.set(0, 0, 0);
+      this.fxDummy.scale.setScalar(THREE.MathUtils.lerp(p.s0, p.s1, t));
+      this.fxDummy.updateMatrix();
+      this.imParticles.setMatrixAt(i, this.fxDummy.matrix);
     }
+    if (particlesDirty) this.imParticles.instanceMatrix.needsUpdate = true;
+
+    for (let i = this.flyingHelmets.length - 1; i >= 0; i--) {
+      const h = this.flyingHelmets[i];
+      h.life -= dt;
+      if (h.life <= 0) {
+        this.root.remove(h.mesh);
+        h.mesh.geometry.dispose();
+        (h.mesh.material as THREE.Material).dispose();
+        this.flyingHelmets.splice(i, 1);
+        continue;
+      }
+      h.vy -= 16 * dt;
+      h.mesh.position.x += h.vx * dt;
+      h.mesh.position.y += h.vy * dt;
+      h.mesh.position.z += h.vz * dt;
+      h.mesh.rotation.x += h.rx * dt;
+      h.mesh.rotation.z += h.rz * dt;
+      const gy = getDioramaGroundY(h.mesh.position.x, h.mesh.position.z) + 0.1;
+      if (h.mesh.position.y < gy) {
+        h.mesh.position.y = gy;
+        h.vy = Math.abs(h.vy) * 0.35;
+        h.vx *= 0.65;
+        h.vz *= 0.65;
+        h.rx *= 0.6;
+        h.rz *= 0.6;
+      }
+    }
+
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.life -= dt;
@@ -2516,6 +2756,15 @@ export class BreakoutController {
       this.opts.camera.updateProjectionMatrix();
     }
 
+    // Smooth FPS lateral strafe camera roll tilt (±0.022 rad, or -0.068 during tactical slide)
+    if (dt > 0) {
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+      const lateralSpd = this.pvx * rightX + this.pvz * rightZ;
+      const targetRoll = this.slideTimer > 0 ? -0.068 : THREE.MathUtils.clamp(-lateralSpd * 0.0042, -0.024, 0.024);
+      this.strafeRoll += (targetRoll - this.strafeRoll) * Math.min(1, dt * 11);
+    }
+
     const shakeX = (Math.random() - 0.5) * this.screenShake * 0.09;
     const shakeY = (Math.random() - 0.5) * this.screenShake * 0.09;
     this.opts.camera.position.set(this.px + shakeX, this.py + this.eyeY + shakeY, this.pz);
@@ -2523,7 +2772,7 @@ export class BreakoutController {
     this.opts.camera.rotation.set(
       THREE.MathUtils.clamp(this.pitch + this.recoilPitchOff, -Math.PI * 0.48, Math.PI * 0.48),
       this.yaw + this.recoilYawOff,
-      this.slideTimer > 0 ? -0.065 : 0,
+      this.strafeRoll,
     );
     this.opts.camera.updateMatrixWorld();
   }
@@ -2571,23 +2820,28 @@ export class BreakoutController {
       if (e.mercRig) {
         this.root.remove(e.mercRig.root);
         if (e.mercRig.laserLine) this.root.remove(e.mercRig.laserLine);
+        if (e.mercRig.laserDot) this.root.remove(e.mercRig.laserDot);
       }
-      if (e.bloodPool) this.root.remove(e.bloodPool);
     }
     this.enemies = [];
-    for (const tr of this.tracers) this.root.remove(tr.mesh);
-    this.tracers = [];
-    for (const p of this.particles) this.root.remove(p.mesh);
-    this.particles = [];
-    for (const f of this.frags) this.root.remove(f.mesh);
-    this.frags = [];
+    for (const h of this.flyingHelmets) {
+      this.root.remove(h.mesh);
+      h.mesh.geometry.dispose();
+      (h.mesh.material as THREE.Material).dispose();
+    }
+    this.flyingHelmets = [];
+    if (this.carAlarm) {
+      this.root.remove(this.carAlarm.sprite);
+      this.carAlarm.sprite.material.dispose();
+      this.carAlarm = null;
+    }
     for (const r of this.rings) {
       this.root.remove(r.mesh);
       r.mesh.geometry.dispose();
       r.mat.dispose();
     }
     this.rings = [];
-    for (const d of this.decals) d.visible = false;
+    this.resetInstancedPools();
   }
 
   private emitHud(): void {
@@ -2595,10 +2849,14 @@ export class BreakoutController {
     const objX = this.stage === 'street_assault' ? TOWER_LIFT.boardGroundX : TOWER_LIFT.helipadX;
     const objZ = this.stage === 'street_assault' ? TOWER_LIFT.boardGroundZ : TOWER_LIFT.helipadZ;
     const objDist = Math.round(Math.hypot(objX - this.px, objZ - this.pz));
+    const fwdX = -Math.sin(this.yaw);
+    const fwdZ = -Math.cos(this.yaw);
+    const rightX = Math.cos(this.yaw);
+    const rightZ = -Math.sin(this.yaw);
     const otx = objX - this.px;
     const otz = objZ - this.pz;
-    const fwdDot = otx * -Math.sin(this.yaw) + otz * -Math.cos(this.yaw);
-    const rightDot = otx * Math.cos(this.yaw) + otz * -Math.sin(this.yaw);
+    const fwdDot = otx * fwdX + otz * fwdZ;
+    const rightDot = otx * rightX + otz * rightZ;
     const relDeg = (Math.atan2(rightDot, fwdDot) * 180) / Math.PI;
 
     let interactPrompt: string | null = null;
@@ -2606,6 +2864,38 @@ export class BreakoutController {
       interactPrompt = '按 [E] 启动天府观光电梯 · 直冲 40m 楼顶停机坪';
     } else if (this.stage === 'boarding') {
       interactPrompt = '冲向停机坪直升机登机撤离！';
+    } else if (this.stage === 'street_assault' && !this.carAlarm && this.findNearestParkedCar(this.px, this.pz, 5.4)) {
+      interactPrompt = '按 [H] 或开枪击中停泊车辆 · 触发车警引尸！';
+    }
+
+    // Build compact rotating Tactical Radar blips (56m scan range in player-relative space)
+    const radarBlips: BreakoutRadarBlip[] = [];
+    const radarRange = 56;
+    const pushBlip = (wx: number, wz: number, kind: BreakoutRadarBlip['kind'], maxRange: number) => {
+      const dx = wx - this.px;
+      const dz = wz - this.pz;
+      const d = Math.hypot(dx, dz);
+      if (d > maxRange) return;
+      const rx = (dx * rightX + dz * rightZ) / radarRange;
+      const rz = -(dx * fwdX + dz * fwdZ) / radarRange;
+      if (rx * rx + rz * rz <= 0.96 * 0.96) {
+        radarBlips.push({ rx, rz, kind });
+      }
+    };
+    for (const e of this.enemies) {
+      if (e.state === 'dead') continue;
+      if (e.faction === 'merc') {
+        const exposed = this.elapsedSec - e.lastFiredSec < 4.2;
+        pushBlip(e.x, e.z, 'merc', exposed ? radarRange : 34);
+      } else {
+        pushBlip(e.x, e.z, 'zombie', 32);
+      }
+    }
+    for (const drum of this.physics.getActiveDrumPositions()) {
+      pushBlip(drum.x, drum.z, 'drum', radarRange);
+    }
+    if (this.carAlarm) {
+      pushBlip(this.carAlarm.x, this.carAlarm.z, 'alarm', radarRange);
     }
 
     const objectiveLabel =
@@ -2672,6 +2962,8 @@ export class BreakoutController {
       damageFlash: this.damageFlash,
       callout: this.callout,
       killFeed: [...this.killFeed],
+      radarBlips,
+      activeAlarmSec: this.carAlarm ? Math.ceil(this.carAlarm.timer) : 0,
       renderScale: ESPORTS_SCALES[this.scaleStep],
       drawCalls: this.opts.renderer.info.render.calls,
       fps: this.realFps,
@@ -2685,7 +2977,11 @@ export class BreakoutController {
     this.releasePointerLock();
     this.unbindInput();
     this.clearMatchEntities();
+    this.physics.dispose();
     this.opts.earthGroup.visible = true;
+    this.opts.scene.fog = this.prevFog;
+    this.opts.renderer.shadowMap.type = this.prevShadowType;
+    this.opts.renderer.shadowMap.needsUpdate = true;
     const sc = this.opts.sunLight.shadow.camera;
     sc.left = -this.prevSunSpan;
     sc.right = this.prevSunSpan;
@@ -2698,18 +2994,16 @@ export class BreakoutController {
     this.mercAssets.dispose();
     this.heli.dispose();
     this.beacon.dispose();
+    this.imDecals.dispose();
+    this.imTracers.dispose();
+    this.imParticles.dispose();
+    this.imBloodPools.dispose();
     this.tracerGeo.dispose();
-    this.tracerMatPlayer.dispose();
-    this.tracerMatEnemy.dispose();
+    this.tracerMat.dispose();
     this.decalGeo.dispose();
     this.decalMat.dispose();
     this.particleGeo.dispose();
-    this.fragGeo.dispose();
-    this.fragMat.dispose();
-    this.sparkMat.dispose();
-    this.dustMat.dispose();
-    this.ichorMat.dispose();
-    this.toxicMat.dispose();
+    this.particleMat.dispose();
     this.bloodPoolGeo.dispose();
     this.bloodPoolMat.dispose();
     this.opts.towerLift.setWartimeHighlight(false);

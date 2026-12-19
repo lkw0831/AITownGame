@@ -153,6 +153,53 @@ export function BreakoutOverlay({
       {/* ACTIVE PLAYING 3A MINIMALIST TACTICAL HUD */}
       {isPlaying && (
         <>
+          {/* Top Left: Compact Rotating Tactical Radar (56m scan: gunshot-exposed mercs, zombies, oil drums, car alarm) */}
+          <div className="fixed top-3 left-3 flex flex-col items-center gap-1">
+            <div className="relative w-28 h-28 rounded-full bg-slate-950/80 border border-slate-600/75 backdrop-blur-sm shadow-xl overflow-hidden">
+              <svg viewBox="-60 -60 120 120" className="w-full h-full">
+                {/* Range rings & crosshairs */}
+                <circle cx="0" cy="0" r="54" fill="none" stroke="rgba(148,163,184,0.22)" strokeWidth="1" />
+                <circle cx="0" cy="0" r="32" fill="none" stroke="rgba(148,163,184,0.16)" strokeWidth="0.8" strokeDasharray="3 3" />
+                <line x1="-54" y1="0" x2="54" y2="0" stroke="rgba(148,163,184,0.12)" strokeWidth="0.8" />
+                <line x1="0" y1="-54" x2="0" y2="54" stroke="rgba(148,163,184,0.12)" strokeWidth="0.8" />
+                {/* Forward player FOV cone */}
+                <path d="M 0 0 L -32 -46 A 56 56 0 0 1 32 -46 Z" fill="rgba(56,189,248,0.11)" />
+                {/* Objective directional chevron pinned to radar rim */}
+                <g transform={`rotate(${hud.objectiveBearingDeg})`}>
+                  <polygon points="0,-54 -5,-45 5,-45" fill="#fbbf24" />
+                </g>
+                {/* Live tactical blips */}
+                {hud.radarBlips.map((b, idx) => {
+                  const cx = b.rx * 50;
+                  const cy = b.rz * 50;
+                  if (b.kind === 'alarm') {
+                    return (
+                      <g key={`al-${idx}`}>
+                        <circle cx={cx} cy={cy} r="7" fill="none" stroke="#22d3ee" strokeWidth="1.6" opacity="0.9" />
+                        <circle cx={cx} cy={cy} r="2.8" fill="#22d3ee" />
+                      </g>
+                    );
+                  }
+                  if (b.kind === 'drum') {
+                    return <rect key={`dr-${idx}`} x={cx - 2.6} y={cy - 2.6} width="5.2" height="5.2" fill="#f97316" stroke="#fef08a" strokeWidth="0.8" />;
+                  }
+                  if (b.kind === 'merc') {
+                    return <polygon key={`mc-${idx}`} points={`${cx},${cy - 4.2} ${cx + 3.6},${cy} ${cx},${cy + 4.2} ${cx - 3.6},${cy}`} fill="#ef4444" />;
+                  }
+                  return <circle key={`zb-${idx}`} cx={cx} cy={cy} r="2.7" fill="#a3e635" />;
+                })}
+                {/* Player center triangle */}
+                <polygon points="0,-5.5 4.2,4.5 -4.2,4.5" fill="#ffffff" />
+              </svg>
+            </div>
+            <div className="flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-slate-950/75 border border-slate-700/60 text-[10px] text-slate-300">
+              <span><b className="text-red-400">◆</b>暗影</span>
+              <span><b className="text-lime-400">●</b>古尸</span>
+              <span><b className="text-orange-400">■</b>油桶</span>
+              {hud.activeAlarmSec > 0 && <span className="text-cyan-300 font-bold animate-pulse">🚨{hud.activeAlarmSec}s</span>}
+            </div>
+          </div>
+
           {/* Top Center: Tactical Compass + Objective + Countdown */}
           <div className="fixed top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
             <div className="relative w-80 h-7 rounded-full bg-slate-950/75 border border-slate-700/70 backdrop-blur-sm overflow-hidden flex items-center justify-center">
@@ -400,7 +447,7 @@ export function BreakoutOverlay({
               </span>
             </div>
             <div className="text-[10px] text-slate-400">
-              右键/F 开镜 · R 换弹 · V 推击 · Ctrl/C 蹲伏 · Shift+C 滑铲 · ESC 暂停
+              右键/F 开镜 · R 换弹 · H 车警引尸 · V 推击 · Ctrl/C 蹲伏 · Shift+C 滑铲 · ESC 暂停
             </div>
           </div>
         </>

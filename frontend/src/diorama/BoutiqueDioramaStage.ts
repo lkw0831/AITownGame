@@ -1405,6 +1405,13 @@ export class BoutiqueDioramaStage {
     this.life.group.visible = true;
     this.life.setDynamicActorsVisible(!active);
     this.life.setTreeShadowsEnabled(!active);
+    this.life.setClearcoatEnabled(!active);
+    this.blocks.setClearcoatEnabled(!active);
+    this.furniture.setClearcoatEnabled(!active);
+    if (!active) {
+      this.blocks.resetBreakoutCulling();
+      this.life.resetTreeLod();
+    }
     this.zombiePark.setAmbientActorsVisible(!active);
     this.selfAvatar.root.visible = !active;
     this.selfAvatar.setNameplateVisible(!active);
@@ -1455,13 +1462,21 @@ export class BoutiqueDioramaStage {
       },
       getCommunityAtmosphere: () =>
         this.breakoutSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+      onUpdateWorldLod: (px, pz, fwdX, fwdZ, highAlt) => {
+        this.blocks.setBreakoutCulling(px, pz, fwdX, fwdZ, highAlt);
+        this.life.updateTreeLod(px, pz);
+      },
     });
   }
 
   stopBreakoutMode(): void {
+    const hadBreakout = this.breakout !== null;
     if (this.breakout) {
       this.breakout.dispose();
       this.breakout = null;
+    }
+    if (hadBreakout) {
+      this.setBreakoutWorldIsolation(false);
     }
     if (this.breakoutSavedAtmo) {
       const saved = this.breakoutSavedAtmo;
