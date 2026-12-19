@@ -21,9 +21,159 @@ import {
   type RescueHeliRig,
 } from './breakoutAssets';
 import { BreakoutPhysicsWorld, type PhysicsExplosionEvent } from './breakoutPhysics';
+import { sampleWalkableCoasterDeck } from './kartPhysics';
 
 export type BreakoutPhase = 'ready' | 'playing' | 'paused' | 'victory' | 'failed';
-export type BreakoutStage = 'street_assault' | 'lift_ride' | 'helipad_hold' | 'boarding';
+export type BreakoutStage = 'street_assault' | 'lift_ride' | 'helipad_hold' | 'boarding' | 'scenic_flight';
+export type BreakoutDifficultyId = 'kindergarten' | 'elementary' | 'middle' | 'high' | 'college' | 'beast';
+
+export interface BreakoutDifficultySpec {
+  id: BreakoutDifficultyId;
+  label: string;
+  badge: string;
+  tagline: string;
+  accentHex: string;
+  hpMul: number;
+  dmgMul: number;
+  accMul: number;
+  speedMul: number;
+  matchTimeSec: number;
+  regenDelaySec: number;
+  maxArmor: number;
+  fragCooldownSec: number;
+  mercBurstSize: number;
+  mercFireIntervalMul: number;
+  roofWaves: number;
+  extraEncounterUnits: number;
+  scoreMul: number;
+}
+
+export const BREAKOUT_DIFFICULTIES: readonly BreakoutDifficultySpec[] = [
+  {
+    id: 'kindergarten',
+    label: '幼儿园',
+    badge: '🍼 幼儿园',
+    tagline: '轻松解压 · 7分钟 · 0.7×分',
+    accentHex: '#4ade80',
+    hpMul: 0.65,
+    dmgMul: 0.55,
+    accMul: 0.65,
+    speedMul: 0.85,
+    matchTimeSec: 420,
+    regenDelaySec: 2.0,
+    maxArmor: 60,
+    fragCooldownSec: 10,
+    mercBurstSize: 2,
+    mercFireIntervalMul: 1.25,
+    roofWaves: 1,
+    extraEncounterUnits: 0,
+    scoreMul: 0.7,
+  },
+  {
+    id: 'elementary',
+    label: '小学生',
+    badge: '🎒 小学生',
+    tagline: '默认基准 · 6分钟 · 1.0×分',
+    accentHex: '#38bdf8',
+    hpMul: 1.0,
+    dmgMul: 1.0,
+    accMul: 1.0,
+    speedMul: 1.0,
+    matchTimeSec: 360,
+    regenDelaySec: 3.0,
+    maxArmor: 50,
+    fragCooldownSec: 12,
+    mercBurstSize: 2,
+    mercFireIntervalMul: 1.0,
+    roofWaves: 2,
+    extraEncounterUnits: 0,
+    scoreMul: 1.0,
+  },
+  {
+    id: 'middle',
+    label: '初中生',
+    badge: '📘 初中生',
+    tagline: '3连发压制 · 5分30秒 · 1.3×分',
+    accentHex: '#818cf8',
+    hpMul: 1.15,
+    dmgMul: 1.2,
+    accMul: 1.15,
+    speedMul: 1.06,
+    matchTimeSec: 330,
+    regenDelaySec: 3.3,
+    maxArmor: 50,
+    fragCooldownSec: 12,
+    mercBurstSize: 3,
+    mercFireIntervalMul: 0.94,
+    roofWaves: 2,
+    extraEncounterUnits: 1,
+    scoreMul: 1.3,
+  },
+  {
+    id: 'high',
+    label: '高中生',
+    badge: '📐 高中生',
+    tagline: '精英提前 · 天台3波 · 1.65×分',
+    accentHex: '#f59e0b',
+    hpMul: 1.3,
+    dmgMul: 1.45,
+    accMul: 1.3,
+    speedMul: 1.12,
+    matchTimeSec: 300,
+    regenDelaySec: 4.0,
+    maxArmor: 45,
+    fragCooldownSec: 14,
+    mercBurstSize: 3,
+    mercFireIntervalMul: 0.88,
+    roofWaves: 3,
+    extraEncounterUnits: 1,
+    scoreMul: 1.65,
+  },
+  {
+    id: 'college',
+    label: '大学生',
+    badge: '🎓 大学生',
+    tagline: '高强火力 · 40甲上限 · 2.1×分',
+    accentHex: '#fb7185',
+    hpMul: 1.45,
+    dmgMul: 1.7,
+    accMul: 1.45,
+    speedMul: 1.18,
+    matchTimeSec: 300,
+    regenDelaySec: 4.5,
+    maxArmor: 40,
+    fragCooldownSec: 14,
+    mercBurstSize: 3,
+    mercFireIntervalMul: 0.8,
+    roofWaves: 3,
+    extraEncounterUnits: 2,
+    scoreMul: 2.1,
+  },
+  {
+    id: 'beast',
+    label: '畜生',
+    badge: '💀 畜生',
+    tagline: '极限硬核 · 4分30秒 · 3.0×分',
+    accentHex: '#ef4444',
+    hpMul: 1.55,
+    dmgMul: 2.1,
+    accMul: 1.65,
+    speedMul: 1.25,
+    matchTimeSec: 270,
+    regenDelaySec: 5.0,
+    maxArmor: 30,
+    fragCooldownSec: 15,
+    mercBurstSize: 4,
+    mercFireIntervalMul: 0.72,
+    roofWaves: 4,
+    extraEncounterUnits: 2,
+    scoreMul: 3.0,
+  },
+] as const;
+
+export function getBreakoutDifficulty(id: BreakoutDifficultyId): BreakoutDifficultySpec {
+  return BREAKOUT_DIFFICULTIES.find((d) => d.id === id) ?? BREAKOUT_DIFFICULTIES[1];
+}
 
 export interface BreakoutKillFeedItem {
   id: number;
@@ -41,6 +191,10 @@ export interface BreakoutRadarBlip {
 export interface BreakoutHudSnapshot {
   phase: BreakoutPhase;
   stage: BreakoutStage;
+  difficulty: BreakoutDifficultyId;
+  difficultyLabel: string;
+  difficultyBadge: string;
+  scoreMul: number;
   skyMode: ArcadeTimeMode;
   pointerLocked: boolean;
   hp: number;
@@ -62,6 +216,9 @@ export interface BreakoutHudSnapshot {
   timeRemainingSec: number;
   elapsedSec: number;
   heliHoldSec: number;
+  roofEnemiesRemaining: number;
+  scenicFlightPct: number;
+  onSkyway: boolean;
   liftProgressPct: number;
   score: number;
   kills: number;
@@ -141,9 +298,12 @@ interface EnemyUnit {
   bloodPoolIdx: number;
   crippled: boolean;
   helmetPopped: boolean;
+  backpackDetonated: boolean;
+  grenadeCd: number;
   lastFiredSec: number;
   animPhase: number;
   onRoof: boolean;
+  onSkyway: boolean;
   coverX: number | null;
   coverZ: number | null;
 }
@@ -262,15 +422,14 @@ function buildStaticCityBvh(roots: THREE.Object3D[], extraMeshes: THREE.Mesh[]):
 
 const SPAWN_X = 152.0;
 const SPAWN_Z = 152.0;
-const MATCH_TIME_SEC = 360;
 const HELI_HOLD_SEC = 30;
-const FRAG_COOLDOWN_SEC = 12;
+const SCENIC_FLIGHT_SEC = 17.5;
 const PLAYER_RADIUS = 0.44;
 const STAND_EYE_Y = 1.66;
 const CROUCH_EYE_Y = 1.04;
 const SLIDE_EYE_Y = 0.78;
 const BASE_FOV = 74;
-const MAX_ACTIVE_ENEMIES = 28;
+const MAX_ACTIVE_ENEMIES = 34;
 const MAX_PERSISTENT_CORPSES = 36;
 const CORPSE_VISIBLE_RANGE_M = 85;
 const ESPORTS_SCALES = [1.0, 0.88, 0.78, 0.72] as const;
@@ -364,6 +523,7 @@ const ENCOUNTERS: EncounterDef[] = [
       { faction: 'merc', kind: 'assault', dx: -4, dz: 6 },
       { faction: 'merc', kind: 'assault', dx: 6, dz: -6 },
       { faction: 'merc', kind: 'sniper', dx: -16, dz: -18 },
+      { faction: 'merc', kind: 'grenadier', dx: -10, dz: -8 },
       { faction: 'zombie', kind: 'runner', dx: 14, dz: 4 },
       { faction: 'zombie', kind: 'boomer', dx: 8, dz: 12 },
     ],
@@ -373,11 +533,11 @@ const ENCOUNTERS: EncounterDef[] = [
     triggerDistFromStart: 150,
     cx: -8,
     cz: -12,
-    label: '进入 B5 中心广场巷战区！善用车辆与透视商铺掩体！',
+    label: '进入 B5 中心广场巷战区！小心暗影榴弹兵抛雷与商铺伏兵！',
     units: [
       { faction: 'merc', kind: 'shield', dx: -8, dz: -6 },
       { faction: 'merc', kind: 'assault', dx: 8, dz: -10 },
-      { faction: 'merc', kind: 'assault', dx: -16, dz: 4 },
+      { faction: 'merc', kind: 'grenadier', dx: -14, dz: 6 },
       { faction: 'merc', kind: 'sniper', dx: -28, dz: -24 },
       { faction: 'zombie', kind: 'runner', dx: 12, dz: 10 },
       { faction: 'zombie', kind: 'brute', dx: 4, dz: -18 },
@@ -396,7 +556,7 @@ const ENCOUNTERS: EncounterDef[] = [
       { faction: 'zombie', kind: 'brute', dx: 12, dz: -8 },
       { faction: 'zombie', kind: 'boomer', dx: 4, dz: -6 },
       { faction: 'merc', kind: 'assault', dx: -24, dz: 2 },
-      { faction: 'merc', kind: 'assault', dx: -32, dz: -8 },
+      { faction: 'merc', kind: 'grenadier', dx: -32, dz: -8 },
     ],
   },
   {
@@ -404,10 +564,10 @@ const ENCOUNTERS: EncounterDef[] = [
     triggerDistFromStart: 295,
     cx: -92,
     cz: -78,
-    label: '天府科创中心就在眼前！击溃广场重甲防线，抢占天府观光电梯！',
+    label: '天府科创中心就在眼前！击溃广场重甲与榴弹防线，抢占天府观光电梯！',
     units: [
       { faction: 'merc', kind: 'shield', dx: -16, dz: -10 },
-      { faction: 'merc', kind: 'assault', dx: -8, dz: -14 },
+      { faction: 'merc', kind: 'grenadier', dx: -8, dz: -14 },
       { faction: 'merc', kind: 'sniper', dx: -26, dz: -2 },
       { faction: 'zombie', kind: 'brute', dx: 6, dz: 8 },
       { faction: 'zombie', kind: 'runner', dx: 12, dz: -4 },
@@ -415,6 +575,61 @@ const ENCOUNTERS: EncounterDef[] = [
     ],
   },
 ];
+
+/** Elevated Sky Coaster shadow roadblocks so the aerial glass highway has real tactical risk/reward! */
+const SKYWAY_ROADBLOCKS: ReadonlyArray<{
+  id: number;
+  cx: number;
+  cy: number;
+  cz: number;
+  label: string;
+  units: ReadonlyArray<{ kind: MercArchetype; dx: number; dz: number }>;
+}> = [
+  {
+    id: 101,
+    cx: 52,
+    cy: 23.0,
+    cz: -56,
+    label: '⚠️ 东大街高空赛道发现暗影桥面封锁组！',
+    units: [
+      { kind: 'assault', dx: 0, dz: 3 },
+      { kind: 'grenadier', dx: 0, dz: -4 },
+    ],
+  },
+  {
+    id: 102,
+    cx: -134,
+    cy: 41.0,
+    cz: 16,
+    label: '⚠️ 41m 锦官云霄制高点遭暗影狙击组封锁！',
+    units: [
+      { kind: 'sniper', dx: 2, dz: -3 },
+      { kind: 'assault', dx: -2, dz: 3 },
+    ],
+  },
+  {
+    id: 103,
+    cx: -68,
+    cy: 12.0,
+    cz: -52,
+    label: '⚠️ 科创出口高架段遇暗影重盾与榴弹阻击！',
+    units: [
+      { kind: 'shield', dx: 4, dz: 0 },
+      { kind: 'grenadier', dx: -4, dz: 0 },
+    ],
+  },
+];
+
+/** Sweeping 3D victory scenic flight path: B1 40m Helipad -> over B2/B5/Sky Coaster -> B9 SE Starting Point. */
+const SCENIC_FLIGHT_CURVE = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(TOWER_LIFT.helipadX, TOWER_LIFT.helipadY + 0.05, TOWER_LIFT.helipadZ),
+  new THREE.Vector3(-114, 58, -104),
+  new THREE.Vector3(-56, 74, -58),
+  new THREE.Vector3(8, 78, -6),
+  new THREE.Vector3(78, 70, 64),
+  new THREE.Vector3(132, 58, 126),
+  new THREE.Vector3(SPAWN_X - 4, 46, SPAWN_Z - 4),
+]);
 
 export class BreakoutController {
   private readonly opts: BreakoutControllerOptions;
@@ -452,6 +667,7 @@ export class BreakoutController {
   // Game & player state
   private phase: BreakoutPhase = 'ready';
   private stage: BreakoutStage = 'street_assault';
+  private difficulty: BreakoutDifficultyId = 'elementary';
   private skyMode: ArcadeTimeMode = 'community';
   private pointerLocked = false;
   private disposed = false;
@@ -463,6 +679,9 @@ export class BreakoutController {
   private pvy = 0;
   private pvz = 0;
   private grounded = true;
+  private wasGrounded = true;
+  private fallStartY = 0.06;
+  private onSkyway = false;
   private yaw = Math.atan2(-(TOWER_LIFT.helipadX - SPAWN_X), -(TOWER_LIFT.helipadZ - SPAWN_Z));
   private pitch = 0.06;
   private eyeY = STAND_EYE_Y;
@@ -476,7 +695,7 @@ export class BreakoutController {
   private hp = 100;
   private readonly maxHp = 100;
   private armor = 50;
-  private readonly maxArmor = 50;
+  private maxArmor = 50;
   private timeSinceHit = 10;
   private damageFlash = 0;
   private damageDirDeg: number | null = null;
@@ -503,9 +722,15 @@ export class BreakoutController {
   private meleeCd = 0;
 
   // Match progress & score
-  private timeRemaining = MATCH_TIME_SEC;
+  private timeRemaining = 360;
   private elapsedSec = 0;
   private heliHoldSec = HELI_HOLD_SEC;
+  private roofWavesRemaining = 0;
+  private announcedClearToLand = false;
+  private heliLandingT = 0;
+  private scenicFlightT = 0;
+  private scenicYawOff = 0.45;
+  private scenicPitchOff = -0.34;
   private score = 0;
   private kills = 0;
   private headshots = 0;
@@ -730,6 +955,23 @@ export class BreakoutController {
     this.emitHud();
   }
 
+  setDifficulty(id: BreakoutDifficultyId): void {
+    this.difficulty = id;
+    const d = getBreakoutDifficulty(id);
+    if (this.phase === 'ready') {
+      this.maxArmor = d.maxArmor;
+      this.armor = d.maxArmor;
+      this.timeRemaining = d.matchTimeSec;
+    }
+    this.emitHud();
+  }
+
+  skipScenicFlight(): void {
+    if (this.phase === 'playing' && this.stage === 'scenic_flight') {
+      this.finishMatch(true, null);
+    }
+  }
+
   private applySkyMode(mode: ArcadeTimeMode): void {
     const target =
       mode === 'community' ? this.opts.getCommunityAtmosphere() : { time: mode, weather: 'clear' as DioramaWeather };
@@ -768,7 +1010,9 @@ export class BreakoutController {
     }
   }
 
-  startRun(): void {
+  startRun(difficultyId?: BreakoutDifficultyId): void {
+    if (difficultyId) this.difficulty = difficultyId;
+    const diff = getBreakoutDifficulty(this.difficulty);
     this.audio.preload();
     this.clearMatchEntities();
     // Reset Rapier physics drums & street props cleanly for each new run
@@ -789,6 +1033,9 @@ export class BreakoutController {
     this.pvy = 0;
     this.pvz = 0;
     this.grounded = true;
+    this.wasGrounded = true;
+    this.fallStartY = this.py;
+    this.onSkyway = false;
     this.yaw = Math.atan2(-(TOWER_LIFT.helipadX - SPAWN_X), -(TOWER_LIFT.helipadZ - SPAWN_Z));
     this.pitch = 0.05;
     this.eyeY = STAND_EYE_Y;
@@ -798,7 +1045,8 @@ export class BreakoutController {
     this.slideTimer = 0;
 
     this.hp = this.maxHp;
-    this.armor = this.maxArmor;
+    this.maxArmor = diff.maxArmor;
+    this.armor = diff.maxArmor;
     this.timeSinceHit = 10;
     this.damageFlash = 0;
     this.damageDirDeg = null;
@@ -823,9 +1071,15 @@ export class BreakoutController {
     this.recoilYawOff = 0;
     this.spreadBloom = 0;
 
-    this.timeRemaining = MATCH_TIME_SEC;
+    this.timeRemaining = diff.matchTimeSec;
     this.elapsedSec = 0;
     this.heliHoldSec = HELI_HOLD_SEC;
+    this.roofWavesRemaining = diff.roofWaves;
+    this.announcedClearToLand = false;
+    this.heliLandingT = 0;
+    this.scenicFlightT = 0;
+    this.scenicYawOff = 0.45;
+    this.scenicPitchOff = -0.34;
     this.score = 0;
     this.kills = 0;
     this.headshots = 0;
@@ -841,7 +1095,11 @@ export class BreakoutController {
     this.opts.towerLift.setWartimeHighlight(true);
     this.heli.group.visible = false;
 
-    this.pushCallout('行动开始！斜穿 393m 街区，抢占西北角 B1 天府观光电梯登顶撤离！', 'gold', 4.5);
+    this.pushCallout(
+      `【${diff.badge}】行动开始！可沿街道巷战或从旁侧「云霄入口」走高空赛道压制，抢占 B1 观光电梯登顶撤离！`,
+      'gold',
+      5.0,
+    );
     this.spawnEncounter(ENCOUNTERS[0]);
     this.requestPointerLock();
     this.emitHud();
@@ -897,7 +1155,16 @@ export class BreakoutController {
     };
 
     const onMouseMove = (e: MouseEvent) => {
-      if (this.phase !== 'playing' || !this.pointerLocked) return;
+      if (this.phase !== 'playing') return;
+      if (this.stage === 'scenic_flight') {
+        if (!this.pointerLocked && !(e.buttons & 1)) return;
+        const dx = THREE.MathUtils.clamp(e.movementX, -140, 140);
+        const dy = THREE.MathUtils.clamp(e.movementY, -140, 140);
+        this.scenicYawOff -= dx * 0.0024;
+        this.scenicPitchOff = THREE.MathUtils.clamp(this.scenicPitchOff - dy * 0.0022, -Math.PI * 0.44, Math.PI * 0.25);
+        return;
+      }
+      if (!this.pointerLocked) return;
       const dx = THREE.MathUtils.clamp(e.movementX, -140, 140);
       const dy = THREE.MathUtils.clamp(e.movementY, -140, 140);
       const sens = this.ads ? (this.weapon === 'dmr' ? 0.00085 : 0.00145) : 0.00215;
@@ -908,6 +1175,10 @@ export class BreakoutController {
 
     const onMouseDown = (e: MouseEvent) => {
       if (this.phase !== 'playing') return;
+      if (this.stage === 'scenic_flight') {
+        if (!this.pointerLocked && e.button === 0) this.requestPointerLock();
+        return;
+      }
       if (!this.pointerLocked) {
         if (e.button === 0) this.requestPointerLock();
         return;
@@ -954,6 +1225,13 @@ export class BreakoutController {
         return;
       }
       if (this.phase !== 'playing') return;
+      if (this.stage === 'scenic_flight') {
+        if (code === 'Space' || code === 'Enter') {
+          e.preventDefault();
+          this.skipScenicFlight();
+        }
+        return;
+      }
       this.keys.add(k);
       if (code === 'Digit1') this.switchWeapon('ar');
       else if (code === 'Digit2') this.switchWeapon('sg');
@@ -1067,13 +1345,18 @@ export class BreakoutController {
 
     // Pre-position rooftop defenders ONLY on the far north perimeter (28–32m across helipad, holding patrol until you arrive!)
     // Never teleport ghost enemies onto a cleared ground plaza!
-    this.spawnEnemy('merc', 'assault', -114.5, -129.5, true);
-    this.spawnEnemy('merc', 'shield', -123.5, -130.5, true);
+    this.spawnEnemy('merc', 'assault', -114.5, -129.5, 'roof');
+    if (this.difficulty !== 'kindergarten') {
+      this.spawnEnemy('merc', 'shield', -123.5, -130.5, 'roof');
+    }
+    if (this.difficulty === 'college' || this.difficulty === 'beast') {
+      this.spawnEnemy('merc', 'grenadier', -131.5, -129.5, 'roof');
+    }
   }
 
   private throwFrag(): void {
     if (this.fragCd > 0) return;
-    this.fragCd = FRAG_COOLDOWN_SEC;
+    this.fragCd = getBreakoutDifficulty(this.difficulty).fragCooldownSec;
     this.audio.playFragThrow();
     const dir = this.tmpDir.set(0, 0, -1).applyQuaternion(this.opts.camera.quaternion).normalize();
     const origin = new THREE.Vector3(
@@ -1146,7 +1429,7 @@ export class BreakoutController {
   }
 
   private handlePhysicsExplosion(ev: PhysicsExplosionEvent): void {
-    this.detonateBlast(ev.x, ev.y, ev.z, ev.radius, ev.damage, false, true);
+    this.detonateBlast(ev.x, ev.y, ev.z, ev.radius, ev.damage, false, true, ev.isEnemyGrenade === true);
     if (ev.isDrum) {
       this.killFeed.unshift({
         id: this.nextKillFeedId++,
@@ -1227,12 +1510,18 @@ export class BreakoutController {
       }
     }
 
-    // Elevation-aware culling: hide Earth globe & clamp far=285m on street; expand to 680m + Earth above 12m!
-    const highAlt = this.py >= 12 || this.stage === 'lift_ride' || this.stage === 'helipad_hold' || this.stage === 'boarding';
+    // Elevation-aware culling: hide Earth globe & clamp far=285m on street; expand to 760m + Earth above 10m or during scenic flight!
+    const highAlt =
+      this.py >= 10 ||
+      this.onSkyway ||
+      this.stage === 'lift_ride' ||
+      this.stage === 'helipad_hold' ||
+      this.stage === 'boarding' ||
+      this.stage === 'scenic_flight';
     if (this.opts.earthGroup.visible !== highAlt) {
       this.opts.earthGroup.visible = highAlt;
     }
-    const targetFar = highAlt ? 680 : 285;
+    const targetFar = this.stage === 'scenic_flight' ? 760 : highAlt ? 680 : 285;
     if (Math.abs(this.opts.camera.far - targetFar) > 10) {
       this.opts.camera.far = targetFar;
       this.opts.camera.updateProjectionMatrix();
@@ -1275,6 +1564,20 @@ export class BreakoutController {
       simDt = 0;
     }
 
+    // Victory Scenic Flight: timer frozen, invincible, full-city 760m panoramic flight back to B9 starting point!
+    if (this.stage === 'scenic_flight') {
+      this.updateScenicFlight(safeDt, elapsed);
+      this.updateFx(safeDt);
+      this.syncSpatialAudio();
+      this.refreshShadowsOnDemand(safeDt);
+      this.hudEmitAccum += safeDt;
+      if (this.hudEmitAccum >= 0.08) {
+        this.hudEmitAccum = 0;
+        this.emitHud();
+      }
+      return;
+    }
+
     this.elapsedSec += safeDt;
     this.timeRemaining = Math.max(0, this.timeRemaining - safeDt);
     if (this.timeRemaining <= 0) {
@@ -1297,9 +1600,10 @@ export class BreakoutController {
       this.updateFx(simDt);
     }
 
-    // Health regeneration (COD-style: 3.0s out of combat -> brisk regen)
+    // Health regeneration (delay scales cleanly with chosen difficulty tier)
+    const regenDelay = getBreakoutDifficulty(this.difficulty).regenDelaySec;
     this.timeSinceHit += safeDt;
-    if (this.timeSinceHit > 3.0 && this.hp < this.maxHp) {
+    if (this.timeSinceHit > regenDelay && this.hp < this.maxHp) {
       this.hp = Math.min(this.maxHp, this.hp + 25 * safeDt);
     }
 
@@ -1357,8 +1661,8 @@ export class BreakoutController {
   render(): void {
     this.opts.renderer.render(this.opts.scene, this.opts.camera);
 
-    // Anti-clipping FPS Viewmodel pass on cleared depth buffer (never clips into walls/cars!)
-    if (this.phase === 'playing' || this.phase === 'paused') {
+    // Anti-clipping FPS Viewmodel pass on cleared depth buffer (hidden during victory scenic cabin flight!)
+    if ((this.phase === 'playing' || this.phase === 'paused') && this.stage !== 'scenic_flight') {
       const prevAutoClear = this.opts.renderer.autoClear;
       this.opts.renderer.autoClear = false;
       this.opts.renderer.clearDepth();
@@ -1407,7 +1711,10 @@ export class BreakoutController {
         this.audio.setLiftHum(false, 0);
         this.audio.playLiftDoor();
         this.heliHoldSec = HELI_HOLD_SEC;
-        this.roofWaveTimer = 7.5; // Grace period so reinforcements NEVER pop in your face on exit!
+        this.roofWavesRemaining = getBreakoutDifficulty(this.difficulty).roofWaves;
+        this.announcedClearToLand = false;
+        this.heliLandingT = 0;
+        this.roofWaveTimer = 6.5; // Grace period so reinforcements NEVER pop in your face on exit!
         for (const e of this.enemies) {
           if (e.onRoof && e.state === 'patrol') {
             e.state = 'combat';
@@ -1416,7 +1723,7 @@ export class BreakoutController {
         }
         this.heli.group.visible = true;
         this.heli.group.position.set(TOWER_LIFT.helipadX + 145, TOWER_LIFT.helipadY + 72, TOWER_LIFT.helipadZ + 135);
-        this.pushCallout('已抵达 40 米天台！远处停机坪北侧发现暗影守军，坚守 30 秒等待救援直升机！', 'gold', 5.0);
+        this.pushCallout('已抵达 40 米天台！击溃全部天台暗影守军，净空停机坪后救援直升机才能降落！', 'gold', 5.2);
       }
       return;
     }
@@ -1453,14 +1760,21 @@ export class BreakoutController {
       this.pvz += (wishZ - this.pvz) * Math.min(1, dt * accel);
     }
 
+    // Track peak fall height while airborne for realistic >4m fall damage
+    if (!this.grounded && this.py > this.fallStartY) {
+      this.fallStartY = this.py;
+    }
+    this.wasGrounded = this.grounded;
+
     // Gravity & vertical step
     this.pvy -= 18.5 * dt;
     this.px += this.pvx * dt;
     this.pz += this.pvz * dt;
     this.py += this.pvy * dt;
 
-    // Resolve horizontal collision cleanly: rooftop railings vs ground city BVH + hollow shops
+    // Resolve horizontal collision cleanly: rooftop railings vs Sky Coaster elevated deck vs ground city BVH
     const onRoof = this.stage === 'helipad_hold' || this.stage === 'boarding';
+    this.onSkyway = false;
     if (onRoof) {
       const clamped = lift.clampRoofPosition(this.px, this.pz);
       this.px = clamped.x;
@@ -1476,19 +1790,67 @@ export class BreakoutController {
       // Clamp within outer Sichuan perimeter walls (±161m)
       this.px = THREE.MathUtils.clamp(this.px, -160.6, 160.6);
       this.pz = THREE.MathUtils.clamp(this.pz, -160.6, 160.6);
-      this.resolveGroundCollision();
-      this.resolveBvhWallSlide();
 
-      const floorY = getDioramaGroundY(this.px, this.pz);
-      if (this.py <= floorY) {
-        this.py = floorY;
-        this.pvy = 0;
-        this.grounded = true;
-      } else if (this.py - floorY < 0.35 && this.pvy <= 0) {
-        this.py = floorY;
-        this.pvy = 0;
-        this.grounded = true;
+      // Check walkable elevated Sky Coaster track & B9/B1 ground ramps
+      const deckHit = sampleWalkableCoasterDeck(this.px, this.py, this.pz);
+      if (deckHit) {
+        this.onSkyway = deckHit.deckY > 1.6;
+        // 0.72m crystal guardrails keep walking players safely on track; jumping high lets you vault off to street!
+        const maxLat = deckHit.halfW - PLAYER_RADIUS;
+        const vaultingRail = !this.grounded && this.py > deckHit.deckY + 0.56;
+        if (!vaultingRail && Math.abs(deckHit.lateral) > maxLat) {
+          const clampLat = Math.sign(deckHit.lateral) * maxLat;
+          const delta = clampLat - deckHit.lateral;
+          this.px += deckHit.rx * delta;
+          this.pz += deckHit.rz * delta;
+        }
+        // Only run street-level building/prop collision when near ground (< 1.4m)
+        if (deckHit.deckY < 1.4) {
+          this.resolveGroundCollision();
+        }
+        const floorY = Math.max(getDioramaGroundY(this.px, this.pz), deckHit.deckY);
+        if (this.py <= floorY) {
+          this.py = floorY;
+          this.pvy = 0;
+          this.grounded = true;
+        } else if (this.py - floorY < 0.52 && this.pvy <= 0) {
+          // Smooth downhill ramp tracking without micro-hopping
+          this.py = floorY;
+          this.pvy = 0;
+          this.grounded = true;
+        } else {
+          this.grounded = false;
+        }
+      } else {
+        if (this.py < 4.5) {
+          this.resolveGroundCollision();
+          this.resolveBvhWallSlide();
+        }
+        const floorY = getDioramaGroundY(this.px, this.pz);
+        if (this.py <= floorY) {
+          this.py = floorY;
+          this.pvy = 0;
+          this.grounded = true;
+        } else if (this.py - floorY < 0.35 && this.pvy <= 0) {
+          this.py = floorY;
+          this.pvy = 0;
+          this.grounded = true;
+        } else {
+          this.grounded = false;
+        }
       }
+    }
+
+    // Realistic fall damage on landing: <= 4.0m = 0 damage; > 4.0m = progressive fall injury (bypasses armor!)
+    if (!this.wasGrounded && this.grounded) {
+      const dropH = this.fallStartY - this.py;
+      if (dropH > 4.0) {
+        const fallDmg = Math.round(Math.pow(dropH - 4.0, 1.32) * 3.1 + 4);
+        this.applyFallDamage(fallDmg, dropH);
+      }
+      this.fallStartY = this.py;
+    } else if (this.wasGrounded && !this.grounded) {
+      this.fallStartY = this.py;
     }
 
     // Smooth crouch / slide camera height & rhythmic grounded footsteps
@@ -1696,6 +2058,20 @@ export class BreakoutController {
         if (enemyHit.shieldBlock) {
           this.spawnImpactParticles(hitPoint, this.fxSparkColor, 6, 4.5);
           if (bestMarker === 'none') bestMarker = 'shield';
+        } else if (enemyHit.backpackHit && !enemyHit.enemy.backpackDetonated) {
+          // Shooting a Shadow Grenadier's red ammo drum backpack triggers instant chain detonation!
+          enemyHit.enemy.backpackDetonated = true;
+          if (enemyHit.enemy.mercRig?.backpackMesh) enemyHit.enemy.mercRig.backpackMesh.visible = false;
+          this.killFeed.unshift({
+            id: this.nextKillFeedId++,
+            text: '💥 打爆暗影榴弹兵背部弹药筒！连环殉爆！',
+            headshot: true,
+            age: 0,
+          });
+          if (this.killFeed.length > 5) this.killFeed.pop();
+          this.damageEnemy(enemyHit.enemy, 999, true, hitPoint, false);
+          this.detonateBlast(hitPoint.x, hitPoint.y, hitPoint.z, 7.6, 195, false, false, false);
+          bestMarker = 'kill';
         } else {
           const dmg = Math.round(spec.damage * (enemyHit.headshot ? spec.headMul : 1));
           const killed = this.damageEnemy(enemyHit.enemy, dmg, enemyHit.headshot, hitPoint, enemyHit.legShot);
@@ -1750,8 +2126,24 @@ export class BreakoutController {
     origin: THREE.Vector3,
     dir: THREE.Vector3,
     maxDist: number,
-  ): { enemy: EnemyUnit; dist: number; point: THREE.Vector3; headshot: boolean; shieldBlock: boolean; legShot: boolean } | null {
-    let best: { enemy: EnemyUnit; dist: number; point: THREE.Vector3; headshot: boolean; shieldBlock: boolean; legShot: boolean } | null = null;
+  ): {
+    enemy: EnemyUnit;
+    dist: number;
+    point: THREE.Vector3;
+    headshot: boolean;
+    shieldBlock: boolean;
+    legShot: boolean;
+    backpackHit: boolean;
+  } | null {
+    let best: {
+      enemy: EnemyUnit;
+      dist: number;
+      point: THREE.Vector3;
+      headshot: boolean;
+      shieldBlock: boolean;
+      legShot: boolean;
+      backpackHit: boolean;
+    } | null = null;
     let bestD = maxDist;
 
     for (const e of this.enemies) {
@@ -1762,6 +2154,32 @@ export class BreakoutController {
       const oz = e.z - origin.z;
       const proj = ox * dir.x + oy * dir.y + oz * dir.z;
       if (proj < -1 || proj > bestD + 1.5) continue;
+
+      // 0) Shadow Grenadier explosive red backpack ammo-drum weakspot test!
+      if (e.faction === 'merc' && e.mercKind === 'grenadier' && !e.backpackDetonated) {
+        const bx = e.x - Math.sin(e.yaw) * 0.28;
+        const by = e.y + 1.26;
+        const bz = e.z - Math.cos(e.yaw) * 0.28;
+        const tBp = (bx - origin.x) * dir.x + (by - origin.y) * dir.y + (bz - origin.z) * dir.z;
+        if (tBp > 0 && tBp < bestD) {
+          const dpx = origin.x + dir.x * tBp - bx;
+          const dpy = origin.y + dir.y * tBp - by;
+          const dpz = origin.z + dir.z * tBp - bz;
+          if (dpx * dpx + dpy * dpy + dpz * dpz <= 0.28 * 0.28) {
+            bestD = tBp;
+            best = {
+              enemy: e,
+              dist: tBp,
+              point: new THREE.Vector3(origin.x + dir.x * tBp, origin.y + dir.y * tBp, origin.z + dir.z * tBp),
+              headshot: false,
+              shieldBlock: false,
+              legShot: false,
+              backpackHit: true,
+            };
+            continue;
+          }
+        }
+      }
 
       // 1) Head sphere test (generous crisp FPS headshot feel)
       const hx = e.x - origin.x;
@@ -1782,6 +2200,7 @@ export class BreakoutController {
             headshot: true,
             shieldBlock: false,
             legShot: false,
+            backpackHit: false,
           };
           continue;
         }
@@ -1815,6 +2234,7 @@ export class BreakoutController {
               headshot: false,
               shieldBlock,
               legShot: iy < e.y + 0.72,
+              backpackHit: false,
             };
           }
         }
@@ -1910,9 +2330,11 @@ export class BreakoutController {
         e.faction === 'merc'
           ? e.mercKind === 'shield'
             ? 240
-            : e.mercKind === 'sniper'
-              ? 220
-              : 150
+            : e.mercKind === 'grenadier'
+              ? 250
+              : e.mercKind === 'sniper'
+                ? 220
+                : 150
           : e.zombieKind === 'brute'
             ? 200
             : e.zombieKind === 'boomer'
@@ -1925,9 +2347,11 @@ export class BreakoutController {
         e.faction === 'merc'
           ? e.mercKind === 'shield'
             ? '暗影重盾兵'
-            : e.mercKind === 'sniper'
-              ? '暗影狙击手'
-              : '暗影突击兵'
+            : e.mercKind === 'grenadier'
+              ? '暗影榴弹兵'
+              : e.mercKind === 'sniper'
+                ? '暗影狙击手'
+                : '暗影突击兵'
           : e.zombieKind === 'brute'
             ? '青铜重甲古尸'
             : e.zombieKind === 'boomer'
@@ -1954,6 +2378,14 @@ export class BreakoutController {
   // ENCOUNTERS, DUAL-FACTION AI (SOUND-DRAWN ZOMBIES + COVER-USING MERCS) & HELI
   // ===========================================================================
 
+  private countLiveRoofEnemies(): number {
+    let n = 0;
+    for (const e of this.enemies) {
+      if (e.onRoof && e.state !== 'dead') n++;
+    }
+    return n;
+  }
+
   private updateEncountersAndStages(dt: number, elapsed: number): void {
     if (this.stage === 'street_assault') {
       const distFromStart = Math.hypot(this.px - SPAWN_X, this.pz - SPAWN_Z);
@@ -1964,77 +2396,205 @@ export class BreakoutController {
           this.spawnEncounter(enc);
         }
       }
-    }
-
-    // Stage 3: 30-second Helipad Hold & Helicopter Descent
-    if (this.stage === 'helipad_hold') {
-      this.heliHoldSec = Math.max(0, this.heliHoldSec - dt);
-      const t = 1 - this.heliHoldSec / HELI_HOLD_SEC;
-      // Helicopter circles in from SE sky and hovers down onto the H helipad
-      const angle = (1 - t) * Math.PI * 1.45 + 0.4;
-      const rad = (1 - t) * (1 - t) * 145;
-      const hx = TOWER_LIFT.helipadX + Math.cos(angle) * rad;
-      const hz = TOWER_LIFT.helipadZ + Math.sin(angle) * rad;
-      const hy = TOWER_LIFT.helipadY + (1 - t) * (1 - t) * 64 + Math.sin(elapsed * 2.2) * 0.35 * (1 - t);
-      this.heli.group.position.set(hx, hy, hz);
-      this.heli.group.rotation.y = Math.atan2(TOWER_LIFT.helipadX - hx, TOWER_LIFT.helipadZ - hz) + t * 0.8;
-
-      const distToHeli = Math.hypot(hx - this.px, hy - this.py, hz - this.pz);
-      this.audio.setHeliRotor(true, distToHeli);
-
-      // Rooftop reinforcements ALWAYS emerge from the FARTHEST stairwell corner (>=18m away, NEVER behind you at the elevator!)
-      this.roofWaveTimer -= dt;
-      if (this.roofWaveTimer <= 0 && this.heliHoldSec > 5) {
-        this.roofWaveTimer = 9.5;
-        const activeRoofCount = this.enemies.filter((e) => e.onRoof && e.state !== 'dead').length;
-        if (activeRoofCount < 5) {
-          let bestSw = ROOFTOP_STAIRWELLS[0];
-          let bestDist = -1;
-          for (const sw of ROOFTOP_STAIRWELLS) {
-            const d = Math.hypot(sw.x - this.px, sw.z - this.pz);
-            if (d > bestDist) {
-              bestDist = d;
-              bestSw = sw;
+      // Spawn elevated Sky Coaster shadow roadblocks when player ascends onto the crystal highway
+      if (this.onSkyway || this.py > 6) {
+        for (const rb of SKYWAY_ROADBLOCKS) {
+          if (this.spawnedEncounters.has(rb.id)) continue;
+          if (Math.hypot(this.px - rb.cx, this.pz - rb.cz) < 95) {
+            this.spawnedEncounters.add(rb.id);
+            this.pushCallout(rb.label, 'danger', 4.0);
+            for (const u of rb.units) {
+              this.spawnEnemy('merc', u.kind, rb.cx + u.dx, rb.cz + u.dz, 'skyway', rb.cy);
             }
-          }
-          if (bestDist >= 16) {
-            this.spawnEnemy('merc', 'assault', bestSw.x, bestSw.z, true);
-            if (activeRoofCount < 4) {
-              this.spawnEnemy(
-                'merc',
-                Math.random() < 0.35 ? 'shield' : 'assault',
-                bestSw.x + (bestSw.x < -124 ? 2.4 : -2.4),
-                bestSw.z + (bestSw.z < -120 ? 1.8 : -1.8),
-                true,
-              );
-            }
-            this.pushCallout(`⚠️ 暗影增援正从${bestSw.label}突破天台！`, 'danger', 3.4);
           }
         }
       }
+    }
 
-      if (this.heliHoldSec <= 0) {
-        this.stage = 'boarding';
-        this.heli.group.position.set(TOWER_LIFT.helipadX, TOWER_LIFT.helipadY + 0.05, TOWER_LIFT.helipadZ);
-        this.pushCallout('救援直升机已着陆！立刻冲向停机坪登机撤离！', 'gold', 6.0);
-        this.audio.playUiConfirm(1040);
+    // Stage 3: Helipad Hold + Fixed Wave Count + Clear-to-Land Gate!
+    if (this.stage === 'helipad_hold') {
+      this.heliHoldSec = Math.max(0, this.heliHoldSec - dt);
+      const t = 1 - this.heliHoldSec / HELI_HOLD_SEC;
+      const roofAlive = this.countLiveRoofEnemies();
+      const allCleared = this.roofWavesRemaining <= 0 && roofAlive === 0;
+
+      // Spawn fixed reinforcement waves spaced evenly while heli approaches (never infinite!)
+      this.roofWaveTimer -= dt;
+      if (this.roofWavesRemaining > 0 && (this.roofWaveTimer <= 0 || this.heliHoldSec <= 3.5)) {
+        this.roofWavesRemaining--;
+        this.roofWaveTimer = this.difficulty === 'beast' ? 6.2 : 8.4;
+        let bestSw = ROOFTOP_STAIRWELLS[0];
+        let bestDist = -1;
+        for (const sw of ROOFTOP_STAIRWELLS) {
+          const d = Math.hypot(sw.x - this.px, sw.z - this.pz);
+          if (d > bestDist) {
+            bestDist = d;
+            bestSw = sw;
+          }
+        }
+        const ox = bestSw.x < -124 ? 2.4 : -2.4;
+        const oz = bestSw.z < -120 ? 1.8 : -1.8;
+        this.spawnEnemy('merc', 'assault', bestSw.x, bestSw.z, 'roof');
+        if (this.difficulty !== 'kindergarten') {
+          const secondKind: MercArchetype =
+            this.roofWavesRemaining === 0
+              ? 'grenadier'
+              : Math.random() < 0.45
+                ? 'shield'
+                : 'sniper';
+          this.spawnEnemy('merc', secondKind, bestSw.x + ox, bestSw.z + oz, 'roof');
+        }
+        if (this.difficulty === 'college' || this.difficulty === 'beast') {
+          this.spawnEnemy('merc', 'assault', bestSw.x + ox * 0.5, bestSw.z - oz * 0.8, 'roof');
+        }
+        this.pushCallout(`⚠️ 暗影增援正从${bestSw.label}突破天台！（剩余波次：${this.roofWavesRemaining}）`, 'danger', 3.4);
+      }
+
+      // Approach spiral to 14.5m hover altitude above helipad -> only descends onto pad once roof is 100% CLEAR!
+      const readyToLand = allCleared && (this.heliHoldSec <= 0 || this.heliHoldSec <= 5.5);
+      if (readyToLand) {
+        this.heliLandingT = Math.min(1, this.heliLandingT + dt / 2.2);
+        const smooth = 1 - Math.pow(1 - this.heliLandingT, 3);
+        const hy = THREE.MathUtils.lerp(TOWER_LIFT.helipadY + 14.5, TOWER_LIFT.helipadY + 0.05, smooth);
+        this.heli.group.position.set(TOWER_LIFT.helipadX, hy, TOWER_LIFT.helipadZ);
+        this.heli.group.rotation.y = Math.atan2(SPAWN_X - TOWER_LIFT.helipadX, SPAWN_Z - TOWER_LIFT.helipadZ);
+        this.audio.setHeliRotor(true, Math.max(8, hy - this.py));
+        if (this.heliLandingT >= 1) {
+          this.stage = 'boarding';
+          this.heli.group.position.set(TOWER_LIFT.helipadX, TOWER_LIFT.helipadY + 0.05, TOWER_LIFT.helipadZ);
+          this.pushCallout('✅ 天台已净空！救援直升机安全着陆，冲向停机坪登机返航！', 'gold', 6.0);
+          this.audio.playUiConfirm(1040);
+        }
+      } else if (this.heliHoldSec <= 0) {
+        // Hover dynamically 14.5m above the helipad waiting for player to clear all remaining rooftop enemies!
+        const hx = TOWER_LIFT.helipadX + Math.cos(elapsed * 0.85) * 4.5;
+        const hz = TOWER_LIFT.helipadZ + Math.sin(elapsed * 0.85) * 4.5;
+        const hy = TOWER_LIFT.helipadY + 14.5 + Math.sin(elapsed * 2.4) * 0.45;
+        this.heli.group.position.set(hx, hy, hz);
+        this.heli.group.rotation.y = Math.atan2(TOWER_LIFT.helipadX - hx, TOWER_LIFT.helipadZ - hz) + 0.6;
+        this.audio.setHeliRotor(true, 18);
+        if (!this.announcedClearToLand) {
+          this.announcedClearToLand = true;
+          this.pushCallout(
+            `🚁 救援直升机悬停待命！天台仍有 ${roofAlive} 名残敌，必须全部清理干净才能降落！`,
+            'danger',
+            5.5,
+          );
+          this.audio.playUiConfirm(760);
+        }
+      } else {
+        const angle = (1 - t) * Math.PI * 1.45 + 0.4;
+        const rad = (1 - t) * (1 - t) * 145;
+        const hx = TOWER_LIFT.helipadX + Math.cos(angle) * rad;
+        const hz = TOWER_LIFT.helipadZ + Math.sin(angle) * rad;
+        const hy = TOWER_LIFT.helipadY + 14.5 + (1 - t) * (1 - t) * 52 + Math.sin(elapsed * 2.2) * 0.35 * (1 - t);
+        this.heli.group.position.set(hx, hy, hz);
+        this.heli.group.rotation.y = Math.atan2(TOWER_LIFT.helipadX - hx, TOWER_LIFT.helipadZ - hz) + t * 0.8;
+        const distToHeli = Math.hypot(hx - this.px, hy - this.py, hz - this.pz);
+        this.audio.setHeliRotor(true, distToHeli);
       }
     } else if (this.stage === 'boarding') {
       this.audio.setHeliRotor(true, 10);
       const distPad = Math.hypot(this.px - TOWER_LIFT.helipadX, this.pz - TOWER_LIFT.helipadZ);
       if (distPad <= 6.8) {
-        const timeBonus = Math.round(this.timeRemaining * 16);
-        this.score += 1200 + timeBonus;
-        this.finishMatch(true, null);
+        this.beginScenicVictoryFlight();
       }
     }
   }
 
+  private beginScenicVictoryFlight(): void {
+    const diff = getBreakoutDifficulty(this.difficulty);
+    const timeBonus = Math.round(this.timeRemaining * 16);
+    this.score = Math.round((this.score + 1200 + timeBonus) * diff.scoreMul);
+    this.stage = 'scenic_flight';
+    this.scenicFlightT = 0;
+    this.scenicYawOff = 0.55;
+    this.scenicPitchOff = -0.32;
+    this.triggerHeld = false;
+    this.ads = false;
+    this.adsMouse = false;
+    this.adsKey = false;
+    this.damageFlash = 0;
+    this.damageDirDeg = null;
+    this.screenShake = 0;
+    this.viewmodel.setScopeHidden(true);
+    this.opts.camera.fov = 76;
+    this.opts.camera.far = 760;
+    this.opts.camera.updateProjectionMatrix();
+    this.opts.earthGroup.visible = true;
+    // Restore all 8 blocks & full-detail trees for panoramic victory sightseeing!
+    this.opts.onUpdateWorldLod?.(this.px, this.pz, 0, -1, true);
+    this.audio.playUiConfirm(1220);
+    this.pushCallout(
+      `🚁 已登机撤离成功（${diff.badge} · ×${diff.scoreMul} 积分已锁定）！正高空巡游飞回起点，自由转动视角俯瞰全城 · 按 [Space] 跳过`,
+      'gold',
+      8.0,
+    );
+    this.emitHud();
+  }
+
+  private updateScenicFlight(dt: number, elapsed: number): void {
+    this.scenicFlightT = Math.min(1, this.scenicFlightT + dt / SCENIC_FLIGHT_SEC);
+    // Smooth ease-in takeoff & gentle arrival deceleration over B9 SE starting point
+    const u = this.scenicFlightT;
+    const eased = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    const pos = SCENIC_FLIGHT_CURVE.getPointAt(eased);
+    const lookAhead = SCENIC_FLIGHT_CURVE.getPointAt(Math.min(1, eased + 0.025));
+    const heading = Math.atan2(lookAhead.x - pos.x, lookAhead.z - pos.z);
+
+    this.heli.group.position.copy(pos);
+    this.heli.group.position.y += Math.sin(elapsed * 2.1) * 0.28;
+    this.heli.group.rotation.order = 'YXZ';
+    this.heli.group.rotation.y = heading;
+    // Natural forward pitch tilt during cruise + gentle scenic banking over Center Plaza
+    const cruiseAmt = Math.sin(u * Math.PI);
+    this.heli.group.rotation.x = 0.085 * cruiseAmt;
+    this.heli.group.rotation.z = Math.sin(u * Math.PI * 2) * 0.09 * cruiseAmt;
+    this.heli.group.updateMatrixWorld(true);
+
+    // First-person seated in open right-side rescue cabin doorway with free wide mouse sightseeing!
+    const cabinLocal = this.tmpV1.set(1.22, 1.48, 0.35);
+    cabinLocal.applyMatrix4(this.heli.group.matrixWorld);
+    const vib = Math.sin(elapsed * 34) * 0.012;
+    this.px = cabinLocal.x;
+    this.py = cabinLocal.y;
+    this.pz = cabinLocal.z;
+    this.opts.camera.position.set(cabinLocal.x, cabinLocal.y + vib, cabinLocal.z);
+    this.opts.camera.rotation.order = 'YXZ';
+    const baseCamYaw = heading - Math.PI * 0.5; // naturally faces out the open right doorway toward the city below
+    this.opts.camera.rotation.set(this.scenicPitchOff, baseCamYaw + this.scenicYawOff, this.heli.group.rotation.z * 0.35);
+    this.opts.camera.updateMatrixWorld();
+
+    this.audio.setHeliRotor(true, 6);
+    if (this.scenicFlightT >= 1) {
+      this.finishMatch(true, null);
+    }
+  }
+
   private spawnEncounter(enc: EncounterDef): void {
+    const diff = getBreakoutDifficulty(this.difficulty);
     this.spawnedEncounters.add(enc.id);
     if (enc.id > 1) this.pushCallout(enc.label, enc.id === 4 ? 'danger' : 'info', 4.2);
     for (const u of enc.units) {
-      this.spawnEnemy(u.faction, u.kind, enc.cx + u.dx, enc.cz + u.dz, false);
+      // Kindergarten tones down heavy shields/snipers in early zones while keeping Grenadiers present across all tiers!
+      if (this.difficulty === 'kindergarten' && (u.kind === 'shield' || u.kind === 'sniper') && enc.id <= 3) {
+        this.spawnEnemy('merc', 'assault', enc.cx + u.dx, enc.cz + u.dz, 'ground');
+        continue;
+      }
+      this.spawnEnemy(u.faction, u.kind, enc.cx + u.dx, enc.cz + u.dz, 'ground');
+    }
+    // Higher difficulty tiers add tactical reinforcements to each encounter
+    for (let i = 0; i < diff.extraEncounterUnits; i++) {
+      const ang = (i + enc.id) * 2.1;
+      const ox = Math.cos(ang) * 11;
+      const oz = Math.sin(ang) * 11;
+      if (i % 2 === 0) {
+        const elite: MercArchetype =
+          this.difficulty === 'beast' ? 'grenadier' : this.difficulty === 'college' ? 'sniper' : 'assault';
+        this.spawnEnemy('merc', elite, enc.cx + ox, enc.cz + oz, 'ground');
+      } else {
+        this.spawnEnemy('zombie', this.difficulty === 'beast' ? 'boomer' : 'runner', enc.cx - ox, enc.cz - oz, 'ground');
+      }
     }
   }
 
@@ -2043,15 +2603,19 @@ export class BreakoutController {
     kind: string,
     rawX: number,
     rawZ: number,
-    onRoof: boolean,
+    elevation: 'ground' | 'roof' | 'skyway',
+    skywayY = 12,
   ): void {
     if (this.enemies.filter((e) => e.state !== 'dead').length >= MAX_ACTIVE_ENEMIES) return;
+    const diff = getBreakoutDifficulty(this.difficulty);
+    const onRoof = elevation === 'roof';
+    const onSkyway = elevation === 'skyway';
     let x = rawX;
     let z = rawZ;
-    let y = onRoof ? TOWER_LIFT.roofY : getDioramaGroundY(x, z);
+    let y = onRoof ? TOWER_LIFT.roofY : onSkyway ? skywayY : getDioramaGroundY(x, z);
 
     // Ensure ground units never pop point-blank in the player's face (<18m) or inside solid obstacles
-    if (!onRoof) {
+    if (elevation === 'ground') {
       const dp = Math.hypot(x - this.px, z - this.pz);
       if (dp < 18 && dp > 0.01) {
         x = this.px + ((x - this.px) / dp) * 20;
@@ -2074,10 +2638,17 @@ export class BreakoutController {
         }
       }
       y = getDioramaGroundY(x, z);
-    } else {
+    } else if (onRoof) {
       x = THREE.MathUtils.clamp(x, TOWER_LIFT.roofMinX + 0.8, TOWER_LIFT.roofMaxX - 0.8);
       z = THREE.MathUtils.clamp(z, TOWER_LIFT.roofMinZ + 0.8, TOWER_LIFT.roofMaxZ - 1.4);
       y = this.opts.towerLift.getRoofWalkHeight(x, z) ?? TOWER_LIFT.roofY;
+    } else {
+      const hit = sampleWalkableCoasterDeck(x, skywayY, z);
+      if (hit) {
+        x = hit.centerX;
+        z = hit.centerZ;
+        y = hit.deckY;
+      }
     }
 
     let zombieRig: AncientZombieRig | undefined;
@@ -2100,8 +2671,8 @@ export class BreakoutController {
         zombieRig.eyeMat.emissiveIntensity = 3.2;
       }
       this.root.add(zombieRig.root);
-      hp = zKind === 'brute' ? 210 : zKind === 'boomer' ? 115 : 85;
-      speed = zKind === 'runner' ? 5.9 : zKind === 'boomer' ? 4.3 : 3.6;
+      hp = Math.round((zKind === 'brute' ? 210 : zKind === 'boomer' ? 115 : 85) * diff.hpMul);
+      speed = (zKind === 'runner' ? 5.9 : zKind === 'boomer' ? 4.3 : 3.6) * diff.speedMul;
       radius = zKind === 'brute' ? 0.66 : 0.54;
       height = zombieRig.headHeight + 0.30;
       headY = zombieRig.headHeight;
@@ -2113,8 +2684,10 @@ export class BreakoutController {
       this.root.add(mercRig.root);
       if (mercRig.laserLine) this.root.add(mercRig.laserLine);
       if (mercRig.laserDot) this.root.add(mercRig.laserDot);
-      hp = mKind === 'shield' ? 185 : mKind === 'sniper' ? 95 : 120;
-      speed = mKind === 'shield' ? 2.8 : mKind === 'sniper' ? 3.2 : 4.2;
+      const baseHp = mKind === 'shield' ? 185 : mKind === 'grenadier' ? 145 : mKind === 'sniper' ? 95 : 120;
+      const baseSpd = mKind === 'shield' ? 2.8 : mKind === 'grenadier' ? 3.5 : mKind === 'sniper' ? 3.2 : 4.2;
+      hp = Math.round(baseHp * diff.hpMul);
+      speed = baseSpd * diff.speedMul;
       radius = mKind === 'shield' ? 0.62 : 0.56;
       height = 1.84;
       headY = 1.64;
@@ -2124,7 +2697,7 @@ export class BreakoutController {
     // Pick nearest street cover for Tactical Mercs
     let coverX: number | null = null;
     let coverZ: number | null = null;
-    if (faction === 'merc' && !onRoof) {
+    if (faction === 'merc' && elevation === 'ground') {
       let bestD = 26;
       for (const c of STREET_COVERS) {
         const d = Math.hypot(c.x - x, c.z - z);
@@ -2156,7 +2729,7 @@ export class BreakoutController {
       height,
       headY,
       headRadius,
-      state: onRoof && this.stage === 'helipad_hold' ? 'combat' : 'patrol',
+      state: (onRoof && this.stage === 'helipad_hold') || onSkyway ? 'combat' : 'patrol',
       alertPos: new THREE.Vector3(this.px, this.py, this.pz),
       attackCd: 0.7 + Math.random() * 0.8,
       burstLeft: 0,
@@ -2172,9 +2745,12 @@ export class BreakoutController {
       bloodPoolIdx: -1,
       crippled: false,
       helmetPopped: false,
+      backpackDetonated: false,
+      grenadeCd: 2.2 + Math.random() * 2.0,
       lastFiredSec: -99,
       animPhase: Math.random() * Math.PI * 2,
       onRoof,
+      onSkyway,
       coverX,
       coverZ,
     });
@@ -2346,12 +2922,14 @@ export class BreakoutController {
           if (targetEnemy) {
             this.damageEnemy(targetEnemy, 28, false, new THREE.Vector3(targetEnemy.x, targetEnemy.y + 1.1, targetEnemy.z));
           } else {
-            this.damagePlayer(e.zombieKind === 'brute' ? 13 : 7, e.x, e.z);
+            const zDmg = Math.round((e.zombieKind === 'brute' ? 13 : 7) * getBreakoutDifficulty(this.difficulty).dmgMul);
+            this.damagePlayer(zDmg, e.x, e.z);
           }
         }
       } else {
-        // Tactical Shadow Mercenary (cover peeking + strafing + sniper laser warning + gunfire)
-        const desiredDist = e.mercKind === 'sniper' ? 42 : e.mercKind === 'shield' ? 12 : 24;
+        // Tactical Shadow Mercenary (cover peeking + strafing + sniper laser warning + grenadier lob + gunfire)
+        const diff = getBreakoutDifficulty(this.difficulty);
+        const desiredDist = e.mercKind === 'sniper' ? 42 : e.mercKind === 'grenadier' ? 28 : e.mercKind === 'shield' ? 12 : 24;
         e.strafeTimer -= dt;
         if (e.strafeTimer <= 0) {
           e.strafeDir *= -1;
@@ -2401,33 +2979,40 @@ export class BreakoutController {
           }
         }
 
-        // Enemy ranged fire
+        // Enemy ranged fire + Shadow Grenadier bouncing Rapier frag lob!
         if (e.muzzleTimer > 0) {
           e.muzzleTimer -= dt;
           if (e.mercRig && e.muzzleTimer <= 0) e.mercRig.muzzleFlash.visible = false;
         }
+        if (e.mercKind === 'grenadier') {
+          e.grenadeCd -= dt;
+          if (e.grenadeCd <= 0 && dist > 9 && dist < 44 && (playerVisible || dist < 26)) {
+            e.grenadeCd = (5.6 + Math.random() * 1.8) * diff.mercFireIntervalMul;
+            this.lobEnemyGrenade(e);
+          }
+        }
         e.attackCd -= dt;
         if (playerVisible && e.attackCd <= 0) {
           if (e.mercKind === 'sniper') {
-            e.attackCd = 3.1 + Math.random() * 0.9;
+            e.attackCd = (3.1 + Math.random() * 0.9) * diff.mercFireIntervalMul;
             this.fireEnemyShot(e, true);
           } else {
-            e.burstLeft = 2;
+            e.burstLeft = e.mercKind === 'grenadier' ? 2 : diff.mercBurstSize;
             e.burstTimer = 0;
-            e.attackCd = 1.9 + Math.random() * 1.0;
+            e.attackCd = (1.9 + Math.random() * 1.0) * diff.mercFireIntervalMul;
           }
         }
         if (e.burstLeft > 0) {
           e.burstTimer -= dt;
           if (e.burstTimer <= 0) {
             e.burstLeft--;
-            e.burstTimer = 0.15;
+            e.burstTimer = 0.14;
             if (playerVisible) this.fireEnemyShot(e, false);
           }
         }
       }
 
-      // Keep enemy out of solid buildings/vehicles/cover crates & keep rooftop defenders on the main deck
+      // Keep enemy out of solid buildings/vehicles/cover crates & clamp rooftop / skyway defenders to their deck
       if (e.onRoof) {
         e.x = THREE.MathUtils.clamp(e.x, TOWER_LIFT.roofMinX + e.radius, TOWER_LIFT.roofMaxX - e.radius);
         e.z = THREE.MathUtils.clamp(e.z, TOWER_LIFT.roofMinZ + e.radius, TOWER_LIFT.roofMaxZ - 1.1);
@@ -2444,6 +3029,20 @@ export class BreakoutController {
           }
         }
         e.y = this.opts.towerLift.getRoofWalkHeight(e.x, e.z) ?? TOWER_LIFT.roofY;
+      } else if (e.onSkyway) {
+        const hit = sampleWalkableCoasterDeck(e.x, e.y, e.z);
+        if (hit) {
+          const maxLat = hit.halfW - e.radius;
+          if (Math.abs(hit.lateral) > maxLat) {
+            const delta = Math.sign(hit.lateral) * maxLat - hit.lateral;
+            e.x += hit.rx * delta;
+            e.z += hit.rz * delta;
+          }
+          e.y = hit.deckY;
+        } else {
+          e.x = prevX;
+          e.z = prevZ;
+        }
       } else {
         for (const b of GROUND_BLOCKERS) {
           if (!ENEMY_SOLID_KINDS.has(b.kind)) continue;
@@ -2513,7 +3112,21 @@ export class BreakoutController {
     }
   }
 
+  private lobEnemyGrenade(e: EnemyUnit): void {
+    e.lastFiredSec = this.elapsedSec;
+    const origin = new THREE.Vector3(e.x, e.y + 1.55, e.z);
+    const dx = this.px - e.x + (Math.random() - 0.5) * 2.4;
+    const dz = this.pz - e.z + (Math.random() - 0.5) * 2.4;
+    const dy = this.py + 0.5 - origin.y;
+    const flightT = THREE.MathUtils.clamp(Math.hypot(dx, dz) / 17.5, 0.75, 1.65);
+    const vel = new THREE.Vector3(dx / flightT, (dy + 0.5 * 18.5 * flightT * flightT) / flightT, dz / flightT);
+    this.physics.spawnGrenade(origin, vel, 1.85, true);
+    this.audio.playEnemyShot(origin, false);
+    this.pushCallout('💣 注意！暗影榴弹兵投出高爆弹跳榴弹，迅速滑铲规避！', 'danger', 2.4);
+  }
+
   private fireEnemyShot(e: EnemyUnit, isSniper: boolean): void {
+    const diff = getBreakoutDifficulty(this.difficulty);
     e.lastFiredSec = this.elapsedSec;
     const start = new THREE.Vector3(e.x, e.y + 1.42, e.z);
     if (e.mercRig) {
@@ -2524,9 +3137,9 @@ export class BreakoutController {
     // Merc gunfire ALSO draws nearby zombies -> real 3-way chaos!
     this.alertZombiesBySound(e.x, e.z, 34);
 
-    // Fair tactical accuracy: moving/sliding/crouching player is harder to hit
+    // Fair tactical accuracy scaled by difficulty: moving/sliding/crouching player is harder to hit
     const playerMove = Math.hypot(this.pvx, this.pvz);
-    const missRadius = (isSniper ? 0.55 : 1.15) + playerMove * 0.14 + (this.slideTimer > 0 ? 1.4 : 0);
+    const missRadius = ((isSniper ? 0.55 : 1.15) / diff.accMul) + playerMove * 0.14 + (this.slideTimer > 0 ? 1.4 : 0);
     const aimPt = new THREE.Vector3(
       this.px + (Math.random() - 0.5) * missRadius * 2,
       this.py + this.eyeY - 0.25 + (Math.random() - 0.5) * missRadius,
@@ -2535,18 +3148,32 @@ export class BreakoutController {
     this.spawnTracer(start, aimPt, false);
 
     const hitChance = isSniper
-      ? THREE.MathUtils.clamp(0.32 - playerMove * 0.03, 0.10, 0.32)
-      : THREE.MathUtils.clamp(0.20 - playerMove * 0.02, 0.06, 0.20);
-    if (Math.random() < hitChance && this.stage !== 'boarding') {
-      this.damagePlayer(isSniper ? 15 : 5, e.x, e.z);
+      ? THREE.MathUtils.clamp(0.32 * diff.accMul - playerMove * 0.03, 0.10, 0.58)
+      : THREE.MathUtils.clamp(0.20 * diff.accMul - playerMove * 0.02, 0.06, 0.42);
+    if (Math.random() < hitChance && this.stage !== 'boarding' && this.stage !== 'scenic_flight') {
+      const dmg = Math.round((isSniper ? 15 : 5) * diff.dmgMul);
+      this.damagePlayer(dmg, e.x, e.z);
     } else if (Math.random() < (isSniper ? 0.85 : 0.45)) {
       // Near-miss supersonic bullet crack / whiz past player's ears in 3D stereo!
       this.audio.playBulletWhiz(aimPt);
     }
   }
 
+  private applyFallDamage(fallDmg: number, dropH: number): void {
+    if (this.phase !== 'playing' || this.stage === 'scenic_flight') return;
+    this.timeSinceHit = 0;
+    this.damageFlash = Math.min(1, this.damageFlash + 0.62);
+    this.screenShake = Math.min(0.85, this.screenShake + 0.45);
+    this.audio.playHurt();
+    this.hp = Math.max(0, this.hp - fallDmg);
+    this.pushCallout(`⚠️ 从 ${dropH.toFixed(1)}m 高处坠落摔伤 -${fallDmg} HP！`, 'danger', 2.8);
+    if (this.hp <= 0) {
+      this.finishMatch(false, `从 ${dropH.toFixed(1)} 米高空坠落重伤倒地，未能抵达停机坪。`);
+    }
+  }
+
   private damagePlayer(rawDmg: number, srcX: number, srcZ: number): void {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.stage === 'scenic_flight') return;
     this.timeSinceHit = 0;
     this.damageFlash = Math.min(1, this.damageFlash + 0.55);
     this.screenShake = Math.min(0.65, this.screenShake + 0.28);
@@ -2674,6 +3301,7 @@ export class BreakoutController {
     maxDmg: number,
     toxic: boolean,
     fromPhysics = false,
+    isEnemyGrenade = false,
   ): void {
     const pos = new THREE.Vector3(x, y, z);
     this.audio.playExplosion(pos);
@@ -2705,17 +3333,23 @@ export class BreakoutController {
       this.screenShake = Math.min(0.85, this.screenShake + k * 0.68);
     }
     if (dPlayer < radius) {
-      const selfDmg = Math.round((1 - dPlayer / radius) * (toxic ? 18 : 26));
+      const basePlayerDmg = isEnemyGrenade
+        ? maxDmg * getBreakoutDifficulty(this.difficulty).dmgMul
+        : toxic
+          ? 18
+          : 26;
+      const selfDmg = Math.round((1 - dPlayer / radius) * basePlayerDmg);
       if (selfDmg > 2) this.damagePlayer(selfDmg, x, z);
     }
 
-    // Blast all enemies in radius
+    // Blast all enemies in radius (enemy grenades do reduced friendly splash so they still knock zombies!)
+    const enemyScale = isEnemyGrenade ? 0.45 : 1.0;
     for (const e of this.enemies) {
       if (e.state === 'dead') continue;
       const d = Math.hypot(e.x - x, e.y + 0.9 - y, e.z - z);
       if (d < radius) {
-        const dmg = Math.round((1 - d / radius) * maxDmg);
-        this.damageEnemy(e, dmg, false, new THREE.Vector3(e.x, e.y + 1.0, e.z));
+        const dmg = Math.round((1 - d / radius) * maxDmg * enemyScale);
+        if (dmg > 2) this.damageEnemy(e, dmg, false, new THREE.Vector3(e.x, e.y + 1.0, e.z));
       }
     }
   }
@@ -2909,6 +3543,9 @@ export class BreakoutController {
   }
 
   private finishMatch(victory: boolean, failReason: string | null): void {
+    if (!victory) {
+      this.score = Math.round(this.score * getBreakoutDifficulty(this.difficulty).scoreMul);
+    }
     this.phase = victory ? 'victory' : 'failed';
     this.failReason = failReason;
     this.triggerHeld = false;
@@ -3009,14 +3646,24 @@ export class BreakoutController {
       }
     }
 
+    const diff = getBreakoutDifficulty(this.difficulty);
+    const roofAlive = this.countLiveRoofEnemies();
     const objectiveLabel =
       this.stage === 'street_assault'
-        ? '前往 B1 天府观光电梯入口'
+        ? this.onSkyway
+          ? '高空赛道制空推进 · 前往西北出口直冲 B1 电梯'
+          : '前往 B1 天府观光电梯入口（或走旁侧云霄入口高空压制）'
         : this.stage === 'lift_ride'
           ? '乘观光电梯升顶中 · 警惕追兵'
           : this.stage === 'helipad_hold'
-            ? `坚守停机坪 · 直升机抵达倒计时 ${Math.ceil(this.heliHoldSec)}s`
-            : '救援直升机已着陆 · 立即登机！';
+            ? this.heliHoldSec > 0
+              ? `清剿天台残敌（剩余 ${roofAlive}）· 直升机抵近 ${Math.ceil(this.heliHoldSec)}s`
+              : roofAlive > 0 || this.roofWavesRemaining > 0
+                ? `🚁 直升机悬停待命！清理全部天台残敌（剩余 ${roofAlive}）才可降落`
+                : '天台已净空！救援直升机正在着陆...'
+            : this.stage === 'boarding'
+              ? '救援直升机已着陆 · 立即登机返航！'
+              : '🚁 凯旋高空巡游返航中 · 自由转动视角俯瞰全城';
 
     const liftPct = Math.round(
       THREE.MathUtils.clamp((this.opts.towerLift.carY - TOWER_LIFT.groundY) / (TOWER_LIFT.roofY - TOWER_LIFT.groundY), 0, 1) * 100,
@@ -3033,6 +3680,10 @@ export class BreakoutController {
     this.opts.onHudUpdate({
       phase: this.phase,
       stage: this.stage,
+      difficulty: this.difficulty,
+      difficultyLabel: diff.label,
+      difficultyBadge: diff.badge,
+      scoreMul: diff.scoreMul,
       skyMode: this.skyMode,
       pointerLocked: this.pointerLocked,
       hp: Math.ceil(this.hp),
@@ -3050,10 +3701,13 @@ export class BreakoutController {
       aimingAtEnemy: this.aimingAtEnemy,
       crosshairSpreadPx: spreadPx,
       fragCooldown: this.fragCd,
-      fragMaxCooldown: FRAG_COOLDOWN_SEC,
+      fragMaxCooldown: diff.fragCooldownSec,
       timeRemainingSec: this.timeRemaining,
       elapsedSec: this.elapsedSec,
       heliHoldSec: this.heliHoldSec,
+      roofEnemiesRemaining: roofAlive,
+      scenicFlightPct: Math.round(this.scenicFlightT * 100),
+      onSkyway: this.onSkyway,
       liftProgressPct: liftPct,
       score: this.score,
       kills: this.kills,

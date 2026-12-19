@@ -8,6 +8,7 @@ import {
   KART_COASTER_WALL_HALF_W,
   KART_ROAD_Y,
   KART_WALL_HALF_W,
+  SKY_COASTER_RAMPS,
   getKartBoostPads,
   getKartStartS,
   getKartWallHalfW,
@@ -1624,6 +1625,56 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
     }
   }
 
+  // 2.5 将 B9 东南入口匝道与 B1 西北出口匝道合批进同一水晶光轨网格（零额外 Draw Call！）
+  const rampPierTransforms: Array<{ x: number; y: number; z: number; h: number }> = [];
+  for (const ramp of SKY_COASTER_RAMPS) {
+    const baseVert = pos.length / 3;
+    const rNodes = ramp.nodes;
+    const rHalfW = ramp.halfW;
+    for (let i = 0; i < rNodes.length; i++) {
+      const nd = rNodes[i];
+      const vCoord = nd.s / 22;
+      const lx = nd.x - nd.rx * rHalfW;
+      const lz = nd.z - nd.rz * rHalfW;
+      const rrx = nd.x + nd.rx * rHalfW;
+      const rrz = nd.z + nd.rz * rHalfW;
+      const topY = nd.y + railH;
+
+      pos.push(
+        lx, nd.y, lz,
+        rrx, nd.y, rrz,
+        lx, nd.y, lz,
+        lx, topY, lz,
+        rrx, nd.y, rrz,
+        rrx, topY, rrz,
+      );
+      uv.push(
+        0, vCoord,
+        uDeckMax, vCoord,
+        uRailBot, vCoord,
+        uRailTop, vCoord,
+        uRailBot, vCoord,
+        uRailTop, vCoord,
+      );
+      if (i > 2 && i < rNodes.length - 1 && i % 5 === 0 && nd.y > 1.8) {
+        rampPierTransforms.push({ x: nd.x, y: nd.y * 0.5, z: nd.z, h: nd.y });
+      }
+      if (i % 5 === 0) {
+        lampEntries.push(
+          { x: lx, y: topY, z: lz, nx: 0, ny: 1, nz: 0, side: -1 },
+          { x: rrx, y: topY, z: rrz, nx: 0, ny: 1, nz: 0, side: 1 },
+        );
+      }
+      if (i < rNodes.length - 1) {
+        const a = baseVert + i * 6;
+        const b = a + 6;
+        idx.push(a, a + 1, b, a + 1, b + 1, b);
+        idx.push(a + 2, b + 2, a + 3, a + 3, b + 2, b + 3);
+        idx.push(a + 4, a + 5, b + 4, a + 5, b + 5, b + 4);
+      }
+    }
+  }
+
   const trackGeo = new THREE.BufferGeometry();
   trackGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   trackGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -1722,6 +1773,89 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
   group.add(lampMesh);
   group.add(haloPoints);
 
+  // 4. 云霄接地匝道钢支墩（1 InstancedMesh）+ 地面出入口龙门拱 + 赛车时分叉口全息导流光幕
+  const pierGeo = new THREE.CylinderGeometry(0.22, 0.3, 1, 8);
+  const pierMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.42, metalness: 0.68 });
+  const pierMesh = new THREE.InstancedMesh(pierGeo, pierMat, Math.max(1, rampPierTransforms.length));
+  rampPierTransforms.forEach((p, idxP) => {
+    _tmpPos.set(p.x, p.y, p.z);
+    _tmpQuat.identity();
+    _tmpScale.set(1, p.h, 1);
+    _tmpMatrix.compose(_tmpPos, _tmpQuat, _tmpScale);
+    pierMesh.setMatrixAt(idxP, _tmpMatrix);
+  });
+  if (rampPierTransforms.length === 0) pierMesh.visible = false;
+  pierMesh.instanceMatrix.needsUpdate = true;
+  group.add(pierMesh);
+
+  const rampExtraGeos: THREE.BufferGeometry[] = [pierGeo];
+  const rampExtraMats: THREE.Material[] = [pierMat];
+  const rampExtraTexs: THREE.Texture[] = [];
+  const raceDiversionGates: THREE.Mesh[] = [];
+
+  const gantryPostGeo = new THREE.CylinderGeometry(0.14, 0.16, 4.4, 8);
+  const gantryBeamGeo = new THREE.BoxGeometry(7.2, 0.24, 0.24);
+  const signPlaneGeo = new THREE.PlaneGeometry(5.6, 1.05);
+  const gateGeo = new THREE.PlaneGeometry(7.2, 2.2);
+  rampExtraGeos.push(gantryPostGeo, gantryBeamGeo, signPlaneGeo, gateGeo);
+
+  const diversionGateMat = new THREE.MeshBasicMaterial({
+    color: '#22d3ee',
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  rampExtraMats.push(diversionGateMat);
+
+  for (const ramp of SKY_COASTER_RAMPS) {
+    // Ground portal frame at the road-touching end of each ramp
+    const groundEnd = ramp.id === 'entry' ? ramp.nodes[0] : ramp.nodes[ramp.nodes.length - 1];
+    const portal = new THREE.Group();
+    portal.position.set(groundEnd.x, groundEnd.y, groundEnd.z);
+    portal.rotation.y = Math.atan2(groundEnd.tx, groundEnd.tz);
+    const lPost = new THREE.Mesh(gantryPostGeo, pierMat);
+    lPost.position.set(-ramp.halfW, 2.2, 0);
+    const rPost = new THREE.Mesh(gantryPostGeo, pierMat);
+    rPost.position.set(ramp.halfW, 2.2, 0);
+    const beam = new THREE.Mesh(gantryBeamGeo, pierMat);
+    beam.position.set(0, 4.35, 0);
+
+    const isEntry = ramp.id === 'entry';
+    const signTex = makeCanvasTex(512, 112, (ctx, w, h) => {
+      ctx.fillStyle = isEntry ? '#082f49' : '#1e1b4b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = isEntry ? '#38bdf8' : '#f59e0b';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = isEntry ? '#e0f2fe' : '#fef3c7';
+      ctx.font = '900 40px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ramp.title, w / 2, 42);
+      ctx.fillStyle = isEntry ? '#7dd3fc' : '#fcd34d';
+      ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(ramp.subtitle, w / 2, 84);
+    });
+    rampExtraTexs.push(signTex);
+    const signMat = new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide });
+    rampExtraMats.push(signMat);
+    const signBoard = new THREE.Mesh(signPlaneGeo, signMat);
+    signBoard.position.set(0, 4.35, 0.16);
+    portal.add(lPost, rPost, beam, signBoard);
+    group.add(portal);
+
+    // Holographic diversion barrier at the elevated junction (visible ONLY during Kart races!)
+    const gate = new THREE.Mesh(gateGeo, diversionGateMat);
+    gate.position.set(ramp.junctionX, ramp.junctionY + 1.15, ramp.junctionZ);
+    gate.rotation.y = Math.atan2(ramp.junctionTx, ramp.junctionTz);
+    gate.visible = false;
+    gate.renderOrder = 5;
+    group.add(gate);
+    raceDiversionGates.push(gate);
+  }
+
   const applyAtmosphere = (time: DioramaTimeOfDay, inCoasterRace = false): void => {
     const isNight = time === 'night';
     const isTwilight = time === 'dusk' || time === 'dawn';
@@ -1734,6 +1868,9 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
     haloPoints.visible = lightsOn;
     haloMat.opacity = isNight ? 0.92 : isTwilight ? 0.48 : 0;
     lampMat.color.set(isNight ? '#e0f2fe' : isTwilight ? '#7dd3fc' : '#94a3b8');
+
+    // 卡丁车竞速期间在匝道分叉口自动亮起全息导流光幕，引导赛车保持主线闭环
+    for (const g of raceDiversionGates) g.visible = inCoasterRace;
   };
 
   applyAtmosphere('day', false);
@@ -1743,6 +1880,7 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
     applyAtmosphere,
     dispose: () => {
       lampMesh.dispose();
+      pierMesh.dispose();
       trackGeo.dispose();
       trackMat.dispose();
       trackTex.dispose();
@@ -1751,6 +1889,9 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
       haloGeo.dispose();
       haloMat.dispose();
       haloTex.dispose();
+      for (const g of rampExtraGeos) g.dispose();
+      for (const m of rampExtraMats) m.dispose();
+      for (const t of rampExtraTexs) t.dispose();
     },
   };
 }

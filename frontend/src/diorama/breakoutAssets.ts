@@ -1279,7 +1279,7 @@ export class BreakoutViewmodel {
 // 3. SHADOW TACTICAL SQUAD RIG (ASSAULT / SHIELD / LASER SNIPER)
 // =============================================================================
 
-export type MercArchetype = 'assault' | 'shield' | 'sniper';
+export type MercArchetype = 'assault' | 'shield' | 'sniper' | 'grenadier';
 
 export interface MercRig {
   archetype: MercArchetype;
@@ -1288,6 +1288,7 @@ export interface MercRig {
   bodyPivot: THREE.Group;
   headPivot: THREE.Group;
   helmetMesh: THREE.Mesh;
+  backpackMesh: THREE.Mesh | null;
   gunPivot: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
@@ -1329,6 +1330,8 @@ export class BreakoutEnemySharedAssets {
   private readonly bootKneeGeo: THREE.BufferGeometry;
   private readonly armsGeo: THREE.BufferGeometry;
   private readonly rifleGeo = this.trackGeo(createBeveledBlock(0.065, 0.095, 0.78, 0.012));
+  private readonly launcherGeo = this.trackGeo(createBeveledBlock(0.115, 0.145, 0.64, 0.022));
+  private readonly backpackGeo = this.trackGeo(new THREE.CylinderGeometry(0.155, 0.155, 0.46, 10));
   private readonly shieldGeo = this.trackGeo(createBeveledBlock(0.70, 1.26, 0.08, 0.018));
   private readonly flashGeo = this.trackGeo(new THREE.SphereGeometry(0.13, 6, 6));
   private readonly shadowGeo = this.trackGeo(new THREE.CircleGeometry(0.55, 14));
@@ -1396,9 +1399,30 @@ export class BreakoutEnemySharedAssets {
     bodyPivot.position.y = 0.86;
     root.add(bodyPivot);
 
-    const suitColor = archetype === 'shield' ? '#253142' : archetype === 'sniper' ? '#36433c' : '#2f3d52';
-    const vestColor = archetype === 'shield' ? '#131b26' : archetype === 'sniper' ? '#495843' : '#1e2736';
-    const visorHex = archetype === 'sniper' ? '#ff2a2a' : archetype === 'shield' ? '#f59e0b' : '#ef4444';
+    const suitColor =
+      archetype === 'shield'
+        ? '#253142'
+        : archetype === 'sniper'
+          ? '#36433c'
+          : archetype === 'grenadier'
+            ? '#332c24'
+            : '#2f3d52';
+    const vestColor =
+      archetype === 'shield'
+        ? '#131b26'
+        : archetype === 'sniper'
+          ? '#495843'
+          : archetype === 'grenadier'
+            ? '#b45309'
+            : '#1e2736';
+    const visorHex =
+      archetype === 'sniper'
+        ? '#ff2a2a'
+        : archetype === 'shield'
+          ? '#f59e0b'
+          : archetype === 'grenadier'
+            ? '#fb923c'
+            : '#ef4444';
 
     const rigGeos: THREE.BufferGeometry[] = [];
     const rigMats: THREE.Material[] = [];
@@ -1468,7 +1492,7 @@ export class BreakoutEnemySharedAssets {
     const gunPivot = new THREE.Group();
     gunPivot.position.set(0.26, 0.50, 0.14);
     const arms = new THREE.Mesh(this.armsGeo, suitMat);
-    const rifle = new THREE.Mesh(this.rifleGeo, this.gunMat);
+    const rifle = new THREE.Mesh(archetype === 'grenadier' ? this.launcherGeo : this.rifleGeo, this.gunMat);
     rifle.position.set(-0.04, 0.02, 0.38);
     if (archetype === 'sniper') rifle.scale.set(0.95, 0.95, 1.38);
     const muzzleFlash = new THREE.Mesh(this.flashGeo, this.flashMat);
@@ -1476,6 +1500,28 @@ export class BreakoutEnemySharedAssets {
     muzzleFlash.visible = false;
     gunPivot.add(arms, rifle, muzzleFlash);
     bodyPivot.add(gunPivot);
+
+    // Explosive red ammo drum backpack weakspot for Shadow Grenadier!
+    let backpackMesh: THREE.Mesh | null = null;
+    if (archetype === 'grenadier') {
+      const bpMat = trackRigMat(
+        new THREE.MeshStandardMaterial({
+          color: '#dc2626',
+          emissive: '#ef4444',
+          emissiveIntensity: 0.65,
+          roughness: 0.35,
+          metalness: 0.45,
+        }),
+      );
+      backpackMesh = new THREE.Mesh(this.backpackGeo, bpMat);
+      backpackMesh.position.set(0, 0.42, -0.26);
+      backpackMesh.castShadow = true;
+      const bpGlow = createGlowSprite(getSharedGlowTexture(), '#ff5a1f', 0.62, 0.72);
+      trackRigMat(bpGlow.material);
+      bpGlow.position.set(0, 0.16, -0.1);
+      backpackMesh.add(bpGlow);
+      bodyPivot.add(backpackMesh);
+    }
 
     let shieldMesh: THREE.Mesh | null = null;
     if (archetype === 'shield') {
@@ -1520,6 +1566,7 @@ export class BreakoutEnemySharedAssets {
       bodyPivot,
       headPivot,
       helmetMesh: helmet,
+      backpackMesh,
       gunPivot,
       leftLeg,
       rightLeg,

@@ -90,7 +90,7 @@ import {
 } from './ZombieParkController';
 import { TOWER_LIFT, TowerSightseeingLift } from './towerLift';
 import { createBreakoutStagingVehicle, type StagingVehicleLandmark } from './breakoutAssets';
-import { BreakoutController, type BreakoutHudSnapshot } from './BreakoutController';
+import { BreakoutController, type BreakoutDifficultyId, type BreakoutHudSnapshot } from './BreakoutController';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -1487,8 +1487,16 @@ export class BoutiqueDioramaStage {
     }
   }
 
-  startBreakoutRun(): void {
-    this.breakout?.startRun();
+  startBreakoutRun(difficulty?: BreakoutDifficultyId): void {
+    this.breakout?.startRun(difficulty);
+  }
+
+  setBreakoutDifficulty(difficulty: BreakoutDifficultyId): void {
+    this.breakout?.setDifficulty(difficulty);
+  }
+
+  skipBreakoutScenicFlight(): void {
+    this.breakout?.skipScenicFlight();
   }
 
   toggleBreakoutPause(): void {

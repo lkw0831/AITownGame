@@ -646,6 +646,216 @@ function sampleCoasterNodes(
 
 export const KART_COASTER_CIRCUIT = buildCoasterCircuit();
 
+// =============================================================================
+// 1.5 云霄接地匝道（B9 东南入口 + B1 西北出口）与 3D 可行走坡面采样（双游戏共享）
+// =============================================================================
+
+export interface SkyCoasterRampNode {
+  x: number;
+  y: number;
+  z: number;
+  tx: number;
+  tz: number;
+  rx: number;
+  rz: number;
+  s: number;
+}
+
+export interface SkyCoasterRampSpec {
+  id: 'entry' | 'exit';
+  title: string;
+  subtitle: string;
+  halfW: number;
+  nodes: SkyCoasterRampNode[];
+  junctionX: number;
+  junctionY: number;
+  junctionZ: number;
+  junctionTx: number;
+  junctionTz: number;
+}
+
+function buildRampNodes(
+  ctrlPts: ReadonlyArray<{ x: number; y: number; z: number }>,
+  steps = 28,
+): SkyCoasterRampNode[] {
+  const n = ctrlPts.length;
+  const raw: Array<{ x: number; y: number; z: number }> = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = (i / steps) * (n - 1);
+    const seg = Math.min(n - 2, Math.floor(u));
+    const t = u - seg;
+    const p0 = ctrlPts[Math.max(0, seg - 1)];
+    const p1 = ctrlPts[seg];
+    const p2 = ctrlPts[seg + 1];
+    const p3 = ctrlPts[Math.min(n - 1, seg + 2)];
+    raw.push({
+      x: catmullRom(p0.x, p1.x, p2.x, p3.x, t),
+      y: Math.max(KART_ROAD_Y, catmullRom(p0.y, p1.y, p2.y, p3.y, t)),
+      z: catmullRom(p0.z, p1.z, p2.z, p3.z, t),
+    });
+  }
+  // Enforce exact ground start & top junction heights
+  raw[0].y = ctrlPts[0].y;
+  raw[raw.length - 1].y = ctrlPts[n - 1].y;
+
+  const out: SkyCoasterRampNode[] = [];
+  let accumS = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const prev = raw[Math.max(0, i - 1)];
+    const cur = raw[i];
+    const next = raw[Math.min(raw.length - 1, i + 1)];
+    if (i > 0) {
+      accumS += Math.hypot(cur.x - raw[i - 1].x, cur.y - raw[i - 1].y, cur.z - raw[i - 1].z);
+    }
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const hLen = Math.max(1e-5, Math.hypot(dx, dz));
+    const tx = dx / hLen;
+    const tz = dz / hLen;
+    out.push({
+      x: cur.x,
+      y: cur.y,
+      z: cur.z,
+      tx,
+      tz,
+      rx: -tz,
+      rz: tx,
+      s: accumS,
+    });
+  }
+  return out;
+}
+
+function findNearestCoasterNode(tx: number, tz: number): CoasterLutNode {
+  let best = KART_COASTER_CIRCUIT.nodes[0];
+  let bestD2 = Infinity;
+  for (const nd of KART_COASTER_CIRCUIT.nodes) {
+    const d2 = (nd.x - tx) * (nd.x - tx) + (nd.z - tz) * (nd.z - tz);
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = nd;
+    }
+  }
+  return best;
+}
+
+function buildSkyCoasterRamps(): readonly SkyCoasterRampSpec[] {
+  const seJoin = findNearestCoasterNode(124, 124);
+  const nwJoin = findNearestCoasterNode(-118, -52);
+
+  // B9 SE Entry Ramp: climbs smoothly (~13°) from SE outer road beside Breakout spawn onto lowest 9m track node
+  const entryNodes = buildRampNodes([
+    { x: 150.5, y: KART_ROAD_Y, z: 146.5 },
+    { x: 142.0, y: 2.9, z: 138.5 },
+    { x: 133.0, y: 6.2, z: 131.0 },
+    { x: seJoin.x, y: seJoin.y, z: seJoin.z },
+  ]);
+
+  // B1 NW Exit Ramp: descends smoothly (~14°) from North Ave 12m straight to B1 West Plaza (~18m from Tower Lift)
+  const exitNodes = buildRampNodes([
+    { x: nwJoin.x, y: nwJoin.y, z: nwJoin.z },
+    { x: -133.5, y: 8.4, z: -57.5 },
+    { x: -144.5, y: 4.1, z: -68.5 },
+    { x: -146.5, y: KART_ROAD_Y, z: -82.0 },
+  ]);
+
+  const entryTop = entryNodes[entryNodes.length - 1];
+  const exitTop = exitNodes[0];
+
+  return [
+    {
+      id: 'entry',
+      title: '云霄入口 · ON RAMP',
+      subtitle: '高空轨道地面入口 · 步行/赛车直达',
+      halfW: 3.35,
+      nodes: entryNodes,
+      junctionX: entryTop.x,
+      junctionY: entryTop.y,
+      junctionZ: entryTop.z,
+      junctionTx: entryTop.tx,
+      junctionTz: entryTop.tz,
+    },
+    {
+      id: 'exit',
+      title: '云霄出口 · OFF RAMP',
+      subtitle: '直通 B1 天府科创中心与观光电梯',
+      halfW: 3.35,
+      nodes: exitNodes,
+      junctionX: exitTop.x,
+      junctionY: exitTop.y,
+      junctionZ: exitTop.z,
+      junctionTx: exitTop.tx,
+      junctionTz: exitTop.tz,
+    },
+  ];
+}
+
+export const SKY_COASTER_RAMPS: readonly SkyCoasterRampSpec[] = buildSkyCoasterRamps();
+
+export interface CoasterDeckWalkHit {
+  deckY: number;
+  centerX: number;
+  centerZ: number;
+  rx: number;
+  rz: number;
+  lateral: number;
+  halfW: number;
+  onRamp: boolean;
+}
+
+/**
+ * 供「社畜突围」FPS 步行与高空敌军定位使用的实时高空轨道/匝道桥面高度采样。
+ * 仅当角色接近某段桥面高度（可自然迈上斜坡或从上方落到桥面）时返回桥面高度，避免地面玩家被头顶 30m 轨道误吸附。
+ */
+export function sampleWalkableCoasterDeck(
+  x: number,
+  curY: number,
+  z: number,
+): CoasterDeckWalkHit | null {
+  let best: CoasterDeckWalkHit | null = null;
+  let bestErr = Infinity;
+
+  const evalCandidate = (
+    cx: number,
+    cy: number,
+    cz: number,
+    rx: number,
+    rz: number,
+    bankAngle: number,
+    halfW: number,
+    onRamp: boolean,
+  ) => {
+    const dx = x - cx;
+    const dz = z - cz;
+    const d2 = dx * dx + dz * dz;
+    const maxR = halfW + 2.6;
+    if (d2 > maxR * maxR) return;
+    const lateral = dx * rx + dz * rz;
+    if (Math.abs(lateral) > halfW + 0.35) return;
+    const deckY = cy - Math.sin(bankAngle) * lateral;
+    // Reachable vertically: stepping up a slope (<= 1.45m) or landing onto deck from above (<= 3.2m)
+    if (curY < deckY - 1.45 || curY > deckY + 3.2) return;
+    const err = Math.abs(curY - deckY) + Math.sqrt(d2) * 0.18;
+    if (err < bestErr) {
+      bestErr = err;
+      best = { deckY, centerX: cx, centerZ: cz, rx, rz, lateral, halfW, onRamp };
+    }
+  };
+
+  for (const ramp of SKY_COASTER_RAMPS) {
+    for (const nd of ramp.nodes) {
+      evalCandidate(nd.x, nd.y, nd.z, nd.rx, nd.rz, 0, ramp.halfW, true);
+    }
+  }
+  const nodes = KART_COASTER_CIRCUIT.nodes;
+  for (let i = 0; i < nodes.length; i += 2) {
+    const nd = nodes[i];
+    evalCandidate(nd.x, nd.y, nd.z, nd.rx, nd.rz, nd.bankAngle, KART_COASTER_WALL_HALF_W, false);
+  }
+
+  return best;
+}
+
 export function getKartLapLength(trackId: KartTrackId = 'pinwheel'): number {
   return trackId === 'coaster' ? KART_COASTER_CIRCUIT.totalLength : KART_LAP_LENGTH;
 }

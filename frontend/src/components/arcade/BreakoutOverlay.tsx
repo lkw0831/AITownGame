@@ -3,7 +3,11 @@ import { Crosshair, Play, RotateCcw, Shield, Trophy, Volume2, VolumeX, X } from 
 import type { ArcadeLeaderboardEntry, ArcadeSubmitResponse } from '@aitown/shared';
 import { fetchArcadeLeaderboard, submitArcadeResult } from '../../api';
 import type { BoutiqueDioramaStage } from '../../diorama/BoutiqueDioramaStage';
-import type { BreakoutHudSnapshot } from '../../diorama/BreakoutController';
+import {
+  BREAKOUT_DIFFICULTIES,
+  type BreakoutDifficultyId,
+  type BreakoutHudSnapshot,
+} from '../../diorama/BreakoutController';
 import { ArcadeTimeSelector, ArcadeTopScoreStrip, SettlementCashBadge } from './arcadeOverlayUi';
 
 interface BreakoutOverlayProps {
@@ -79,8 +83,8 @@ export function BreakoutOverlay({
         const finalScore = hud.phase === 'victory' ? hud.score : Math.round(hud.score * 0.45);
         const label =
           hud.phase === 'victory'
-            ? `${fmtClock(hud.elapsedSec)} 撤离 · ${hud.kills}杀/${hud.headshots}爆头`
-            : `阵亡 · ${hud.kills}杀/${hud.headshots}爆头`;
+            ? `[${hud.difficultyLabel}] ${fmtClock(hud.elapsedSec)} 撤离 · ${hud.kills}杀/${hud.headshots}爆头`
+            : `[${hud.difficultyLabel}] 阵亡 · ${hud.kills}杀/${hud.headshots}爆头`;
         submitArcadeResult(token, {
           venueId: 'breakout',
           modeKey: 'helipad_extract',
@@ -90,7 +94,7 @@ export function BreakoutOverlay({
           streak: hud.maxStreak,
           highlightSummary:
             hud.phase === 'victory'
-              ? `在社畜突围中 ${fmtClock(hud.elapsedSec)} 杀穿街区乘直升机撤离（${hud.kills}杀 · ${finalScore}分）`
+              ? `在社畜突围【${hud.difficultyLabel}】难度中 ${fmtClock(hud.elapsedSec)} 杀穿街区乘直升机撤离（${hud.kills}杀 · ${finalScore}分）`
               : undefined,
         })
           .then((res) => {
@@ -111,20 +115,27 @@ export function BreakoutOverlay({
   const handleStart = () => {
     setSubmitResult(null);
     submittedRef.current = false;
-    stage?.startBreakoutRun();
+    stage?.startBreakoutRun(hud?.difficulty);
+  };
+
+  const handleSelectDifficulty = (id: BreakoutDifficultyId) => {
+    stage?.setBreakoutDifficulty(id);
   };
 
   if (!hud) return null;
 
   const isPlaying = hud.phase === 'playing';
+  const isScenicFlight = isPlaying && hud.stage === 'scenic_flight';
+  const isCombatHud = isPlaying && !isScenicFlight;
   const lowHp = hud.hp <= 38;
   const urgentTime = hud.timeRemainingSec <= 45;
   const objOffsetPct = Math.max(-46, Math.min(46, (hud.objectiveBearingDeg / 90) * 46));
+  const activeDiff = BREAKOUT_DIFFICULTIES.find((d) => d.id === hud.difficulty) ?? BREAKOUT_DIFFICULTIES[1];
 
   return (
     <div className="fixed inset-0 z-40 pointer-events-none select-none font-sans text-slate-100">
       {/* Low-HP & hit crimson screen-edge pulse */}
-      {isPlaying && (lowHp || hud.damageFlash > 0.05) && (
+      {isCombatHud && (lowHp || hud.damageFlash > 0.05) && (
         <div
           className="fixed inset-0 pointer-events-none transition-opacity duration-100"
           style={{
@@ -135,7 +146,7 @@ export function BreakoutOverlay({
       )}
 
       {/* DMR Precision Optical Sniper Scope Overlay */}
-      {isPlaying && hud.dmrScoped && (
+      {isCombatHud && hud.dmrScoped && (
         <div className="fixed inset-0 pointer-events-none flex items-center justify-center">
           <div
             className="w-full h-full"
@@ -150,8 +161,42 @@ export function BreakoutOverlay({
         </div>
       )}
 
+      {/* CINEMATIC VICTORY SCENIC FLIGHT HUD (Open Cabin Doorway Panorama Back to B9 Start) */}
+      {isScenicFlight && (
+        <>
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
+            <div className="px-5 py-1.5 rounded-full bg-amber-950/85 border border-amber-400/70 backdrop-blur-md text-amber-100 text-xs font-black tracking-wide shadow-2xl">
+              🚁 撤离成功 · 凯旋高空巡游返航中（{hud.difficultyBadge} · 战绩分 {hud.score.toLocaleString()} 已锁定）
+            </div>
+            <div className="text-[11px] text-slate-200/90 bg-slate-950/60 px-3 py-0.5 rounded-full backdrop-blur-sm">
+              自由移动/按住左键拖动视角，俯瞰刚打完的 300m 成都烟火社区与高空赛道！
+            </div>
+          </div>
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2.5 pointer-events-auto">
+            <div className="w-80 flex items-center justify-between text-[11px] font-bold text-slate-200 px-1">
+              <span>B1 科创中心停机坪</span>
+              <span className="text-amber-300 tabular-nums">返航进度 {hud.scenicFlightPct}%</span>
+              <span>B9 东南角出发点</span>
+            </div>
+            <div className="w-80 h-2 rounded-full bg-slate-950/80 border border-amber-400/50 overflow-hidden shadow-lg">
+              <div
+                className="h-full bg-gradient-to-r from-cyan-400 via-amber-300 to-emerald-400 transition-all duration-100"
+                style={{ width: `${hud.scenicFlightPct}%` }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => stage?.skipBreakoutScenicFlight()}
+              className="px-4 py-1.5 rounded-xl bg-slate-950/85 hover:bg-slate-800 border border-slate-600/70 text-xs font-bold text-slate-200 shadow-lg"
+            >
+              按 [Space] 或点击跳过巡游 · 直接结算
+            </button>
+          </div>
+        </>
+      )}
+
       {/* ACTIVE PLAYING 3A MINIMALIST TACTICAL HUD */}
-      {isPlaying && (
+      {isCombatHud && (
         <>
           {/* Top Left: Compact Rotating Tactical Radar (56m scan: gunshot-exposed mercs, zombies, oil drums, car alarm) */}
           <div className="fixed top-3 left-3 flex flex-col items-center gap-1">
@@ -245,11 +290,18 @@ export function BreakoutOverlay({
               </div>
             )}
             {hud.stage === 'helipad_hold' && (
-              <div className="w-64 h-1.5 rounded-full bg-slate-900/90 overflow-hidden border border-amber-400/60">
-                <div
-                  className="h-full bg-amber-400 transition-all duration-100"
-                  style={{ width: `${Math.round((1 - hud.heliHoldSec / 30) * 100)}%` }}
-                />
+              <div className="flex flex-col items-center gap-1">
+                <div className="w-64 h-1.5 rounded-full bg-slate-900/90 overflow-hidden border border-amber-400/60">
+                  <div
+                    className="h-full bg-amber-400 transition-all duration-100"
+                    style={{ width: `${Math.round((1 - hud.heliHoldSec / 30) * 100)}%` }}
+                  />
+                </div>
+                {hud.roofEnemiesRemaining > 0 && (
+                  <div className="px-3 py-0.5 rounded-full bg-rose-950/90 border border-rose-400/75 text-rose-100 text-[11px] font-black animate-pulse">
+                    天台剩余敌兵：{hud.roofEnemiesRemaining} 名（全部清空后直升机才敢降落！）
+                  </div>
+                )}
               </div>
             )}
 
@@ -268,9 +320,20 @@ export function BreakoutOverlay({
             )}
           </div>
 
-          {/* Top Right: Score + Kill Feed + Live Perf Pill */}
+          {/* Top Right: Score + Difficulty Badge + Kill Feed + Live Perf Pill */}
           <div className="fixed top-3 right-3 flex flex-col items-end gap-1.5">
-            <div className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-slate-950/75 border border-slate-700/60 backdrop-blur-sm text-xs">
+            <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-950/75 border border-slate-700/60 backdrop-blur-sm text-xs">
+              <span
+                className="px-1.5 py-0.5 rounded-md text-[10px] font-black bg-slate-900 border border-slate-600/80"
+                style={{ color: activeDiff.accentHex }}
+              >
+                {hud.difficultyBadge} ×{hud.scoreMul}
+              </span>
+              {hud.onSkyway && (
+                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-black bg-cyan-950/90 border border-cyan-400/60 text-cyan-200">
+                  ☁️ 高空赛道
+                </span>
+              )}
               <span className="font-black text-amber-300 tabular-nums">{hud.score.toLocaleString()} 分</span>
               <span className="text-slate-400 tabular-nums">
                 击杀 <b className="text-white">{hud.kills}</b> · 爆头 <b className="text-rose-400">{hud.headshots}</b>
@@ -464,7 +527,7 @@ export function BreakoutOverlay({
                 </div>
                 <h2 className="text-2xl font-black tracking-tight text-white">🎯 社畜突围 · 玉林天台撤离</h2>
                 <p className="text-xs text-slate-300 mt-1">
-                  自 B9 东南角外环路出发，限时 <b>6 分钟</b> 孤身杀穿 393m 沦陷街区，搭乘 B1 <b>天府观光电梯</b> 登顶 40m 停机坪坚守 30 秒乘直升机撤离！
+                  自 B9 东南角出发，可选街道巷战或踏上旁侧 <b>云霄入口</b> 走高空赛道压制；乘 B1 <b>天府观光电梯</b> 登顶清光全部天台残敌，直升机着陆后载你高空巡游返航！
                 </p>
               </div>
               <button
@@ -474,6 +537,37 @@ export function BreakoutOverlay({
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+
+            {/* Six-Tier Difficulty Selector (Kindergarten -> Beast) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-200">选择突围难度（默认：小学生）</span>
+                <span className="text-[11px] font-bold" style={{ color: activeDiff.accentHex }}>
+                  {activeDiff.badge} · {activeDiff.tagline}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                {BREAKOUT_DIFFICULTIES.map((d) => {
+                  const selected = d.id === hud.difficulty;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => handleSelectDifficulty(d.id)}
+                      className={`px-2 py-2 rounded-xl border text-center transition-all ${
+                        selected
+                          ? 'bg-slate-800/95 shadow-lg scale-[1.03]'
+                          : 'bg-slate-900/75 border-slate-800 hover:border-slate-600 text-slate-400'
+                      }`}
+                      style={selected ? { borderColor: d.accentHex, color: d.accentHex } : undefined}
+                    >
+                      <div className="text-xs font-black leading-tight">{d.badge}</div>
+                      <div className="text-[10px] opacity-85 mt-0.5 tabular-nums">×{d.scoreMul}分</div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -593,8 +687,8 @@ export function BreakoutOverlay({
                 </h2>
                 <p className="text-xs text-slate-300 mt-1">
                   {hud.phase === 'victory'
-                    ? `用时 ${fmtClock(hud.elapsedSec)} 杀穿 393m 玉林街区并成功搭乘楼顶救援直升机！`
-                    : (hud.failReason ?? '未能抵达天府科创中心顶楼停机坪。')}
+                    ? `【${hud.difficultyBadge} · ×${hud.scoreMul}】用时 ${fmtClock(hud.elapsedSec)} 净空天台并乘直升机高空巡游返航！`
+                    : `【${hud.difficultyBadge}】${hud.failReason ?? '未能抵达天府科创中心顶楼停机坪。'}`}
                 </p>
               </div>
               <SettlementCashBadge earnedCash={submitResult?.earnedCash} />
@@ -640,21 +734,40 @@ export function BreakoutOverlay({
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
-              >
-                返回社区
-              </button>
-              <button
-                type="button"
-                onClick={handleStart}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 hover:brightness-110 text-white text-sm font-black flex items-center gap-1.5"
-              >
-                <RotateCcw className="w-4 h-4" /> 再战一局
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+              <div className="flex items-center gap-1">
+                {BREAKOUT_DIFFICULTIES.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => handleSelectDifficulty(d.id)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                      d.id === hud.difficulty
+                        ? 'bg-slate-800 text-white'
+                        : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                    style={d.id === hud.difficulty ? { borderColor: d.accentHex, color: d.accentHex } : undefined}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
+                >
+                  返回社区
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStart}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 hover:brightness-110 text-white text-sm font-black flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-4 h-4" /> 再战一局
+                </button>
+              </div>
             </div>
           </div>
         </div>

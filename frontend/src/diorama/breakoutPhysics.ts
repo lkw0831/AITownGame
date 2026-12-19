@@ -19,6 +19,7 @@ export interface PhysicsExplosionEvent {
   radius: number;
   damage: number;
   isDrum: boolean;
+  isEnemyGrenade?: boolean;
 }
 
 interface ExplosiveDrum {
@@ -45,7 +46,9 @@ interface DynamicProp {
 
 interface PhysicsGrenade {
   fuse: number;
+  isEnemy: boolean;
   mesh: THREE.Mesh;
+  glowSprite: THREE.Sprite | null;
   body: RAPIER.RigidBody | null;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
@@ -141,9 +144,17 @@ export class BreakoutPhysicsWorld {
     roughness: 0.5,
     metalness: 0.4,
   });
+  private readonly enemyGrenadeMat = new THREE.MeshStandardMaterial({
+    color: '#dc2626',
+    emissive: '#ff3b30',
+    emissiveIntensity: 2.2,
+    roughness: 0.35,
+    metalness: 0.45,
+  });
 
   private readonly onExplosion: (ev: PhysicsExplosionEvent) => void;
   private readonly glowSpriteMat: THREE.SpriteMaterial;
+  private readonly enemyGrenadeGlowMat: THREE.SpriteMaterial;
   private accumulator = 0;
 
   constructor(
@@ -157,6 +168,14 @@ export class BreakoutPhysicsWorld {
       color: '#ff6b2b',
       transparent: true,
       opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.enemyGrenadeGlowMat = new THREE.SpriteMaterial({
+      map: glowTexture,
+      color: '#ff2d20',
+      transparent: true,
+      opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -351,13 +370,21 @@ export class BreakoutPhysicsWorld {
     g.body = rb;
   }
 
-  spawnGrenade(origin: THREE.Vector3, velocity: THREE.Vector3, fuseSeconds = 2.0): void {
-    const mesh = new THREE.Mesh(this.grenadeGeo, this.grenadeMat);
+  spawnGrenade(origin: THREE.Vector3, velocity: THREE.Vector3, fuseSeconds = 2.0, isEnemy = false): void {
+    const mesh = new THREE.Mesh(this.grenadeGeo, isEnemy ? this.enemyGrenadeMat : this.grenadeMat);
     mesh.position.copy(origin);
+    let glowSprite: THREE.Sprite | null = null;
+    if (isEnemy) {
+      glowSprite = new THREE.Sprite(this.enemyGrenadeGlowMat);
+      glowSprite.scale.set(0.95, 0.95, 1);
+      mesh.add(glowSprite);
+    }
     this.group.add(mesh);
     const g: PhysicsGrenade = {
       fuse: fuseSeconds,
+      isEnemy,
       mesh,
+      glowSprite,
       body: null,
       pos: origin.clone(),
       vel: velocity.clone(),
@@ -575,12 +602,25 @@ export class BreakoutPhysicsWorld {
         g.mesh.position.copy(g.pos);
       }
 
+      if (g.glowSprite) {
+        const pulse = 0.72 + Math.abs(Math.sin(g.fuse * 14)) * 0.55;
+        g.glowSprite.scale.set(pulse, pulse, 1);
+      }
+
       if (g.fuse <= 0) {
         this.group.remove(g.mesh);
         if (g.body && this.world) this.world.removeRigidBody(g.body);
         this.grenades.splice(i, 1);
-        this.applyExplosionImpulse(g.pos.x, g.pos.y, g.pos.z, 11.5, 16);
-        this.onExplosion({ x: g.pos.x, y: g.pos.y, z: g.pos.z, radius: 9.2, damage: 210, isDrum: false });
+        this.applyExplosionImpulse(g.pos.x, g.pos.y, g.pos.z, g.isEnemy ? 7.5 : 11.5, g.isEnemy ? 11 : 16);
+        this.onExplosion({
+          x: g.pos.x,
+          y: g.pos.y,
+          z: g.pos.z,
+          radius: g.isEnemy ? 6.5 : 9.2,
+          damage: g.isEnemy ? 42 : 210,
+          isDrum: false,
+          isEnemyGrenade: g.isEnemy,
+        });
       }
     }
   }
@@ -603,7 +643,9 @@ export class BreakoutPhysicsWorld {
         this.barMat,
         this.darkMetalMat,
         this.grenadeMat,
+        this.enemyGrenadeMat,
         this.glowSpriteMat,
+        this.enemyGrenadeGlowMat,
       ],
       undefined,
       [
