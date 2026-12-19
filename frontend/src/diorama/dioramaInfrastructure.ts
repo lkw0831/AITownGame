@@ -629,9 +629,9 @@ export function buildCityInfrastructure(textures: DioramaTextureSet): Infrastruc
     else addFenceRun(f.x, f.z - hz, f.x, f.z + hz);
   }
 
-  // Two Sculpted Basketball Hoops + Acrylic Backboards + Nets
+  // Two Sculpted Basketball Hoops + Acrylic Backboards + Nets (avoid `transmission` — it doubles all opaque draw calls!)
   const acrylicMat = trackMat(
-    new THREE.MeshPhysicalMaterial({ color: '#ebf3fa', roughness: 0.1, transmission: 0.55, transparent: true, opacity: 0.78 }),
+    new THREE.MeshStandardMaterial({ color: '#dcebf7', roughness: 0.08, metalness: 0.12, transparent: true, opacity: 0.48 }),
   );
   const netMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f5f2ea', roughness: 0.85, wireframe: true }));
   const hoopXs = dioramaCollidersOfKind('hoop').map((c) => c.x);

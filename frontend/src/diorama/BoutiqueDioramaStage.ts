@@ -216,6 +216,7 @@ export class BoutiqueDioramaStage {
   private keys = new Set<string>();
   private lastSyncAt = 0;
   private lastNearActionKey = '';
+  private lowQualityVisuals = false;
   // Dynamic vehicle anti-clipping, lateral bump knockback & person-to-person soft separation
   private vehicleKnockVx = 0;
   private vehicleKnockVz = 0;
@@ -1573,6 +1574,7 @@ export class BoutiqueDioramaStage {
     }
     if (!active) {
       this.earth.group.visible = true;
+      this.lowQualityVisuals = !this.lowQualityVisuals; // force applyPixelRatio to restore adaptive clearcoat/lights
       this.applyPixelRatio();
       this.restoreRoamCameraView();
       this.shadowDirty = true;
@@ -2211,6 +2213,16 @@ export class BoutiqueDioramaStage {
   private applyPixelRatio(): void {
     const base = Math.min(window.devicePixelRatio || 1, QUALITY_STEPS[this.qualityStep]);
     this.renderer.setPixelRatio(this.isInteracting ? Math.min(base, 1.15) : base);
+    if (!this.breakout && this.life && this.blocks && this.furniture) {
+      const wantLow = this.qualityStep >= 2;
+      if (wantLow !== this.lowQualityVisuals) {
+        this.lowQualityVisuals = wantLow;
+        this.life.setClearcoatEnabled(!wantLow);
+        this.blocks.setClearcoatEnabled(!wantLow);
+        this.furniture.setClearcoatEnabled(!wantLow);
+        this.life.setNightLightsBudget(wantLow ? 2 : 4);
+      }
+    }
   }
 
   private markInteracting(): void {

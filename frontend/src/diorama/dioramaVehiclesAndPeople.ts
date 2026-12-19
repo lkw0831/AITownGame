@@ -57,6 +57,7 @@ export interface StreetLife300mHandle {
   }) => void;
   applyAtmosphere: (preset: DioramaLightingPreset, weather: DioramaWeather) => void;
   setDynamicActorsVisible: (visible: boolean) => void;
+  setNightLightsBudget: (maxLights: number) => void;
   setTreeShadowsEnabled: (enabled: boolean) => void;
   setClearcoatEnabled: (enabled: boolean) => void;
   updateTreeLod: (px: number, pz: number) => void;
@@ -1158,9 +1159,9 @@ export function buildVehiclesAndPeople(
     root.add(pl);
     nightPointLights.push(pl);
   }
-  // 点光源每像素都要算一遍，10 盏全开会拖垮填充率：白天全部关闭，夜晚只留离镜头焦点最近的 4 盏
+  // 点光源每像素都要算一遍，10 盏全开会拖垮填充率：白天全部关闭，夜晚按画质档保留离焦点最近的 2~4 盏
   let nightLightBase = 0;
-  const NIGHT_LIGHTS_ON = 4;
+  let nightLightsBudget = 4;
   const lightOrder = nightPointLights.map((_, i) => i);
   const lightDist = new Float32Array(nightPointLights.length);
 
@@ -1307,9 +1308,10 @@ export function buildVehiclesAndPeople(
       });
   };
 
-  /** 按真实 3D 相机距离分层降级：>30m 关描边/弹簧骨；>115m 暂隐极小装饰路人（拉远俯瞰全城立省 600+ DC！） */
-  const VRM_FULL_DIST = 30;
-  const VRM_HIDE_DIST = 115;
+  /** 按真实 3D 相机距离分层降级：>16m 关描边/弹簧骨；>70m 整组暂隐极小装饰路人（含阴影片） */
+  const VRM_FULL_DIST = 16;
+  const VRM_HIDE_DIST = 70;
+  const VRM_HIDE_DIST_SQ = VRM_HIDE_DIST * VRM_HIDE_DIST;
   /** 已换成 VRM 的路人：驱动骨骼并按真实 3D 相机距离降级；还是程序化小人时返回 false */
   const poseVrm = (
     c: WalkingCitizen,
@@ -1327,10 +1329,6 @@ export function buildVehiclesAndPeople(
     const dy = c.group.position.y - refY;
     const dz = c.group.position.z - refZ;
     const distSq = dx * dx + dy * dy + dz * dz;
-    if (distSq > VRM_HIDE_DIST * VRM_HIDE_DIST) {
-      vrm.root.visible = false;
-      return true;
-    }
     vrm.root.visible = true;
     vrm.setDetail(distSq > VRM_FULL_DIST * VRM_FULL_DIST ? 'lite' : 'full');
     vrm.update(dt, { moving, sprinting, seated: false, actionPose: null, moodCue: null, vehicle: null, armsUp });
@@ -1404,7 +1402,7 @@ export function buildVehiclesAndPeople(
       const vrmRefY = camY ?? 22;
       const vrmRefZ = camZ ?? focusZ;
       if (!vrmBusy && vrmPending.length > 0) upgradeNextCitizen();
-      // 0. 夜晚点光源只保留离镜头焦点最近的 4 盏（数量恒定，避免着色器重编译；远处由灯下光斑承担）
+      // 0. 夜晚点光源只保留离镜头焦点最近的 2~4 盏（远处由灯下光斑承担）
       if (nightLightBase > 0.01) {
         for (let i = 0; i < nightPointLights.length; i++) {
           const p = nightPointLights[i].position;
@@ -1412,11 +1410,11 @@ export function buildVehiclesAndPeople(
           lightOrder[i] = i;
         }
         lightOrder.sort((a, b) => lightDist[a] - lightDist[b]);
-        const cutoff =
-          lightOrder.length > NIGHT_LIGHTS_ON ? Math.sqrt(lightDist[lightOrder[NIGHT_LIGHTS_ON]]) : Infinity;
+        const budget = Math.max(0, Math.min(nightPointLights.length, nightLightsBudget));
+        const cutoff = lightOrder.length > budget ? Math.sqrt(lightDist[lightOrder[budget]]) : Infinity;
         for (let k = 0; k < lightOrder.length; k++) {
           const pl = nightPointLights[lightOrder[k]];
-          if (k < NIGHT_LIGHTS_ON) {
+          if (k < budget) {
             const d = Math.sqrt(lightDist[lightOrder[k]]);
             pl.visible = true;
             pl.intensity = nightLightBase * Math.min(1, Math.max(0, (cutoff - d) / 14));
@@ -1534,6 +1532,14 @@ export function buildVehiclesAndPeople(
         c.z += (c.targetZ - c.z) * citBlend;
         c.yaw = lerpAngle(c.yaw, c.targetYaw, citBlend);
         const fy = c.role === 'passerby' ? getDioramaGroundY(c.x, c.z) : c.baseY + c.jumpOffset;
+        const ddx = c.x - vrmRefX;
+        const ddy = fy - vrmRefY;
+        const ddz = c.z - vrmRefZ;
+        if (ddx * ddx + ddy * ddy + ddz * ddz > VRM_HIDE_DIST_SQ) {
+          c.group.visible = false;
+          continue;
+        }
+        c.group.visible = dynamicActorsVisible;
         c.group.position.set(c.x, fy, c.z);
         c.group.rotation.y = c.yaw;
 
@@ -1622,6 +1628,9 @@ export function buildVehiclesAndPeople(
       for (const v of movingVehicles) v.group.visible = visible;
       for (const c of citizens) c.group.visible = visible ? c.active : false;
       bballMesh.visible = visible && ballServerVisible;
+    },
+    setNightLightsBudget: (maxLights: number) => {
+      nightLightsBudget = Math.max(0, Math.min(nightPointLights.length, maxLights));
     },
     setTreeShadowsEnabled: (enabled: boolean) => {
       imTrunks.castShadow = enabled;
