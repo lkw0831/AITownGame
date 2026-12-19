@@ -4,6 +4,7 @@ import {
   type ChatChannel,
   type DeliveryOrder,
   type DeliveryReceivedPayload,
+  type DioramaCollider,
   type FamiliarityLabel,
   type InteractionSlot,
   type PhoneMessage,
@@ -17,6 +18,7 @@ import {
   type StreetFeedItem,
   type TownClockState,
   type TownMap,
+  type TrafficSignalStates,
 } from '@aitown/shared';
 import type { TownDatabase } from '../db.js';
 import type { LlmConfig } from '../llmClient.js';
@@ -151,6 +153,10 @@ export interface ResidentEngineHooks {
   } | null;
   onDeliveryUpdate?: (order: DeliveryOrder) => void;
   onDeliveryReceived?: (accountId: string, payload: DeliveryReceivedPayload) => void;
+  getTrafficContext?: () => {
+    sig: TrafficSignalStates;
+    vehicleBoxes: readonly DioramaCollider[];
+  };
 }
 
 export interface ResidentEngineOptions {

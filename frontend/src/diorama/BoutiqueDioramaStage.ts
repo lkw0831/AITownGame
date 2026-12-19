@@ -7,6 +7,7 @@ import {
   MultiFloorNavigator,
   PLAYER_RUN_SPEED_MPS,
   deriveInteractionSlots,
+  dioramaPushOutOfCollider,
   getArcadeVenueMapPos,
   glbMapToWorld,
   glbWorldToMap,
@@ -26,6 +27,7 @@ import {
   type RecordCelebrationEvent,
   type ResidentSnapshot,
   type RouteStep,
+  type StreetLifeSnapshot,
   type TownMap,
 } from '@aitown/shared';
 import { Avatar3D } from '../engine/avatar3d.js';
@@ -214,6 +216,12 @@ export class BoutiqueDioramaStage {
   private keys = new Set<string>();
   private lastSyncAt = 0;
   private lastNearActionKey = '';
+  // Dynamic vehicle anti-clipping, lateral bump knockback & person-to-person soft separation
+  private vehicleKnockVx = 0;
+  private vehicleKnockVz = 0;
+  private vehicleBumpShakeT = 0;
+  private vehicleBumpCooldown = 0;
+  private personPushT = 0;
 
   // Entities
   private residents = new Map<string, ResidentEntity>();
@@ -837,6 +845,10 @@ export class BoutiqueDioramaStage {
         store.delete(id);
       }
     }
+  }
+
+  syncStreetLife(snap: StreetLifeSnapshot): void {
+    this.life.applyServerSnapshot(snap);
   }
 
   syncResidents(list: ResidentSnapshot[]): void {
@@ -2235,13 +2247,21 @@ export class BoutiqueDioramaStage {
       }
 
       const eye = this.getCurrentEyeOrigin();
-      const eyeY = eye.y + bobY;
+      let shakeX = 0;
+      let shakeY = 0;
+      if (this.vehicleBumpShakeT > 0) {
+        this.vehicleBumpShakeT = Math.max(0, this.vehicleBumpShakeT - dt);
+        const k = Math.pow(this.vehicleBumpShakeT / 0.32, 1.5);
+        shakeX = Math.sin(this.vehicleBumpShakeT * 58) * 0.075 * k;
+        shakeY = Math.cos(this.vehicleBumpShakeT * 43) * 0.045 * k;
+      }
+      const eyeY = eye.y + bobY + shakeY;
       this.target.set(eye.x, 0.5, eye.z);
       this.desiredTarget.set(eye.x, 0.5, eye.z);
 
       const cp = Math.cos(this.fpPitch);
       const sp = Math.sin(this.fpPitch);
-      this.camera.position.set(eye.x, eyeY, eye.z);
+      this.camera.position.set(eye.x + shakeX, eyeY, eye.z);
       this.camera.lookAt(eye.x - Math.sin(this.fpYaw) * cp * 12, eyeY + sp * 12, eye.z - Math.cos(this.fpYaw) * cp * 12);
       this.emitFirstPersonHud();
       return;
@@ -2264,10 +2284,18 @@ export class BoutiqueDioramaStage {
 
     const cp = Math.cos(this.pitch);
     const sp = Math.sin(this.pitch);
+    let shakeX = 0;
+    let shakeZ = 0;
+    if (this.vehicleBumpShakeT > 0) {
+      this.vehicleBumpShakeT = Math.max(0, this.vehicleBumpShakeT - dt);
+      const k = Math.pow(this.vehicleBumpShakeT / 0.32, 1.5);
+      shakeX = Math.sin(this.vehicleBumpShakeT * 58) * 0.14 * k;
+      shakeZ = Math.cos(this.vehicleBumpShakeT * 43) * 0.14 * k;
+    }
     this.camera.position.set(
-      this.target.x + this.dist * cp * Math.sin(this.yaw),
+      this.target.x + this.dist * cp * Math.sin(this.yaw) + shakeX,
       this.target.y + this.dist * sp,
-      this.target.z + this.dist * cp * Math.cos(this.yaw),
+      this.target.z + this.dist * cp * Math.cos(this.yaw) + shakeZ,
     );
     this.camera.lookAt(this.target);
   }
@@ -2436,6 +2464,10 @@ export class BoutiqueDioramaStage {
       }
     }
 
+    if (this.resolveDynamicCollisions(dt, inX !== 0 || inZ !== 0 || this.waypoints.length > 0)) {
+      moved = true;
+    }
+
     this.fpMoving = moved;
     if (this.viewMode === 'first_person' && !moved) {
       this.playerYaw = Math.atan2(-Math.sin(this.fpYaw), -Math.cos(this.fpYaw));
@@ -2467,6 +2499,164 @@ export class BoutiqueDioramaStage {
         });
       }
     }
+  }
+
+  /**
+   * Resolves dynamic collisions uniformly for both 1st-person and 3rd-person:
+   * 1. Hard anti-clipping against all 15 live vehicles (lateral bump + shake if hit at speed, never drags forward).
+   * 2. Elastic soft separation against players, AI residents, and ambient citizens (yields on sustained push so doors never deadlock).
+   */
+  private resolveDynamicCollisions(dt: number, tryingToMove: boolean): boolean {
+    if (this.seatedSlotId || this.dailyLiftMode !== 'ground') return false;
+    if (this.vehicleBumpCooldown > 0) this.vehicleBumpCooldown = Math.max(0, this.vehicleBumpCooldown - dt);
+
+    let pushed = false;
+    const tryStepWorld = (nx: number, nz: number): boolean => {
+      const mp = this.worldToMap(nx, nz);
+      if (this.isWalkablePx(mp.x, mp.y)) {
+        this.playerX = mp.x;
+        this.playerY = mp.y;
+        return true;
+      }
+      if (this.isWalkablePx(mp.x, this.playerY)) {
+        this.playerX = mp.x;
+        return true;
+      }
+      if (this.isWalkablePx(this.playerX, mp.y)) {
+        this.playerY = mp.y;
+        return true;
+      }
+      return false;
+    };
+
+    // 1. Apply decaying lateral knockback from a recent vehicle bump
+    if (Math.hypot(this.vehicleKnockVx, this.vehicleKnockVz) > 0.08) {
+      const cur = this.mapToWorld(this.playerX, this.playerY);
+      if (tryStepWorld(cur.x + this.vehicleKnockVx * dt, cur.z + this.vehicleKnockVz * dt)) {
+        pushed = true;
+      }
+      const decay = Math.exp(-10.5 * dt);
+      this.vehicleKnockVx *= decay;
+      this.vehicleKnockVz *= decay;
+    } else {
+      this.vehicleKnockVx = 0;
+      this.vehicleKnockVz = 0;
+    }
+
+    // 2. Hard vehicle collision boxes (anti-clipping + lateral eject if hit at speed)
+    const PLAYER_VEH_RADIUS = 0.44;
+    const vehicles = this.life.getVehicleColliders();
+    for (let i = 0; i < vehicles.length; i++) {
+      const mv = vehicles[i];
+      const cur = this.mapToWorld(this.playerX, this.playerY);
+      const hit = dioramaPushOutOfCollider(mv.box, cur.x, cur.z, PLAYER_VEH_RADIUS);
+      if (!hit) continue;
+
+      if (mv.curSpeed > 3.2 && this.vehicleBumpCooldown <= 0) {
+        const laneCoord = mv.roadCenter + mv.laneOffset;
+        const halfW = (mv.axis === 'x' ? mv.box.d : mv.box.w) * 0.5;
+        const clearDist = halfW + PLAYER_VEH_RADIUS + 0.16;
+        if (mv.axis === 'x') {
+          let side = cur.z >= laneCoord ? 1 : -1;
+          let targetZ = laneCoord + side * clearDist;
+          const mp = this.worldToMap(cur.x, targetZ);
+          if (!this.isWalkablePx(mp.x, mp.y)) {
+            side = -side;
+            targetZ = laneCoord + side * clearDist;
+          }
+          tryStepWorld(cur.x, targetZ);
+          this.vehicleKnockVx = 0;
+          this.vehicleKnockVz = side * 4.6;
+        } else {
+          let side = cur.x >= laneCoord ? 1 : -1;
+          let targetX = laneCoord + side * clearDist;
+          const mp = this.worldToMap(targetX, cur.z);
+          if (!this.isWalkablePx(mp.x, mp.y)) {
+            side = -side;
+            targetX = laneCoord + side * clearDist;
+          }
+          tryStepWorld(targetX, cur.z);
+          this.vehicleKnockVx = side * 4.6;
+          this.vehicleKnockVz = 0;
+        }
+        this.vehicleBumpShakeT = 0.32;
+        this.vehicleBumpCooldown = 0.45;
+        pushed = true;
+      } else {
+        if (tryStepWorld(hit.x, hit.z)) pushed = true;
+      }
+    }
+
+    // 3. Soft person-to-person separation (remote players, outdoor AI residents, ambient citizens)
+    const SEP_RADIUS = 0.48;
+    const cur = this.mapToWorld(this.playerX, this.playerY);
+    let sepX = 0;
+    let sepZ = 0;
+    let overlapCount = 0;
+    const accumSep = (hx: number, hz: number) => {
+      const dx = cur.x - hx;
+      const dz = cur.z - hz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= SEP_RADIUS * SEP_RADIUS) return;
+      const d = Math.sqrt(d2);
+      const ov = SEP_RADIUS - d;
+      if (d > 1e-4) {
+        sepX += (dx / d) * ov;
+        sepZ += (dz / d) * ov;
+      } else {
+        sepX += ov;
+      }
+      overlapCount++;
+    };
+
+    for (const ent of this.remotePlayers.values()) {
+      if (ent.snapshot.arcade || ent.snapshot.seatSlotId || ent.snapshot.floor !== 1) continue;
+      accumSep(ent.curX, ent.curZ);
+    }
+    for (const ent of this.residents.values()) {
+      if (ent.snapshot.indoors || ent.snapshot.seatSlotId || ent.snapshot.floor !== 1) continue;
+      accumSep(ent.curX, ent.curZ);
+    }
+    const cits = this.life.getActiveCitizenPositions();
+    for (let i = 0; i < cits.length; i++) {
+      accumSep(cits[i].x, cits[i].z);
+    }
+
+    if (overlapCount > 0) {
+      if (tryingToMove) {
+        this.personPushT = Math.min(1.0, this.personPushT + dt);
+      } else {
+        this.personPushT = Math.max(0, this.personPushT - dt * 2.5);
+      }
+      const squeezeScale = 1 - Math.min(0.88, Math.max(0, (this.personPushT - 0.15) / 0.4) * 0.88);
+      const gain = Math.min(1, dt * 11) * squeezeScale;
+      let moveX = sepX * gain;
+      let moveZ = sepZ * gain;
+      const mag = Math.hypot(moveX, moveZ);
+      if (mag > 0.18) {
+        moveX = (moveX / mag) * 0.18;
+        moveZ = (moveZ / mag) * 0.18;
+      }
+      if (mag > 1e-4) {
+        const candX = cur.x + moveX;
+        const candZ = cur.z + moveZ;
+        // Never allow soft person separation to shove the player inside a moving vehicle
+        let intoCar = false;
+        for (let i = 0; i < vehicles.length; i++) {
+          if (dioramaPushOutOfCollider(vehicles[i].box, candX, candZ, PLAYER_VEH_RADIUS)) {
+            intoCar = true;
+            break;
+          }
+        }
+        if (!intoCar && tryStepWorld(candX, candZ)) {
+          pushed = true;
+        }
+      }
+    } else {
+      this.personPushT = Math.max(0, this.personPushT - dt * 3.0);
+    }
+
+    return pushed;
   }
 
   private tick = (): void => {
@@ -2690,7 +2880,21 @@ export class BoutiqueDioramaStage {
       }
     }
 
-    this.updatePlayer(dt, nowMs);
+    const courtOccupied =
+      this.selfArcadeVenue === 'basketball' ||
+      [...this.remotePlayers.values()].some((p) => p.snapshot.arcade?.venueId === 'basketball');
+
+    // Advance vehicles, citizens, residents & remote players first so player collision uses exact same-frame boxes
+    this.life.update({
+      elapsed,
+      dt,
+      focusX: this.target.x,
+      focusZ: this.target.z,
+      camX: this.camera.position.x,
+      camY: this.camera.position.y,
+      camZ: this.camera.position.z,
+      courtOccupied,
+    });
 
     // Smoothly interpolate all 20 AI Residents & remote players
     const lerpK = Math.min(1, dt * 8.5);
@@ -2735,6 +2939,8 @@ export class BoutiqueDioramaStage {
       ent.avatar.setViewDistance(this.camera.position.distanceTo(ent.avatar.root.position));
     }
 
+    this.updatePlayer(dt, nowMs);
+
     if (this.destMarkerTimer > 0) {
       this.destMarkerTimer -= dt;
       const s = 0.75 + Math.sin(elapsed * 8) * 0.15;
@@ -2748,25 +2954,11 @@ export class BoutiqueDioramaStage {
       b.sprite.position.y = b.baseY + Math.sin(elapsed * 2.4) * 0.16;
     }
 
-    const courtOccupied =
-      this.selfArcadeVenue === 'basketball' ||
-      [...this.remotePlayers.values()].some((p) => p.snapshot.arcade?.venueId === 'basketball');
-
-    // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game, joggers & 30 ancient zombies!)
+    // Update animated world landmarks (barber pole, tower lift, honor plaza & zombie park)
     this.towerLift.update(dt, elapsed, nightFactor);
     this.stagingVehicle.update(elapsed);
     this.blocks.update(elapsed);
     this.honor.update(dt, elapsed);
-    this.life.update({
-      elapsed,
-      dt,
-      focusX: this.target.x,
-      focusZ: this.target.z,
-      camX: this.camera.position.x,
-      camY: this.camera.position.y,
-      camZ: this.camera.position.z,
-      courtOccupied,
-    });
     this.zombieSpectatorBuf.length = 0;
     const selfWp = this.mapToWorld(this.playerX, this.playerY);
     this.zombieSpectatorBuf.push({ x: selfWp.x, z: selfWp.z });

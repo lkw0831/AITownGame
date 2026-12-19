@@ -1,11 +1,18 @@
 import * as THREE from 'three';
 import {
-  DIORAMA_COLLIDERS,
+  BASKETBALL_COURT_SPOTS,
   DIORAMA_WIRE_RUNS,
-  dioramaColliderAabb,
+  JOGGER_RING_CCW,
+  JOGGER_RING_CW,
+  PASSERBY_ROUTES,
+  STREET_CITIZEN_SPECS,
+  STREET_VEHICLE_LOOP_HALF,
+  STREET_VEHICLE_LOOP_SPAN,
+  STREET_VEHICLE_SPECS,
   dioramaCollidersOfKind,
-  dioramaPushOutOfCollider,
+  getTrafficSignals,
   type DioramaCollider,
+  type StreetLifeSnapshot,
 } from '@aitown/shared';
 import {
   DIORAMA_COLORS,
@@ -17,15 +24,25 @@ import {
   createOrganicCanopyGeometry,
   disposeThreeGroup,
   mergeGroupByMaterial,
-  chengduHour,
 } from './dioramaPalette';
-import { ROAD_CENTERS, SIDEWALK_Y, getDioramaGroundY } from './dioramaInfrastructure';
+import { SIDEWALK_Y, getDioramaGroundY } from './dioramaInfrastructure';
 import { buildHumanFigure, specForPasserby, type HumanFigure } from '../engine/humanFigure';
 import { VrmFigure, VRM_PASSERBY_MODELS } from '../engine/vrmFigure';
-import { BUS_STOP_ANCHORS } from './dioramaStreetFurniture';
+
+export interface MovingVehicleCollider {
+  box: DioramaCollider;
+  axis: 'x' | 'z';
+  dir: 1 | -1;
+  roadCenter: number;
+  laneOffset: number;
+  curSpeed: number;
+}
 
 export interface StreetLife300mHandle {
   group: THREE.Group;
+  applyServerSnapshot: (snap: StreetLifeSnapshot) => void;
+  getVehicleColliders: () => readonly MovingVehicleCollider[];
+  getActiveCitizenPositions: () => ReadonlyArray<{ x: number; z: number }>;
   update: (t: {
     elapsed: number;
     dt: number;
@@ -48,35 +65,79 @@ export interface StreetLife300mHandle {
 }
 
 const GY = SIDEWALK_Y;
-const SIGNAL_HALF_CYCLE = 15.0; // 15s per axis: 12s green + 3s yellow
-const SIGNAL_GREEN_LEN = 12.0;
 
-type AxisLightState = 'green' | 'yellow' | 'red';
+function wrapDelta(target: number, cur: number, span: number): number {
+  let d = target - cur;
+  if (d > span * 0.5) d -= span;
+  if (d < -span * 0.5) d += span;
+  return d;
+}
 
-function getSignalStates(elapsed: number): { ns: AxisLightState; ew: AxisLightState } {
-  const t = elapsed % (SIGNAL_HALF_CYCLE * 2);
-  if (t < SIGNAL_GREEN_LEN) return { ns: 'green', ew: 'red' };
-  if (t < SIGNAL_HALF_CYCLE) return { ns: 'yellow', ew: 'red' };
-  if (t < SIGNAL_HALF_CYCLE + SIGNAL_GREEN_LEN) return { ns: 'red', ew: 'green' };
-  return { ns: 'red', ew: 'yellow' };
+function lerpAngle(cur: number, target: number, alpha: number): number {
+  const diff = Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
+  return cur + diff * alpha;
+}
+
+let sharedHornCtx: AudioContext | null = null;
+let lastHornPlayAt = 0;
+
+function playSpatialCarHorn(isBus: boolean, distM: number): void {
+  if (distM > 38) return;
+  const now = performance.now();
+  if (now - lastHornPlayAt < 450) return;
+  lastHornPlayAt = now;
+  const AudioCtx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    if (!sharedHornCtx) sharedHornCtx = new AudioCtx();
+    if (sharedHornCtx.state === 'suspended') {
+      void sharedHornCtx.resume();
+      return;
+    }
+    const t0 = sharedHornCtx.currentTime;
+    const dur = isBus ? 0.24 : 0.17;
+    const vol = Math.min(0.14, 0.14 * Math.pow(Math.max(0, 1 - distM / 38), 1.4));
+    const gain = sharedHornCtx.createGain();
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+    gain.gain.setValueAtTime(vol * 0.88, t0 + dur - 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    const filter = sharedHornCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = isBus ? 950 : 1450;
+    filter.connect(gain);
+    gain.connect(sharedHornCtx.destination);
+    const freqs = isBus ? [255, 320] : [415, 520];
+    for (const f of freqs) {
+      const osc = sharedHornCtx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = f;
+      osc.connect(filter);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    }
+  } catch {
+    /* ignore audio errors */
+  }
 }
 
 interface MovingVehicle {
   group: THREE.Group;
+  flashMesh: THREE.Group;
   axis: 'x' | 'z';
   dir: 1 | -1;
   roadCenter: number;
   laneOffset: number;
-  maxSpeed: number;
-  curSpeed: number;
   length: number;
+  width: number;
   isBus: boolean;
   pos: number;
-  busDwellTimer: number;
-  busCooldown: number;
-  /** 随行盒：每帧按车道位置更新的轴对齐盒，只参与路人推挤，不进静态网格 */
+  targetPos: number;
+  curSpeed: number;
+  lastHornSeq: number;
+  flashTimer: number;
   box: DioramaCollider;
-  width: number;
+  colliderView: MovingVehicleCollider;
   debugLine?: THREE.LineSegments;
 }
 
@@ -93,27 +154,19 @@ interface WalkingCitizen {
   umbrella: THREE.Object3D;
   role: 'passerby' | 'jogger' | 'basketball';
   active: boolean;
-  alwaysActive: boolean;
-  cooldown: number;
-  waypoints: Array<[number, number]>;
-  segIdx: number;
-  t: number;
-  speed: number;
+  x: number;
+  z: number;
+  targetX: number;
+  targetZ: number;
+  yaw: number;
+  targetYaw: number;
+  moving: boolean;
+  sprinting: boolean;
+  jumpOffset: number;
   phase: number;
   baseY: number;
-  courtTargetX: number;
-  courtTargetZ: number;
-  courtRetargetIn: number;
-  jumpT: number;
-  /** 相对路线的持久侧向偏移（被碰撞盒顶开后保留，否则会被迎面顶死在树干后） */
-  offX: number;
-  offZ: number;
-  /** 迎面受阻时的侧滑方向（±1） */
-  slide: number;
-  /** 连续迎面受阻的时长，超过 1.5s 换侧 */
-  blockT: number;
-  /** 累计被卡时长，超过 2.5s 允许从示意盒之间挤过去（否则石球+杆件窄缝会永久卡死） */
-  stuckT: number;
+  /** Local sideline cheer jump timer (only used when player is in basketball live-view mini-game) */
+  localJumpT: number;
 }
 
 export function buildVehiclesAndPeople(
@@ -547,68 +600,76 @@ export function buildVehiclesAndPeople(
     staticBatch.add(g);
   };
 
-  // Spawn 15 diverse detailed vehicles cruising in ordered traffic along the 2x2 Main Avenue Grid!
-  const mkVeh = (
-    group: THREE.Group,
-    axis: 'x' | 'z',
-    dir: 1 | -1,
-    roadCenter: number,
-    laneOffset: number,
-    maxSpeed: number,
-    pos: number,
-    isBus = false,
-  ): MovingVehicle => ({
-    group,
-    axis,
-    dir,
-    roadCenter,
-    laneOffset,
-    maxSpeed,
-    curSpeed: maxSpeed,
-    length: isBus ? 9.4 : 4.5,
-    isBus,
-    pos,
-    busDwellTimer: 0,
-    busCooldown: 0,
-    width: isBus ? 2.48 : 1.9,
-    box: {
-      kind: 'parkedCar',
-      x: 0,
-      z: 0,
-      w: isBus ? 9.4 : 4.5,
-      d: isBus ? 2.48 : 1.9,
-      h: isBus ? 3.2 : 1.5,
-      rotY: 0,
-      blocking: false,
-      variant: 0,
-    },
-  });
+  // Spawn 15 vehicles in deterministic STREET_VEHICLE_SPECS order (driven by server StreetLifeSnapshot)
+  const flashMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: '#fff8c8', transparent: true, opacity: 0.94, depthWrite: false }),
+  );
+  const flashGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.2, 0.08));
+  const movingVehicles: MovingVehicle[] = STREET_VEHICLE_SPECS.map((sp) => {
+    const group =
+      sp.kind === 'bus'
+        ? buildDetailedEVBus()
+        : sp.kind === 'suv'
+          ? buildDetailedSUV(sp.paintHex)
+          : buildDetailedSedan(sp.paintHex, sp.isEV);
+    const flashMesh = new THREE.Group();
+    const flY = sp.kind === 'bus' ? 0.88 : sp.kind === 'suv' ? 0.92 : 0.72;
+    const flZ = sp.kind === 'bus' ? 4.68 : sp.kind === 'suv' ? 2.3 : 2.2;
+    const flX = sp.kind === 'bus' ? 0.9 : sp.kind === 'suv' ? 0.68 : 0.64;
+    for (const sx of [-flX, flX]) {
+      const m = new THREE.Mesh(flashGeo, flashMat);
+      m.position.set(sx, flY, flZ);
+      flashMesh.add(m);
+    }
+    flashMesh.visible = false;
+    group.add(flashMesh);
 
-  const movingVehicles: MovingVehicle[] = [
-    // East–West North Avenue (z = -52)
-    mkVeh(buildDetailedSedan('#d45d48', false), 'x', 1, -52, 2.8, 10.5, -125),
-    mkVeh(buildDetailedSUV('#527c9c'), 'x', 1, -52, 2.8, 9.6, 18),
-    mkVeh(buildDetailedEVBus(), 'x', -1, -52, -2.8, 8.2, 95, true),
-    mkVeh(buildDetailedSedan('#e8e4dc', true), 'x', -1, -52, -2.8, 10.8, -32),
-    // East–West South Avenue (z = +52)
-    mkVeh(buildDetailedSUV('#6d8770'), 'x', 1, 52, 2.8, 9.4, -85),
-    mkVeh(buildDetailedEVBus(), 'x', 1, 52, 2.8, 8.0, 35, true),
-    mkVeh(buildDetailedSedan('#dfa845', false), 'x', -1, 52, -2.8, 10.6, 110),
-    mkVeh(buildDetailedSedan('#425166', true), 'x', -1, 52, -2.8, 10.0, -45),
-    // North–South West Avenue (x = -52)
-    mkVeh(buildDetailedEVBus(), 'z', 1, -52, -2.8, 8.0, -115, true),
-    mkVeh(buildDetailedSedan('#ebe5da', false), 'z', 1, -52, -2.8, 10.2, 20),
-    mkVeh(buildDetailedSUV('#c97059'), 'z', -1, -52, 2.8, 9.6, 82),
-    // North–South East Avenue (x = +52)
-    mkVeh(buildDetailedSUV('#3f4c5e'), 'z', 1, 52, -2.8, 9.5, -90),
-    mkVeh(buildDetailedSedan('#d98448', false), 'z', 1, 52, -2.8, 10.4, 45),
-    mkVeh(buildDetailedEVBus(), 'z', -1, 52, 2.8, 8.0, 60, true),
-    mkVeh(buildDetailedSedan('#7da38a', true), 'z', -1, 52, 2.8, 10.2, -35),
-  ];
-  for (const mv of movingVehicles) {
-    mv.group.rotation.y = mv.axis === 'x' ? (mv.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : mv.dir > 0 ? 0 : Math.PI;
-    root.add(mv.group);
-  }
+    const laneCoord = sp.roadCenter + sp.laneOffset;
+    const initX = sp.axis === 'x' ? sp.initPos : laneCoord;
+    const initZ = sp.axis === 'x' ? laneCoord : sp.initPos;
+    group.position.set(initX, 0.04, initZ);
+    group.rotation.y = sp.axis === 'x' ? (sp.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : sp.dir > 0 ? 0 : Math.PI;
+    root.add(group);
+
+    const box: DioramaCollider = {
+      kind: 'parkedCar',
+      x: initX,
+      z: initZ,
+      w: sp.axis === 'x' ? sp.length : sp.width,
+      d: sp.axis === 'x' ? sp.width : sp.length,
+      h: sp.height,
+      rotY: 0,
+      blocking: true,
+      variant: 0,
+    };
+    const colliderView: MovingVehicleCollider = {
+      box,
+      axis: sp.axis,
+      dir: sp.dir,
+      roadCenter: sp.roadCenter,
+      laneOffset: sp.laneOffset,
+      curSpeed: 0,
+    };
+    return {
+      group,
+      flashMesh,
+      axis: sp.axis,
+      dir: sp.dir,
+      roadCenter: sp.roadCenter,
+      laneOffset: sp.laneOffset,
+      length: sp.length,
+      width: sp.width,
+      isBus: sp.kind === 'bus',
+      pos: sp.initPos,
+      targetPos: sp.initPos,
+      curSpeed: 0,
+      lastHornSeq: 0,
+      flashTimer: 0,
+      box,
+      colliderView,
+    };
+  });
+  const vehicleColliderList: MovingVehicleCollider[] = movingVehicles.map((mv) => mv.colliderView);
 
   // =========================================================================
   // 1B. 4 MAJOR INTERSECTION TRAFFIC LIGHTS (16 L-Arm Gantries + Vehicle & Pedestrian Signals!)
@@ -734,74 +795,43 @@ export function buildVehiclesAndPeople(
   }
 
   // =========================================================================
-  // 2. AMBIENT CROWD TIDE: Recurring Passersby Pool (5-16) + 3-5 Basketball Players w/ 3D Ball + 2-5 Joggers!
-  //    (All unlabelled so the 20 named AI Residents stand out unmistakably!)
+  // 2. AMBIENT CROWD (36 citizens in STREET_CITIZEN_SPECS order, driven by server snapshots)
   // =========================================================================
   const umbrellaColors = ['#d9534f', '#4a8ec2', '#f0b849', '#67a677', '#c97ba8'];
 
-  // 18 Realistic Transit & Edge/Park/Alley Stroll Routes (覆盖十字主干道 + 四周外环、边角广场、木栈桥与烟火巷)
-  const PASSERBY_ROUTES: Array<Array<[number, number]>> = [
-    [[-144, -60.2], [-60.2, -60.2], [-43.8, -60.2], [43.8, -60.2], [60.2, -60.2], [144, -60.2]],
-    [[144, -43.8], [60.2, -43.8], [43.8, -43.8], [-43.8, -43.8], [-60.2, -43.8], [-144, -43.8]],
-    [[-144, 43.8], [-60.2, 43.8], [-43.8, 43.8], [43.8, 43.8], [60.2, 43.8], [144, 43.8]],
-    [[144, 60.2], [60.2, 60.2], [43.8, 60.2], [-43.8, 60.2], [-60.2, 60.2], [-144, 60.2]],
-    [[-60.2, -144], [-60.2, -60.2], [-60.2, -43.8], [-60.2, 43.8], [-60.2, 60.2], [-60.2, 144]],
-    [[-43.8, 144], [-43.8, 60.2], [-43.8, 43.8], [-43.8, -43.8], [-43.8, -60.2], [-43.8, -144]],
-    [[43.8, -144], [43.8, -60.2], [43.8, -43.8], [43.8, 43.8], [43.8, 60.2], [43.8, 144]],
-    [[60.2, 144], [60.2, 60.2], [60.2, 43.8], [60.2, -43.8], [60.2, -60.2], [60.2, -144]],
-    [[-144, -43.8], [-60.2, -43.8], [-60.2, 43.8], [-43.8, 43.8], [-43.8, 60.2], [43.8, 60.2], [43.8, 144]],
-    [[144, -60.2], [60.2, -60.2], [60.2, -43.8], [43.8, -43.8], [43.8, 43.8], [60.2, 43.8], [60.2, 144]],
-    // B9 滨水公园木栈桥与南岸跑道散步线
-    [[66, 110], [74, 110], [94, 110], [112, 110], [139.5, 110], [139.5, 139.5], [104, 139.5], [68.5, 139.5], [66, 110]],
-    // B9 滨水公园外环线（文体馆前 → 东南边角）
-    [[62, 66], [104, 66], [142, 66], [144.5, 104], [144.5, 144.5], [104, 144.5], [64, 144.5], [62, 104], [62, 66]],
-    // B7 西南住宅补习巷与西南外边界
-    [[-105, 62], [-105, 104], [-105, 144.5], [-145, 144.5], [-145, 104], [-145, 62], [-105, 62]],
-    // B8 南部底商夜市与梧桐庭院
-    [[-43.8, 113.5], [-10, 113.5], [43.8, 113.5], [43.8, 144.5], [0, 144.5], [-43.8, 144.5], [-43.8, 113.5]],
-    // B4 农贸市场烟火巷与西外环
-    [[-60.2, 13], [-104, 13], [-145.5, 13], [-145.5, 43.8], [-104, 43.8], [-60.2, 43.8], [-60.2, 13]],
-    // B6 火锅美食烟火巷与东外环
-    [[60.2, -3], [100, -3], [145.5, -3], [145.5, 42.5], [100, 42.5], [60.2, 42.5], [60.2, -3]],
-    // B1 西北办公广场与西北外环
-    [[-60.2, -89], [-104, -89], [-145, -89], [-145, -144.5], [-100, -144.5], [-60.2, -144.5], [-60.2, -89]],
-    // B3 东北音乐厅文化巷与东北外环
-    [[60.2, -88], [118, -88], [118, -144.5], [145.5, -144.5], [145.5, -88], [145.5, -60.2], [60.2, -60.2], [60.2, -88]],
-  ];
+  const citizens: WalkingCitizen[] = STREET_CITIZEN_SPECS.map((sp) => {
+    const idx = sp.visualIdx;
+    const baseY = sp.role === 'basketball' ? GY + 0.04 : sp.role === 'jogger' ? 0.54 : 0.18;
+    const initPt =
+      sp.role === 'basketball'
+        ? BASKETBALL_COURT_SPOTS[sp.routeIndex]
+        : sp.role === 'jogger'
+          ? (sp.routeIndex === 0 ? JOGGER_RING_CW : JOGGER_RING_CCW)[0]
+          : PASSERBY_ROUTES[sp.routeIndex][0];
 
-  const citizens: WalkingCitizen[] = [];
-  const createDetailedCitizen = (
-    idx: number,
-    shirtHex: string,
-    pantsHex: string,
-    hairStyle: number,
-    propType: 'none' | 'bag' | 'backpack' | 'coffee',
-    waypoints: Array<[number, number]>,
-    speed: number,
-    role: 'passerby' | 'jogger' | 'basketball',
-    alwaysActive: boolean,
-    initialActive: boolean,
-    baseY = GY,
-  ) => {
-    const fig = buildHumanFigure(specForPasserby(idx, shirtHex, pantsHex, hairStyle, propType, role));
-    // 外层 Group 承载位置与朝向，程序化人物和 VRM 都挂在它下面，方便整体替换
+    const fig = buildHumanFigure(specForPasserby(idx, sp.shirtHex, sp.pantsHex, sp.hairStyle, sp.propType, sp.role));
     const g = new THREE.Group();
     g.add(fig.root);
     const female = idx % 2 === 1;
     const pool = female ? VRM_PASSERBY_MODELS.female : VRM_PASSERBY_MODELS.male;
     const vrmUrl = pool[(idx >> 1) % pool.length];
 
-    if (propType === 'coffee') {
+    if (sp.propType === 'coffee') {
       const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.036, 0.14, 8), alloyMat);
       cup.position.set(0, 0, 0.07);
       fig.rightHand.add(cup);
     }
 
-    // Pop-up colorful rain umbrella (auto-shows in rain mode!)
     const umbrella = new THREE.Group();
     const uPole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.95, 6), metalDark);
     uPole.position.set(0.22, 1.52, 0.08);
-    const uMat = trackMat(new THREE.MeshStandardMaterial({ color: umbrellaColors[idx % umbrellaColors.length], roughness: 0.55, side: THREE.DoubleSide }));
+    const uMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: umbrellaColors[idx % umbrellaColors.length],
+        roughness: 0.55,
+        side: THREE.DoubleSide,
+      }),
+    );
     const uCanopy = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.22, 10, 1, true), uMat);
     uCanopy.position.set(0.22, 2.02, 0.08);
     uCanopy.castShadow = false;
@@ -814,10 +844,11 @@ export function buildVehiclesAndPeople(
     sh.position.y = 0.025;
     g.add(sh);
 
-    g.position.set(waypoints[0][0], baseY, waypoints[0][1]);
-    g.visible = initialActive;
+    g.position.set(initPt[0], baseY, initPt[1]);
+    g.visible = sp.initialActive;
     root.add(g);
-    citizens.push({
+
+    return {
       group: g,
       figure: fig,
       vrm: null,
@@ -827,173 +858,31 @@ export function buildVehiclesAndPeople(
       leftArm: fig.leftArm,
       rightArm: fig.rightArm,
       umbrella,
-      role,
-      active: initialActive,
-      alwaysActive,
-      cooldown: initialActive ? 0 : 6 + (idx * 7) % 35,
-      waypoints,
-      segIdx: role === 'passerby' ? idx % Math.max(1, waypoints.length - 1) : 0,
-      t: (idx * 0.23) % 1,
-      speed,
+      role: sp.role,
+      active: sp.initialActive,
+      x: initPt[0],
+      z: initPt[1],
+      targetX: initPt[0],
+      targetZ: initPt[1],
+      yaw: 0,
+      targetYaw: 0,
+      moving: sp.initialActive,
+      sprinting: sp.speed > 2.2,
+      jumpOffset: 0,
       phase: idx * 1.17,
       baseY,
-      courtTargetX: -21 + ((idx % 3) - 1) * 7,
-      courtTargetZ: -22 + ((idx % 2) * 2 - 1) * 5,
-      courtRetargetIn: 1.5 + (idx % 4) * 0.8,
-      jumpT: 0,
-      offX: 0,
-      offZ: 0,
-      slide: idx % 2 === 0 ? 1 : -1,
-      blockT: 0,
-      stuckT: 0,
-    });
-  };
-
-  // A. 5 Pickup Basketball Players on B5 Corner Court (indices 0..2 ALWAYS on court >= 3; 3..4 rotate randomly!)
-  const courtSpots: Array<[number, number]> = [
-    [-28, -24],
-    [-14, -20],
-    [-22, -16],
-    [-16, -26],
-    [-26, -18],
-  ];
-  const ballerSpecs: Array<[string, string, number]> = [
-    ['#d9483b', '#222831', 3],
-    ['#3b7ac7', '#1f2630', 4],
-    ['#e6b33c', '#262d36', 3],
-    ['#3d9968', '#222933', 4],
-    ['#edf1f5', '#2b333d', 0],
-  ];
-  ballerSpecs.forEach(([shirt, pants, hair], i) => {
-    createDetailedCitizen(
-      i,
-      shirt,
-      pants,
-      hair,
-      'none',
-      [courtSpots[i], courtSpots[(i + 2) % courtSpots.length]],
-      2.4 + (i % 3) * 0.25,
-      'basketball',
-      i < 3,
-      i < 4,
-      GY + 0.04,
-    );
+      localJumpT: 0,
+    };
   });
 
-  // Real 3D Bouncing / Passing / Shooting Basketball on B5 Court!
+  // Real 3D Bouncing / Passing / Shooting Basketball on B5 Court (synced from server)
   const bballMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e86a24', roughness: 0.62, metalness: 0.04 }));
   const bballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), bballMat);
   bballMesh.castShadow = false;
   bballMesh.position.set(-21, GY + 1.0, -22);
   root.add(bballMesh);
-  let ballHolderIdx = 0;
-  let ballMode: 'dribble' | 'pass' | 'shoot' = 'dribble';
-  let ballTimer = 2.6;
-  let ballFlightT = 0;
-  let ballFlightDur = 0.7;
-  const ballFrom = new THREE.Vector3(-21, GY + 1.1, -22);
-  const ballTo = new THREE.Vector3(-14, GY + 1.1, -20);
-  let ballNextHolder = 1;
-  const HOOP_WEST = new THREE.Vector3(-36.81, 3.26, -22.5);
-  const HOOP_EAST = new THREE.Vector3(-6.19, 3.26, -22.5);
-
-  // B. 5 Random Athletic Joggers on B9 Waterfront Red Track (2 always active, 3 rotate organically!)
-  const jogRingCW: Array<[number, number]> = [[68.5, 68.5], [139.5, 68.5], [139.5, 139.5], [68.5, 139.5]];
-  const jogRingCCW: Array<[number, number]> = [[139.5, 139.5], [68.5, 139.5], [68.5, 68.5], [139.5, 68.5]];
-  const joggerSpecs: Array<[string, string, number, boolean, number]> = [
-    ['#e65c40', '#232a33', 3, true, 2.75],
-    ['#47a387', '#262e38', 0, false, 2.45],
-    ['#5490d1', '#232a33', 4, true, 2.6],
-    ['#e8b848', '#2a3340', 1, false, 2.25],
-    ['#c96b98', '#242c36', 2, true, 2.5],
-  ];
-  joggerSpecs.forEach(([shirt, pants, hair, cw, spd], i) => {
-    createDetailedCitizen(
-      10 + i,
-      shirt,
-      pants,
-      hair,
-      'none',
-      cw ? jogRingCW : jogRingCCW,
-      spd,
-      'jogger',
-      i < 2,
-      i < 3,
-      0.54,
-    );
-  });
-
-  // C. 26 Recurring Neighborhood Passersby (前 10 人沿十字大道，后 16 人专攻四周外环、边角街区、木栈桥与烟火小巷)
-  const passerbyPool: Array<[string, string, number, 'none' | 'bag' | 'backpack' | 'coffee', number]> = [
-    ['#e05f75', '#2c3540', 0, 'bag', 1.42],
-    ['#4f8ec9', '#2b313a', 4, 'coffee', 1.38],
-    ['#e6b64c', '#344152', 1, 'bag', 1.32],
-    ['#59a377', '#2d3640', 2, 'coffee', 1.4],
-    ['#c97b9e', '#323a45', 1, 'bag', 1.35],
-    ['#3d6a8a', '#262d36', 3, 'backpack', 1.48],
-    ['#e08951', '#2e3845', 5, 'bag', 1.18],
-    ['#7f6bb3', '#2d333d', 0, 'coffee', 1.44],
-    ['#d9d2c5', '#344152', 1, 'coffee', 1.34],
-    ['#61768c', '#2e3540', 0, 'backpack', 1.46],
-    ['#cf6a48', '#3c4552', 5, 'bag', 1.16],
-    ['#e06e7c', '#2e3845', 1, 'bag', 1.36],
-    ['#4b7ca3', '#303945', 4, 'bag', 1.28],
-    ['#f0d8a8', '#524943', 2, 'coffee', 1.22],
-    ['#58859c', '#303945', 5, 'none', 1.15],
-    ['#d98762', '#353e4a', 1, 'bag', 1.3],
-    // 新增 10 名边角与外环夜游路人
-    ['#eb9458', '#2a323d', 2, 'coffee', 1.26],
-    ['#6db892', '#262e38', 0, 'bag', 1.34],
-    ['#d4739a', '#2e3642', 1, 'none', 1.24],
-    ['#5a99cf', '#2b333e', 3, 'backpack', 1.38],
-    ['#e3c05b', '#333d4a', 4, 'coffee', 1.28],
-    ['#907cc4', '#2c3440', 0, 'bag', 1.32],
-    ['#e07060', '#2b333f', 2, 'none', 1.22],
-    ['#4ca6a8', '#28303b', 5, 'bag', 1.36],
-    ['#e8a87c', '#343c48', 1, 'coffee', 1.25],
-    ['#7aa6d6', '#2a323e', 4, 'backpack', 1.4],
-  ];
-  const EDGE_ROUTE_START = 10;
-  const EDGE_ROUTE_COUNT = PASSERBY_ROUTES.length - EDGE_ROUTE_START;
-  passerbyPool.forEach(([shirt, pants, hair, prop, spd], i) => {
-    const route =
-      i < 10
-        ? PASSERBY_ROUTES[i]
-        : PASSERBY_ROUTES[EDGE_ROUTE_START + ((i - 10) % EDGE_ROUTE_COUNT)];
-    createDetailedCitizen(
-      20 + i,
-      shirt,
-      pants,
-      hair,
-      prop,
-      route,
-      spd,
-      'passerby',
-      false,
-      i < 18,
-      0.18,
-    );
-  });
-
-  // Crowd Tide State (organic ebb & flow every 3-6 min + real-world hour density curve)
-  let crowdWaveTarget = 0.72;
-  let crowdWaveCurrent = 0.72;
-  let crowdWaveTimer = 18;
-  const computeDesiredPasserbyCount = (): number => {
-    const cdtHour = chengduHour();
-    const hourFactor =
-      cdtHour >= 7 && cdtHour < 10
-        ? 0.85
-        : cdtHour >= 11 && cdtHour < 14
-          ? 0.92
-          : cdtHour >= 17 && cdtHour < 23
-            ? 1.0
-            : cdtHour < 6
-              ? 0.45
-              : 0.76;
-    const blend = Math.max(0.35, Math.min(1.0, hourFactor * 0.65 + crowdWaveCurrent * 0.35));
-    return Math.max(10, Math.min(passerbyPool.length, Math.round(8 + blend * (passerbyPool.length - 8))));
-  };
+  const ballTarget = new THREE.Vector3(-21, GY + 1.0, -22);
+  let ballServerVisible = true;
 
   // =========================================================================
   // 3. 130+ MULTI-LOBE FACETED TREES VIA 5 INSTANCED MESHES (ONLY 5 DRAW CALLS TOTAL!!)
@@ -1370,75 +1259,6 @@ export function buildVehiclesAndPeople(
   let isRaining = false;
   root.add(mergeGroupByMaterial(staticBatch));
 
-  // =========================================================================
-  // 7. 碰撞推挤（ADR 0015）：路人对全部静态碰撞盒 + 行驶车辆随行盒做圆-盒最小穿透推挤
-  // =========================================================================
-  const PUSH_RADIUS = 0.32;
-  const PUSH_SLIDE_SPEED = 1.8;
-  const buildPushSet = (list: DioramaCollider[]) => {
-    const aabb = new Float32Array(list.length * 4);
-    list.forEach((c, i) => {
-      const b = dioramaColliderAabb(c);
-      aabb.set([b.minX, b.maxX, b.minZ, b.maxZ], i * 4);
-    });
-    return { list, aabb };
-  };
-  // 挡路盒（建筑/树/长椅/围网…）始终推挤；示意盒（石球/杆件/垃圾桶…）在被卡住时允许挤过去
-  const BLOCK_SET = buildPushSet(DIORAMA_COLLIDERS.filter((c) => c.blocking && c.kind !== 'doorway'));
-  const MINOR_SET = buildPushSet(DIORAMA_COLLIDERS.filter((c) => !c.blocking && c.kind !== 'doorway'));
-  const vehicleBoxes = movingVehicles.map((mv) => mv.box);
-  const pushOutOf = (set: { list: DioramaCollider[]; aabb: Float32Array }, px: number, pz: number) => {
-    let x = px;
-    let z = pz;
-    let hit = false;
-    for (let i = 0; i < set.list.length; i++) {
-      const o = i * 4;
-      if (
-        x < set.aabb[o] - PUSH_RADIUS ||
-        x > set.aabb[o + 1] + PUSH_RADIUS ||
-        z < set.aabb[o + 2] - PUSH_RADIUS ||
-        z > set.aabb[o + 3] + PUSH_RADIUS
-      ) {
-        continue;
-      }
-      const res = dioramaPushOutOfCollider(set.list[i], x, z, PUSH_RADIUS);
-      if (res) {
-        x = res.x;
-        z = res.z;
-        hit = true;
-      }
-    }
-    return hit ? { x, z } : null;
-  };
-  const pushOut = (px: number, pz: number, squeeze: boolean): { x: number; z: number } | null => {
-    let x = px;
-    let z = pz;
-    let hit = false;
-    const a = pushOutOf(BLOCK_SET, x, z);
-    if (a) {
-      x = a.x;
-      z = a.z;
-      hit = true;
-    }
-    if (!squeeze) {
-      const b = pushOutOf(MINOR_SET, x, z);
-      if (b) {
-        x = b.x;
-        z = b.z;
-        hit = true;
-      }
-    }
-    for (const vb of vehicleBoxes) {
-      const res = dioramaPushOutOfCollider(vb, x, z, PUSH_RADIUS);
-      if (res) {
-        x = res.x;
-        z = res.z;
-        hit = true;
-      }
-    }
-    return hit ? { x, z } : null;
-  };
-
   // 行驶车辆随行盒调试线框（?colliders）
   if (new URLSearchParams(window.location.search).has('colliders')) {
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
@@ -1451,6 +1271,14 @@ export function buildVehiclesAndPeople(
       root.add(mv.debugLine);
     }
   }
+
+  // Server snapshot sync state
+  let serverHydrated = false;
+  let serverElapsed = 0;
+  let dynamicActorsVisible = true;
+  let lastFocusX = 0;
+  let lastFocusZ = 0;
+  const activeCitizenPosBuf: Array<{ x: number; z: number }> = [];
 
   // 路人换成 VRM：模型资产就绪后逐个替换（同一帧只换 1 个，避免卡顿），失败就保留程序化小人
   const vrmPending = citizens.slice();
@@ -1511,12 +1339,72 @@ export function buildVehiclesAndPeople(
 
   return {
     group: root,
+    applyServerSnapshot: (snap: StreetLifeSnapshot) => {
+      const firstSync = !serverHydrated;
+      serverHydrated = true;
+      serverElapsed = snap.t;
+
+      const nVeh = Math.min(movingVehicles.length, snap.v.length);
+      for (let i = 0; i < nVeh; i++) {
+        const mv = movingVehicles[i];
+        const sv = snap.v[i];
+        mv.targetPos = sv.p;
+        mv.curSpeed = sv.s;
+        mv.colliderView.curSpeed = sv.s;
+        if (firstSync) {
+          mv.pos = sv.p;
+          mv.lastHornSeq = sv.h;
+        } else if (sv.h > mv.lastHornSeq) {
+          mv.lastHornSeq = sv.h;
+          mv.flashTimer = 0.45;
+          if (dynamicActorsVisible) {
+            const dist = Math.hypot(mv.box.x - lastFocusX, mv.box.z - lastFocusZ);
+            playSpatialCarHorn(mv.isBus, dist);
+          }
+        }
+      }
+
+      const nCit = Math.min(citizens.length, snap.c.length);
+      for (let i = 0; i < nCit; i++) {
+        const c = citizens[i];
+        const sc = snap.c[i];
+        const wasActive = c.active;
+        c.active = sc.a === 1;
+        c.targetX = sc.x;
+        c.targetZ = sc.z;
+        c.targetYaw = sc.r;
+        c.moving = sc.m === 1;
+        c.sprinting = sc.f === 1;
+        c.jumpOffset = sc.j ?? 0;
+        if (firstSync || (!wasActive && c.active) || Math.hypot(sc.x - c.x, sc.z - c.z) > 6.5) {
+          c.x = sc.x;
+          c.z = sc.z;
+          c.yaw = sc.r;
+        }
+        c.group.visible = dynamicActorsVisible ? c.active : false;
+      }
+
+      ballServerVisible = snap.b.v === 1;
+      ballTarget.set(snap.b.x, snap.b.y, snap.b.z);
+      if (firstSync) bballMesh.position.copy(ballTarget);
+    },
+    getVehicleColliders: () => (dynamicActorsVisible ? vehicleColliderList : []),
+    getActiveCitizenPositions: () => {
+      activeCitizenPosBuf.length = 0;
+      if (!dynamicActorsVisible) return activeCitizenPosBuf;
+      for (const c of citizens) {
+        if (c.active) activeCitizenPosBuf.push({ x: c.x, z: c.z });
+      }
+      return activeCitizenPosBuf;
+    },
     update: ({ elapsed, dt, focusX, focusZ, camX, camY, camZ, courtOccupied, courtLiveView, courtCheer = 0 }) => {
+      lastFocusX = focusX;
+      lastFocusZ = focusZ;
       const vrmRefX = camX ?? focusX;
       const vrmRefY = camY ?? 22;
       const vrmRefZ = camZ ?? focusZ;
       if (!vrmBusy && vrmPending.length > 0) upgradeNextCitizen();
-      // 0. 夜晚点光源只保留离镜头焦点最近的 3 盏（数量恒定，避免着色器重编译；远处由灯下光斑承担）
+      // 0. 夜晚点光源只保留离镜头焦点最近的 4 盏（数量恒定，避免着色器重编译；远处由灯下光斑承担）
       if (nightLightBase > 0.01) {
         for (let i = 0; i < nightPointLights.length; i++) {
           const p = nightPointLights[i].position;
@@ -1531,15 +1419,16 @@ export function buildVehiclesAndPeople(
           if (k < NIGHT_LIGHTS_ON) {
             const d = Math.sqrt(lightDist[lightOrder[k]]);
             pl.visible = true;
-            // 接近第 4 盏的距离时淡出，换灯时不会跳变
             pl.intensity = nightLightBase * Math.min(1, Math.max(0, (cutoff - d) / 14));
           } else {
             pl.visible = false;
           }
         }
       }
-      // 1. Update 15s Fixed-Cycle Traffic Lights (12s Green + 3s Yellow per axis)
-      const sig = getSignalStates(elapsed);
+
+      // 1. Authoritative Traffic Lights (advances smoothly between 10Hz server snapshots)
+      serverElapsed += dt;
+      const sig = getTrafficSignals(serverHydrated ? serverElapsed : elapsed);
       const lensGlow = 2.6;
       matNsRed.emissiveIntensity = sig.ns === 'red' ? lensGlow : 0.0;
       matNsYel.emissiveIntensity = sig.ns === 'yellow' ? lensGlow : 0.0;
@@ -1548,81 +1437,35 @@ export function buildVehiclesAndPeople(
       matEwYel.emissiveIntensity = sig.ew === 'yellow' ? lensGlow : 0.0;
       matEwGrn.emissiveIntensity = sig.ew === 'green' ? lensGlow : 0.0;
 
-      // 2. Ordered Traffic & Queue-Following AI + EV Bus 3s Bus-Stop Halts
-      const LOOP_SPAN = 288; // [-144 .. +144]
+      // 2. Smooth 60fps interpolation of the 15 server-driven vehicles + headlight flash
+      const vehBlend = Math.min(1, dt * 12);
       for (const mv of movingVehicles) {
-        let targetSpeed = mv.maxSpeed;
-        const axisLight = mv.axis === 'x' ? sig.ew : sig.ns;
-
-        // (a) Check approaching intersection stop lines (±52) when signal is Red or Yellow
-        if (axisLight !== 'green') {
-          for (const ic of ROAD_CENTERS) {
-            const stopLine = ic - mv.dir * (10.8 + mv.length * 0.5);
-            const distToStop = (stopLine - mv.pos) * mv.dir;
-            if (distToStop >= -0.3 && distToStop < 18.0) {
-              const allowed = Math.max(0, (distToStop - 0.35) * 0.85);
-              targetSpeed = Math.min(targetSpeed, allowed);
-            }
-          }
+        if (serverHydrated) {
+          mv.pos += mv.dir * mv.curSpeed * dt;
+          const err = wrapDelta(mv.targetPos, mv.pos, STREET_VEHICLE_LOOP_SPAN);
+          mv.pos += Math.abs(err) > 16 ? err : err * vehBlend;
+          if (mv.pos > STREET_VEHICLE_LOOP_HALF) mv.pos -= STREET_VEHICLE_LOOP_SPAN;
+          if (mv.pos < -STREET_VEHICLE_LOOP_HALF) mv.pos += STREET_VEHICLE_LOOP_SPAN;
         }
-
-        // (b) Check headway distance to vehicle ahead in exact same lane (wrap-aware!)
-        for (const other of movingVehicles) {
-          if (other === mv) continue;
-          if (other.axis !== mv.axis || other.roadCenter !== mv.roadCenter || other.dir !== mv.dir) continue;
-          let gap = (other.pos - mv.pos) * mv.dir;
-          if (gap < 0) gap += LOOP_SPAN;
-          const minCenterDist = (mv.length + other.length) * 0.5 + 3.2;
-          if (gap < minCenterDist + 14.0) {
-            const safeSpeed = Math.max(0, (gap - minCenterDist) * 0.9);
-            targetSpeed = Math.min(targetSpeed, safeSpeed);
-          }
-        }
-
-        // (c) EV Bus 3-second stop at Glass Bus Shelters
-        if (mv.isBus) {
-          if (mv.busCooldown > 0) mv.busCooldown -= dt;
-          if (mv.busDwellTimer > 0) {
-            mv.busDwellTimer -= dt;
-            targetSpeed = 0;
-          } else if (mv.busCooldown <= 0) {
-            for (const bs of BUS_STOP_ANCHORS) {
-              if (bs.axis === mv.axis && bs.roadCenter === mv.roadCenter && bs.dir === mv.dir) {
-                const dStop = (bs.pos - mv.pos) * mv.dir;
-                if (dStop >= -0.6 && dStop < 9.0) {
-                  if (dStop < 0.7) {
-                    mv.busDwellTimer = 3.0;
-                    mv.busCooldown = 14.0;
-                    targetSpeed = 0;
-                  } else {
-                    targetSpeed = Math.min(targetSpeed, dStop * 1.15);
-                  }
-                }
-              }
-            }
-          }
-        }
-
-        // Smooth acceleration & braking
-        const accel = targetSpeed < mv.curSpeed ? 14.0 : 5.5;
-        mv.curSpeed += (targetSpeed - mv.curSpeed) * Math.min(1, dt * accel);
-        if (mv.curSpeed < 0.04) mv.curSpeed = 0;
-
-        mv.pos += mv.dir * mv.curSpeed * dt;
-        if (mv.pos > 144) mv.pos -= LOOP_SPAN;
-        if (mv.pos < -144) mv.pos += LOOP_SPAN;
+        const laneCoord = mv.roadCenter + mv.laneOffset;
         if (mv.axis === 'x') {
-          mv.group.position.set(mv.pos, 0.04, mv.roadCenter + mv.laneOffset);
+          mv.group.position.set(mv.pos, 0.04, laneCoord);
           mv.box.x = mv.pos;
-          mv.box.z = mv.roadCenter + mv.laneOffset;
+          mv.box.z = laneCoord;
           mv.box.w = mv.length;
           mv.box.d = mv.width;
         } else {
-          mv.group.position.set(mv.roadCenter + mv.laneOffset, 0.04, mv.pos);
-          mv.box.x = mv.roadCenter + mv.laneOffset;
+          mv.group.position.set(laneCoord, 0.04, mv.pos);
+          mv.box.x = laneCoord;
           mv.box.z = mv.pos;
           mv.box.w = mv.width;
           mv.box.d = mv.length;
+        }
+        if (mv.flashTimer > 0) {
+          mv.flashTimer = Math.max(0, mv.flashTimer - dt);
+          mv.flashMesh.visible = mv.flashTimer > 0 && Math.floor(mv.flashTimer * 12) % 2 === 0;
+        } else if (mv.flashMesh.visible) {
+          mv.flashMesh.visible = false;
         }
         if (mv.debugLine) {
           mv.debugLine.position.set(mv.box.x, mv.box.h / 2, mv.box.z);
@@ -1630,135 +1473,44 @@ export function buildVehiclesAndPeople(
         }
       }
 
-      // 3. Ambient Crowd Tide (Dynamic Passerby Pool + >=3 Live Basketball Pickup + Random Joggers!)
-      crowdWaveTimer -= dt;
-      if (crowdWaveTimer <= 0) {
-        crowdWaveTimer = 45 + Math.random() * 90;
-        crowdWaveTarget = 0.15 + Math.random() * 0.85;
-      }
-      crowdWaveCurrent += (crowdWaveTarget - crowdWaveCurrent) * Math.min(1, dt * 0.08);
-      const desiredPassers = computeDesiredPasserbyCount();
-      let activePassers = 0;
-      const activeBallers: WalkingCitizen[] = [];
-      for (const c of citizens) {
-        if (c.role === 'passerby' && c.active) activePassers++;
-        if (c.role === 'basketball' && c.active) activeBallers.push(c);
+      // 3. Smooth 60fps interpolation of B5 Basketball & 36 Server-Driven Citizens
+      bballMesh.visible = dynamicActorsVisible && !courtOccupied && ballServerVisible;
+      if (bballMesh.visible) {
+        bballMesh.position.lerp(ballTarget, Math.min(1, dt * 16));
       }
 
-      // Live Basketball Flight & Dribble Physics (yields cleanly to sideline when a real player uses the court!)
-      bballMesh.visible = !courtOccupied && activeBallers.length >= 3;
-      if (!courtOccupied && activeBallers.length >= 3) {
-        const holder = activeBallers[ballHolderIdx % activeBallers.length];
-        if (ballMode === 'dribble') {
-          ballTimer -= dt;
-          const bx = holder.group.position.x + Math.sin(holder.group.rotation.y) * 0.36;
-          const bz = holder.group.position.z + Math.cos(holder.group.rotation.y) * 0.36;
-          const bounce = Math.abs(Math.sin(elapsed * 8.5));
-          bballMesh.position.set(bx, GY + 0.18 + bounce * 0.85, bz);
-          if (ballTimer <= 0) {
-            ballFrom.copy(bballMesh.position);
-            ballFlightT = 0;
-            if (Math.random() < 0.42) {
-              // Jump shot toward nearest hoop!
-              ballMode = 'shoot';
-              ballFlightDur = 0.95;
-              const hoop = holder.group.position.x < -21 ? HOOP_WEST : HOOP_EAST;
-              ballTo.copy(hoop);
-              holder.jumpT = 0.45;
-              ballNextHolder = (ballHolderIdx + 1) % activeBallers.length;
-            } else {
-              // Crisp chest pass to a random teammate!
-              ballMode = 'pass';
-              ballFlightDur = 0.55;
-              ballNextHolder = (ballHolderIdx + 1 + Math.floor(Math.random() * (activeBallers.length - 1))) % activeBallers.length;
-              const target = activeBallers[ballNextHolder];
-              ballTo.set(target.group.position.x, GY + 1.15, target.group.position.z);
-            }
-          }
-        } else {
-          ballFlightT += dt / ballFlightDur;
-          const u = Math.min(1, ballFlightT);
-          const arcH = ballMode === 'shoot' ? 2.4 : 0.85;
-          bballMesh.position.lerpVectors(ballFrom, ballTo, u);
-          bballMesh.position.y += Math.sin(u * Math.PI) * arcH;
-          if (u >= 1) {
-            ballHolderIdx = ballNextHolder;
-            ballMode = 'dribble';
-            ballTimer = 1.6 + Math.random() * 2.2;
-          }
-        }
-      }
-
+      const citBlend = Math.min(1, dt * 11);
       let ballerSlotIdx = 0;
       for (const c of citizens) {
-        if (c.role === 'basketball') {
-          // Rotate optional 4th/5th players occasionally while keeping >= 3 ALWAYS playing!
-          if (!c.alwaysActive) {
-            c.cooldown -= dt;
-            if (c.cooldown <= 0) {
-              c.active = !c.active;
-              c.group.visible = c.active;
-              c.cooldown = 35 + Math.random() * 65;
-            }
-          }
-          if (!c.active) continue;
-          const myBallerSlot = ballerSlotIdx++;
-          if (courtOccupied) {
-            if (courtLiveView) {
-              // Line up along north outer apron outside the white court sideline facing south
-              c.courtTargetX = -15.4 + myBallerSlot * 2.45;
-              c.courtTargetZ = -33.75;
-              if (courtCheer > 0.2 && c.jumpT <= 0 && Math.random() < 0.25) {
-                c.jumpT = 0.45;
-              }
-            } else {
-              // Step cleanly to the south sideline and watch the player's game
-              c.courtTargetX = -29 + myBallerSlot * 4.2;
-              c.courtTargetZ = -6.8;
-            }
-          } else {
-            c.courtRetargetIn -= dt;
-            if (c.courtRetargetIn <= 0) {
-              c.courtTargetX = -33.5 + Math.random() * 25.0;
-              c.courtTargetZ = -32.0 + Math.random() * 20.0;
-              c.courtRetargetIn = 1.6 + Math.random() * 2.4;
-            }
-          }
-          const dx = c.courtTargetX - c.group.position.x;
-          const dz = c.courtTargetZ - c.group.position.z;
+        if (!c.active) continue;
+
+        // Basketball mini-game live-view: local sideline cheering overrides server pickup positions
+        if (c.role === 'basketball' && courtOccupied && courtLiveView) {
+          const mySlot = ballerSlotIdx++;
+          const tx = -15.4 + mySlot * 2.45;
+          const tz = -33.75;
+          const dx = tx - c.x;
+          const dz = tz - c.z;
           const dist = Math.hypot(dx, dz);
           const running = dist > 0.35;
           if (running) {
-            const step = Math.min(dist, c.speed * dt);
-            c.group.position.x += (dx / dist) * step;
-            c.group.position.z += (dz / dist) * step;
-            c.group.rotation.y = Math.atan2(dx, dz);
-          } else if (courtOccupied) {
-            c.group.rotation.y = courtLiveView ? 0 : Math.PI;
+            const step = Math.min(dist, 2.6 * dt);
+            c.x += (dx / dist) * step;
+            c.z += (dz / dist) * step;
+            c.yaw = Math.atan2(dx, dz);
           } else {
-            // Face the basketball!
-            c.group.rotation.y = Math.atan2(
-              bballMesh.position.x - c.group.position.x,
-              bballMesh.position.z - c.group.position.z,
-            );
+            c.yaw = 0;
           }
-          // 球员只在场内跑动，直接对当前位置做推挤（场边长椅、篮球架、围网）
-          const pushedBall = pushOut(c.group.position.x, c.group.position.z, false);
-          if (pushedBall) {
-            c.group.position.x = pushedBall.x;
-            c.group.position.z = pushedBall.z;
+          if (courtCheer > 0.2 && c.localJumpT <= 0 && Math.random() < 0.25) {
+            c.localJumpT = 0.45;
           }
-          const jumping = c.jumpT > 0;
-          if (jumping) {
-            c.jumpT = Math.max(0, c.jumpT - dt);
-            c.group.position.y = c.baseY + Math.sin((c.jumpT / 0.45) * Math.PI) * 0.58;
-          } else {
-            c.group.position.y = c.baseY;
-          }
-
-          const cheering = Boolean(courtLiveView && courtCheer > 0.15);
+          const jumping = c.localJumpT > 0;
+          if (jumping) c.localJumpT = Math.max(0, c.localJumpT - dt);
+          const jumpY = jumping ? Math.sin((c.localJumpT / 0.45) * Math.PI) * 0.58 : 0;
+          c.group.position.set(c.x, c.baseY + jumpY, c.z);
+          c.group.rotation.y = c.yaw;
+          const cheering = courtCheer > 0.15;
           if (poseVrm(c, dt, vrmRefX, vrmRefY, vrmRefZ, running, true, jumping || cheering)) continue;
-
           if (running) {
             const swing = Math.sin(elapsed * 9.0 + c.phase) * 0.65;
             c.leftLeg.rotation.x = swing;
@@ -1778,150 +1530,32 @@ export function buildVehiclesAndPeople(
           continue;
         }
 
-        if (c.role === 'jogger') {
-          if (!c.alwaysActive) {
-            c.cooldown -= dt;
-            if (c.cooldown <= 0) {
-              c.active = !c.active;
-              c.group.visible = c.active;
-              c.cooldown = 40 + Math.random() * 80;
-            }
-          }
-          if (!c.active) continue;
-        }
+        c.x += (c.targetX - c.x) * citBlend;
+        c.z += (c.targetZ - c.z) * citBlend;
+        c.yaw = lerpAngle(c.yaw, c.targetYaw, citBlend);
+        const fy = c.role === 'passerby' ? getDioramaGroundY(c.x, c.z) : c.baseY + c.jumpOffset;
+        c.group.position.set(c.x, fy, c.z);
+        c.group.rotation.y = c.yaw;
 
-        if (c.role === 'passerby') {
-          if (!c.active) {
-            c.cooldown -= dt;
-            if (c.cooldown <= 0 && activePassers < desiredPassers) {
-              // 60% 优先派往边角/外环/木栈桥/烟火巷，保持社区四周热闹
-              const pickEdge = Math.random() < 0.6;
-              c.waypoints = pickEdge
-                ? PASSERBY_ROUTES[EDGE_ROUTE_START + Math.floor(Math.random() * EDGE_ROUTE_COUNT)]
-                : PASSERBY_ROUTES[Math.floor(Math.random() * EDGE_ROUTE_START)];
-              c.segIdx = 0;
-              c.t = 0;
-              c.offX = 0;
-              c.offZ = 0;
-              c.active = true;
-              c.group.visible = true;
-              activePassers++;
-            } else {
-              continue;
-            }
-          }
-        }
+        const jumping = c.jumpOffset > 0.05;
+        if (poseVrm(c, dt, vrmRefX, vrmRefY, vrmRefZ, c.moving, c.sprinting, jumping)) continue;
 
-        const curA = c.waypoints[c.segIdx];
-        const curB = c.waypoints[(c.segIdx + 1) % c.waypoints.length];
-        const segDx = curB[0] - curA[0];
-        const segDz = curB[1] - curA[1];
-        const segLen = Math.max(0.5, Math.hypot(segDx, segDz));
-        const px = curA[0] + segDx * c.t;
-        const pz = curA[1] + segDz * c.t;
-
-        // Check if passerby is right at a road curb about to enter a crosswalk on a Red pedestrian signal
-        let waitingAtSignal = false;
-        if (c.role === 'passerby') {
-          const movingAlongX = Math.abs(segDx) > Math.abs(segDz);
-          const dirSign = movingAlongX ? Math.sign(segDx) : Math.sign(segDz);
-          const coord = movingAlongX ? px : pz;
-          const pedGreen = movingAlongX ? sig.ew === 'green' : sig.ns === 'green';
-          if (!pedGreen) {
-            for (const rc of ROAD_CENTERS) {
-              const curb = rc - dirSign * 6.9;
-              const distToCurb = (curb - coord) * dirSign;
-              if (distToCurb >= -0.25 && distToCurb <= 1.25) {
-                waitingAtSignal = true;
-                break;
-              }
-            }
-          }
-        }
-
-        const tBefore = c.t;
-        let segSwitched = false;
-        if (!waitingAtSignal) {
-          const moveSpeed = c.role === 'jogger' && isRaining ? c.speed * 0.58 : c.speed;
-          c.t += (moveSpeed * dt) / segLen;
-          if (c.t >= 1) {
-            c.t -= 1;
-            segSwitched = true;
-            if (c.role === 'passerby' && c.segIdx + 1 >= c.waypoints.length - 1) {
-              // Exited block perimeter — leave cleanly and return later today!
-              c.active = false;
-              c.group.visible = false;
-              c.cooldown = 18 + Math.random() * 68;
-              activePassers = Math.max(0, activePassers - 1);
-              continue;
-            }
-            c.segIdx = (c.segIdx + 1) % c.waypoints.length;
-          }
-        }
-
-        const nA = c.waypoints[c.segIdx];
-        const nB = c.waypoints[(c.segIdx + 1) % c.waypoints.length];
-        const nLen = Math.max(0.5, Math.hypot(nB[0] - nA[0], nB[1] - nA[1]));
-        const dirX = (nB[0] - nA[0]) / nLen;
-        const dirZ = (nB[1] - nA[1]) / nLen;
-        let nx = nA[0] + (nB[0] - nA[0]) * c.t;
-        let nz = nA[1] + (nB[1] - nA[1]) * c.t;
-
-        // 圆-盒推挤：路线位置 + 持久侧向偏移；迎面被顶住时路线原地等一下，人侧滑绕开树干/长椅
-        const squeeze = c.stuckT > 2.5;
-        let wantX = nx + c.offX;
-        let wantZ = nz + c.offZ;
-        let pushed = pushOut(wantX, wantZ, squeeze);
-        if (pushed && (pushed.x - wantX) * dirX + (pushed.z - wantZ) * dirZ < -1e-4) {
-          if (!segSwitched) c.t = tBefore;
-          nx = nA[0] + (nB[0] - nA[0]) * c.t;
-          nz = nA[1] + (nB[1] - nA[1]) * c.t;
-          c.stuckT += dt;
-          // 同一处被顶超过 1.5s 说明这一侧是死路（石球+信号灯柱窄缝），换另一侧
-          c.blockT += dt;
-          if (c.blockT > 1.5) {
-            c.slide = -c.slide;
-            c.blockT = 0;
-          }
-          c.offX += -dirZ * c.slide * PUSH_SLIDE_SPEED * dt;
-          c.offZ += dirX * c.slide * PUSH_SLIDE_SPEED * dt;
-          wantX = nx + c.offX;
-          wantZ = nz + c.offZ;
-          pushed = pushOut(wantX, wantZ, squeeze) ?? { x: wantX, z: wantZ };
-        } else {
-          c.blockT = 0;
-          c.stuckT = Math.max(0, c.stuckT - dt);
-        }
-        if (pushed) {
-          c.offX = pushed.x - nx;
-          c.offZ = pushed.z - nz;
-        } else {
-          // 无阻挡时缓慢回到路线，避免侧移后一路偏下去
-          const decay = 1 - Math.min(1, 0.5 * dt);
-          c.offX *= decay;
-          c.offZ *= decay;
-        }
-        const fx = nx + c.offX;
-        const fz = nz + c.offZ;
-        const fy = c.role === 'passerby' ? getDioramaGroundY(fx, fz) : c.baseY;
-        c.group.position.set(fx, fy, fz);
-        c.group.rotation.y = Math.atan2(nB[0] - nA[0], nB[1] - nA[1]);
-
-        const sprinting = c.speed > 2.2;
-        if (poseVrm(c, dt, vrmRefX, vrmRefY, vrmRefZ, !waitingAtSignal, sprinting)) continue;
-
-        if (waitingAtSignal) {
+        if (!c.moving) {
           c.leftLeg.rotation.x *= 0.85;
           c.rightLeg.rotation.x *= 0.85;
           c.leftArm.rotation.x *= 0.85;
           c.rightArm.rotation.x = isRaining ? -0.42 : c.rightArm.rotation.x * 0.85;
         } else {
-          const freq = c.speed > 2.2 ? 9.5 : 6.4;
-          const swing = Math.sin(elapsed * freq + c.phase) * (c.speed > 2.2 ? 0.72 : 0.52);
+          const freq = c.sprinting ? 9.5 : 6.4;
+          const swing = Math.sin(elapsed * freq + c.phase) * (c.sprinting ? 0.72 : 0.52);
           c.leftLeg.rotation.x = swing;
           c.rightLeg.rotation.x = -swing;
           c.leftArm.rotation.x = -swing * 0.75;
           c.rightArm.rotation.x = isRaining ? -0.42 : swing * 0.75;
+        }
+        if (jumping) {
+          c.rightArm.rotation.x = -2.4;
+          c.leftArm.rotation.x = -1.9;
         }
       }
 
@@ -1984,9 +1618,10 @@ export function buildVehiclesAndPeople(
       for (const b of beams) b.pivot.visible = beamOn;
     },
     setDynamicActorsVisible: (visible: boolean) => {
+      dynamicActorsVisible = visible;
       for (const v of movingVehicles) v.group.visible = visible;
       for (const c of citizens) c.group.visible = visible ? c.active : false;
-      bballMesh.visible = visible;
+      bballMesh.visible = visible && ballServerVisible;
     },
     setTreeShadowsEnabled: (enabled: boolean) => {
       imTrunks.castShadow = enabled;

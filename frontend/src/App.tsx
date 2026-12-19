@@ -32,6 +32,7 @@ import {
   type ResidentSnapshot,
   type RomanceLabel,
   type StreetFeedItem,
+  type StreetLifeSnapshot,
   type TownClockState,
   type TownMap,
 } from '@aitown/shared';
@@ -166,6 +167,7 @@ export function App() {
   const [showHonorBoard, setShowHonorBoard] = useState(false);
   const [honorSlots, setHonorSlots] = useState<HonorChampionSlot[]>([]);
   const honorWorldRef = useRef<HonorWorldState | null>(null);
+  const streetLifeRef = useRef<StreetLifeSnapshot | null>(null);
   const [celebrationBanner, setCelebrationBanner] = useState<RecordCelebrationEvent | null>(null);
   const celebrationBannerTimerRef = useRef<number | null>(null);
   const [activeArcadeVenue, setActiveArcadeVenue] = useState<ArcadeVenueId | null>(null);
@@ -184,6 +186,9 @@ export function App() {
     setResidents(w.residents);
     stageRef.current?.syncRemotePlayers(w.players, w.occupiedSlots);
     stageRef.current?.syncResidents(w.residents);
+    if (streetLifeRef.current) {
+      stageRef.current?.syncStreetLife(streetLifeRef.current);
+    }
   }, [activeArcadeVenue]);
   const [indoorRoster, setIndoorRoster] = useState<{
     buildingId: string;
@@ -482,6 +487,7 @@ export function App() {
         pendingDeliveries?: DeliveryOrder[];
         cinema?: CinemaMarqueeState;
         honor?: HonorWorldState;
+        streetLife?: StreetLifeSnapshot;
       }) => {
         setMessages([]);
         setSendingTalk(false);
@@ -546,6 +552,10 @@ export function App() {
           data.self.displayName,
           data.self.outfitColor,
         );
+        if (data.streetLife) {
+          streetLifeRef.current = data.streetLife;
+          stageRef.current?.syncStreetLife(data.streetLife);
+        }
         stageRef.current?.jumpTo(data.self.x, data.self.y, data.self.floor, false);
         stageRef.current?.syncRemotePlayers(data.players, data.occupiedSlots);
       },
@@ -598,6 +608,13 @@ export function App() {
         }
       },
     );
+
+    sock.on('world:street', (snap: StreetLifeSnapshot) => {
+      streetLifeRef.current = snap;
+      if (!activeArcadeRef.current) {
+        stageRef.current?.syncStreetLife(snap);
+      }
+    });
 
     sock.on('world:clock', (nextClock: TownClockState) => {
       setClock(nextClock);

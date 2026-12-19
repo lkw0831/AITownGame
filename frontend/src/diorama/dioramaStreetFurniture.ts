@@ -10,21 +10,6 @@ import {
 } from './dioramaPalette';
 import { SIDEWALK_Y } from './dioramaInfrastructure';
 
-interface BusStopAnchor {
-  axis: 'x' | 'z';
-  roadCenter: number;
-  dir: 1 | -1;
-  pos: number; // stop coordinate along travel axis
-}
-
-/** Exact bus-stop coordinates aligned with our 4 Glass Bus Shelters */
-export const BUS_STOP_ANCHORS: BusStopAnchor[] = [
-  { axis: 'x', roadCenter: -52, dir: -1, pos: -18 }, // B2 Mall North Ave Westbound
-  { axis: 'x', roadCenter: 52, dir: 1, pos: 18 },    // B8 Residential South Ave Eastbound
-  { axis: 'z', roadCenter: 52, dir: -1, pos: -22 },  // B6 Food Street East Ave Northbound
-  { axis: 'z', roadCenter: -52, dir: 1, pos: 18 },   // B4 Market West Ave Southbound
-];
-
 export interface StreetFurnitureHandle {
   group: THREE.Group;
   applyAtmosphere: (preset: DioramaLightingPreset) => void;

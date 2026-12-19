@@ -8,5 +8,6 @@ export * from './notes.js';
 export * from './delivery.js';
 export * from './dioramaWorld.js';
 export * from './dioramaColliders.js';
+export * from './streetLife.js';
 export * from './arcade.js';
 export * from './cinema.js';

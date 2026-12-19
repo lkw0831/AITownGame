@@ -10,6 +10,7 @@ import {
   MAX_MOVE_SPEED_PX_S,
   deriveInteractionSlots,
   getArcadeVenue,
+  mapToGlbMeters,
   resolveCircleMovement,
   type ArcadeVenueId,
   type CinemaMarqueeState,
@@ -29,6 +30,7 @@ import { KartRoomManager } from './kartRooms.js';
 import type { LlmConfig } from './llmClient.js';
 import { StreetNotesService } from './notesService.js';
 import { ResidentEngine } from './residentEngine.js';
+import { StreetLifeEngine, type PedestrianProbe } from './streetLifeEngine.js';
 import type { UrlReaderFn } from './urlReader.js';
 import type { WebSearchFn } from './webSearch.js';
 
@@ -83,6 +85,9 @@ export class TownRealtime {
   private sentResidentJson = new Map<string, string>();
   private sentSlotsJson = '';
   private tickTimer: ReturnType<typeof setInterval>;
+  private readonly streetLife = new StreetLifeEngine();
+  private streetTickCount = 0;
+  private readonly pedProbeBuf: PedestrianProbe[] = [];
   private pendingCelebrations = new Map<string, PendingCelebration>();
   private activeCelebration: RecordCelebrationEvent | null = null;
 
@@ -273,6 +278,10 @@ export class TownRealtime {
             this.io.to(target.socketId).emit('delivery:received', payload);
           }
         },
+        getTrafficContext: () => ({
+          sig: this.streetLife.getSignals(),
+          vehicleBoxes: this.streetLife.getVehicleBoxes(),
+        }),
       },
     });
 
@@ -303,9 +312,31 @@ export class TownRealtime {
 
     this.io.on('connection', (socket) => this.handleConnection(socket));
 
-    // 20Hz world state snapshot broadcast aligned with ResidentEngine 50ms step (idle = 0 packets)
+    // 20Hz simulation & snapshot loop (0 CPU / 0 packets when nobody is online)
     this.tickTimer = setInterval(() => {
-      if (!this.dirty || this.players.size === 0) return;
+      if (this.players.size === 0) return;
+
+      // Step unified server traffic lights, 15 vehicles & 36 ambient citizens at 20Hz, broadcast at 10Hz
+      this.pedProbeBuf.length = 0;
+      let courtOccupied = false;
+      for (const p of this.players.values()) {
+        if (p.arcade?.venueId === 'basketball') courtOccupied = true;
+        if (p.floor !== 1 || p.arcade) continue;
+        const m = mapToGlbMeters(this.map, p.x, p.y);
+        this.pedProbeBuf.push({ x: m.u, z: m.w, isPlayer: true });
+      }
+      for (const r of this.residents.getSnapshots()) {
+        if (r.floor !== 1 || r.indoors) continue;
+        const m = mapToGlbMeters(this.map, r.x, r.y);
+        this.pedProbeBuf.push({ x: m.u, z: m.w, isPlayer: false });
+      }
+      this.streetLife.step(0.05, this.pedProbeBuf, courtOccupied);
+      this.streetTickCount = (this.streetTickCount + 1) % 2;
+      if (this.streetTickCount === 0) {
+        this.io.emit('world:street', this.streetLife.getSnapshot());
+      }
+
+      if (!this.dirty) return;
       this.dirty = false;
       this.emitWorldDelta();
     }, 50);
@@ -557,6 +588,7 @@ export class TownRealtime {
       pendingDeliveries: this.db.listUnacknowledgedDeliveriesForPlayer(accountId),
       cinema: this.getCinemaMarquee?.() ?? { movies: [], updatedAt: 0 },
       honor: this.getHonorWorldState(),
+      streetLife: this.streetLife.getSnapshot(),
     });
 
     socket.broadcast.emit('player:joined', {

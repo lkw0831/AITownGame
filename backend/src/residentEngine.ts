@@ -13,10 +13,14 @@ import {
   RESIDENT_HURRY_RUN_SPEED_MPS,
   RIDER_RESIDENT_ID,
   RIDER_SCOOTER_SPEED_SCALE,
+  dioramaPushOutOfCollider,
   findBuildingFloorAtPoint,
   formatTownClock,
   getActiveScheduleBlock,
   getSystemTownClock,
+  glbWorldToMap,
+  isInsideMainRoadway,
+  isPedestrianRedAtCurb,
   isRomanceEligible,
   mapToGlbMeters,
   type AgeGroup,
@@ -635,6 +639,25 @@ export class ResidentEngine {
         continue;
       }
 
+      const traffic = this.hooks.getTrafficContext?.();
+      const outdoorGround = r.floor === 1 && !this.isHiddenIndoors(r, now);
+      const prevIso = this.toMeters(r.x, r.y);
+      if (outdoorGround && traffic) {
+        const wpIso = this.toMeters(wp.x, wp.y);
+        const stepDx = wpIso.u - prevIso.u;
+        const stepDz = wpIso.w - prevIso.w;
+        const stepLen = Math.hypot(stepDx, stepDz);
+        if (stepLen > 1e-4 && isPedestrianRedAtCurb(prevIso.u, prevIso.w, stepDx / stepLen, stepDz / stepLen, traffic.sig)) {
+          const faceYaw = Math.atan2(stepDx, stepDz);
+          if (r.moving || Math.abs(r.yawRad - faceYaw) > 0.05) {
+            r.moving = false;
+            r.yawRad = faceYaw;
+            movedAny = true;
+          }
+          continue;
+        }
+      }
+
       const life = r.memory.getLifeState(now, this.day, this.minuteOfDay);
       const isRiderWaiting =
         r.profile.id === RIDER_RESIDENT_ID &&
@@ -652,7 +675,7 @@ export class ResidentEngine {
       }
       const baseMps =
         r.profile.age >= 60 ? ELDER_WALK_SPEED_MPS : ADULT_WALK_SPEED_MPS;
-      const speedMps =
+      let speedMps =
         r.vehicle === 'delivery_scooter'
           ? ADULT_WALK_SPEED_MPS * RIDER_SCOOTER_SPEED_SCALE
           : life.bodyCondition === 'limping'
@@ -662,9 +685,17 @@ export class ResidentEngine {
                 ? RESIDENT_ELDER_HURRY_SPEED_MPS
                 : RESIDENT_HURRY_RUN_SPEED_MPS
               : baseMps;
+      // Already mid-crossing when light changes: briskly finish crossing out of the roadway
+      if (outdoorGround && traffic && isInsideMainRoadway(prevIso.u, prevIso.w)) {
+        const wpIso = this.toMeters(wp.x, wp.y);
+        const alongX = Math.abs(wpIso.u - prevIso.u) >= Math.abs(wpIso.w - prevIso.w);
+        const pedGreen = alongX ? traffic.sig.ew === 'green' : traffic.sig.ns === 'green';
+        if (!pedGreen) {
+          speedMps = Math.max(speedMps, r.profile.age >= 60 ? 1.8 : 2.35);
+        }
+      }
       // Carry remaining distance across consecutive waypoints so corner turns never stall for a tick
       let remaining = speedMps * this.pxPerMeter() * dt;
-      const prevIso = this.toMeters(r.x, r.y);
       while (remaining > 0 && r.waypoints.length > 0) {
         const curWp = r.waypoints[0];
         const dx = curWp.x - r.x;
@@ -679,6 +710,22 @@ export class ResidentEngine {
           r.x += (dx / dist) * remaining;
           r.y += (dy / dist) * remaining;
           remaining = 0;
+        }
+      }
+      if (outdoorGround && traffic && this.map.meta.glbScene) {
+        let curIso = this.toMeters(r.x, r.y);
+        let pushedByCar = false;
+        for (const vb of traffic.vehicleBoxes) {
+          const res = dioramaPushOutOfCollider(vb, curIso.u, curIso.w, 0.42);
+          if (res) {
+            curIso = { u: res.x, w: res.z };
+            pushedByCar = true;
+          }
+        }
+        if (pushedByCar) {
+          const mp = glbWorldToMap(this.map.meta.glbScene, curIso.u, curIso.w);
+          r.x = mp.x;
+          r.y = mp.y;
         }
       }
       if (r.waypoints.length === 0 && r.route.length === 0) {
