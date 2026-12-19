@@ -17,7 +17,7 @@ import {
   type VRMHumanBones,
   type VRMSpringBoneColliderGroup,
 } from '@pixiv/three-vrm';
-import type { ResidentActionPose, ResidentMoodCue } from '@aitown/shared';
+import type { PlayerPosture, ResidentActionPose, ResidentMoodCue } from '@aitown/shared';
 
 const VRM_DIR = '/assets/models/vrm/';
 
@@ -125,6 +125,7 @@ interface VrmPoseState {
   actionPose: ResidentActionPose;
   moodCue: ResidentMoodCue;
   vehicle: 'delivery_scooter' | null;
+  posture?: PlayerPosture;
   /** 篮球起跳投篮时双臂上举 */
   armsUp?: boolean;
 }
@@ -444,6 +445,8 @@ export class VrmFigure {
     const downHead = mood === 'upset' || mood === 'exhausted' ? 0.2 : 0;
     /** 相对站立时下沉多少 */
     let drop = 0;
+    let bodyPitchX = 0;
+    const posture = state.posture ?? 'stand';
 
     if (state.vehicle === 'delivery_scooter') {
       drop = this.hipY - RIDING_HIP_Y;
@@ -468,6 +471,60 @@ export class VrmFigure {
       ease('rightLowerArm', 'y', phone ? 1.5 : think ? 2.1 : 1.0);
       ease('spine', 'x', -0.06);
       ease('head', 'x', phone ? 0.34 : think ? -0.1 : 0);
+    } else if (posture === 'slide') {
+      drop = 0.56;
+      bodyPitchX = -0.82;
+      ease('spine', 'x', -0.25);
+      ease('head', 'x', 0.65);
+      ease('leftUpperLeg', 'x', -1.25);
+      ease('leftLowerLeg', 'x', 0.14);
+      ease('rightUpperLeg', 'x', -0.32);
+      ease('rightLowerLeg', 'x', 1.55);
+      ease('leftUpperArm', 'z', -0.85);
+      ease('rightUpperArm', 'z', 0.85);
+      ease('leftUpperArm', 'x', 0.55);
+      ease('rightUpperArm', 'x', -0.78);
+      ease('leftLowerArm', 'y', -0.45);
+      ease('rightLowerArm', 'y', 0.65);
+    } else if (posture === 'jump' || posture === 'fall') {
+      const rising = posture === 'jump';
+      drop = rising ? -0.05 : 0.02;
+      ease('spine', 'x', rising ? 0.18 : 0.24);
+      ease('head', 'x', rising ? -0.12 : 0.12);
+      ease('leftUpperLeg', 'x', rising ? -1.08 : -0.48);
+      ease('leftLowerLeg', 'x', rising ? 1.32 : 0.62);
+      ease('rightUpperLeg', 'x', rising ? 0.45 : 0.24);
+      ease('rightLowerLeg', 'x', rising ? 0.42 : 0.72);
+      ease('leftUpperArm', 'z', rising ? -0.72 : -0.58);
+      ease('rightUpperArm', 'z', rising ? 0.72 : 0.58);
+      ease('leftUpperArm', 'x', rising ? -1.45 : -0.95);
+      ease('rightUpperArm', 'x', rising ? -1.15 : -0.82);
+      ease('leftLowerArm', 'y', -0.75);
+      ease('rightLowerArm', 'y', 0.75);
+    } else if (posture === 'crouch') {
+      drop = 0.42;
+      ease('spine', 'x', 0.28);
+      ease('head', 'x', -0.14);
+      if (state.moving) {
+        this.walkPhase += dt * 6.4;
+        const s = Math.sin(this.walkPhase);
+        const c = Math.cos(this.walkPhase);
+        snap('leftUpperLeg', 'x', -0.78 + s * 0.34);
+        snap('rightUpperLeg', 'x', -0.78 - s * 0.34);
+        snap('leftLowerLeg', 'x', 1.25 + Math.max(0, -c) * 0.25);
+        snap('rightLowerLeg', 'x', 1.25 + Math.max(0, c) * 0.25);
+        snap('leftUpperArm', 'x', -0.25 - s * 0.28);
+        snap('rightUpperArm', 'x', -0.25 + s * 0.28);
+      } else {
+        ease('leftUpperLeg', 'x', -0.85);
+        ease('rightUpperLeg', 'x', -0.75);
+        ease('leftLowerLeg', 'x', 1.32);
+        ease('rightLowerLeg', 'x', 1.28);
+        ease('leftUpperArm', 'x', -0.22);
+        ease('rightUpperArm', 'x', -0.22);
+      }
+      ease('leftLowerArm', 'y', -0.55);
+      ease('rightLowerArm', 'y', 0.55);
     } else if (state.moving) {
       const limping = mood === 'injured';
       const angry = mood === 'angry';
@@ -517,6 +574,16 @@ export class VrmFigure {
     }
 
     this.dropY += (drop - this.dropY) * lerp;
+    const pivotY = 0.84;
+    if (Math.abs(bodyPitchX) > 0.001) {
+      this.poseGroup.rotation.x += (bodyPitchX - this.poseGroup.rotation.x) * Math.min(1, dt * 18);
+      this.poseGroup.position.y = pivotY * (1 - Math.cos(this.poseGroup.rotation.x));
+      this.poseGroup.position.z = -pivotY * Math.sin(this.poseGroup.rotation.x);
+    } else {
+      this.poseGroup.rotation.x += (0 - this.poseGroup.rotation.x) * lerp;
+      this.poseGroup.position.y += (0 - this.poseGroup.position.y) * lerp;
+      this.poseGroup.position.z += (0 - this.poseGroup.position.z) * lerp;
+    }
     this.vrm.scene.position.y = this.baseY - this.dropY;
 
     if (this.detail === 'full') {

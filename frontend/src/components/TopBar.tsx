@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import {
+  Bell,
+  BellOff,
   Clock,
   Coins,
   Compass,
@@ -43,6 +45,8 @@ interface TopBarProps {
   account: AccountProfile | null;
   muted: boolean;
   volume: number;
+  desktopNotifySupported: boolean;
+  desktopNotifyEnabled: boolean;
   onCycleLighting: () => void;
   onToggleResidents: () => void;
   onTogglePhone: () => void;
@@ -50,6 +54,7 @@ interface TopBarProps {
   onToggleViewMode: () => void;
   onResetCameraYaw: () => void;
   onToggleMute: () => void;
+  onToggleDesktopNotify: () => void;
   onVolumeChange: (v: number) => void;
   onChangeOutfit: (color: OutfitColorId) => void;
   onChangeGender: (gender: Gender) => void;
@@ -99,7 +104,7 @@ export function TopBar(props: TopBarProps) {
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
-        {/* Walk (1.4 m/s) / Run (4.0 m/s) Toggle (also Shift key) */}
+        {/* Walk (5.6 m/s) / Sprint (8.4 m/s) Lock Toggle (also hold Shift anytime) */}
         <button
           type="button"
           onClick={props.onToggleRunMode}
@@ -108,7 +113,7 @@ export function TopBar(props: TopBarProps) {
               ? 'bg-amber-600/90 border-amber-400 text-slate-950'
               : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
           }`}
-          title="切换步行 (1.4 m/s) / 奔跑 (4.0 m/s)，也可按住 Shift 临时奔跑"
+          title="切换常驻奔跑 (8.4 m/s) / 步行 (5.6 m/s)，也可随时按住 Shift 奔跑 · Space 跳跃 · Ctrl/C 蹲伏 · Shift+C 滑铲"
         >
           <Footprints className="w-3.5 h-3.5" />
           <span>{props.runMode ? '奔跑' : '步行'}</span>
@@ -171,6 +176,30 @@ export function TopBar(props: TopBarProps) {
             />
           )}
         </div>
+
+        {/* Optional Background Desktop Notification Toggle (default off) */}
+        {props.desktopNotifySupported && (
+          <button
+            type="button"
+            onClick={props.onToggleDesktopNotify}
+            className={`p-1.5 rounded-lg border transition ${
+              props.desktopNotifyEnabled
+                ? 'bg-emerald-600/25 border-emerald-400/70 text-emerald-300 hover:bg-emerald-600/35'
+                : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200 hover:bg-slate-700'
+            }`}
+            title={
+              props.desktopNotifyEnabled
+                ? '后台桌面提醒已开启（切走标签页时，有人发微聊/@你/街上找你说话会弹出系统通知）'
+                : '开启后台桌面提醒（默认关闭）'
+            }
+          >
+            {props.desktopNotifyEnabled ? (
+              <Bell className="w-3.5 h-3.5" />
+            ) : (
+              <BellOff className="w-3.5 h-3.5" />
+            )}
+          </button>
+        )}
 
         {/* Town Phone Toggle (Mini-OS) */}
         <button

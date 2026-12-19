@@ -23,6 +23,10 @@ interface ChatPanelProps {
   selectedTarget: ChatTarget;
   sending: boolean;
   focusSignal: number;
+  unreadCount?: number;
+  highlightedIds?: ReadonlySet<number>;
+  onCollapsedChange?: (collapsed: boolean) => void;
+  onInputFocusChange?: (focused: boolean) => void;
   onSelectTarget: (target: ChatTarget) => void;
   onSend: (content: string) => void;
 }
@@ -34,6 +38,10 @@ export function ChatPanel({
   selectedTarget,
   sending,
   focusSignal,
+  unreadCount = 0,
+  highlightedIds,
+  onCollapsedChange,
+  onInputFocusChange,
   onSelectTarget,
   onSend,
 }: ChatPanelProps) {
@@ -41,6 +49,10 @@ export function ChatPanel({
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    onCollapsedChange?.(collapsed);
+  }, [collapsed, onCollapsedChange]);
 
   const activeTarget =
     selectedTarget.kind === 'nearby'
@@ -105,6 +117,11 @@ export function ChatPanel({
         <div className="flex items-center gap-1.5 text-slate-200 font-semibold min-w-0">
           <MessageSquare className="w-3.5 h-3.5 text-amber-300 shrink-0" />
           <span className="truncate">街坊摆龙门阵</span>
+          {collapsed && unreadCount > 0 && (
+            <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold flex items-center justify-center shrink-0">
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {activeTarget ? (
@@ -197,8 +214,14 @@ export function ChatPanel({
                     ? `小声→${m.targetName}`
                     : '小声'
                   : '附近';
+                const isHighlighted = Boolean(highlightedIds?.has(m.id));
                 return (
-                  <div key={m.id} className="leading-snug break-words">
+                  <div
+                    key={m.id}
+                    className={`leading-snug break-words rounded px-1 -mx-1 ${
+                      isHighlighted ? 'bg-amber-500/12 border-l-2 border-amber-400/70' : ''
+                    }`}
+                  >
                     <span
                       className={`inline-block px-1 py-0.2 rounded mr-1 text-[9px] ${
                         isWhisper
@@ -238,6 +261,8 @@ export function ChatPanel({
               disabled={sending}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onFocus={() => onInputFocusChange?.(true)}
+              onBlur={() => onInputFocusChange?.(false)}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
                   e.currentTarget.blur();

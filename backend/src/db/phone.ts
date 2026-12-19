@@ -32,21 +32,89 @@ export const phoneMethods = {
     };
   },
 
-  /** All registered real players (display name + outfit color only, never online state or coordinates). */
-  listRegisteredPhoneContacts(this: TownDatabase, excludeAccountId?: string): PhonePlayerContact[] {
+  /**
+   * Registered real players for Town Phone contacts.
+   * Per ADR-0031, `online` is ONLY populated for players the viewer follows; unfollowed players never expose online status.
+   */
+  listRegisteredPhoneContacts(
+    this: TownDatabase,
+    excludeAccountId?: string,
+    onlineAccountIds?: ReadonlySet<string>,
+  ): PhonePlayerContact[] {
     const rows = this
       .stmt('SELECT id, display_name, outfit_color FROM accounts ORDER BY display_name ASC')
       .all() as Array<{ id: string; display_name: string; outfit_color: string }>;
+    const followingSet = excludeAccountId
+      ? new Set(this.listFollowingIds(excludeAccountId))
+      : null;
+    const followedBySet = excludeAccountId
+      ? new Set(this.listFollowerIds(excludeAccountId))
+      : null;
     const out: PhonePlayerContact[] = [];
     for (const row of rows) {
       if (excludeAccountId && row.id === excludeAccountId) continue;
-      out.push({
+      const following = followingSet ? followingSet.has(row.id) : false;
+      const followedBy = followedBySet ? followedBySet.has(row.id) : false;
+      const contact: PhonePlayerContact = {
         accountId: row.id,
         displayName: row.display_name,
         outfitColor: isValidOutfitColor(row.outfit_color) ? row.outfit_color : 'olive',
+      };
+      if (excludeAccountId) {
+        contact.following = following;
+        contact.followedBy = followedBy;
+        if (following) {
+          contact.online = Boolean(onlineAccountIds?.has(row.id));
+        }
+      }
+      out.push(contact);
+    }
+    if (excludeAccountId) {
+      out.sort((a, b) => {
+        const aFollow = a.following ? 1 : 0;
+        const bFollow = b.following ? 1 : 0;
+        if (aFollow !== bFollow) return bFollow - aFollow;
+        if (a.following && b.following) {
+          const aOn = a.online ? 1 : 0;
+          const bOn = b.online ? 1 : 0;
+          if (aOn !== bOn) return bOn - aOn;
+        }
+        return a.displayName.localeCompare(b.displayName, 'zh-CN');
       });
     }
     return out;
+  },
+
+  followPlayer(this: TownDatabase, followerId: string, targetId: string): { created: boolean } {
+    if (followerId === targetId) throw new Error('不能关注自己');
+    if (!this.getAccountById(targetId)) throw new Error('没找到这位镇上居民');
+    const info = this
+      .stmt(
+        'INSERT OR IGNORE INTO player_follows (follower_id, target_id, created_at) VALUES (?, ?, ?)',
+      )
+      .run(followerId, targetId, Date.now());
+    return { created: Number(info.changes) > 0 };
+  },
+
+  unfollowPlayer(this: TownDatabase, followerId: string, targetId: string): boolean {
+    const info = this
+      .stmt('DELETE FROM player_follows WHERE follower_id = ? AND target_id = ?')
+      .run(followerId, targetId);
+    return Number(info.changes) > 0;
+  },
+
+  listFollowingIds(this: TownDatabase, accountId: string): string[] {
+    const rows = this
+      .stmt('SELECT target_id FROM player_follows WHERE follower_id = ?')
+      .all(accountId) as Array<{ target_id: string }>;
+    return rows.map((r) => r.target_id);
+  },
+
+  listFollowerIds(this: TownDatabase, accountId: string): string[] {
+    const rows = this
+      .stmt('SELECT follower_id FROM player_follows WHERE target_id = ?')
+      .all(accountId) as Array<{ follower_id: string }>;
+    return rows.map((r) => r.follower_id);
   },
 
   getThreadPlayerAccountIds(this: TownDatabase, threadId: string): string[] {

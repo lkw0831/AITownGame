@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import {
-  ADULT_WALK_SPEED_MPS,
   ARCADE_VENUES,
   DIORAMA_HALF_M,
   DIORAMA_WALKABLE_HALF_M,
   MultiFloorNavigator,
-  PLAYER_RUN_SPEED_MPS,
+  PLAYER_LOCOMOTION,
   deriveInteractionSlots,
   dioramaPushOutOfCollider,
   getArcadeVenueMapPos,
@@ -22,6 +21,7 @@ import {
   type KartTelemetryPacket,
   type KartTrackId,
   type NowShowingMovie,
+  type PlayerPosture,
   type PlayerSnapshot,
   type Point,
   type RecordCelebrationEvent,
@@ -96,14 +96,12 @@ import {
 import { TOWER_LIFT, TowerSightseeingLift } from './towerLift';
 import { createBreakoutStagingVehicle, type StagingVehicleLandmark } from './breakoutAssets';
 import { BreakoutController, type BreakoutDifficultyId, type BreakoutHudSnapshot } from './BreakoutController';
+import { RoamLocomotionAudio } from './roamAudio';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
 const DEFAULT_DIST = 64;
-const FP_EYE_STAND_M = 1.62;
 const FP_EYE_SEAT_M = 1.12;
-const FP_FOV_WALK = 66;
-const FP_FOV_RUN = 70;
 const FP_NEAR = 0.12;
 const FP_MIN_PITCH = -1.15;
 const FP_MAX_PITCH = 1.28;
@@ -147,6 +145,7 @@ interface RemotePlayerEntity {
   extrapT: number;
   curX: number;
   curZ: number;
+  curElev: number;
   yawRad: number;
 }
 
@@ -234,6 +233,23 @@ export class BoutiqueDioramaStage {
   private vehicleBumpCooldown = 0;
   private personPushT = 0;
 
+  // Unified Breakout-grade player locomotion state (shared by 1st-person & 3rd-person roaming)
+  private pvx = 0;
+  private pvz = 0;
+  private pvy = 0;
+  private playerElev = 0;
+  private grounded = true;
+  private crouchHold = false;
+  private crouchToggle = false;
+  private crouching = false;
+  private slideTimer = 0;
+  private slideDirX = 0;
+  private slideDirZ = 0;
+  private stepTimer = 0.08;
+  private lastSyncedPosture: PlayerPosture = 'stand';
+  private lastSyncedElev = 0;
+  private readonly roamAudio = new RoamLocomotionAudio();
+
   // Entities
   private residents = new Map<string, ResidentEntity>();
   private remotePlayers = new Map<string, RemotePlayerEntity>();
@@ -263,10 +279,8 @@ export class BoutiqueDioramaStage {
   private desiredFpYaw = 0;
   private fpPitch = 0.06;
   private desiredFpPitch = 0.06;
-  private fpEyeHeight = FP_EYE_STAND_M;
-  private fpBobPhase = 0;
-  private fpBobAmp = 0;
-  private fpMoving = false;
+  private fpEyeHeight: number = PLAYER_LOCOMOTION.standEyeM;
+  private fpStrafeRoll = 0;
   private fpPointerLocked = false;
   private lastFpHeadingDeg = -999;
   private lastFpPointerLocked = false;
@@ -654,8 +668,14 @@ export class BoutiqueDioramaStage {
       this.desiredFpYaw = initialYaw;
       this.fpPitch = 0.06;
       this.desiredFpPitch = 0.06;
-      this.fpEyeHeight = this.seatedSlotId ? FP_EYE_SEAT_M : FP_EYE_STAND_M;
-      this.fpBobAmp = 0;
+      this.fpEyeHeight = this.seatedSlotId
+        ? FP_EYE_SEAT_M
+        : this.slideTimer > 0
+          ? PLAYER_LOCOMOTION.slideEyeM
+          : this.crouching
+            ? PLAYER_LOCOMOTION.crouchEyeM
+            : PLAYER_LOCOMOTION.standEyeM;
+      this.fpStrafeRoll = 0;
       if (!inArcade) {
         this.selfAvatar.root.visible = false;
         this.selfRing.visible = false;
@@ -713,19 +733,46 @@ export class BoutiqueDioramaStage {
     if (this.dailyLiftMode === 'riding_up' || this.dailyLiftMode === 'riding_down') {
       return {
         x: TOWER_LIFT.shaftX,
-        y: this.towerLift.getCarFloorWorldY() + FP_EYE_STAND_M,
+        y: this.towerLift.getCarFloorWorldY() + PLAYER_LOCOMOTION.standEyeM,
         z: TOWER_LIFT.shaftZ,
       };
     }
     if (this.dailyLiftMode === 'roof') {
       const roofY = this.towerLift.getRoofWalkHeight(this.roofPosX, this.roofPosZ) ?? TOWER_LIFT.roofY;
-      return { x: this.roofPosX, y: roofY + FP_EYE_STAND_M, z: this.roofPosZ };
+      return { x: this.roofPosX, y: roofY + this.playerElev + this.fpEyeHeight, z: this.roofPosZ };
     }
     const wp = this.mapToWorld(this.playerX, this.playerY);
-    return { x: wp.x, y: getDioramaGroundY(wp.x, wp.z) + this.fpEyeHeight, z: wp.z };
+    return { x: wp.x, y: getDioramaGroundY(wp.x, wp.z) + this.playerElev + this.fpEyeHeight, z: wp.z };
+  }
+
+  private resetLocomotionMotion(clearToggles = true): void {
+    this.pvx = 0;
+    this.pvz = 0;
+    this.pvy = 0;
+    this.playerElev = 0;
+    this.grounded = true;
+    this.slideTimer = 0;
+    this.crouchHold = false;
+    this.fpStrafeRoll = 0;
+    if (clearToggles) {
+      this.crouchToggle = false;
+      this.crouching = false;
+      this.selfAvatar.setPosture('stand');
+    } else {
+      this.crouching = this.crouchToggle;
+    }
+  }
+
+  private standUpFromBench(): void {
+    if (!this.seatedSlotId) return;
+    this.seatedSlotId = null;
+    this.seatedSlotLabel = null;
+    this.selfAvatar.setSeated(false);
+    this.callbacks.onStandRequest?.();
   }
 
   private restoreRoamCameraView(): void {
+    this.resetLocomotionMotion();
     this.camera.far = CAMERA_FAR;
     this.camera.rotation.order = 'XYZ';
     this.camera.up.set(0, 1, 0);
@@ -804,6 +851,7 @@ export class BoutiqueDioramaStage {
         extrapT: number;
         curX: number;
         curZ: number;
+        curElev?: number;
         yawRad: number;
       }
     >,
@@ -832,6 +880,7 @@ export class BoutiqueDioramaStage {
         extrapT: 0,
         curX: wp.x,
         curZ: wp.z,
+        curElev: 0,
         yawRad: snap.yawRad,
       };
       store.set(id, ent);
@@ -840,9 +889,9 @@ export class BoutiqueDioramaStage {
       const dx = wp.x - ent.snapX;
       const dz = wp.z - ent.snapZ;
       const stepDist = Math.hypot(dx, dz);
-      if ((snap.moving || stepDist > 0.008) && stepDist < 8) {
-        const rawVx = THREE.MathUtils.clamp(dx / dtSnap, -9, 9);
-        const rawVz = THREE.MathUtils.clamp(dz / dtSnap, -9, 9);
+      if ((snap.moving || stepDist > 0.008) && stepDist < 12) {
+        const rawVx = THREE.MathUtils.clamp(dx / dtSnap, -12, 12);
+        const rawVz = THREE.MathUtils.clamp(dz / dtSnap, -12, 12);
         ent.vx = ent.vx * 0.35 + rawVx * 0.65;
         ent.vz = ent.vz * 0.35 + rawVz * 0.65;
       } else {
@@ -929,7 +978,9 @@ export class BoutiqueDioramaStage {
             seed: [...p.accountId].reduce((h, c) => h + c.charCodeAt(0), 0),
           }),
       );
+      if (ent.curElev === undefined) ent.curElev = p.elevationM ?? 0;
       ent.avatar.setSeated(Boolean(p.seatSlotId));
+      ent.avatar.setPosture(p.posture ?? 'stand');
     }
     this.pruneStaleAvatars(this.remotePlayers, seen, this.remoteRoot);
   }
@@ -959,6 +1010,7 @@ export class BoutiqueDioramaStage {
   }
 
   confirmSeatedSlot(slot: InteractionSlot): void {
+    this.resetLocomotionMotion();
     this.seatedSlotId = slot.id;
     this.seatedSlotLabel = slot.label;
     this.playerX = slot.x;
@@ -976,6 +1028,7 @@ export class BoutiqueDioramaStage {
 
   jumpTo(x: number, y: number, _floor = 1, emitMove = true): void {
     this.resetDailyLiftToGround();
+    this.resetLocomotionMotion();
     const safe = this.isWalkablePx(x, y) ? { x, y } : this.snapWalkablePx(x, y, 600);
     this.playerX = safe.x;
     this.playerY = safe.y;
@@ -2065,11 +2118,16 @@ export class BoutiqueDioramaStage {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const k = e.key.toLowerCase();
+      const code = e.code;
+      if (code === 'ShiftLeft' || code === 'ShiftRight') {
+        this.keys.add('shift');
+        return;
+      }
       if (k === 'v' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
         this.setViewMode(this.viewMode === 'first_person' ? 'third_person' : 'first_person');
         return;
       }
-      if (e.code === 'Tab' && this.viewMode === 'first_person' && !e.repeat) {
+      if (code === 'Tab' && this.viewMode === 'first_person' && !e.repeat) {
         e.preventDefault();
         if (this.fpPointerLocked) this.exitFirstPersonPointerLock();
         else this.requestFirstPersonPointerLock();
@@ -2081,6 +2139,61 @@ export class BoutiqueDioramaStage {
         this.waypoints = [];
         this.onRouteArrive = null;
         this.followPlayer = true;
+        return;
+      }
+      if (e.repeat) return;
+      const onLiftRide = this.dailyLiftMode === 'riding_up' || this.dailyLiftMode === 'riding_down';
+      if (code === 'ControlLeft' || code === 'ControlRight') {
+        this.standUpFromBench();
+        const speedHoriz = Math.hypot(this.pvx, this.pvz);
+        if (
+          this.grounded &&
+          this.slideTimer <= 0 &&
+          (this.keys.has('shift') || this.running) &&
+          speedHoriz > PLAYER_LOCOMOTION.slideTriggerSpeedMps &&
+          !onLiftRide
+        ) {
+          this.route = [];
+          this.waypoints = [];
+          this.onRouteArrive = null;
+          this.slideTimer = PLAYER_LOCOMOTION.slideDurationSec;
+          this.slideDirX = this.pvx / speedHoriz;
+          this.slideDirZ = this.pvz / speedHoriz;
+          this.roamAudio.playSlide();
+        }
+        this.crouchHold = true;
+        this.crouching = true;
+      } else if (code === 'KeyC' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        this.standUpFromBench();
+        const speedHoriz = Math.hypot(this.pvx, this.pvz);
+        if (
+          this.grounded &&
+          this.slideTimer <= 0 &&
+          (this.keys.has('shift') || this.running) &&
+          speedHoriz > PLAYER_LOCOMOTION.slideTriggerSpeedMps &&
+          !onLiftRide
+        ) {
+          this.route = [];
+          this.waypoints = [];
+          this.onRouteArrive = null;
+          this.slideTimer = PLAYER_LOCOMOTION.slideDurationSec;
+          this.slideDirX = this.pvx / speedHoriz;
+          this.slideDirZ = this.pvz / speedHoriz;
+          this.roamAudio.playSlide();
+        } else {
+          this.crouchToggle = !this.crouchToggle;
+          this.crouching = this.crouchHold || this.crouchToggle;
+        }
+      } else if (code === 'Space' && !onLiftRide) {
+        e.preventDefault();
+        this.standUpFromBench();
+        if (this.grounded) {
+          this.pvy = PLAYER_LOCOMOTION.jumpVelocityMps;
+          this.grounded = false;
+          this.slideTimer = 0;
+          this.crouchToggle = false;
+          this.crouching = this.crouchHold;
+        }
       } else if (k === 'e') {
         if (this.viewMode === 'first_person' && this.fpPointerLocked && this.interactAtCenterReticle()) {
           return;
@@ -2091,6 +2204,19 @@ export class BoutiqueDioramaStage {
 
     const onKeyUp = (e: KeyboardEvent) => {
       this.keys.delete(e.key.toLowerCase());
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        this.keys.delete('shift');
+      }
+      if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+        this.crouchHold = false;
+        this.crouching = this.crouchToggle;
+      }
+    };
+
+    const onBlur = () => {
+      this.keys.clear();
+      this.crouchHold = false;
+      this.crouching = this.crouchToggle;
     };
 
     const onResize = () => {
@@ -2112,6 +2238,7 @@ export class BoutiqueDioramaStage {
     document.addEventListener('pointerlockchange', onPointerLockChange);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     window.addEventListener('resize', onResize);
 
     this.unbindEvents = () => {
@@ -2126,6 +2253,7 @@ export class BoutiqueDioramaStage {
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', onResize);
     };
   }
@@ -2161,23 +2289,35 @@ export class BoutiqueDioramaStage {
       this.fpYaw += (this.desiredFpYaw - this.fpYaw) * lookAlpha;
       this.fpPitch += (this.desiredFpPitch - this.fpPitch) * lookAlpha;
 
-      const targetEye = this.seatedSlotId ? FP_EYE_SEAT_M : FP_EYE_STAND_M;
-      this.fpEyeHeight += (targetEye - this.fpEyeHeight) * Math.min(1, dt * 8 + (alpha >= 1 ? 1 : 0));
+      const targetEye = this.seatedSlotId
+        ? FP_EYE_SEAT_M
+        : this.slideTimer > 0
+          ? PLAYER_LOCOMOTION.slideEyeM
+          : this.crouching
+            ? PLAYER_LOCOMOTION.crouchEyeM
+            : PLAYER_LOCOMOTION.standEyeM;
+      this.fpEyeHeight += (targetEye - this.fpEyeHeight) * Math.min(1, dt * 14 + (alpha >= 1 ? 1 : 0));
 
-      const wantsBob = this.fpMoving && !this.seatedSlotId && this.dailyLiftMode !== 'riding_up' && this.dailyLiftMode !== 'riding_down';
-      const targetBobAmp = wantsBob ? (this.running ? 0.036 : 0.022) : 0;
-      this.fpBobAmp += (targetBobAmp - this.fpBobAmp) * Math.min(1, dt * 10);
-      if (wantsBob) {
-        this.fpBobPhase += dt * (this.running ? 13.5 : 9.2);
-      }
-      const bobY = Math.sin(this.fpBobPhase) * this.fpBobAmp;
-
-      const targetFov = wantsBob && this.running ? FP_FOV_RUN : FP_FOV_WALK;
-      const nextFov = this.camera.fov + (targetFov - this.camera.fov) * Math.min(1, dt * 7 + (alpha >= 1 ? 1 : 0));
-      if (Math.abs(this.camera.fov - nextFov) > 0.03 || Math.abs(this.camera.near - FP_NEAR) > 0.01) {
+      const targetFov =
+        this.slideTimer > 0 ? PLAYER_LOCOMOTION.slideFovDeg : PLAYER_LOCOMOTION.baseFovDeg;
+      const nextFov =
+        this.camera.fov + (targetFov - this.camera.fov) * Math.min(1, dt * 16 + (alpha >= 1 ? 1 : 0));
+      if (Math.abs(this.camera.fov - nextFov) > 0.05 || Math.abs(this.camera.near - FP_NEAR) > 0.01) {
         this.camera.fov = nextFov;
         this.camera.near = FP_NEAR;
         this.camera.updateProjectionMatrix();
+      }
+
+      // Smooth Breakout-identical FPS lateral strafe camera roll tilt (±0.024 rad, or -0.068 during slide)
+      if (dt > 0) {
+        const rightX = Math.cos(this.fpYaw);
+        const rightZ = -Math.sin(this.fpYaw);
+        const lateralSpd = this.pvx * rightX + this.pvz * rightZ;
+        const targetRoll =
+          this.slideTimer > 0
+            ? -0.068
+            : THREE.MathUtils.clamp(-lateralSpd * 0.0042, -0.024, 0.024);
+        this.fpStrafeRoll += (targetRoll - this.fpStrafeRoll) * Math.min(1, dt * 11);
       }
 
       const eye = this.getCurrentEyeOrigin();
@@ -2189,17 +2329,19 @@ export class BoutiqueDioramaStage {
         shakeX = Math.sin(this.vehicleBumpShakeT * 58) * 0.075 * k;
         shakeY = Math.cos(this.vehicleBumpShakeT * 43) * 0.045 * k;
       }
-      const eyeY = eye.y + bobY + shakeY;
+      const eyeY = eye.y + shakeY;
       this.target.set(eye.x, 0.5, eye.z);
       this.desiredTarget.set(eye.x, 0.5, eye.z);
 
-      const cp = Math.cos(this.fpPitch);
-      const sp = Math.sin(this.fpPitch);
       this.camera.position.set(eye.x + shakeX, eyeY, eye.z);
-      this.camera.lookAt(eye.x - Math.sin(this.fpYaw) * cp * 12, eyeY + sp * 12, eye.z - Math.cos(this.fpYaw) * cp * 12);
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.set(this.fpPitch, this.fpYaw, this.fpStrafeRoll);
+      this.camera.updateMatrixWorld();
       this.emitFirstPersonHud();
       return;
     }
+
+    this.camera.rotation.order = 'XYZ';
 
     this.target.lerp(this.desiredTarget, alpha);
     this.yaw += (this.desiredYaw - this.yaw) * alpha;
@@ -2249,6 +2391,7 @@ export class BoutiqueDioramaStage {
   private updatePlayer(dt: number, nowMs: number): void {
     // Handle daily panoramic sightseeing ride & 40m rooftop helipad strolling
     if (this.dailyLiftMode === 'riding_up' || this.dailyLiftMode === 'riding_down') {
+      this.resetLocomotionMotion();
       const carFloorY = this.towerLift.getCarFloorWorldY();
       this.selfAvatar.root.position.set(TOWER_LIFT.shaftX, carFloorY, TOWER_LIFT.shaftZ);
       this.selfRing.position.set(TOWER_LIFT.shaftX, carFloorY + 0.04, TOWER_LIFT.shaftZ);
@@ -2273,40 +2416,127 @@ export class BoutiqueDioramaStage {
       return;
     }
 
-    if (this.dailyLiftMode === 'roof') {
-      let inX = 0;
-      let inZ = 0;
-      if (this.keys.has('w') || this.keys.has('arrowup')) inZ += 1;
-      if (this.keys.has('s') || this.keys.has('arrowdown')) inZ -= 1;
-      if (this.keys.has('a') || this.keys.has('arrowleft')) inX -= 1;
-      if (this.keys.has('d') || this.keys.has('arrowright')) inX += 1;
-      let movedRoof = false;
-      if (inX !== 0 || inZ !== 0) {
+    let inX = 0;
+    let inZ = 0;
+    if (this.keys.has('w') || this.keys.has('arrowup')) inZ += 1;
+    if (this.keys.has('s') || this.keys.has('arrowdown')) inZ -= 1;
+    if (this.keys.has('a') || this.keys.has('arrowleft')) inX -= 1;
+    if (this.keys.has('d') || this.keys.has('arrowright')) inX += 1;
+    const hasWasd = inX !== 0 || inZ !== 0;
+    const hasRoute = this.waypoints.length > 0 || this.route.length > 0;
+    const wantsSprint = this.keys.has('shift') || this.running;
+    const sprinting =
+      wantsSprint &&
+      !this.crouching &&
+      this.slideTimer <= 0 &&
+      (this.viewMode === 'first_person' ? inZ > 0 || (!hasWasd && hasRoute) : hasWasd || hasRoute);
+
+    // Advance vertical jump & gravity identically on rooftop and ground
+    if (!this.grounded || this.pvy !== 0 || this.playerElev > 0) {
+      this.pvy -= PLAYER_LOCOMOTION.gravityMps2 * dt;
+      this.playerElev += this.pvy * dt;
+      if (this.playerElev <= 0) {
+        this.playerElev = 0;
+        this.pvy = 0;
+        this.grounded = true;
+      }
+    }
+
+    const stepHorizontalVelocity = (allowRoute: boolean): { moveX: number; moveZ: number; moved: boolean } => {
+      if (this.slideTimer > 0) {
+        this.slideTimer = Math.max(0, this.slideTimer - dt);
+        const slideSpd =
+          PLAYER_LOCOMOTION.slideBaseSpeedMps +
+          (this.slideTimer / PLAYER_LOCOMOTION.slideDurationSec) * PLAYER_LOCOMOTION.slideBonusSpeedMps;
+        this.pvx = this.slideDirX * slideSpd;
+        this.pvz = this.slideDirZ * slideSpd;
+        return { moveX: this.pvx * dt, moveZ: this.pvz * dt, moved: true };
+      }
+
+      if (hasWasd) {
+        this.standUpFromBench();
         const len = Math.hypot(inX, inZ);
-        inX /= len;
-        inZ /= len;
         const moveYaw = this.viewMode === 'first_person' ? this.fpYaw : this.yaw;
         const fwdX = -Math.sin(moveYaw);
         const fwdZ = -Math.cos(moveYaw);
         const rightX = Math.cos(moveYaw);
         const rightZ = -Math.sin(moveYaw);
-        const wx = fwdX * inZ + rightX * inX;
-        const wz = fwdZ * inZ + rightZ * inX;
-        const spd = this.running ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS * 1.45;
-        const next = this.towerLift.clampRoofPosition(this.roofPosX + wx * spd * dt, this.roofPosZ + wz * spd * dt);
+        const targetSpd = this.crouching
+          ? PLAYER_LOCOMOTION.crouchSpeedMps
+          : sprinting
+            ? PLAYER_LOCOMOTION.sprintSpeedMps
+            : PLAYER_LOCOMOTION.walkSpeedMps;
+        const wishX = ((fwdX * inZ + rightX * inX) / len) * targetSpd;
+        const wishZ = ((fwdZ * inZ + rightZ * inX) / len) * targetSpd;
+        const accel = this.grounded ? PLAYER_LOCOMOTION.groundAccel : PLAYER_LOCOMOTION.airAccel;
+        const blend = Math.min(1, dt * accel);
+        this.pvx += (wishX - this.pvx) * blend;
+        this.pvz += (wishZ - this.pvz) * blend;
+        this.playerYaw = Math.atan2(wishX, wishZ);
+        return { moveX: this.pvx * dt, moveZ: this.pvz * dt, moved: Math.hypot(this.pvx, this.pvz) > 0.08 };
+      }
+
+      if (allowRoute && hasRoute) {
+        return { moveX: 0, moveZ: 0, moved: false };
+      }
+
+      const accel = this.grounded ? PLAYER_LOCOMOTION.groundAccel : PLAYER_LOCOMOTION.airAccel;
+      const blend = Math.min(1, dt * accel);
+      this.pvx += (0 - this.pvx) * blend;
+      this.pvz += (0 - this.pvz) * blend;
+      if (Math.hypot(this.pvx, this.pvz) < 0.04) {
+        this.pvx = 0;
+        this.pvz = 0;
+      }
+      return { moveX: this.pvx * dt, moveZ: this.pvz * dt, moved: Math.hypot(this.pvx, this.pvz) > 0.08 };
+    };
+
+    const tickFootsteps = (): void => {
+      const horizSpd = Math.hypot(this.pvx, this.pvz);
+      if (this.grounded && this.slideTimer <= 0 && horizSpd > 1.8 && !this.seatedSlotId) {
+        this.stepTimer -= dt;
+        if (this.stepTimer <= 0) {
+          this.roamAudio.playFootstep(sprinting, this.crouching);
+          this.stepTimer = sprinting
+            ? PLAYER_LOCOMOTION.sprintStepIntervalSec
+            : this.crouching
+              ? PLAYER_LOCOMOTION.crouchStepIntervalSec
+              : PLAYER_LOCOMOTION.walkStepIntervalSec;
+        }
+      } else {
+        this.stepTimer = 0.08;
+      }
+    };
+
+    const posture: PlayerPosture =
+      this.slideTimer > 0
+        ? 'slide'
+        : !this.grounded
+          ? this.pvy >= 0
+            ? 'jump'
+            : 'fall'
+          : this.crouching
+            ? 'crouch'
+            : 'stand';
+
+    if (this.dailyLiftMode === 'roof') {
+      const { moveX, moveZ, moved: movedRoof } = stepHorizontalVelocity(false);
+      if (Math.abs(moveX) > 1e-5 || Math.abs(moveZ) > 1e-5) {
+        const next = this.towerLift.clampRoofPosition(this.roofPosX + moveX, this.roofPosZ + moveZ);
+        if (Math.abs(next.x - (this.roofPosX + moveX)) > 1e-4) this.pvx = 0;
+        if (Math.abs(next.z - (this.roofPosZ + moveZ)) > 1e-4) this.pvz = 0;
         this.roofPosX = next.x;
         this.roofPosZ = next.z;
-        this.playerYaw = Math.atan2(wx, wz);
-        movedRoof = true;
       }
-      this.fpMoving = movedRoof;
+      tickFootsteps();
       const roofY = this.towerLift.getRoofWalkHeight(this.roofPosX, this.roofPosZ) ?? TOWER_LIFT.roofY;
-      this.selfAvatar.root.position.set(this.roofPosX, roofY, this.roofPosZ);
+      this.selfAvatar.root.position.set(this.roofPosX, roofY + this.playerElev, this.roofPosZ);
       this.selfRing.position.set(this.roofPosX, roofY + 0.04, this.roofPosZ);
+      this.selfAvatar.setPosture(posture);
       this.selfAvatar.setMoveDirection(Math.sin(this.playerYaw), Math.cos(this.playerYaw));
-      this.selfAvatar.update(dt, movedRoof, this.running);
+      this.selfAvatar.update(dt, movedRoof, sprinting);
       if (this.followPlayer) {
-        this.desiredTarget.set(this.roofPosX, roofY + 1.1, this.roofPosZ);
+        this.desiredTarget.set(this.roofPosX, roofY + 1.1 + this.playerElev * 0.35, this.roofPosZ);
       }
       if (movedRoof && nowMs - this.lastSyncAt >= MOVE_SYNC_INTERVAL_MS) {
         this.lastSyncAt = nowMs;
@@ -2316,51 +2546,32 @@ export class BoutiqueDioramaStage {
     }
 
     const pxPerM = this.getPxPerMeter();
-    const speedPx = (this.running ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS * 1.45) * pxPerM;
     let moved = false;
 
-    // 1. WASD camera-relative movement (unified walkable grid for 1st-person and 3rd-person)
-    let inX = 0;
-    let inZ = 0;
-    if (this.keys.has('w') || this.keys.has('arrowup')) inZ += 1;
-    if (this.keys.has('s') || this.keys.has('arrowdown')) inZ -= 1;
-    if (this.keys.has('a') || this.keys.has('arrowleft')) inX -= 1;
-    if (this.keys.has('d') || this.keys.has('arrowright')) inX += 1;
-
-    if (inX !== 0 || inZ !== 0) {
-      if (this.seatedSlotId) {
-        this.seatedSlotId = null;
-        this.seatedSlotLabel = null;
-        this.selfAvatar.setSeated(false);
-        this.callbacks.onStandRequest?.();
+    if (this.slideTimer > 0 || hasWasd || !hasRoute) {
+      const { moveX, moveZ } = stepHorizontalVelocity(true);
+      if (Math.abs(moveX) > 1e-5 || Math.abs(moveZ) > 1e-5) {
+        const candX = this.playerX + moveX * pxPerM;
+        const candY = this.playerY + moveZ * pxPerM;
+        if (this.isWalkablePx(candX, candY)) {
+          this.playerX = candX;
+          this.playerY = candY;
+          moved = true;
+        } else if (this.isWalkablePx(candX, this.playerY)) {
+          this.playerX = candX;
+          this.pvz = 0;
+          moved = true;
+        } else if (this.isWalkablePx(this.playerX, candY)) {
+          this.playerY = candY;
+          this.pvx = 0;
+          moved = true;
+        } else {
+          this.pvx = 0;
+          this.pvz = 0;
+        }
       }
-      const len = Math.hypot(inX, inZ);
-      inX /= len;
-      inZ /= len;
-      const moveYaw = this.viewMode === 'first_person' ? this.fpYaw : this.yaw;
-      const fwdX = -Math.sin(moveYaw);
-      const fwdZ = -Math.cos(moveYaw);
-      const rightX = Math.cos(moveYaw);
-      const rightZ = -Math.sin(moveYaw);
-      const wx = fwdX * inZ + rightX * inX;
-      const wz = fwdZ * inZ + rightZ * inX;
-      const stepPx = speedPx * dt;
-      const candX = this.playerX + wx * stepPx;
-      const candY = this.playerY + wz * stepPx;
-      if (this.isWalkablePx(candX, candY)) {
-        this.playerX = candX;
-        this.playerY = candY;
-        moved = true;
-      } else if (this.isWalkablePx(candX, this.playerY)) {
-        this.playerX = candX;
-        moved = true;
-      } else if (this.isWalkablePx(this.playerX, candY)) {
-        this.playerY = candY;
-        moved = true;
-      }
-      this.playerYaw = Math.atan2(wx, wz);
-    } else if (this.waypoints.length > 0 || this.route.length > 0) {
-      // 2. Follow planned A* walkable path
+    } else {
+      // 2. Follow planned A* walkable path at unified player speed
       if (this.waypoints.length === 0 && this.route.length > 0) {
         const nextStep = this.route.shift()!;
         if (nextStep.type === 'walk') {
@@ -2372,7 +2583,12 @@ export class BoutiqueDioramaStage {
         const dx = tgt.x - this.playerX;
         const dy = tgt.y - this.playerY;
         const d = Math.hypot(dx, dy);
-        const step = speedPx * dt;
+        const routeSpdMps = this.crouching
+          ? PLAYER_LOCOMOTION.crouchSpeedMps
+          : sprinting
+            ? PLAYER_LOCOMOTION.sprintSpeedMps
+            : PLAYER_LOCOMOTION.walkSpeedMps;
+        const step = routeSpdMps * pxPerM * dt;
         if (d <= step + 2) {
           this.playerX = tgt.x;
           this.playerY = tgt.y;
@@ -2382,6 +2598,8 @@ export class BoutiqueDioramaStage {
           this.playerY += (dy / d) * step;
         }
         if (d > 0.5) {
+          this.pvx = (dx / d) * routeSpdMps;
+          this.pvz = (dy / d) * routeSpdMps;
           this.playerYaw = Math.atan2(dx, dy);
           if (this.viewMode === 'first_person' && this.draggingMode === 'none' && !this.fpPointerLocked) {
             const walkFpYaw = Math.atan2(-dx, -dy);
@@ -2398,30 +2616,36 @@ export class BoutiqueDioramaStage {
       }
     }
 
-    if (this.resolveDynamicCollisions(dt, inX !== 0 || inZ !== 0 || this.waypoints.length > 0)) {
+    if (this.resolveDynamicCollisions(dt, hasWasd || this.waypoints.length > 0 || this.slideTimer > 0)) {
       moved = true;
     }
 
-    this.fpMoving = moved;
+    tickFootsteps();
+
     if (this.viewMode === 'first_person' && !moved) {
       this.playerYaw = Math.atan2(-Math.sin(this.fpYaw), -Math.cos(this.fpYaw));
     }
 
     const wp = this.mapToWorld(this.playerX, this.playerY);
     const wpY = getDioramaGroundY(wp.x, wp.z);
-    this.selfAvatar.root.position.set(wp.x, wpY, wp.z);
+    this.selfAvatar.root.position.set(wp.x, wpY + this.playerElev, wp.z);
     this.selfRing.position.set(wp.x, wpY + 0.03, wp.z);
+    this.selfAvatar.setPosture(posture);
     this.selfAvatar.setMoveDirection(Math.sin(this.playerYaw), Math.cos(this.playerYaw));
-    this.selfAvatar.update(dt, moved, this.running);
+    this.selfAvatar.update(dt, moved, sprinting);
     this.selfAvatar.setViewDistance(this.camera.position.distanceTo(this.selfAvatar.root.position));
 
     if (this.followPlayer) {
-      this.desiredTarget.set(wp.x, 0.5, wp.z);
+      this.desiredTarget.set(wp.x, 0.5 + this.playerElev * 0.35, wp.z);
     }
 
-    if (moved || nowMs - this.lastSyncAt > MOVE_SYNC_INTERVAL_MS * 4) {
-      if (nowMs - this.lastSyncAt >= MOVE_SYNC_INTERVAL_MS) {
+    const postureChanged =
+      posture !== this.lastSyncedPosture || Math.abs(this.playerElev - this.lastSyncedElev) > 0.02;
+    if (moved || postureChanged || nowMs - this.lastSyncAt > MOVE_SYNC_INTERVAL_MS * 4) {
+      if (postureChanged || nowMs - this.lastSyncAt >= MOVE_SYNC_INTERVAL_MS) {
         this.lastSyncAt = nowMs;
+        this.lastSyncedPosture = posture;
+        this.lastSyncedElev = this.playerElev;
         this.emitAvatarState();
         this.callbacks.onLocalMove?.({
           x: Math.round(this.playerX),
@@ -2429,7 +2653,9 @@ export class BoutiqueDioramaStage {
           floor: 1,
           yawRad: this.playerYaw,
           moving: moved,
-          sprinting: this.running,
+          sprinting,
+          ...(this.playerElev > 0.01 ? { elevationM: Math.round(this.playerElev * 100) / 100 } : {}),
+          ...(posture !== 'stand' ? { posture } : {}),
         });
       }
     }
@@ -2649,9 +2875,13 @@ export class BoutiqueDioramaStage {
         ent.curX += dx * k;
         ent.curZ += dz * k;
       }
-      ent.avatar.root.position.set(ent.curX, getDioramaGroundY(ent.curX, ent.curZ), ent.curZ);
+      const elevK = 1 - Math.exp(-16 * dt);
+      const targetElev = ent.snapshot.elevationM ?? 0;
+      ent.curElev += (targetElev - ent.curElev) * elevK;
+      ent.avatar.root.position.set(ent.curX, getDioramaGroundY(ent.curX, ent.curZ) + ent.curElev, ent.curZ);
+      ent.avatar.setPosture(ent.snapshot.posture ?? 'stand');
       ent.avatar.setMoveDirection(Math.sin(ent.yawRad), Math.cos(ent.yawRad));
-      ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, false);
+      ent.avatar.update(dt, ent.snapshot.moving || dist > 0.08, Boolean(ent.snapshot.sprinting));
       ent.avatar.setViewDistance(
         forceViewDist ?? this.camera.position.distanceTo(ent.avatar.root.position),
       );
@@ -3004,6 +3234,7 @@ export class BoutiqueDioramaStage {
     this.stopBreakoutMode();
     cancelAnimationFrame(this.rafId);
     this.unbindEvents();
+    this.roamAudio.dispose();
     this.selfAvatar.dispose();
     for (const ent of this.residents.values()) ent.avatar.dispose();
     for (const ent of this.remotePlayers.values()) ent.avatar.dispose();

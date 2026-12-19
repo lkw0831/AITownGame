@@ -68,9 +68,9 @@ export function ViewModePickerModal({ displayName, onConfirm }: ViewModePickerMo
               </span>
             </div>
             <ul className="space-y-1 text-[11px] text-slate-300 leading-relaxed">
-              <li>• 1.62m 眼平视角 + 66° 防晕动视野，走进透视商铺逛街</li>
-              <li>• 左/右键拖拽流畅转头，双击或按 Tab 切入 FPS 锁鼠</li>
-              <li>• 沉浸仰望高空烟花、搭乘 40m 玻璃电梯登顶停机坪</li>
+              <li>• 1.66m 眼平视角 + 74° 广阔视野，走进透视商铺逛街</li>
+              <li>• WASD / Shift 奔跑 / Space 跳跃 / Ctrl·C 蹲伏与滑铲</li>
+              <li>• 拖拽流畅转头，双击或按 Tab 切入 FPS 锁鼠</li>
             </ul>
           </button>
 
@@ -160,7 +160,7 @@ export function FirstPersonHud({
           </span>
         ) : (
           <div className="flex items-center gap-2">
-            <span className="hidden sm:inline text-slate-300">拖拽转头 · WASD 移动 · V 切沙盘</span>
+            <span className="hidden sm:inline text-slate-300">WASD 移动 · Shift 跑 · Space 跳 · C/Ctrl 蹲铲 · V 切沙盘</span>
             <button
               type="button"
               onClick={onRequestPointerLock}

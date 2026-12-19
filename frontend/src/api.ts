@@ -19,6 +19,7 @@ import {
   type LifeSummaryRecord,
   type OutfitColorId,
   type PhoneMessage,
+  type PhonePlayerContact,
   type PhoneThread,
   type StreetNote,
   type StreetNoteComment,
@@ -259,6 +260,28 @@ export async function markPhoneThreadRead(
     body: lastReadMessageId ? { lastReadMessageId } : {},
     fallbackError: '上报已读失败',
   });
+}
+
+export async function followPlayerApi(
+  token: string,
+  targetAccountId: string,
+): Promise<PhonePlayerContact[]> {
+  const body = await apiJson<{ ok: boolean; contacts?: PhonePlayerContact[] }>(
+    `/api/phone/follows/${encodeURIComponent(targetAccountId)}`,
+    { method: 'POST', token, fallbackError: '关注失败' },
+  );
+  return body.contacts ?? [];
+}
+
+export async function unfollowPlayerApi(
+  token: string,
+  targetAccountId: string,
+): Promise<PhonePlayerContact[]> {
+  const body = await apiJson<{ ok: boolean; contacts?: PhonePlayerContact[] }>(
+    `/api/phone/follows/${encodeURIComponent(targetAccountId)}`,
+    { method: 'DELETE', token, fallbackError: '取消关注失败' },
+  );
+  return body.contacts ?? [];
 }
 
 export function openPhoneDm(

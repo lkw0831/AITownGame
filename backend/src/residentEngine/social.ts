@@ -84,6 +84,8 @@ export const socialMethods = {
           x: r.x,
           y: r.y,
           content: pickGreetingLine(r.profile.age, p.displayName, r.areaName),
+          targetAccountId: p.accountId,
+          targetName: p.displayName,
         });
         this.hooks.onResidentsDirty();
       }

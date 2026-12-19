@@ -14,8 +14,42 @@ export function registerPhoneRoutes(app: Express, ctx: RouteContext): void {
     res.json({
       ok: true,
       threads: db.listPhoneThreadsForAccount(accId),
-      contacts: db.listRegisteredPhoneContacts(accId),
+      contacts: db.listRegisteredPhoneContacts(accId, options.phoneNotifier?.getOnlineAccountIds()),
       streetFeed: db.getRecentStreetFeed(20),
+    });
+  });
+
+  app.post('/api/phone/follows/:targetAccountId', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    try {
+      const targetId = String(req.params.targetAccountId ?? '');
+      const { created } = db.followPlayer(accId, targetId);
+      options.phoneNotifier?.markActive(accId);
+      if (created) {
+        const follower = db.getAccountById(accId);
+        if (follower) {
+          options.phoneNotifier?.notifyFollowed(targetId, accId, follower.displayName);
+        }
+      }
+      res.json({
+        ok: true,
+        contacts: db.listRegisteredPhoneContacts(accId, options.phoneNotifier?.getOnlineAccountIds()),
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '关注失败' });
+    }
+  });
+
+  app.delete('/api/phone/follows/:targetAccountId', (req, res) => {
+    const accId = requireAuthAccountId(req, res);
+    if (!accId) return;
+    const targetId = String(req.params.targetAccountId ?? '');
+    db.unfollowPlayer(accId, targetId);
+    options.phoneNotifier?.markActive(accId);
+    res.json({
+      ok: true,
+      contacts: db.listRegisteredPhoneContacts(accId, options.phoneNotifier?.getOnlineAccountIds()),
     });
   });
 

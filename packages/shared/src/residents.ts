@@ -18,7 +18,6 @@ const DIALECT_MIN_AGE = 50;
 /** Strict real-world human movement speeds (meters/second), converted to world px/s via `ISO_GRID.pxPerMeter`. */
 export const ADULT_WALK_SPEED_MPS = 1.4;
 export const ELDER_WALK_SPEED_MPS = 1.15;
-export const PLAYER_RUN_SPEED_MPS = 4.0;
 export const RESIDENT_HURRY_RUN_SPEED_MPS = 3.2;
 export const RESIDENT_ELDER_HURRY_SPEED_MPS = 2.0;
 

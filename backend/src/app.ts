@@ -170,12 +170,22 @@ export async function createTownServer(options: AppOptions): Promise<{
     return own.length > 0 ? { movies: own, updatedAt: Date.now() } : cinemaBoard.getState();
   };
 
+  const lazyPhoneNotifier: PhoneNotifier = {
+    upsertThread: (threadId, accountIds) => realtimeRef?.upsertThread(threadId, accountIds),
+    removeThread: (accountIds, payload) => realtimeRef?.removeThread(accountIds, payload),
+    message: (msg, targetAccountIds) => realtimeRef?.message(msg, targetAccountIds),
+    notifyFollowed: (targetAccountId, followerAccountId, followerDisplayName) =>
+      realtimeRef?.notifyPlayerFollowed(targetAccountId, followerAccountId, followerDisplayName),
+    getOnlineAccountIds: () => realtimeRef?.getOnlineAccountIds() ?? new Set<string>(),
+    markActive: (accountId) => realtimeRef?.markPlayerActive(accountId),
+  };
+
   const app = createApp({
     ...options,
     db,
     cinemaBoard,
     openlistCinema,
-    phoneNotifier: realtimeRef ?? undefined,
+    phoneNotifier: options.phoneNotifier ?? lazyPhoneNotifier,
     getResidentDebug: (residentId) => realtimeRef?.residents.getResidentDebug(residentId) ?? null,
     getResidentEngine: () => realtimeRef?.residents ?? null,
     getNotes: () => realtimeRef?.notes ?? null,

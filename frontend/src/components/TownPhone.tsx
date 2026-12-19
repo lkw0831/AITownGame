@@ -100,6 +100,7 @@ interface TownPhoneProps {
   onSendMessage: (threadId: string, content: string) => void;
   onOpenDm: (residentId: string) => void;
   onOpenPlayerDm: (playerAccountId: string) => void;
+  onToggleFollow: (playerAccountId: string, follow: boolean) => Promise<void>;
   contacts: PhonePlayerContact[];
   onCreateGroup: (
     title: string,
@@ -867,7 +868,10 @@ export function TownPhone(props: TownPhoneProps) {
                       </button>
                     );
                   })}
-                  {(activeThread.playerMembers ?? [])
+                  {(activeThread.kind === 'public_group'
+                    ? props.contacts
+                    : (activeThread.playerMembers ?? [])
+                  )
                     .filter((c) => c.accountId !== props.selfAccountId)
                     .map((c) => (
                       <button
@@ -1034,39 +1038,83 @@ export function TownPhone(props: TownPhoneProps) {
                       <div className="px-3 py-1.5 bg-slate-950/60 text-[10px] font-semibold text-sky-300">
                         镇上居民（真人玩家）
                       </div>
-                      {props.contacts.map((c) => (
-                        <div
-                          key={c.accountId}
-                          className="px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-800/60"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center font-bold text-white text-xs"
-                              style={{
-                                backgroundColor:
-                                  OUTFIT_HEX_MAP.get(c.outfitColor) ?? '#64748b',
-                              }}
-                            >
-                              {c.displayName.slice(0, 1)}
+                      {props.contacts.map((c) => {
+                        const isFollowing = Boolean(c.following);
+                        const isMutual = isFollowing && Boolean(c.followedBy);
+                        const isOnline = isFollowing && Boolean(c.online);
+                        return (
+                          <div
+                            key={c.accountId}
+                            className="px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-800/60"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="relative shrink-0">
+                                <div
+                                  className="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-white text-xs"
+                                  style={{
+                                    backgroundColor:
+                                      OUTFIT_HEX_MAP.get(c.outfitColor) ?? '#64748b',
+                                  }}
+                                >
+                                  {c.displayName.slice(0, 1)}
+                                </div>
+                                {isFollowing && (
+                                  <span
+                                    className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-900 ${
+                                      isOnline ? 'bg-emerald-400' : 'bg-slate-500'
+                                    }`}
+                                    title={isOnline ? '在线' : '离线'}
+                                  />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-semibold text-slate-100 truncate">
+                                    {c.displayName}
+                                  </span>
+                                  {isMutual && (
+                                    <span className="px-1 py-0.2 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[9px] shrink-0">
+                                      互关
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  {isFollowing ? (
+                                    <span className={isOnline ? 'text-emerald-300' : 'text-slate-500'}>
+                                      {isOnline ? '在线' : '离线'}
+                                    </span>
+                                  ) : c.followedBy ? (
+                                    '关注了你 · 可私聊'
+                                  ) : (
+                                    '真人玩家 · 可私聊'
+                                  )}
+                                </div>
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <div className="font-semibold text-slate-100 truncate">
-                                {c.displayName}
-                              </div>
-                              <div className="text-[10px] text-slate-400 truncate">
-                                真人玩家 · 可私聊
-                              </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void props.onToggleFollow(c.accountId, !isFollowing)}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition ${
+                                  isFollowing
+                                    ? 'bg-slate-800/90 border-slate-600 text-slate-300 hover:border-rose-500/70 hover:text-rose-300'
+                                    : 'bg-amber-500/20 border-amber-400/60 text-amber-200 hover:bg-amber-500/30'
+                                }`}
+                                title={isFollowing ? '点击取消关注' : '关注后可接收对方上下线提醒'}
+                              >
+                                {isFollowing ? (isMutual ? '互关' : '已关注') : '关注'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => props.onOpenPlayerDm(c.accountId)}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-sky-600/85 hover:bg-sky-500 text-white"
+                              >
+                                发消息
+                              </button>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => props.onOpenPlayerDm(c.accountId)}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 bg-sky-600/85 hover:bg-sky-500 text-white"
-                          >
-                            发消息
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                       <div className="px-3 py-1.5 bg-slate-950/60 text-[10px] font-semibold text-emerald-300">
                         街坊（AI 居民）
                       </div>

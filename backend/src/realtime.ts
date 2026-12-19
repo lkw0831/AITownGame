@@ -8,8 +8,12 @@ import {
   HONOR_PENDING_TTL_MS,
   INTERACT_RADIUS_PX,
   MAX_MOVE_SPEED_PX_S,
+  PLAYER_DISCONNECT_GRACE_MS,
+  PLAYER_IDLE_OFFLINE_MS,
   deriveInteractionSlots,
+  extractMentionedAccountIds,
   getArcadeVenue,
+  isValidPlayerPosture,
   mapToGlbMeters,
   resolveCircleMovement,
   type ArcadeVenueId,
@@ -20,6 +24,8 @@ import {
   type OutfitColorId,
   type PhoneMessage,
   type PlayerArcadeActivity,
+  type PlayerFollowNoticeEvent,
+  type PlayerPresenceEvent,
   type PlayerSnapshot,
   type RecordCelebrationEvent,
   type ResidentSnapshot,
@@ -37,6 +43,9 @@ import type { WebSearchFn } from './webSearch.js';
 interface OnlinePlayer extends PlayerSnapshot {
   socketId: string;
   lastMoveAt: number;
+  lastActiveAt: number;
+  /** Soft-offline (ADR-0031): WS stays connected, street avatar hidden, followers notified offline. */
+  idleOffline: boolean;
 }
 
 interface PhoneThreadRemovedPayload {
@@ -60,11 +69,14 @@ export interface HonorRecordInput {
   isSlotNewRecord: boolean;
 }
 
-/** REST layer -> realtime fan-out for phone threads (kept behind an interface to avoid a cycle). */
+/** REST layer -> realtime fan-out for phone threads & follow notifications (kept behind an interface to avoid a cycle). */
 export interface PhoneNotifier {
   upsertThread(threadId: string, accountIds: string[]): void;
   removeThread(accountIds: string[], payload: PhoneThreadRemovedPayload): void;
   message(msg: PhoneMessage, targetAccountIds: string[] | null): void;
+  notifyFollowed(targetAccountId: string, followerAccountId: string, followerDisplayName: string): void;
+  getOnlineAccountIds(): Set<string>;
+  markActive(accountId: string): void;
 }
 
 export class TownRealtime {
@@ -87,9 +99,86 @@ export class TownRealtime {
   private tickTimer: ReturnType<typeof setInterval>;
   private readonly streetLife = new StreetLifeEngine();
   private streetTickCount = 0;
+  private idleSweepTickCount = 0;
   private readonly pedProbeBuf: PedestrianProbe[] = [];
   private pendingCelebrations = new Map<string, PendingCelebration>();
   private activeCelebration: RecordCelebrationEvent | null = null;
+  /** Pending 10s disconnect grace timers keyed by accountId (cleared on rapid reconnect / refresh). */
+  private disconnectGraceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  /** Active online accounts (excludes idleOffline; includes accounts inside the 10s reconnect grace window). */
+  getOnlineAccountIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const p of this.players.values()) {
+      if (!p.idleOffline) ids.add(p.accountId);
+    }
+    for (const id of this.disconnectGraceTimers.keys()) {
+      ids.add(id);
+    }
+    return ids;
+  }
+
+  /** Push online/offline state transitions strictly to accounts that follow `accountId` (ADR-0031). */
+  private notifyFollowersPresence(accountId: string, displayName: string, online: boolean): void {
+    const payload: PlayerPresenceEvent = { accountId, displayName, online };
+    for (const followerId of this.db.listFollowerIds(accountId)) {
+      const follower = this.players.get(followerId);
+      if (follower) this.io.to(follower.socketId).emit('player:presence', payload);
+    }
+  }
+
+  notifyPlayerFollowed(
+    targetAccountId: string,
+    followerAccountId: string,
+    followerDisplayName: string,
+  ): void {
+    const target = this.players.get(targetAccountId);
+    if (!target) return;
+    const payload: PlayerFollowNoticeEvent = { followerAccountId, followerDisplayName };
+    this.io.to(target.socketId).emit('player:followed', payload);
+  }
+
+  /** Refresh a player's activity timestamp and seamlessly wake them if currently in Idle Offline. */
+  markPlayerActive(accountId: string, now = Date.now()): void {
+    const cur = this.players.get(accountId);
+    if (!cur) return;
+    cur.lastActiveAt = now;
+    this.residents.markHumanActivity(now);
+    if (!cur.idleOffline) return;
+    cur.idleOffline = false;
+    this.syncOnlinePlayersToResidents();
+    this.dirty = true;
+    const snap = this.toSnapshot(cur);
+    const sock = this.io.sockets.sockets.get(cur.socketId);
+    if (sock) {
+      sock.broadcast.emit('player:joined', { player: snap });
+    } else {
+      this.io.emit('player:joined', { player: snap });
+    }
+    this.notifyFollowersPresence(cur.accountId, cur.displayName, true);
+  }
+
+  private sweepIdlePlayers(now: number): void {
+    for (const p of this.players.values()) {
+      if (p.idleOffline) continue;
+      if (now - p.lastActiveAt < PLAYER_IDLE_OFFLINE_MS) continue;
+      p.idleOffline = true;
+      p.moving = false;
+      p.sprinting = false;
+      this.db.saveAccountPosition(p.accountId, p.x, p.y, p.floor);
+      this.kartRooms.leaveByAccount(p.accountId);
+      this.releaseSeat(p);
+      this.syncOnlinePlayersToResidents();
+      this.dirty = true;
+      const sock = this.io.sockets.sockets.get(p.socketId);
+      if (sock) {
+        sock.broadcast.emit('player:left', { accountId: p.accountId });
+      } else {
+        this.io.emit('player:left', { accountId: p.accountId });
+      }
+      this.notifyFollowersPresence(p.accountId, p.displayName, false);
+    }
+  }
 
   /** Viewer-aware thread push: each recipient gets their own title / unread count. */
   upsertThread(threadId: string, accountIds: string[]): void {
@@ -109,13 +198,29 @@ export class TownRealtime {
   }
 
   message(msg: PhoneMessage, targetAccountIds: string[] | null): void {
+    let enriched = msg;
+    if (msg.senderKind !== 'system' && msg.content.includes('@')) {
+      const candidates =
+        targetAccountIds === null
+          ? this.db.listRegisteredPhoneContacts()
+          : targetAccountIds
+              .map((id) => this.db.getPlayerContact(id))
+              .filter((c): c is NonNullable<typeof c> => Boolean(c));
+      const mentioned = extractMentionedAccountIds(msg.content, candidates, {
+        requireAt: true,
+        excludeAccountId: msg.senderKind === 'player' ? msg.senderId : undefined,
+      });
+      if (mentioned.length > 0) {
+        enriched = { ...msg, mentionedAccountIds: mentioned };
+      }
+    }
     if (targetAccountIds === null) {
-      this.io.emit('phone:message', msg);
+      this.io.emit('phone:message', enriched);
       return;
     }
     for (const accountId of targetAccountIds) {
       const target = this.players.get(accountId);
-      if (target) this.io.to(target.socketId).emit('phone:message', msg);
+      if (target) this.io.to(target.socketId).emit('phone:message', enriched);
     }
   }
 
@@ -199,34 +304,56 @@ export class TownRealtime {
           }
         },
         onResidentSpeak: (payload) => {
+          if (payload.channel === 'whisper') {
+            if (!payload.targetAccountId) return;
+            const target = this.players.get(payload.targetAccountId);
+            if (!target || target.idleOffline) return;
+            const msg = {
+              id: -Date.now() - Math.floor(Math.random() * 1000),
+              accountId: payload.residentId,
+              displayName: payload.displayName,
+              channel: payload.channel,
+              targetId: payload.targetAccountId,
+              targetName: payload.targetName ?? null,
+              floor: payload.floor,
+              x: Math.round(payload.x),
+              y: Math.round(payload.y),
+              content: payload.content,
+              createdAt: Date.now(),
+            };
+            this.io.to(target.socketId).emit('chat:message', msg);
+            return;
+          }
+          const nearbyHumans: OnlinePlayer[] = [];
+          for (const p of this.players.values()) {
+            if (p.idleOffline) continue;
+            const inRange =
+              p.floor === payload.floor &&
+              Math.hypot(p.x - payload.x, p.y - payload.y) <= CHAT_NEARBY_RADIUS_PX;
+            if (inRange) nearbyHumans.push(p);
+          }
+          if (nearbyHumans.length === 0) return;
+          const mentioned = new Set(
+            extractMentionedAccountIds(payload.content, nearbyHumans, { requireAt: false }),
+          );
+          if (payload.targetAccountId) mentioned.add(payload.targetAccountId);
+          const mentionedAccountIds = Array.from(mentioned);
           const msg = {
             id: -Date.now() - Math.floor(Math.random() * 1000),
             accountId: payload.residentId,
             displayName: payload.displayName,
             channel: payload.channel,
-            targetId: payload.channel === 'whisper' ? (payload.targetAccountId ?? null) : null,
-            targetName: payload.channel === 'whisper' ? (payload.targetName ?? null) : null,
+            targetId: payload.targetAccountId ?? null,
+            targetName: payload.targetName ?? null,
+            ...(mentionedAccountIds.length > 0 ? { mentionedAccountIds } : {}),
             floor: payload.floor,
             x: Math.round(payload.x),
             y: Math.round(payload.y),
             content: payload.content,
             createdAt: Date.now(),
           };
-          if (payload.channel === 'whisper') {
-            if (!payload.targetAccountId) return;
-            const target = this.players.get(payload.targetAccountId);
-            if (target) {
-              this.io.to(target.socketId).emit('chat:message', msg);
-            }
-            return;
-          }
-          for (const p of this.players.values()) {
-            const inRange =
-              p.floor === payload.floor &&
-              Math.hypot(p.x - payload.x, p.y - payload.y) <= CHAT_NEARBY_RADIUS_PX;
-            if (inRange) {
-              this.io.to(p.socketId).emit('chat:message', msg);
-            }
+          for (const p of nearbyHumans) {
+            this.io.to(p.socketId).emit('chat:message', msg);
           }
         },
         onPhoneMessage: (msg, targetAccountIds) => this.message(msg, targetAccountIds),
@@ -258,7 +385,7 @@ export class TownRealtime {
         },
         getPlayerPosition: (accountId) => {
           const p = this.players.get(accountId);
-          return p
+          return p && !p.idleOffline
             ? {
                 x: p.x,
                 y: p.y,
@@ -317,9 +444,15 @@ export class TownRealtime {
       if (this.players.size === 0) return;
 
       // Step unified server traffic lights, 15 vehicles & 36 ambient citizens at 20Hz, broadcast at 10Hz
+      this.idleSweepTickCount = (this.idleSweepTickCount + 1) % 20;
+      if (this.idleSweepTickCount === 0) {
+        this.sweepIdlePlayers(Date.now());
+      }
+
       this.pedProbeBuf.length = 0;
       let courtOccupied = false;
       for (const p of this.players.values()) {
+        if (p.idleOffline) continue;
         if (p.arcade?.venueId === 'basketball') courtOccupied = true;
         if (p.floor !== 1 || p.arcade) continue;
         const m = mapToGlbMeters(this.map, p.x, p.y);
@@ -495,8 +628,8 @@ export class TownRealtime {
     }
   }
 
-  private getSnapshots(): PlayerSnapshot[] {
-    return Array.from(this.players.values()).map((p) => ({
+  private toSnapshot(p: OnlinePlayer): PlayerSnapshot {
+    return {
       accountId: p.accountId,
       displayName: p.displayName,
       outfitColor: p.outfitColor,
@@ -506,10 +639,20 @@ export class TownRealtime {
       yawRad: p.yawRad,
       moving: p.moving,
       sprinting: p.sprinting,
+      ...(p.elevationM && p.elevationM > 0.01 ? { elevationM: Math.round(p.elevationM * 100) / 100 } : {}),
+      ...(p.posture && p.posture !== 'stand' ? { posture: p.posture } : {}),
       seatSlotId: p.seatSlotId,
       seatStatus: p.seatStatus,
       arcade: p.arcade ?? null,
-    }));
+    };
+  }
+
+  private getSnapshots(): PlayerSnapshot[] {
+    const out: PlayerSnapshot[] = [];
+    for (const p of this.players.values()) {
+      if (!p.idleOffline) out.push(this.toSnapshot(p));
+    }
+    return out;
   }
 
   private releaseSeat(player: OnlinePlayer): void {
@@ -531,6 +674,13 @@ export class TownRealtime {
     }
 
     const existing = this.players.get(accountId);
+    const wasIdleOffline = existing?.idleOffline ?? false;
+    const graceTimer = this.disconnectGraceTimers.get(accountId);
+    const resumedWithinGrace = Boolean(graceTimer);
+    if (graceTimer) {
+      clearTimeout(graceTimer);
+      this.disconnectGraceTimers.delete(accountId);
+    }
     if (existing) {
       this.pendingCelebrations.delete(accountId);
       this.releaseSeat(existing);
@@ -541,6 +691,7 @@ export class TownRealtime {
       }
     }
 
+    const now = Date.now();
     const player: OnlinePlayer = {
       accountId: account.id,
       displayName: account.displayName,
@@ -555,12 +706,15 @@ export class TownRealtime {
       seatStatus: null,
       arcade: null,
       socketId: socket.id,
-      lastMoveAt: Date.now(),
+      lastMoveAt: now,
+      lastActiveAt: now,
+      idleOffline: false,
     };
     this.players.set(accountId, player);
     this.syncOnlinePlayersToResidents();
-    this.residents.markHumanActivity();
+    this.residents.markHumanActivity(now);
 
+    const onlineAccountIds = this.getOnlineAccountIds();
     socket.emit('world:init', {
       self: {
         accountId: player.accountId,
@@ -582,7 +736,7 @@ export class TownRealtime {
       clock: this.residents.getClockState(),
       occupiedSlots: Object.fromEntries(this.slotOccupants),
       phoneThreads: this.db.listPhoneThreadsForAccount(accountId),
-      phoneContacts: this.db.listRegisteredPhoneContacts(accountId),
+      phoneContacts: this.db.listRegisteredPhoneContacts(accountId, onlineAccountIds),
       streetFeed: this.db.getRecentStreetFeed(20),
       deliveryOrders: this.db.listDeliveryOrdersForAccount(accountId),
       pendingDeliveries: this.db.listUnacknowledgedDeliveriesForPlayer(accountId),
@@ -592,8 +746,12 @@ export class TownRealtime {
     });
 
     socket.broadcast.emit('player:joined', {
-      player: this.getSnapshots().find((p) => p.accountId === accountId),
+      player: this.toSnapshot(player),
     });
+
+    if (!resumedWithinGrace && (!existing || wasIdleOffline)) {
+      this.notifyFollowersPresence(accountId, player.displayName, true);
+    }
 
     this.bindMovementHandlers(socket, accountId);
     this.bindConversationHandlers(socket, accountId);
@@ -601,17 +759,55 @@ export class TownRealtime {
     this.bindProfileAndArcadeHandlers(socket, accountId);
     this.kartRooms.bindSocket(socket, accountId);
 
-    socket.on('disconnect', () => {
+    socket.on('player:activity', () => {
       const cur = this.players.get(accountId);
       if (!cur || cur.socketId !== socket.id) return;
-      this.pendingCelebrations.delete(accountId);
-      this.kartRooms.leaveByAccount(accountId);
-      this.db.saveAccountPosition(accountId, cur.x, cur.y, cur.floor);
-      this.releaseSeat(cur);
-      this.players.delete(accountId);
-      this.syncOnlinePlayersToResidents();
-      this.io.emit('player:left', { accountId });
+      this.markPlayerActive(accountId);
     });
+
+    socket.on('player:logout', () => {
+      const cur = this.players.get(accountId);
+      if (!cur || cur.socketId !== socket.id) return;
+      socket.data.explicitLogout = true;
+      this.handleSocketDeparture(accountId, socket.id, true);
+    });
+
+    socket.on('disconnect', () => {
+      this.handleSocketDeparture(accountId, socket.id, Boolean(socket.data.explicitLogout));
+    });
+  }
+
+  private handleSocketDeparture(accountId: string, socketId: string, explicitLogout: boolean): void {
+    const cur = this.players.get(accountId);
+    if (!cur || cur.socketId !== socketId) return;
+    const wasIdleOffline = cur.idleOffline;
+    const displayName = cur.displayName;
+    this.pendingCelebrations.delete(accountId);
+    this.kartRooms.leaveByAccount(accountId);
+    this.db.saveAccountPosition(accountId, cur.x, cur.y, cur.floor);
+    this.releaseSeat(cur);
+    this.players.delete(accountId);
+    this.syncOnlinePlayersToResidents();
+    this.io.emit('player:left', { accountId });
+
+    const existingGrace = this.disconnectGraceTimers.get(accountId);
+    if (existingGrace) {
+      clearTimeout(existingGrace);
+      this.disconnectGraceTimers.delete(accountId);
+    }
+
+    if (wasIdleOffline) return;
+    if (explicitLogout) {
+      this.notifyFollowersPresence(accountId, displayName, false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.disconnectGraceTimers.delete(accountId);
+      if (!this.players.has(accountId)) {
+        this.notifyFollowersPresence(accountId, displayName, false);
+      }
+    }, PLAYER_DISCONNECT_GRACE_MS);
+    this.disconnectGraceTimers.set(accountId, timer);
   }
 
   /** Movement, portals and bench seats. */
@@ -625,6 +821,8 @@ export class TownRealtime {
         yawRad?: unknown;
         moving?: unknown;
         sprinting?: unknown;
+        elevationM?: unknown;
+        posture?: unknown;
         teleport?: unknown;
       }) => {
         const cur = this.players.get(accountId);
@@ -672,16 +870,23 @@ export class TownRealtime {
           cur.floor !== prevFloor ||
           Boolean(payload?.moving)
         ) {
-          this.residents.markHumanActivity(now);
+          this.markPlayerActive(accountId, now);
         }
 
-        if (cur.seatSlotId && Math.hypot(cur.x - tx, cur.y - ty) < 60 && payload?.moving) {
+        if (
+          cur.seatSlotId &&
+          Math.hypot(cur.x - tx, cur.y - ty) < 60 &&
+          (payload?.moving || (payload?.posture && payload.posture !== 'stand'))
+        ) {
           this.releaseSeat(cur);
         }
 
         if (Number.isFinite(Number(payload?.yawRad))) cur.yawRad = Number(payload.yawRad);
         cur.moving = Boolean(payload?.moving);
         cur.sprinting = Boolean(payload?.sprinting);
+        const elev = Number(payload?.elevationM);
+        cur.elevationM = Number.isFinite(elev) && elev > 0.01 ? Math.min(3.0, elev) : 0;
+        cur.posture = isValidPlayerPosture(payload?.posture) ? payload.posture : 'stand';
         this.dirty = true;
       },
     );
@@ -694,7 +899,7 @@ export class TownRealtime {
       if (Math.hypot(src.x - cur.x, src.y - cur.y) > 96) return;
       const dest = this.map.portals.find((p) => p.id === src.targetPortalId);
       if (!dest) return;
-      this.residents.markHumanActivity();
+      this.markPlayerActive(accountId);
       this.releaseSeat(cur);
       cur.floor = dest.floor;
       cur.x = dest.x;
@@ -734,7 +939,7 @@ export class TownRealtime {
           return;
         }
 
-        this.residents.markHumanActivity();
+        this.markPlayerActive(accountId);
         this.releaseSeat(cur);
         this.slotOccupants.set(slot.id, accountId);
         cur.seatSlotId = slot.id;
@@ -753,7 +958,7 @@ export class TownRealtime {
     socket.on('interact:stand', (ack?: (res: { ok: boolean }) => void) => {
       const cur = this.players.get(accountId);
       if (!cur || cur.socketId !== socket.id) return;
-      this.residents.markHumanActivity();
+      this.markPlayerActive(accountId);
       this.releaseSeat(cur);
       ack?.({ ok: true });
     });
@@ -795,6 +1000,8 @@ export class TownRealtime {
           ack?.({ ok: false, error: `${snap.nickname}正在想怎么回你呢` });
           return;
         }
+
+        this.markPlayerActive(accountId);
 
         // Whisper to resident: only the speaking player hears their own line and the resident's reply
         const msg = this.db.insertChatMessage({
@@ -847,12 +1054,12 @@ export class TownRealtime {
           ack?.({ ok: false, error: '消息长度需为 1~200 字' });
           return;
         }
-        this.residents.markHumanActivity();
+        this.markPlayerActive(accountId);
 
         if (payload?.channel === 'whisper') {
           const targetId = typeof payload?.targetId === 'string' ? payload.targetId : '';
           const target = targetId && targetId !== cur.accountId ? this.players.get(targetId) : undefined;
-          if (!target) {
+          if (!target || target.idleOffline) {
             ack?.({ ok: false, error: '对方已离开或不在线' });
             return;
           }
@@ -889,14 +1096,23 @@ export class TownRealtime {
           y: cur.y,
           content,
         });
+        const nearbyOthers: OnlinePlayer[] = [];
         for (const p of this.players.values()) {
-          const isSelf = p.accountId === cur.accountId;
+          if (p.accountId === cur.accountId || p.idleOffline) continue;
           const inRange =
             p.floor === cur.floor &&
             Math.hypot(p.x - cur.x, p.y - cur.y) <= CHAT_NEARBY_RADIUS_PX;
-          if (isSelf || inRange) {
-            this.io.to(p.socketId).emit('chat:message', msg);
-          }
+          if (inRange) nearbyOthers.push(p);
+        }
+        const mentionedAccountIds = extractMentionedAccountIds(content, nearbyOthers, {
+          requireAt: false,
+          excludeAccountId: cur.accountId,
+        });
+        const outbound =
+          mentionedAccountIds.length > 0 ? { ...msg, mentionedAccountIds } : msg;
+        this.io.to(cur.socketId).emit('chat:message', outbound);
+        for (const p of nearbyOthers) {
+          this.io.to(p.socketId).emit('chat:message', outbound);
         }
         // Nearby loud speech (~13m) lets at most 1 closest idle resident naturally chime in
         void this.residents.handleHumanNearbyChat({
@@ -934,6 +1150,7 @@ export class TownRealtime {
           threadId,
           content,
         });
+        if (res.ok) this.markPlayerActive(accountId);
         ack?.({ ok: res.ok, error: res.error });
       },
     );
@@ -945,6 +1162,7 @@ export class TownRealtime {
         if (!cur || cur.socketId !== socket.id) return;
         const threadId = typeof payload?.threadId === 'string' ? payload.threadId : '';
         if (!threadId || !this.db.getPhoneThreadForAccount(accountId, threadId)) return;
+        this.markPlayerActive(accountId);
         const upTo = Number(payload?.lastReadMessageId);
         this.db.markPhoneThreadRead(
           accountId,
@@ -960,6 +1178,7 @@ export class TownRealtime {
     socket.on('profile:sync', (payload: { displayName?: string; outfitColor?: OutfitColorId }) => {
       const cur = this.players.get(accountId);
       if (!cur || cur.socketId !== socket.id) return;
+      this.markPlayerActive(accountId);
       if (payload.displayName) cur.displayName = payload.displayName;
       if (payload.outfitColor) cur.outfitColor = payload.outfitColor;
       this.dirty = true;
@@ -970,7 +1189,7 @@ export class TownRealtime {
       if (!cur || cur.socketId !== socket.id) return;
       const venue = typeof payload?.venueId === 'string' ? getArcadeVenue(payload.venueId) : undefined;
       if (!venue || !venue.available) return;
-      this.residents.markHumanActivity();
+      this.markPlayerActive(accountId);
       this.releaseSeat(cur);
       cur.moving = false;
       cur.sprinting = false;
@@ -983,6 +1202,7 @@ export class TownRealtime {
     socket.on('arcade:update', (payload: { label?: unknown; streak?: unknown }) => {
       const cur = this.players.get(accountId);
       if (!cur || cur.socketId !== socket.id || !cur.arcade) return;
+      this.markPlayerActive(accountId);
       const next: PlayerArcadeActivity = { ...cur.arcade };
       if (typeof payload?.label === 'string' && payload.label.trim()) {
         next.label = payload.label.trim().slice(0, 32);
@@ -997,6 +1217,7 @@ export class TownRealtime {
     socket.on('arcade:leave', () => {
       const cur = this.players.get(accountId);
       if (!cur || cur.socketId !== socket.id) return;
+      this.markPlayerActive(accountId);
       this.kartRooms.leaveByAccount(accountId);
       if (!cur.arcade) return;
       cur.arcade = null;
@@ -1007,15 +1228,21 @@ export class TownRealtime {
 
   private syncOnlinePlayersToResidents(): void {
     this.residents.setOnlinePlayers(
-      [...this.players.values()].map((p) => ({
-        accountId: p.accountId,
-        displayName: p.displayName,
-      })),
+      [...this.players.values()]
+        .filter((p) => !p.idleOffline)
+        .map((p) => ({
+          accountId: p.accountId,
+          displayName: p.displayName,
+        })),
     );
   }
 
   close(): void {
     clearInterval(this.tickTimer);
+    for (const timer of this.disconnectGraceTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.disconnectGraceTimers.clear();
     this.kartRooms.close();
     for (const p of this.players.values()) {
       this.db.saveAccountPosition(p.accountId, p.x, p.y, p.floor);

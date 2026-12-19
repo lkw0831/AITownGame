@@ -108,6 +108,14 @@ export class TownDatabase {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (account_id, thread_id)
       );
+      CREATE TABLE IF NOT EXISTS player_follows (
+        follower_id TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (follower_id, target_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_player_follows_target
+        ON player_follows(target_id, follower_id);
       CREATE TABLE IF NOT EXISTS street_feed (
         id TEXT PRIMARY KEY,
         category TEXT NOT NULL,

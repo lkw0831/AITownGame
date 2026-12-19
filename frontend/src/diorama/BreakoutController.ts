@@ -3,6 +3,7 @@ import { MeshBVH } from 'three-mesh-bvh';
 import {
   DIORAMA_COLLIDERS,
   DIORAMA_WALKABLE_HALF_M,
+  PLAYER_LOCOMOTION,
   dioramaColliderAabb,
   pushOutOfB9Lake,
 } from '@aitown/shared';
@@ -428,10 +429,10 @@ const SPAWN_Z = 152.0;
 const HELI_HOLD_SEC = 30;
 const SCENIC_FLIGHT_SEC = 17.5;
 const PLAYER_RADIUS = 0.44;
-const STAND_EYE_Y = 1.66;
-const CROUCH_EYE_Y = 1.04;
-const SLIDE_EYE_Y = 0.78;
-const BASE_FOV = 74;
+const STAND_EYE_Y = PLAYER_LOCOMOTION.standEyeM;
+const CROUCH_EYE_Y = PLAYER_LOCOMOTION.crouchEyeM;
+const SLIDE_EYE_Y = PLAYER_LOCOMOTION.slideEyeM;
+const BASE_FOV = PLAYER_LOCOMOTION.baseFovDeg;
 const MAX_ACTIVE_ENEMIES = 34;
 const MAX_PERSISTENT_CORPSES = 36;
 const CORPSE_VISIBLE_RANGE_M = 85;
@@ -1233,8 +1234,14 @@ export class BreakoutController {
       else if (code === 'KeyH') this.tryTriggerNearbyCarAlarm();
       else if (code === 'ControlLeft' || code === 'ControlRight') {
         const speedHoriz = Math.hypot(this.pvx, this.pvz);
-        if (this.grounded && this.slideTimer <= 0 && this.keys.has('shift') && speedHoriz > 5.8 && this.stage !== 'lift_ride') {
-          this.slideTimer = 0.56;
+        if (
+          this.grounded &&
+          this.slideTimer <= 0 &&
+          this.keys.has('shift') &&
+          speedHoriz > PLAYER_LOCOMOTION.slideTriggerSpeedMps &&
+          this.stage !== 'lift_ride'
+        ) {
+          this.slideTimer = PLAYER_LOCOMOTION.slideDurationSec;
           this.slideDirX = this.pvx / speedHoriz;
           this.slideDirZ = this.pvz / speedHoriz;
           this.audio.playSlide();
@@ -1243,8 +1250,14 @@ export class BreakoutController {
         this.crouching = true;
       } else if (code === 'KeyC') {
         const speedHoriz = Math.hypot(this.pvx, this.pvz);
-        if (this.grounded && this.slideTimer <= 0 && this.keys.has('shift') && speedHoriz > 5.8 && this.stage !== 'lift_ride') {
-          this.slideTimer = 0.56;
+        if (
+          this.grounded &&
+          this.slideTimer <= 0 &&
+          this.keys.has('shift') &&
+          speedHoriz > PLAYER_LOCOMOTION.slideTriggerSpeedMps &&
+          this.stage !== 'lift_ride'
+        ) {
+          this.slideTimer = PLAYER_LOCOMOTION.slideDurationSec;
           this.slideDirX = this.pvx / speedHoriz;
           this.slideDirZ = this.pvz / speedHoriz;
           this.audio.playSlide();
@@ -1254,7 +1267,7 @@ export class BreakoutController {
         }
       } else if (code === 'Space' && this.grounded && this.stage !== 'lift_ride') {
         e.preventDefault();
-        this.pvy = 6.6;
+        this.pvy = PLAYER_LOCOMOTION.jumpVelocityMps;
         this.grounded = false;
         this.crouchToggle = false;
         this.crouching = this.crouchHold;
@@ -1730,11 +1743,19 @@ export class BreakoutController {
     const sprinting = this.keys.has('shift') && inZ > 0 && !this.ads && !this.crouching && this.slideTimer <= 0;
     if (this.slideTimer > 0) {
       this.slideTimer -= dt;
-      const slideSpd = 6.2 + (this.slideTimer / 0.56) * 5.6;
+      const slideSpd =
+        PLAYER_LOCOMOTION.slideBaseSpeedMps +
+        (this.slideTimer / PLAYER_LOCOMOTION.slideDurationSec) * PLAYER_LOCOMOTION.slideBonusSpeedMps;
       this.pvx = this.slideDirX * slideSpd;
       this.pvz = this.slideDirZ * slideSpd;
     } else {
-      const targetSpd = this.ads ? 3.2 : this.crouching ? 3.4 : sprinting ? 8.4 : 5.6;
+      const targetSpd = this.ads
+        ? 3.2
+        : this.crouching
+          ? PLAYER_LOCOMOTION.crouchSpeedMps
+          : sprinting
+            ? PLAYER_LOCOMOTION.sprintSpeedMps
+            : PLAYER_LOCOMOTION.walkSpeedMps;
       let wishX = 0;
       let wishZ = 0;
       if (inX !== 0 || inZ !== 0) {
@@ -1742,7 +1763,7 @@ export class BreakoutController {
         wishX = ((fwdX * inZ + rightX * inX) / len) * targetSpd;
         wishZ = ((fwdZ * inZ + rightZ * inX) / len) * targetSpd;
       }
-      const accel = this.grounded ? 15.0 : 4.2;
+      const accel = this.grounded ? PLAYER_LOCOMOTION.groundAccel : PLAYER_LOCOMOTION.airAccel;
       this.pvx += (wishX - this.pvx) * Math.min(1, dt * accel);
       this.pvz += (wishZ - this.pvz) * Math.min(1, dt * accel);
     }
@@ -1754,7 +1775,7 @@ export class BreakoutController {
     this.wasGrounded = this.grounded;
 
     // Gravity & vertical step
-    this.pvy -= 18.5 * dt;
+    this.pvy -= PLAYER_LOCOMOTION.gravityMps2 * dt;
     this.px += this.pvx * dt;
     this.pz += this.pvz * dt;
     this.py += this.pvy * dt;
@@ -1855,7 +1876,11 @@ export class BreakoutController {
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
         this.audio.playFootstep(sprinting);
-        this.stepTimer = sprinting ? 0.31 : this.crouching ? 0.52 : 0.43;
+        this.stepTimer = sprinting
+          ? PLAYER_LOCOMOTION.sprintStepIntervalSec
+          : this.crouching
+            ? PLAYER_LOCOMOTION.crouchStepIntervalSec
+            : PLAYER_LOCOMOTION.walkStepIntervalSec;
       }
     } else {
       this.stepTimer = 0.08;
@@ -3512,7 +3537,12 @@ export class BreakoutController {
 
   private syncCameraPose(dt: number): void {
     const spec = BREAKOUT_WEAPONS[this.weapon];
-    const targetFov = this.ads && this.reloadTimer <= 0 ? spec.adsFov : this.slideTimer > 0 ? 82 : BASE_FOV;
+    const targetFov =
+      this.ads && this.reloadTimer <= 0
+        ? spec.adsFov
+        : this.slideTimer > 0
+          ? PLAYER_LOCOMOTION.slideFovDeg
+          : BASE_FOV;
     if (dt > 0 && Math.abs(this.opts.camera.fov - targetFov) > 0.08) {
       this.opts.camera.fov += (targetFov - this.opts.camera.fov) * Math.min(1, dt * 16);
       this.opts.camera.updateProjectionMatrix();

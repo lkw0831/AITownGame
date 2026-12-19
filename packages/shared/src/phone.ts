@@ -10,11 +10,14 @@ export const MAX_MENTION_RESPONDERS = 3;
 export type PhoneThreadKind = 'public_group' | 'custom_group' | 'dm' | 'player_dm';
 export type PhoneSenderKind = 'player' | 'resident' | 'system';
 
-/** Lightweight real-player contact: never carries online state or map coordinates. */
+/** Lightweight real-player contact: online state is populated ONLY when `following` is true (ADR-0031). */
 export interface PhonePlayerContact {
   accountId: string;
   displayName: string;
   outfitColor: OutfitColorId;
+  following?: boolean;
+  followedBy?: boolean;
+  online?: boolean;
 }
 
 export interface PhoneThread {
@@ -43,6 +46,8 @@ export interface PhoneMessage {
   senderId: string;
   senderName: string;
   content: string;
+  /** Human account IDs explicitly @mentioned in this message (populated in realtime fan-out). */
+  mentionedAccountIds?: string[];
   /** Optional landmark for the "[去瞅瞅]" jump button on public street witness posts. */
   landmarkId?: string | null;
   createdAt: number;

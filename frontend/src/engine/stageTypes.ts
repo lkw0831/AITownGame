@@ -1,6 +1,7 @@
 import type {
   ArcadeVenueId,
   InteractionSlot,
+  PlayerPosture,
   Portal,
   ResidentSnapshot,
 } from '@aitown/shared';
@@ -37,6 +38,8 @@ interface LocalMoveEvent {
   yawRad: number;
   moving: boolean;
   sprinting: boolean;
+  elevationM?: number;
+  posture?: PlayerPosture;
   teleport?: boolean;
 }
 

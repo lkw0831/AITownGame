@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {
+  PlayerPosture,
   ResidentActionPose,
   ResidentAppearance,
   ResidentGestureKind,
@@ -175,6 +176,7 @@ export class Avatar3D {
   private walkPhase = 0;
   private idlePhase = 0;
   private seated = false;
+  private posture: PlayerPosture = 'stand';
   private blinkT = 2;
   private blinkHold = 0;
   private parkourPose: ParkourAvatarPose | null = null;
@@ -342,6 +344,10 @@ export class Avatar3D {
     if (seated && seatYawRad !== undefined) {
       this.targetYawRad = seatYawRad;
     }
+  }
+
+  setPosture(posture: PlayerPosture): void {
+    this.posture = posture;
   }
 
   setActionPose(pose: ResidentActionPose): void {
@@ -596,6 +602,7 @@ export class Avatar3D {
         actionPose: this.actionPose,
         moodCue: this.moodCue,
         vehicle: this.vehicle,
+        posture: this.posture,
       });
       // 手机与头盔不再挂在骨骼上，改为逐帧跟随手、头的位置
       if (this.phoneGroup) {
@@ -798,6 +805,77 @@ export class Avatar3D {
         activeGesture === 'shake' ? Math.sin(gestureNorm * Math.PI * 4) * 0.42 * gestureEnv : 0;
       ease(f.head, 'x', (phone ? 0.34 : think ? -0.1 : lean * 0.6) + nodDelta);
       ease(f.head, 'y', shakeYaw);
+      this.updateFace(dt);
+      return;
+    }
+
+    if (this.posture === 'slide') {
+      f.body.position.y += (hipY - 0.56 - f.body.position.y) * lerp;
+      f.body.position.z += (-0.12 - f.body.position.z) * lerp;
+      ease(f.body, 'x', -0.95);
+      ease(f.body, 'z', 0.14);
+      ease(f.leftLeg, 'x', -1.28);
+      ease(f.leftKnee, 'x', 0.16);
+      ease(f.rightLeg, 'x', -0.35);
+      ease(f.rightKnee, 'x', 1.65);
+      ease(f.leftArm, 'x', 0.65);
+      ease(f.rightArm, 'x', -0.82);
+      ease(f.rightArm, 'z', 0.28);
+      ease(f.leftElbow, 'x', -0.45);
+      ease(f.rightElbow, 'x', -0.65);
+      ease(f.head, 'x', 0.72);
+      ease(f.head, 'y', 0);
+      this.updateFace(dt);
+      return;
+    }
+
+    if (this.posture === 'jump' || this.posture === 'fall') {
+      const rising = this.posture === 'jump';
+      f.body.position.y += (hipY + (rising ? 0.05 : -0.02) - f.body.position.y) * lerp;
+      ease(f.body, 'x', rising ? 0.18 : 0.26);
+      ease(f.body, 'z', 0);
+      ease(f.leftLeg, 'x', rising ? -1.05 : -0.48);
+      ease(f.leftKnee, 'x', rising ? 1.32 : 0.62);
+      ease(f.rightLeg, 'x', rising ? 0.48 : 0.25);
+      ease(f.rightKnee, 'x', rising ? 0.42 : 0.75);
+      ease(f.leftArm, 'x', rising ? -1.65 : -1.15);
+      ease(f.rightArm, 'x', rising ? -1.25 : -0.95);
+      ease(f.rightArm, 'z', rising ? -0.35 : -0.5);
+      ease(f.leftElbow, 'x', -0.75);
+      ease(f.rightElbow, 'x', -0.75);
+      ease(f.head, 'x', rising ? -0.1 : 0.12);
+      ease(f.head, 'y', 0);
+      this.updateFace(dt);
+      return;
+    }
+
+    if (this.posture === 'crouch') {
+      f.body.position.y += (hipY - 0.38 - f.body.position.y) * lerp;
+      ease(f.body, 'x', 0.28 + lean);
+      ease(f.body, 'z', 0);
+      if (moving) {
+        this.walkPhase += dt * 6.4;
+        const s = Math.sin(this.walkPhase);
+        const c = Math.cos(this.walkPhase);
+        f.leftLeg.rotation.x = -0.78 + s * 0.34;
+        f.rightLeg.rotation.x = -0.78 - s * 0.34;
+        f.leftKnee.rotation.x = 1.25 + Math.max(0, -c) * 0.25;
+        f.rightKnee.rotation.x = 1.25 + Math.max(0, c) * 0.25;
+        f.leftArm.rotation.x = -0.22 - s * 0.28;
+        f.rightArm.rotation.x = -0.22 + s * 0.28;
+      } else {
+        ease(f.leftLeg, 'x', -0.85);
+        ease(f.rightLeg, 'x', -0.75);
+        ease(f.leftKnee, 'x', 1.32);
+        ease(f.rightKnee, 'x', 1.28);
+        ease(f.leftArm, 'x', -0.22);
+        ease(f.rightArm, 'x', -0.22);
+      }
+      ease(f.rightArm, 'z', 0);
+      ease(f.leftElbow, 'x', -0.55);
+      ease(f.rightElbow, 'x', -0.55);
+      ease(f.head, 'x', -0.14);
+      ease(f.head, 'y', 0);
       this.updateFace(dt);
       return;
     }

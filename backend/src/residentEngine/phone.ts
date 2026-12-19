@@ -4,6 +4,7 @@ import {
   MAX_MENTION_RESPONDERS,
   PUBLIC_GROUP_ID,
   extractFirstHttpUrl,
+  extractMentionedAccountIds,
   formatTownClock,
   hasResidentPhone,
   type PhoneMessage,
@@ -47,10 +48,12 @@ export const phoneMethods = {
       return { responderIds: [candidates[0].profile.id], explicitMentions: [candidates[0].profile.id] };
     }
 
-    const humanNames = (thread.playerMembers ?? [])
-      .map((p) => p.displayName)
-      .filter((name) => name.length > 0);
-    const mentionsHuman = humanNames.some((name) => content.includes(`@${name}`));
+    const humanCandidates =
+      thread.kind === 'public_group'
+        ? this.db.listRegisteredPhoneContacts()
+        : (thread.playerMembers ?? []);
+    const mentionsHuman =
+      extractMentionedAccountIds(content, humanCandidates, { requireAt: true }).length > 0;
 
     const explicit: string[] = [];
     for (const r of candidates) {

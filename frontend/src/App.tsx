@@ -27,6 +27,8 @@ import {
   type PhonePlayerContact,
   type PhoneThread,
   type PhoneTypingEvent,
+  type PlayerFollowNoticeEvent,
+  type PlayerPresenceEvent,
   type PlayerSnapshot,
   type RecordCelebrationEvent,
   type ResidentSnapshot,
@@ -45,12 +47,14 @@ import {
   fetchCurrentAccount,
   fetchPhoneMessages,
   fetchTownMap,
+  followPlayerApi,
   knockResidentApi,
   leavePhoneGroup,
   markPhoneThreadRead,
   openPhoneDm,
   openPhonePlayerDm,
   placeDeliveryOrderApi,
+  unfollowPlayerApi,
   updateAccountProfile,
   updatePhoneGroup,
 } from './api.js';
@@ -67,6 +71,13 @@ import { ZombieDefenseOverlay } from './components/arcade/ZombieDefenseOverlay.j
 import { BulletinBoardModal } from './components/BulletinBoardModal.js';
 import { HonorBoardModal } from './components/HonorBoardModal.js';
 import { ChatPanel, type ChatTarget, type ChatTargetOption } from './components/ChatPanel.js';
+import {
+  NotificationLayer,
+  playSoftAlertChime,
+  type NonIntrusiveAlertItem,
+  type SystemNoticeItem,
+  type SystemNoticeTone,
+} from './components/NotificationLayer.js';
 import { ResidentDebugDrawer } from './components/ResidentDebugDrawer.js';
 import { Minimap } from './components/Minimap.js';
 import { ResidentDirectory, isResidentEventActive } from './components/ResidentDirectory.js';
@@ -106,6 +117,24 @@ function isInputFocused(target: EventTarget | null): boolean {
 }
 
 const VIEW_MODE_STORAGE_KEY = 'aitown_view_mode';
+const DESKTOP_NOTIFY_STORAGE_KEY = 'aitown_desktop_notify';
+const ALERT_CHIME_COOLDOWN_MS = 6000;
+const SYSTEM_NOTICE_TTL_MS = 4000;
+const ALERT_CARD_TTL_MS = 5000;
+
+function sortPhoneContacts(list: PhonePlayerContact[]): PhonePlayerContact[] {
+  return [...list].sort((a, b) => {
+    const aFollow = a.following ? 1 : 0;
+    const bFollow = b.following ? 1 : 0;
+    if (aFollow !== bFollow) return bFollow - aFollow;
+    if (a.following && b.following) {
+      const aOn = a.online ? 1 : 0;
+      const bOn = b.online ? 1 : 0;
+      if (aOn !== bOn) return bOn - aOn;
+    }
+    return a.displayName.localeCompare(b.displayName, 'zh-CN');
+  });
+}
 
 function readSavedViewMode(): CameraViewMode {
   const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
@@ -214,8 +243,41 @@ export function App() {
   const [chatTarget, setChatTarget] = useState<ChatTarget>({ kind: 'nearby' });
   const [chatFocusSignal, setChatFocusSignal] = useState(0);
   const [sendingTalk, setSendingTalk] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<number | null>(null);
+  const [streetUnreadCount, setStreetUnreadCount] = useState(0);
+  const [highlightedChatIds, setHighlightedChatIds] = useState<Set<number>>(() => new Set());
+  const chatCollapsedRef = useRef(false);
+  const chatInputFocusedRef = useRef(false);
+  const lastStreetSentRef = useRef<{ at: number; targetId: string | null }>({ at: 0, targetId: null });
+  const [systemNotices, setSystemNotices] = useState<SystemNoticeItem[]>([]);
+  const noticeSeqRef = useRef(0);
+  const noticeTimersRef = useRef<Map<number, number>>(new Map());
+  const [alerts, setAlerts] = useState<NonIntrusiveAlertItem[]>([]);
+  const alertSeqRef = useRef(0);
+  const alertTimersRef = useRef<Map<string, number>>(new Map());
+  const lastChimeAtRef = useRef(0);
+  const missedInArcadeRef = useRef<{ phone: number; street: number }>({ phone: 0, street: 0 });
+  const prevArcadeVenueRef = useRef<ArcadeVenueId | null>(null);
+  const [pointerLocked, setPointerLocked] = useState(false);
+  const desktopNotifySupported = typeof window !== 'undefined' && 'Notification' in window;
+  const [desktopNotifyEnabled, setDesktopNotifyEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return false;
+    return (
+      localStorage.getItem(DESKTOP_NOTIFY_STORAGE_KEY) === '1' &&
+      Notification.permission === 'granted'
+    );
+  });
+  const desktopNotifyRef = useRef(desktopNotifyEnabled);
+  desktopNotifyRef.current = desktopNotifyEnabled;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const phoneThreadsRef = useRef<PhoneThread[]>([]);
+  phoneThreadsRef.current = phoneThreads;
+  const residentsRef = useRef<ResidentSnapshot[]>([]);
+  residentsRef.current = residents;
+  const baseDocTitleRef = useRef<string>(
+    typeof document !== 'undefined' && document.title ? document.title : '成都烟火社区',
+  );
+  const lastActivityEmitRef = useRef(0);
 
   const isNight =
     lightingMode === 'night'
@@ -269,11 +331,183 @@ export function App() {
     }
   }, [chatTarget, nearbyTargets, sendingTalk]);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  const showToast = useCallback((text: string, tone: SystemNoticeTone = 'info') => {
+    const id = ++noticeSeqRef.current;
+    setSystemNotices((prev) => {
+      const next = [...prev, { id, text, tone }];
+      if (next.length > 3) {
+        const dropped = next.slice(0, next.length - 3);
+        for (const d of dropped) {
+          const t = noticeTimersRef.current.get(d.id);
+          if (t) {
+            window.clearTimeout(t);
+            noticeTimersRef.current.delete(d.id);
+          }
+        }
+        return next.slice(-3);
+      }
+      return next;
+    });
+    const timer = window.setTimeout(() => {
+      noticeTimersRef.current.delete(id);
+      setSystemNotices((prev) => prev.filter((item) => item.id !== id));
+    }, SYSTEM_NOTICE_TTL_MS);
+    noticeTimersRef.current.set(id, timer);
   }, []);
+
+  const dismissAlert = useCallback((mergeKey: string) => {
+    const t = alertTimersRef.current.get(mergeKey);
+    if (t) {
+      window.clearTimeout(t);
+      alertTimersRef.current.delete(mergeKey);
+    }
+    setAlerts((prev) => prev.filter((a) => a.mergeKey !== mergeKey));
+  }, []);
+
+  const pushAlert = useCallback(
+    (input: Omit<NonIntrusiveAlertItem, 'id' | 'count'>) => {
+      const id = ++alertSeqRef.current;
+      setAlerts((prev) => {
+        const existing = prev.find((a) => a.mergeKey === input.mergeKey);
+        if (existing) {
+          const updated: NonIntrusiveAlertItem = {
+            ...existing,
+            ...input,
+            id,
+            count: existing.count + 1,
+          };
+          return [...prev.filter((a) => a.mergeKey !== input.mergeKey), updated];
+        }
+        const next = [...prev, { ...input, id, count: 1 }];
+        if (next.length > 2) {
+          const dropped = next.slice(0, next.length - 2);
+          for (const d of dropped) {
+            const oldTimer = alertTimersRef.current.get(d.mergeKey);
+            if (oldTimer) {
+              window.clearTimeout(oldTimer);
+              alertTimersRef.current.delete(d.mergeKey);
+            }
+          }
+          return next.slice(-2);
+        }
+        return next;
+      });
+      const prevTimer = alertTimersRef.current.get(input.mergeKey);
+      if (prevTimer) window.clearTimeout(prevTimer);
+      const timer = window.setTimeout(() => {
+        alertTimersRef.current.delete(input.mergeKey);
+        setAlerts((prev) => prev.filter((a) => a.mergeKey !== input.mergeKey));
+      }, ALERT_CARD_TTL_MS);
+      alertTimersRef.current.set(input.mergeKey, timer);
+
+      const venue = activeArcadeRef.current;
+      if (venue) {
+        if (input.kind === 'street') missedInArcadeRef.current.street += 1;
+        else missedInArcadeRef.current.phone += 1;
+      }
+
+      // Soft chime with 6s global cooldown; auto-silenced in Rhythm & Cinema venues
+      const chimeSilenced =
+        mutedRef.current ||
+        venue === 'rhythm_plaza' ||
+        venue === 'rhythm_concert' ||
+        venue === 'cinema';
+      const now = Date.now();
+      if (!chimeSilenced && now - lastChimeAtRef.current >= ALERT_CHIME_COOLDOWN_MS) {
+        lastChimeAtRef.current = now;
+        playSoftAlertChime();
+      }
+
+      // Background tab title + optional Browser Desktop Notification
+      if (typeof document !== 'undefined' && document.hidden) {
+        document.title = `【有人找你】${baseDocTitleRef.current}`;
+        if (
+          desktopNotifyRef.current &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          try {
+            const note = new Notification(`${input.senderName} · ${input.sourceLabel}`, {
+              body: input.preview.slice(0, 60),
+              tag: input.mergeKey,
+            });
+            note.onclick = () => {
+              window.focus();
+              note.close();
+            };
+          } catch {
+            // Ignore OS/browser notification restrictions
+          }
+        }
+      }
+    },
+    [],
+  );
+
+  // Track browser pointer lock universally (First-Person roaming, Drone, Breakout)
+  useEffect(() => {
+    const onChange = () => setPointerLocked(Boolean(document.pointerLockElement));
+    document.addEventListener('pointerlockchange', onChange);
+    return () => document.removeEventListener('pointerlockchange', onChange);
+  }, []);
+
+  // Show a concise summary toast when returning from an arcade game with missed alerts
+  useEffect(() => {
+    const prev = prevArcadeVenueRef.current;
+    prevArcadeVenueRef.current = activeArcadeVenue;
+    if (prev && !activeArcadeVenue) {
+      const { phone, street } = missedInArcadeRef.current;
+      missedInArcadeRef.current = { phone: 0, street: 0 };
+      const parts: string[] = [];
+      if (phone > 0) parts.push(`${phone} 条微聊`);
+      if (street > 0) parts.push(`${street} 条街面搭话`);
+      if (parts.length > 0) {
+        showToast(`刚才游戏期间收到 ${parts.join('、')}`, 'info');
+      }
+    }
+  }, [activeArcadeVenue, showToast]);
+
+  // Client activity heartbeat (keeps 5-min Idle Offline accurate during UI/arcade/cinema & wakes immediately on return)
+  useEffect(() => {
+    if (!account) return;
+    const emitActivity = (force = false) => {
+      const sock = socketRef.current;
+      if (!sock?.connected) return;
+      const now = Date.now();
+      if (!force && now - lastActivityEmitRef.current < 25_000) return;
+      lastActivityEmitRef.current = now;
+      sock.emit('player:activity');
+    };
+    const onUserInput = () => emitActivity(false);
+    const onReturn = () => {
+      if (!document.hidden) {
+        document.title = baseDocTitleRef.current;
+        emitActivity(true);
+      }
+    };
+    window.addEventListener('pointerdown', onUserInput, { passive: true });
+    window.addEventListener('keydown', onUserInput, { passive: true });
+    window.addEventListener('wheel', onUserInput, { passive: true });
+    window.addEventListener('touchstart', onUserInput, { passive: true });
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    const cinemaWatchTimer = window.setInterval(() => {
+      if (activeArcadeRef.current !== 'cinema') return;
+      const video = document.querySelector('video');
+      if (video && !video.paused && !video.ended) {
+        emitActivity(true);
+      }
+    }, 30_000);
+    return () => {
+      window.removeEventListener('pointerdown', onUserInput);
+      window.removeEventListener('keydown', onUserInput);
+      window.removeEventListener('wheel', onUserInput);
+      window.removeEventListener('touchstart', onUserInput);
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+      window.clearInterval(cinemaWatchTimer);
+    };
+  }, [account?.id]);
 
   // Validate saved auth token on boot
   useEffect(() => {
@@ -372,6 +606,8 @@ export function App() {
         yawRad: number;
         moving: boolean;
         sprinting: boolean;
+        elevationM?: number;
+        posture?: string;
         teleport?: boolean;
       }) => {
         socketRef.current?.emit('player:move', mv);
@@ -730,7 +966,6 @@ export function App() {
           ...prev.filter((p) => p.accountId !== joined.accountId),
           joined,
         ]);
-        showToast(`${joined.displayName} 走进了成都烟火社区`);
       }
     });
 
@@ -740,6 +975,35 @@ export function App() {
       stageRef.current?.removeRemotePlayer(data.accountId);
     });
 
+    sock.on('player:presence', (evt: PlayerPresenceEvent) => {
+      setPhoneContacts((prev) => {
+        const exists = prev.some((c) => c.accountId === evt.accountId);
+        if (!exists) return prev;
+        return sortPhoneContacts(
+          prev.map((c) =>
+            c.accountId === evt.accountId && c.following
+              ? { ...c, displayName: evt.displayName, online: evt.online }
+              : c,
+          ),
+        );
+      });
+      showToast(
+        evt.online ? `${evt.displayName} 上线了` : `${evt.displayName} 下线了`,
+        evt.online ? 'online' : 'offline',
+      );
+    });
+
+    sock.on('player:followed', (evt: PlayerFollowNoticeEvent) => {
+      setPhoneContacts((prev) =>
+        prev.map((c) =>
+          c.accountId === evt.followerAccountId
+            ? { ...c, displayName: evt.followerDisplayName, followedBy: true }
+            : c,
+        ),
+      );
+      showToast(`${evt.followerDisplayName} 关注了你`, 'follow');
+    });
+
     sock.on('player:teleported', (data: { x: number; y: number; floor: number }) => {
       stageRef.current?.jumpTo(data.x, data.y, data.floor, false);
     });
@@ -747,6 +1011,45 @@ export function App() {
     sock.on('chat:message', (msg: ChatMessage) => {
       setMessages((prev) => [...prev.slice(-79), msg]);
       stageRef.current?.showPlayerChatBubble(msg.accountId, msg.content);
+      const addressedToSelf =
+        msg.accountId !== account.id &&
+        (msg.targetId === account.id || Boolean(msg.mentionedAccountIds?.includes(account.id)));
+      if (!addressedToSelf) return;
+
+      setHighlightedChatIds((prev) => {
+        const next = new Set(prev);
+        next.add(msg.id);
+        if (next.size > 30) {
+          const oldest = next.values().next().value;
+          if (oldest !== undefined) next.delete(oldest);
+        }
+        return next;
+      });
+      if (chatCollapsedRef.current || activeArcadeRef.current) {
+        setStreetUnreadCount((n) => n + 1);
+      }
+      const recentChat =
+        Date.now() - lastStreetSentRef.current.at <= 15_000 &&
+        (lastStreetSentRef.current.targetId === null ||
+          lastStreetSentRef.current.targetId === msg.accountId);
+      const inActiveStreetChat =
+        !activeArcadeRef.current &&
+        !document.hidden &&
+        !showPhoneRef.current &&
+        !chatCollapsedRef.current &&
+        (chatInputFocusedRef.current || recentChat);
+      if (!inActiveStreetChat) {
+        const senderIsResident = residentsRef.current.some((r) => r.residentId === msg.accountId);
+        pushAlert({
+          mergeKey: `street:${msg.accountId}`,
+          kind: 'street',
+          senderName: msg.displayName,
+          sourceLabel: msg.channel === 'whisper' ? '街上小声跟你说' : '街上跟你说话',
+          preview: msg.content,
+          senderId: msg.accountId,
+          senderIsResident,
+        });
+      }
     });
 
     sock.on('phone:message', (msg: PhoneMessage) => {
@@ -776,7 +1079,9 @@ export function App() {
       const viewingThisThread =
         showPhoneRef.current &&
         phoneAppRef.current === 'wechat' &&
-        activePhoneThreadRef.current === msg.threadId;
+        activePhoneThreadRef.current === msg.threadId &&
+        !activeArcadeRef.current &&
+        !document.hidden;
       const isOwnEcho = msg.senderKind === 'player' && msg.senderId === account.id;
       if (viewingThisThread) {
         socketRef.current?.emit('phone:read', { threadId: msg.threadId, lastReadMessageId: msg.id });
@@ -785,6 +1090,28 @@ export function App() {
           ...prev,
           [msg.threadId]: (prev[msg.threadId] ?? 0) + 1,
         }));
+      }
+
+      if (!isOwnEcho && msg.senderKind !== 'system' && !viewingThisThread) {
+        const thread = phoneThreadsRef.current.find((t) => t.id === msg.threadId);
+        const isDm = thread
+          ? thread.kind === 'dm' || thread.kind === 'player_dm'
+          : msg.threadId.startsWith('dm:') || msg.threadId.startsWith('pdm:');
+        const isMentioned = Boolean(msg.mentionedAccountIds?.includes(account.id));
+        if (isDm || isMentioned) {
+          pushAlert({
+            mergeKey: `phone:${msg.threadId}`,
+            kind: isMentioned ? 'phone_mention' : 'phone_dm',
+            senderName: msg.senderName,
+            sourceLabel: isMentioned
+              ? thread
+                ? `${thread.title} @了你`
+                : '群里 @了你'
+              : '微聊私聊',
+            preview: msg.content,
+            threadId: msg.threadId,
+          });
+        }
       }
     });
 
@@ -869,7 +1196,7 @@ export function App() {
       sock.disconnect();
       socketRef.current = null;
     };
-  }, [token, account?.id, loaded, showToast]);
+  }, [token, account?.id, loaded, showToast, pushAlert]);
 
   // Push UI toggle changes into Three.js stage
   useEffect(() => {
@@ -963,6 +1290,7 @@ export function App() {
   ]);
 
   const handleLogout = () => {
+    socketRef.current?.emit('player:logout');
     socketRef.current?.disconnect();
     loadedPhoneThreadsRef.current.clear();
     localStorage.removeItem(AUTH_TOKEN_KEY);
@@ -970,6 +1298,12 @@ export function App() {
     setAccount(null);
     setKickedReason(null);
     setMessages([]);
+    setStreetUnreadCount(0);
+    setHighlightedChatIds(new Set());
+    setSystemNotices([]);
+    setAlerts([]);
+    missedInArcadeRef.current = { phone: 0, street: 0 };
+    if (typeof document !== 'undefined') document.title = baseDocTitleRef.current;
     setRemotePlayers([]);
     setFamiliarity({});
     setRomance({});
@@ -1218,6 +1552,10 @@ export function App() {
   const handleSendChat = (content: string) => {
     const sock = socketRef.current;
     if (!sock?.connected) return;
+    lastStreetSentRef.current = {
+      at: Date.now(),
+      targetId: chatTarget.kind === 'nearby' ? null : chatTarget.id,
+    };
     if (chatTarget.kind === 'resident') {
       const residentId = chatTarget.id;
       setSendingTalk(true);
@@ -1279,6 +1617,84 @@ export function App() {
     [showToast],
   );
 
+  const handleToggleFollow = useCallback(
+    async (targetAccountId: string, follow: boolean) => {
+      if (!token) return;
+      try {
+        const contacts = follow
+          ? await followPlayerApi(token, targetAccountId)
+          : await unfollowPlayerApi(token, targetAccountId);
+        setPhoneContacts(contacts);
+        const target = contacts.find((c) => c.accountId === targetAccountId);
+        if (target) {
+          showToast(
+            follow ? `已关注 ${target.displayName}，对方上下线将在上方提醒` : `已取消关注 ${target.displayName}`,
+            follow ? 'follow' : 'info',
+          );
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '操作失败');
+      }
+    },
+    [token, showToast],
+  );
+
+  const handleToggleDesktopNotify = useCallback(async () => {
+    if (!desktopNotifySupported) return;
+    if (desktopNotifyEnabled) {
+      setDesktopNotifyEnabled(false);
+      localStorage.setItem(DESKTOP_NOTIFY_STORAGE_KEY, '0');
+      showToast('已关闭后台桌面提醒');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      showToast('浏览器已拦截通知权限，请在地址栏设置中允许通知');
+      return;
+    }
+    const perm =
+      Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+    if (perm === 'granted') {
+      setDesktopNotifyEnabled(true);
+      localStorage.setItem(DESKTOP_NOTIFY_STORAGE_KEY, '1');
+      showToast('已开启后台桌面提醒（切走标签页时生效）', 'online');
+    } else {
+      showToast('未获得浏览器通知权限，仅使用页内与标签页标题提醒');
+    }
+  }, [desktopNotifySupported, desktopNotifyEnabled, showToast]);
+
+  const handleAlertClick = useCallback(
+    (item: NonIntrusiveAlertItem) => {
+      dismissAlert(item.mergeKey);
+      if (item.threadId) {
+        setShowResidents(false);
+        setShowPhone(true);
+        setPhoneApp('wechat');
+        handleSelectPhoneThread(item.threadId);
+        return;
+      }
+      if (item.senderId) {
+        setStreetUnreadCount(0);
+        const targetOpt = nearbyTargets.find((t) => t.id === item.senderId);
+        if (targetOpt) {
+          setChatTarget({ kind: targetOpt.kind, id: targetOpt.id });
+        }
+        setChatFocusSignal((n) => n + 1);
+      }
+    },
+    [dismissAlert, handleSelectPhoneThread, nearbyTargets],
+  );
+
+  const handleChatCollapsedChange = useCallback((collapsed: boolean) => {
+    chatCollapsedRef.current = collapsed;
+    if (!collapsed) setStreetUnreadCount(0);
+  }, []);
+
+  const handleChatInputFocusChange = useCallback((focused: boolean) => {
+    chatInputFocusedRef.current = focused;
+  }, []);
+
   const handleCycleLighting = () => {
     setLightingMode((m) => (m === 'auto' ? 'day' : m === 'day' ? 'night' : 'auto'));
   };
@@ -1323,6 +1739,8 @@ export function App() {
         account={account}
         muted={muted}
         volume={volume}
+        desktopNotifySupported={desktopNotifySupported}
+        desktopNotifyEnabled={desktopNotifyEnabled}
         onCycleLighting={handleCycleLighting}
         onToggleResidents={() =>
           setShowResidents((v) => {
@@ -1348,6 +1766,7 @@ export function App() {
         onToggleViewMode={handleToggleViewMode}
         onResetCameraYaw={() => stageRef.current?.resetCameraYaw()}
         onToggleMute={() => setMuted((m) => !m)}
+        onToggleDesktopNotify={() => void handleToggleDesktopNotify()}
         onVolumeChange={(v) => setVolume(v)}
         onChangeOutfit={(c) => void handleChangeOutfit(c)}
         onChangeGender={(g) => void handleChangeGender(g)}
@@ -1406,6 +1825,7 @@ export function App() {
           onSendMessage={handleSendPhoneMessage}
           onOpenDm={(rid) => void handleOpenPhoneDm(rid)}
           onOpenPlayerDm={(pid) => void handleOpenPhonePlayerDm(pid)}
+          onToggleFollow={handleToggleFollow}
           onCreateGroup={handleCreatePhoneGroup}
           onUpdateGroup={handleUpdatePhoneGroup}
           onDeleteGroup={handleDeletePhoneGroup}
@@ -1502,17 +1922,21 @@ export function App() {
           selectedTarget={chatTarget}
           sending={sendingTalk}
           focusSignal={chatFocusSignal}
+          unreadCount={streetUnreadCount}
+          highlightedIds={highlightedChatIds}
+          onCollapsedChange={handleChatCollapsedChange}
+          onInputFocusChange={handleChatInputFocusChange}
           onSelectTarget={handleSelectChatTarget}
           onSend={handleSendChat}
         />
       )}
 
       <div className="absolute left-3 bottom-3 bg-slate-900/82 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-1.5 text-[11px] text-slate-300 z-20">
-        <span className="text-amber-300 font-semibold">WASD</span> 走动 ·{' '}
+        <span className="text-amber-300 font-semibold">WASD / Shift / Space</span> 跑跳 ·{' '}
+        <span className="text-amber-200 font-semibold">Ctrl/C</span> 蹲伏滑铲 ·{' '}
         <span className="text-sky-300 font-semibold">点地/空椅/街坊</span> 寻路搭话 ·{' '}
-        <span className="text-emerald-300 font-semibold">左键拖屏</span> 平移 ·{' '}
         <span className="text-sky-300 font-semibold">Shift+左键</span> 360°旋转 ·{' '}
-        <span className="text-amber-200 font-semibold">E</span> 互动/切楼层 ·{' '}
+        <span className="text-amber-200 font-semibold">E</span> 互动 ·{' '}
         <span className="text-emerald-200 font-semibold">P</span> 手机 ·{' '}
         <span className="text-sky-200 font-semibold">Enter</span> 聊天
       </div>
@@ -1847,11 +2271,13 @@ export function App() {
         </div>
       )}
 
-      {toast && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-slate-900/95 border border-sky-500/70 text-sky-100 text-xs shadow-2xl z-40 pointer-events-none">
-          {toast}
-        </div>
-      )}
+      <NotificationLayer
+        systemNotices={systemNotices}
+        alerts={alerts}
+        passive={Boolean(activeArcadeVenue || pointerLocked)}
+        onAlertClick={handleAlertClick}
+        onDismissAlert={dismissAlert}
+      />
     </div>
   );
 }
