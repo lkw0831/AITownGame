@@ -551,7 +551,7 @@ export function createDioramaTownMap(): TownMap {
     addLm('lm_laundry_shop', '洁净干洗店', 11, 142.5, 'bldg_laundry', 'down', 'counter', 6),
     addLm('lm_express_station', '幸福快递驿站', 32, 142.5, 'bldg_express', 'down', 'counter', 6),
     addLm('lm_waterfront_park', '滨水慢跑公园', 72, 108, null, 'down', 'walk', 10),
-    addLm('lm_breakout_start', '社畜突围应急集合点', 145, 145, null, 'up', 'walk', 8),
+    addLm('lm_breakout_start', '社畜突围应急集合点', 139, 147, null, 'up', 'walk', 8),
   ];
 
   cachedDioramaMap = {

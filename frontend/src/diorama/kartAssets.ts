@@ -1408,6 +1408,7 @@ export class KartAssets extends ThreeResourcePool {
 export interface SkyCoasterLandmark {
   readonly group: THREE.Group;
   applyAtmosphere(time: DioramaTimeOfDay, inCoasterRace?: boolean): void;
+  setRampBarriersVisible(visible: boolean): void;
   dispose(): void;
 }
 
@@ -1922,6 +1923,52 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
   });
   rampExtraMats.push(diversionGateMat);
 
+  // Interlocking red-and-white plastic road water barriers (水马围挡) sealing both ramp portals outside Breakout
+  const barrierShape = new THREE.Shape();
+  barrierShape.moveTo(-0.24, 0);
+  barrierShape.lineTo(0.24, 0);
+  barrierShape.lineTo(0.21, 0.24);
+  barrierShape.lineTo(0.11, 0.86);
+  barrierShape.lineTo(-0.11, 0.86);
+  barrierShape.lineTo(-0.21, 0.24);
+  barrierShape.closePath();
+  const barrierBodyGeo = new THREE.ExtrudeGeometry(barrierShape, {
+    depth: 1.06,
+    bevelEnabled: true,
+    bevelThickness: 0.03,
+    bevelSize: 0.025,
+    bevelSegments: 2,
+  });
+  // Extrude along X so barrier spans width = 1.12m, thickness = 0.48m, height = 0.88m
+  barrierBodyGeo.translate(0, 0, -0.53);
+  barrierBodyGeo.rotateY(Math.PI / 2);
+  const barrierCapGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.06, 8);
+  const barrierStripeGeo = new THREE.BoxGeometry(1.04, 0.14, 0.31);
+  const barrierRedMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.42, metalness: 0.06 });
+  const barrierWhiteMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.38, metalness: 0.05 });
+  const barrierReflectTex = makeCanvasTex(256, 48, (ctx, w, h) => {
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#0f172a';
+    for (let x = -48; x < w + 48; x += 40) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 20, 0);
+      ctx.lineTo(x + 4, h);
+      ctx.lineTo(x - 16, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+  const barrierStripeMat = new THREE.MeshStandardMaterial({ map: barrierReflectTex, roughness: 0.3, metalness: 0.12 });
+  rampExtraGeos.push(barrierBodyGeo, barrierCapGeo, barrierStripeGeo);
+  rampExtraMats.push(barrierRedMat, barrierWhiteMat, barrierStripeMat);
+  rampExtraTexs.push(barrierReflectTex);
+
+  const rampBarriersGroup = new THREE.Group();
+  rampBarriersGroup.name = 'sky_coaster_ramp_water_barriers';
+  group.add(rampBarriersGroup);
+
   for (const ramp of SKY_COASTER_RAMPS) {
     // Ground portal frame at the road-touching end of each ramp
     const groundEnd = ramp.id === 'entry' ? ramp.nodes[0] : ramp.nodes[ramp.nodes.length - 1];
@@ -1962,6 +2009,25 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
     portal.add(lPost, rPost, beam, signFront, signBack);
     group.add(portal);
 
+    // Row of 4 interlocking red/white water barriers across the portal mouth (visible in non-game daily mode)
+    const rowGroup = new THREE.Group();
+    rowGroup.position.set(groundEnd.x, groundEnd.y, groundEnd.z);
+    rowGroup.rotation.y = Math.atan2(groundEnd.tx, groundEnd.tz);
+    const offsets = [-1.72, -0.57, 0.57, 1.72];
+    offsets.forEach((ox, bi) => {
+      const mat = bi % 2 === 0 ? barrierRedMat : barrierWhiteMat;
+      const body = new THREE.Mesh(barrierBodyGeo, mat);
+      body.position.set(ox, 0, 0);
+      body.castShadow = true;
+      body.receiveShadow = true;
+      const cap = new THREE.Mesh(barrierCapGeo, barrierWhiteMat);
+      cap.position.set(ox, 0.89, 0);
+      const stripe = new THREE.Mesh(barrierStripeGeo, barrierStripeMat);
+      stripe.position.set(ox, 0.56, 0);
+      rowGroup.add(body, cap, stripe);
+    });
+    rampBarriersGroup.add(rowGroup);
+
     // Holographic diversion barrier sealing the open side merge seam ONLY during Kart races!
     const gateGeo = new THREE.PlaneGeometry(ramp.junctionLen, 1.55);
     rampExtraGeos.push(gateGeo);
@@ -1997,6 +2063,9 @@ export function createSkyCoasterLandmark(): SkyCoasterLandmark {
   return {
     group,
     applyAtmosphere,
+    setRampBarriersVisible(visible: boolean) {
+      rampBarriersGroup.visible = visible;
+    },
     dispose: () => {
       lampMesh.dispose();
       pierMesh.dispose();

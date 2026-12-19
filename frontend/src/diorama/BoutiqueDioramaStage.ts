@@ -62,6 +62,7 @@ import {
   HonorCelebrationSystem,
 } from './honorCelebration';
 import { createSkyCoasterLandmark, type SkyCoasterLandmark } from './kartAssets';
+import { isBlockedBySkyCoasterRampFootprint } from './kartPhysics';
 import {
   ParkourController,
   type ParkourHudSnapshot,
@@ -482,6 +483,12 @@ export class BoutiqueDioramaStage {
   private isWalkablePx(x: number, y: number): boolean {
     const wp = this.mapToWorld(x, y);
     if (Math.abs(wp.x) > DIORAMA_WALKABLE_HALF_M || Math.abs(wp.z) > DIORAMA_WALKABLE_HALF_M) {
+      return false;
+    }
+    if (!this.breakout && isBlockedBySkyCoasterRampFootprint(wp.x, wp.z)) {
+      return false;
+    }
+    if (Math.abs(wp.x - 139.0) < 2.75 && Math.abs(wp.z - 150.3) < 1.35) {
       return false;
     }
     const grid = this.navigator.getGrid(1);
@@ -1536,6 +1543,7 @@ export class BoutiqueDioramaStage {
     this.life.setClearcoatEnabled(!active);
     this.blocks.setClearcoatEnabled(!active);
     this.furniture.setClearcoatEnabled(!active);
+    this.skyCoaster.setRampBarriersVisible(!active);
     if (!active) {
       this.blocks.resetBreakoutCulling();
       this.life.resetTreeLod();

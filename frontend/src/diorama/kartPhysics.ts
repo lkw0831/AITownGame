@@ -1001,6 +1001,28 @@ export function sampleWalkableCoasterDeck(
   return best;
 }
 
+/** 非游戏日常模式下，阻止行人与市民步入接地匝道入口（被水马围挡拦住的区域） */
+export function isBlockedBySkyCoasterRampFootprint(wx: number, wz: number): boolean {
+  for (const ramp of SKY_COASTER_RAMPS) {
+    const rNodes = ramp.nodes;
+    for (let i = 0; i < rNodes.length - 1; i++) {
+      const a = rNodes[i];
+      const b = rNodes[i + 1];
+      if (Math.min(a.y, b.y) > 2.2) continue;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const lenSq = dx * dx + dz * dz;
+      if (lenSq < 1e-6) continue;
+      const t = clamp01(((wx - a.x) * dx + (wz - a.z) * dz) / lenSq);
+      const cx = a.x + dx * t;
+      const cz = a.z + dz * t;
+      const dist = Math.hypot(wx - cx, wz - cz);
+      if (dist <= ramp.halfW + 0.65) return true;
+    }
+  }
+  return false;
+}
+
 export function getKartLapLength(trackId: KartTrackId = 'pinwheel'): number {
   return trackId === 'coaster' ? KART_COASTER_CIRCUIT.totalLength : KART_LAP_LENGTH;
 }
