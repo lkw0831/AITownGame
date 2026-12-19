@@ -1,0 +1,2487 @@
+import * as THREE from 'three';
+import { MeshBVH } from 'three-mesh-bvh';
+import { CSM } from 'three/examples/jsm/csm/CSM.js';
+import {
+  BloomEffect,
+  ChromaticAberrationEffect,
+  EffectComposer,
+  EffectPass,
+  RenderPass,
+  ToneMappingEffect,
+  ToneMappingMode,
+  VignetteEffect,
+} from 'postprocessing';
+import { DIORAMA_COLLIDERS, dioramaColliderAabb } from '@aitown/shared';
+import { getDioramaGroundY } from './dioramaInfrastructure';
+import { LIGHTING_PRESETS, type ArcadeTimeMode, type DioramaTimeOfDay, type DioramaWeather } from './dioramaPalette';
+import { TOWER_LIFT, type TowerSightseeingLift } from './towerLift';
+import { createZombieSharedResources, type AncientZombieRig, type ZombieSharedResources } from './zombieParkAssets';
+import { BreakoutAudio, type BreakoutWeaponId } from './breakoutAudio';
+import {
+  BREAKOUT_WEAPONS,
+  BreakoutEnemySharedAssets,
+  BreakoutViewmodel,
+  createExtractionSmokeBeacon,
+  createRescueHelicopter,
+  type ExtractionBeaconRig,
+  type MercArchetype,
+  type MercRig,
+  type RescueHeliRig,
+} from './breakoutAssets';
+
+export type BreakoutPhase = 'ready' | 'playing' | 'paused' | 'victory' | 'failed';
+export type BreakoutStage = 'street_assault' | 'lift_ride' | 'helipad_hold' | 'boarding';
+
+export interface BreakoutKillFeedItem {
+  id: number;
+  text: string;
+  headshot: boolean;
+  age: number;
+}
+
+export interface BreakoutHudSnapshot {
+  phase: BreakoutPhase;
+  stage: BreakoutStage;
+  skyMode: ArcadeTimeMode;
+  pointerLocked: boolean;
+  hp: number;
+  maxHp: number;
+  armor: number;
+  maxArmor: number;
+  weapon: BreakoutWeaponId;
+  weaponName: string;
+  magAmmo: number;
+  magSize: number;
+  reloading: boolean;
+  reloadRatio: number;
+  ads: boolean;
+  dmrScoped: boolean;
+  crosshairSpreadPx: number;
+  fragCooldown: number;
+  fragMaxCooldown: number;
+  timeRemainingSec: number;
+  elapsedSec: number;
+  heliHoldSec: number;
+  liftProgressPct: number;
+  score: number;
+  kills: number;
+  headshots: number;
+  zombieKills: number;
+  mercKills: number;
+  streak: number;
+  maxStreak: number;
+  yawDeg: number;
+  objectiveLabel: string;
+  objectiveBearingDeg: number;
+  objectiveDistM: number;
+  interactPrompt: string | null;
+  hitMarkerKind: 'none' | 'hit' | 'headshot' | 'kill' | 'shield';
+  hitMarkerSeq: number;
+  damageDirDeg: number | null;
+  damageFlash: number;
+  callout: { text: string; tone: 'danger' | 'gold' | 'info' } | null;
+  killFeed: BreakoutKillFeedItem[];
+  postFxActive: boolean;
+  fps: number;
+  muted: boolean;
+  failReason: string | null;
+}
+
+export interface BreakoutControllerOptions {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  sunLight: THREE.DirectionalLight;
+  domElement: HTMLElement;
+  staticWorldRoots: THREE.Object3D[];
+  towerLift: TowerSightseeingLift;
+  onHudUpdate: (hud: BreakoutHudSnapshot) => void;
+  onApplyAtmosphere: (time: DioramaTimeOfDay, weather: DioramaWeather) => void;
+  getCommunityAtmosphere: () => { time: DioramaTimeOfDay; weather: DioramaWeather };
+}
+
+interface EnemyUnit {
+  id: number;
+  faction: 'zombie' | 'merc';
+  zombieKind?: 'runner' | 'brute' | 'boomer';
+  mercKind?: MercArchetype;
+  zombieRig?: AncientZombieRig;
+  mercRig?: MercRig;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  radius: number;
+  height: number;
+  headY: number;
+  headRadius: number;
+  state: 'patrol' | 'alert' | 'combat' | 'dead';
+  alertPos: THREE.Vector3;
+  attackCd: number;
+  burstLeft: number;
+  burstTimer: number;
+  strafeDir: number;
+  strafeTimer: number;
+  hitFlash: number;
+  staggerTimer: number;
+  muzzleTimer: number;
+  deathTimer: number;
+  animPhase: number;
+  onRoof: boolean;
+  coverX: number | null;
+  coverZ: number | null;
+}
+
+interface TracerFX {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+}
+
+interface ParticleFX {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  gravity: number;
+  life: number;
+  maxLife: number;
+  s0: number;
+  s1: number;
+}
+
+interface FragGrenade {
+  mesh: THREE.Mesh;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  fuse: number;
+}
+
+interface ShockRingFX {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  life: number;
+  maxLife: number;
+  maxR: number;
+}
+
+// =============================================================================
+// CACHED STATIC CITY BVH (BUILT ONCE PER SESSION, ZERO REBUILD ON REPLAY)
+// =============================================================================
+
+let cachedCityBvh: MeshBVH | null = null;
+
+function buildStaticCityBvh(roots: THREE.Object3D[], extraMeshes: THREE.Mesh[]): MeshBVH {
+  if (cachedCityBvh) return cachedCityBvh;
+  const positions: number[] = [];
+  const v = new THREE.Vector3();
+  const seen = new Set<THREE.Mesh>();
+
+  const collectMesh = (mesh: THREE.Mesh, forceInclude: boolean) => {
+    if (seen.has(mesh)) return;
+    seen.add(mesh);
+    if (!forceInclude && !mesh.visible) return;
+    const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    if (!forceInclude && mat) {
+      // Skip non-blocking visual overlays (water puddles, AO shadows, light cones)
+      if (mat instanceof THREE.MeshBasicMaterial && mat.transparent && !mat.depthWrite) return;
+      if ('transparent' in mat && mat.transparent && !mat.depthWrite && mat.opacity < 0.28) return;
+    }
+    const geo = mesh.geometry;
+    const posAttr = geo.attributes.position;
+    if (!posAttr) return;
+    mesh.updateWorldMatrix(true, false);
+    const mw = mesh.matrixWorld;
+    const idx = geo.index;
+    const pushVert = (i: number) => {
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(mw);
+      positions.push(v.x, v.y, v.z);
+    };
+    if (idx) {
+      for (let i = 0; i + 2 < idx.count; i += 3) {
+        pushVert(idx.getX(i));
+        pushVert(idx.getX(i + 1));
+        pushVert(idx.getX(i + 2));
+      }
+    } else {
+      for (let i = 0; i + 2 < posAttr.count; i += 3) {
+        pushVert(i);
+        pushVert(i + 1);
+        pushVert(i + 2);
+      }
+    }
+  };
+
+  for (const m of extraMeshes) collectMesh(m, true);
+  for (const root of roots) {
+    root.updateMatrixWorld(true);
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) collectMesh(obj, false);
+    });
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  cachedCityBvh = new MeshBVH(merged, { maxDepth: 32, targetLeafSize: 12 });
+  return cachedCityBvh;
+}
+
+// =============================================================================
+// CONSTANTS & COVER / SPAWN LAYOUT (DIAGONAL B9 SE -> B1 NW HELIPAD)
+// =============================================================================
+
+const SPAWN_X = 152.0;
+const SPAWN_Z = 152.0;
+const MATCH_TIME_SEC = 300;
+const HELI_HOLD_SEC = 30;
+const FRAG_COOLDOWN_SEC = 12;
+const PLAYER_RADIUS = 0.44;
+const STAND_EYE_Y = 1.66;
+const CROUCH_EYE_Y = 1.04;
+const SLIDE_EYE_Y = 0.78;
+const BASE_FOV = 74;
+const MAX_ACTIVE_ENEMIES = 28;
+
+// Tactical cover points derived once from real street props (parked cars, bus shelters, benches, planters)
+const STREET_COVERS: Array<{ x: number; z: number }> = DIORAMA_COLLIDERS.filter(
+  (c) =>
+    c.blocking &&
+    (c.kind === 'parkedCar' ||
+      c.kind === 'busShelter' ||
+      c.kind === 'planter' ||
+      c.kind === 'powerBox' ||
+      c.kind === 'parcelLocker' ||
+      c.kind === 'kiosk'),
+).map((c) => ({ x: c.x, z: c.z }));
+
+// Fast 2D blocking collider cache (buildings except hollow doorway strips, cars, shelters, trees)
+const GROUND_BLOCKERS = DIORAMA_COLLIDERS.filter((c) => c.blocking && c.kind !== 'doorway').map((c) => ({
+  kind: c.kind,
+  round: c.round === true,
+  cx: c.x,
+  cz: c.z,
+  r: c.w * 0.5,
+  box: dioramaColliderAabb(c),
+}));
+
+const DOORWAY_OPENINGS = DIORAMA_COLLIDERS.filter((c) => c.kind === 'doorway').map(dioramaColliderAabb);
+
+function isInsideDoorwayOrHollowShop(x: number, z: number): boolean {
+  for (const d of DOORWAY_OPENINGS) {
+    if (x >= d.minX - 0.15 && x <= d.maxX + 0.15 && z >= d.minZ - 0.15 && z <= d.maxZ + 0.15) return true;
+  }
+  return false;
+}
+
+/** Curated encounter sectors along the 393m diagonal from B9 SE (152,152) to B1 NW (-124,-120). */
+interface EncounterDef {
+  id: number;
+  triggerDistFromStart: number;
+  cx: number;
+  cz: number;
+  label: string;
+  units: Array<
+    | { faction: 'zombie'; kind: 'runner' | 'brute' | 'boomer'; dx: number; dz: number }
+    | { faction: 'merc'; kind: MercArchetype; dx: number; dz: number }
+  >;
+}
+
+const ENCOUNTERS: EncounterDef[] = [
+  {
+    id: 1,
+    triggerDistFromStart: 0,
+    cx: 112,
+    cz: 122,
+    label: 'B9 滨水外环遭遇暗影先锋与游荡古尸！',
+    units: [
+      { faction: 'zombie', kind: 'runner', dx: 18, dz: 14 },
+      { faction: 'zombie', kind: 'runner', dx: 12, dz: 20 },
+      { faction: 'merc', kind: 'assault', dx: -6, dz: -8 },
+      { faction: 'merc', kind: 'assault', dx: 8, dz: -12 },
+    ],
+  },
+  {
+    id: 2,
+    triggerDistFromStart: 70,
+    cx: 52,
+    cz: 52,
+    label: '前方东南十字路口有暗影小队封锁，注意红激光狙击手！',
+    units: [
+      { faction: 'merc', kind: 'assault', dx: -4, dz: 6 },
+      { faction: 'merc', kind: 'assault', dx: 6, dz: -6 },
+      { faction: 'merc', kind: 'sniper', dx: -16, dz: -18 },
+      { faction: 'zombie', kind: 'runner', dx: 14, dz: 4 },
+      { faction: 'zombie', kind: 'boomer', dx: 8, dz: 12 },
+    ],
+  },
+  {
+    id: 3,
+    triggerDistFromStart: 150,
+    cx: -8,
+    cz: -12,
+    label: '进入 B5 中心广场巷战区！善用车辆与透视商铺掩体！',
+    units: [
+      { faction: 'merc', kind: 'shield', dx: -8, dz: -6 },
+      { faction: 'merc', kind: 'assault', dx: 8, dz: -10 },
+      { faction: 'merc', kind: 'assault', dx: -16, dz: 4 },
+      { faction: 'merc', kind: 'sniper', dx: -28, dz: -24 },
+      { faction: 'zombie', kind: 'runner', dx: 12, dz: 10 },
+      { faction: 'zombie', kind: 'brute', dx: 4, dz: -18 },
+    ],
+  },
+  {
+    id: 4,
+    triggerDistFromStart: 220,
+    cx: 2,
+    cz: -52,
+    label: '警报！B2 远古丧尸园封印破口，大批破笼古尸潮正冲向大街！',
+    units: [
+      { faction: 'zombie', kind: 'runner', dx: 14, dz: -10 },
+      { faction: 'zombie', kind: 'runner', dx: 18, dz: -4 },
+      { faction: 'zombie', kind: 'runner', dx: 8, dz: -14 },
+      { faction: 'zombie', kind: 'brute', dx: 12, dz: -8 },
+      { faction: 'zombie', kind: 'boomer', dx: 4, dz: -6 },
+      { faction: 'merc', kind: 'assault', dx: -24, dz: 2 },
+      { faction: 'merc', kind: 'assault', dx: -32, dz: -8 },
+    ],
+  },
+  {
+    id: 5,
+    triggerDistFromStart: 295,
+    cx: -92,
+    cz: -78,
+    label: '天府科创中心就在眼前！击溃广场重甲防线，抢占天府观光电梯！',
+    units: [
+      { faction: 'merc', kind: 'shield', dx: -16, dz: -10 },
+      { faction: 'merc', kind: 'assault', dx: -8, dz: -14 },
+      { faction: 'merc', kind: 'sniper', dx: -26, dz: -2 },
+      { faction: 'zombie', kind: 'brute', dx: 6, dz: 8 },
+      { faction: 'zombie', kind: 'runner', dx: 12, dz: -4 },
+      { faction: 'zombie', kind: 'boomer', dx: -4, dz: 10 },
+    ],
+  },
+];
+
+export class BreakoutController {
+  private readonly opts: BreakoutControllerOptions;
+  private readonly root = new THREE.Group();
+  private readonly bvh: MeshBVH;
+  private readonly audio = new BreakoutAudio();
+  private readonly viewmodel = new BreakoutViewmodel();
+  private readonly zombieAssets: ZombieSharedResources;
+  private readonly mercAssets = new BreakoutEnemySharedAssets();
+  private readonly heli: RescueHeliRig;
+  private readonly beacon: ExtractionBeaconRig;
+
+  // CSM & Postprocessing (breakout-scoped, auto-fallback < 42fps)
+  private csm: CSM | null = null;
+  private readonly csmMaterials = new Set<THREE.Material>();
+  private composer: EffectComposer | null = null;
+  private vignetteFx: VignetteEffect | null = null;
+  private caFx: ChromaticAberrationEffect | null = null;
+  private postFxActive = true;
+  private lowFpsAccum = 0;
+  private smoothedFps = 60;
+
+  // Game & player state
+  private phase: BreakoutPhase = 'ready';
+  private stage: BreakoutStage = 'street_assault';
+  private skyMode: ArcadeTimeMode = 'community';
+  private pointerLocked = false;
+  private disposed = false;
+
+  private px = SPAWN_X;
+  private py = 0.06;
+  private pz = SPAWN_Z;
+  private pvx = 0;
+  private pvy = 0;
+  private pvz = 0;
+  private grounded = true;
+  private yaw = Math.atan2(-(TOWER_LIFT.helipadX - SPAWN_X), -(TOWER_LIFT.helipadZ - SPAWN_Z));
+  private pitch = 0.06;
+  private eyeY = STAND_EYE_Y;
+  private crouching = false;
+  private slideTimer = 0;
+  private slideDirX = 0;
+  private slideDirZ = 0;
+
+  private hp = 100;
+  private readonly maxHp = 100;
+  private armor = 50;
+  private readonly maxArmor = 50;
+  private timeSinceHit = 10;
+  private damageFlash = 0;
+  private damageDirDeg: number | null = null;
+  private damageDirTimer = 0;
+  private screenShake = 0;
+  private explosionCa = 0;
+
+  // Weapons
+  private weapon: BreakoutWeaponId = 'ar';
+  private ammo: Record<BreakoutWeaponId, number> = { ar: 30, sg: 6, dmr: 10 };
+  private fireCd = 0;
+  private reloadTimer = 0;
+  private reloadDuration = 0;
+  private reloadMidPlayed = false;
+  private recoilPitchVel = 0;
+  private recoilPitchOff = 0;
+  private recoilYawOff = 0;
+  private spreadBloom = 0;
+  private ads = false;
+  private triggerHeld = false;
+  private semiLocked = false;
+  private fragCd = 0;
+  private meleeCd = 0;
+
+  // Match progress & score
+  private timeRemaining = MATCH_TIME_SEC;
+  private elapsedSec = 0;
+  private heliHoldSec = HELI_HOLD_SEC;
+  private score = 0;
+  private kills = 0;
+  private headshots = 0;
+  private zombieKills = 0;
+  private mercKills = 0;
+  private streak = 0;
+  private maxStreak = 0;
+  private failReason: string | null = null;
+  private spawnedEncounters = new Set<number>();
+  private roofWaveTimer = 0;
+  private nextEnemyId = 1;
+  private nextKillFeedId = 1;
+  private hitMarkerKind: BreakoutHudSnapshot['hitMarkerKind'] = 'none';
+  private hitMarkerSeq = 0;
+  private hitMarkerTimer = 0;
+  private callout: BreakoutHudSnapshot['callout'] = null;
+  private calloutTimer = 0;
+  private killFeed: BreakoutKillFeedItem[] = [];
+  private hudEmitAccum = 0;
+
+  // Active combat entities & zero-GC FX pools
+  private enemies: EnemyUnit[] = [];
+  private tracers: TracerFX[] = [];
+  private particles: ParticleFX[] = [];
+  private frags: FragGrenade[] = [];
+  private rings: ShockRingFX[] = [];
+  private decals: THREE.Mesh[] = [];
+  private decalCursor = 0;
+
+  // Shared FX geometries & materials
+  private readonly tracerGeo = new THREE.CylinderGeometry(0.014, 0.014, 1, 5);
+  private readonly tracerMatPlayer = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 0.75) });
+  private readonly tracerMatEnemy = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 0.45, 0.32) });
+  private readonly decalGeo = new THREE.CircleGeometry(0.095, 8);
+  private readonly decalMat = new THREE.MeshBasicMaterial({
+    color: '#0b0e13',
+    transparent: true,
+    opacity: 0.86,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    depthWrite: false,
+  });
+  private readonly particleGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+  private readonly fragGeo = new THREE.SphereGeometry(0.11, 8, 8);
+  private readonly fragMat = new THREE.MeshStandardMaterial({
+    color: '#2e3a28',
+    emissive: '#ef4444',
+    emissiveIntensity: 1.8,
+    roughness: 0.5,
+  });
+  private readonly sparkMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.9, 0.5) });
+  private readonly dustMat = new THREE.MeshBasicMaterial({ color: '#9ca3af', transparent: true, opacity: 0.72 });
+  private readonly ichorMat = new THREE.MeshBasicMaterial({ color: '#7c2d12' });
+  private readonly toxicMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 3.2, 0.5) });
+
+  // Input state
+  private readonly keys = new Set<string>();
+  private unbindInput: () => void = () => {};
+
+  // Reusable scratch vectors (avoid per-frame heap churn)
+  private readonly tmpRay = new THREE.Ray();
+  private readonly tmpV1 = new THREE.Vector3();
+  private readonly tmpV3 = new THREE.Vector3();
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpFwd = new THREE.Vector3();
+  private readonly tmpRight = new THREE.Vector3();
+  private readonly tmpUp = new THREE.Vector3(0, 1, 0);
+  private readonly tmpBox = new THREE.Box3();
+  private readonly tmpSeg = new THREE.Line3();
+  private readonly tmpPtA = new THREE.Vector3();
+  private readonly tmpPtB = new THREE.Vector3();
+
+  constructor(opts: BreakoutControllerOptions) {
+    this.opts = opts;
+    this.root.name = 'BreakoutLiveWorldRoot';
+    this.opts.scene.add(this.root);
+
+    this.tracerGeo.rotateX(Math.PI / 2);
+    this.zombieAssets = createZombieSharedResources();
+    this.bvh = buildStaticCityBvh(opts.staticWorldRoots, opts.towerLift.staticColliderMeshes);
+
+    // Extraction beacon on B1 40.36m helipad + Rescue Helicopter parked high in sky until summoned
+    this.beacon = createExtractionSmokeBeacon(TOWER_LIFT.helipadX, TOWER_LIFT.helipadY, TOWER_LIFT.helipadZ);
+    this.root.add(this.beacon.group);
+
+    this.heli = createRescueHelicopter();
+    this.heli.group.visible = false;
+    this.root.add(this.heli.group);
+
+    // Pre-allocate 80 bullet hole decals in ring buffer
+    for (let i = 0; i < 80; i++) {
+      const m = new THREE.Mesh(this.decalGeo, this.decalMat);
+      m.visible = false;
+      this.root.add(m);
+      this.decals.push(m);
+    }
+
+    // Add rooftop waist-high tactical cover crates on the helipad perimeter for the 30s finale
+    const crateMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.7, metalness: 0.28 });
+    const crateGeo = new THREE.BoxGeometry(2.4, 1.15, 0.72);
+    for (const [cx, cz, rot] of [
+      [-129.2, -112.4, 0.25],
+      [-118.2, -113.0, -0.35],
+      [-124.2, -128.4, 0],
+    ]) {
+      const crate = new THREE.Mesh(crateGeo, crateMat);
+      crate.position.set(cx, TOWER_LIFT.roofY + 0.58, cz);
+      crate.rotation.y = rot;
+      crate.castShadow = true;
+      crate.receiveShadow = true;
+      this.root.add(crate);
+    }
+
+    opts.towerLift.resetToGround();
+    opts.towerLift.setWartimeHighlight(true);
+
+    // Setup FPS camera projection & breakout-scoped CSM + Postprocessing
+    this.opts.camera.fov = BASE_FOV;
+    this.opts.camera.near = 0.14;
+    this.opts.camera.far = 900;
+    this.opts.camera.updateProjectionMatrix();
+    this.viewmodel.setAspect(this.opts.camera.aspect);
+
+    this.initCsm();
+    this.initPostprocessing();
+    this.bindInput();
+    this.applySkyMode('community');
+    this.positionCameraForReadyPreview();
+    this.emitHud();
+  }
+
+  private initCsm(): void {
+    const preset = LIGHTING_PRESETS[this.resolveActiveTime()];
+    const sunDir = new THREE.Vector3(-preset.sunPos[0], -preset.sunPos[1], -preset.sunPos[2]).normalize();
+    this.opts.sunLight.visible = false;
+    this.opts.renderer.shadowMap.autoUpdate = true;
+
+    const csm = new CSM({
+      maxFar: 135,
+      cascades: 2,
+      mode: 'practical',
+      parent: this.opts.scene,
+      shadowMapSize: 1024,
+      lightDirection: sunDir,
+      lightIntensity: preset.sunIntensity * 0.55,
+      camera: this.opts.camera,
+      shadowBias: -0.00045,
+      lightMargin: 60,
+    });
+    for (const l of csm.lights) {
+      l.color.set(preset.sunColor);
+      l.shadow.normalBias = 0.035;
+    }
+
+    // Patch standard/physical scene materials safely (skipping any material with custom onBeforeCompile)
+    const noopStr = THREE.Material.prototype.onBeforeCompile.toString();
+    const patchObj = (obj: THREE.Object3D) => {
+      obj.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (const mat of mats) {
+          if (!mat || this.csmMaterials.has(mat)) continue;
+          if (
+            !(mat instanceof THREE.MeshStandardMaterial) &&
+            !(mat instanceof THREE.MeshPhongMaterial) &&
+            !(mat instanceof THREE.MeshPhysicalMaterial)
+          ) {
+            continue;
+          }
+          if (mat.onBeforeCompile && mat.onBeforeCompile.toString() !== noopStr) continue;
+          csm.setupMaterial(mat);
+          mat.needsUpdate = true;
+          this.csmMaterials.add(mat);
+        }
+      });
+    };
+    for (const r of this.opts.staticWorldRoots) patchObj(r);
+    patchObj(this.root);
+    this.csm = csm;
+  }
+
+  private disposeCsm(): void {
+    if (!this.csm) return;
+    this.csm.remove();
+    for (const l of this.csm.lights) {
+      l.shadow.map?.dispose();
+      l.dispose();
+    }
+    this.csm.dispose();
+    this.csm = null;
+    this.csmMaterials.clear();
+    this.opts.sunLight.visible = true;
+    this.opts.renderer.shadowMap.autoUpdate = false;
+    this.opts.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private initPostprocessing(): void {
+    try {
+      const composer = new EffectComposer(this.opts.renderer, { frameBufferType: THREE.HalfFloatType });
+      const renderPass = new RenderPass(this.opts.scene, this.opts.camera);
+      const bloom = new BloomEffect({
+        mipmapBlur: true,
+        luminanceThreshold: 1.05,
+        intensity: 0.72,
+        radius: 0.62,
+      });
+      const vignette = new VignetteEffect({ darkness: 0.34, offset: 0.38 });
+      const ca = new ChromaticAberrationEffect({
+        offset: new THREE.Vector2(0, 0),
+        radialModulation: true,
+        modulationOffset: 0.32,
+      });
+      const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
+      const effectPass = new EffectPass(this.opts.camera, bloom, vignette, ca, tone);
+      composer.addPass(renderPass);
+      composer.addPass(effectPass);
+      this.composer = composer;
+      this.vignetteFx = vignette;
+      this.caFx = ca;
+      this.postFxActive = true;
+    } catch {
+      // Fallback cleanly to direct WebGL rendering if HalfFloat FBO is unsupported
+      this.composer = null;
+      this.postFxActive = false;
+    }
+  }
+
+  private resolveActiveTime(): DioramaTimeOfDay {
+    return this.skyMode === 'community' ? this.opts.getCommunityAtmosphere().time : this.skyMode;
+  }
+
+  private syncCsmLighting(): void {
+    if (!this.csm) return;
+    const preset = LIGHTING_PRESETS[this.resolveActiveTime()];
+    this.csm.lightDirection.set(-preset.sunPos[0], -preset.sunPos[1], -preset.sunPos[2]).normalize();
+    for (const l of this.csm.lights) {
+      l.color.set(preset.sunColor);
+      l.intensity = preset.sunIntensity * 0.55;
+    }
+  }
+
+  setSkyMode(mode: ArcadeTimeMode): void {
+    this.skyMode = mode;
+    this.applySkyMode(mode);
+    this.emitHud();
+  }
+
+  private applySkyMode(mode: ArcadeTimeMode): void {
+    const target =
+      mode === 'community' ? this.opts.getCommunityAtmosphere() : { time: mode, weather: 'clear' as DioramaWeather };
+    this.opts.onApplyAtmosphere(target.time, target.weather);
+    this.syncCsmLighting();
+  }
+
+  setMuted(muted: boolean): void {
+    this.audio.setMuted(muted);
+    this.emitHud();
+  }
+
+  requestPointerLock(): void {
+    if (this.disposed) return;
+    this.audio.unlock();
+    try {
+      this.opts.domElement.requestPointerLock?.();
+    } catch {
+      // ignore browser lock rejection
+    }
+  }
+
+  private releasePointerLock(): void {
+    if (document.pointerLockElement === this.opts.domElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  startRun(): void {
+    this.audio.unlock();
+    this.clearMatchEntities();
+    this.phase = 'playing';
+    this.stage = 'street_assault';
+    this.px = SPAWN_X;
+    this.py = getDioramaGroundY(SPAWN_X, SPAWN_Z);
+    this.pz = SPAWN_Z;
+    this.pvx = 0;
+    this.pvy = 0;
+    this.pvz = 0;
+    this.grounded = true;
+    this.yaw = Math.atan2(-(TOWER_LIFT.helipadX - SPAWN_X), -(TOWER_LIFT.helipadZ - SPAWN_Z));
+    this.pitch = 0.05;
+    this.eyeY = STAND_EYE_Y;
+    this.crouching = false;
+    this.slideTimer = 0;
+
+    this.hp = this.maxHp;
+    this.armor = this.maxArmor;
+    this.timeSinceHit = 10;
+    this.damageFlash = 0;
+    this.damageDirDeg = null;
+    this.damageDirTimer = 0;
+    this.screenShake = 0;
+    this.explosionCa = 0;
+
+    this.weapon = 'ar';
+    this.viewmodel.setWeapon('ar');
+    this.viewmodel.setScopeHidden(false);
+    this.ammo = { ar: 30, sg: 6, dmr: 10 };
+    this.fireCd = 0;
+    this.reloadTimer = 0;
+    this.ads = false;
+    this.triggerHeld = false;
+    this.semiLocked = false;
+    this.fragCd = 0;
+    this.meleeCd = 0;
+    this.recoilPitchOff = 0;
+    this.recoilPitchVel = 0;
+    this.recoilYawOff = 0;
+    this.spreadBloom = 0;
+
+    this.timeRemaining = MATCH_TIME_SEC;
+    this.elapsedSec = 0;
+    this.heliHoldSec = HELI_HOLD_SEC;
+    this.score = 0;
+    this.kills = 0;
+    this.headshots = 0;
+    this.zombieKills = 0;
+    this.mercKills = 0;
+    this.streak = 0;
+    this.maxStreak = 0;
+    this.failReason = null;
+    this.spawnedEncounters.clear();
+    this.roofWaveTimer = 0;
+    this.killFeed = [];
+    this.opts.towerLift.resetToGround();
+    this.opts.towerLift.setWartimeHighlight(true);
+    this.heli.group.visible = false;
+
+    this.pushCallout('行动开始！斜穿 393m 街区，抢占西北角 B1 天府观光电梯登顶撤离！', 'gold', 4.5);
+    this.spawnEncounter(ENCOUNTERS[0]);
+    this.requestPointerLock();
+    this.emitHud();
+  }
+
+  togglePause(): void {
+    if (this.phase === 'playing') {
+      this.phase = 'paused';
+      this.triggerHeld = false;
+      this.ads = false;
+      this.releasePointerLock();
+      this.audio.setLiftHum(false, 0);
+      this.audio.setHeliRotor(false, 200);
+      this.emitHud();
+    } else if (this.phase === 'paused') {
+      this.phase = 'playing';
+      this.requestPointerLock();
+      this.emitHud();
+    }
+  }
+
+  onResize(w: number, h: number): void {
+    this.viewmodel.setAspect(w / Math.max(1, h));
+    this.composer?.setSize(w, h);
+    this.csm?.updateFrustums();
+  }
+
+  private positionCameraForReadyPreview(): void {
+    this.opts.camera.position.set(SPAWN_X + 3.5, 4.2, SPAWN_Z + 3.5);
+    this.opts.camera.lookAt(TOWER_LIFT.helipadX, 18, TOWER_LIFT.helipadZ);
+  }
+
+  private bindInput(): void {
+    const el = this.opts.domElement;
+
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === el;
+      this.pointerLocked = locked;
+      if (!locked) {
+        this.triggerHeld = false;
+        this.ads = false;
+        if (this.phase === 'playing') {
+          // Pressing ESC releases pointer lock -> auto-pause cleanly so mouse returns for UI
+          this.phase = 'paused';
+          this.audio.setLiftHum(false, 0);
+        }
+      }
+      this.emitHud();
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (this.phase !== 'playing' || !this.pointerLocked) return;
+      const dx = THREE.MathUtils.clamp(e.movementX, -140, 140);
+      const dy = THREE.MathUtils.clamp(e.movementY, -140, 140);
+      const sens = this.ads ? (this.weapon === 'dmr' ? 0.00085 : 0.00145) : 0.00215;
+      this.yaw -= dx * sens;
+      this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -Math.PI * 0.46, Math.PI * 0.46);
+      this.viewmodel.addLookSway(dx, dy);
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (this.phase !== 'playing') return;
+      if (!this.pointerLocked) {
+        if (e.button === 0) this.requestPointerLock();
+        return;
+      }
+      if (e.button === 0) {
+        this.triggerHeld = true;
+        this.semiLocked = false;
+      } else if (e.button === 2) {
+        this.ads = true;
+      }
+    };
+
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 0) {
+        this.triggerHeld = false;
+        this.semiLocked = false;
+      } else if (e.button === 2) {
+        this.ads = false;
+      }
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      // Only suppress context menu while actively inside Breakout pointer lock (never in daily town!)
+      if (this.pointerLocked) e.preventDefault();
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (this.phase !== 'playing' || !this.pointerLocked) return;
+      e.preventDefault();
+      const order: BreakoutWeaponId[] = ['ar', 'sg', 'dmr'];
+      const cur = order.indexOf(this.weapon);
+      const next = order[(cur + (e.deltaY > 0 ? 1 : 2)) % order.length];
+      this.switchWeapon(next);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const code = e.code;
+      const k = e.key.toLowerCase();
+      if (code === 'KeyP' && (this.phase === 'playing' || this.phase === 'paused')) {
+        this.togglePause();
+        return;
+      }
+      if (this.phase !== 'playing') return;
+      this.keys.add(k);
+      if (code === 'Digit1') this.switchWeapon('ar');
+      else if (code === 'Digit2') this.switchWeapon('sg');
+      else if (code === 'Digit3') this.switchWeapon('dmr');
+      else if (code === 'KeyR') this.startReload();
+      else if (code === 'KeyG') this.throwFrag();
+      else if (code === 'KeyF') this.triggerMelee();
+      else if (code === 'KeyE') this.tryInteractLift();
+      else if (code === 'KeyC' || code === 'ControlLeft') {
+        const speedHoriz = Math.hypot(this.pvx, this.pvz);
+        if (this.grounded && this.slideTimer <= 0 && this.keys.has('shift') && speedHoriz > 5.8 && this.stage !== 'lift_ride') {
+          this.slideTimer = 0.56;
+          this.slideDirX = this.pvx / speedHoriz;
+          this.slideDirZ = this.pvz / speedHoriz;
+          this.audio.playSlide();
+        } else {
+          this.crouching = !this.crouching;
+        }
+      } else if (code === 'Space' && this.grounded && this.stage !== 'lift_ride') {
+        e.preventDefault();
+        this.pvy = 6.6;
+        this.grounded = false;
+        this.crouching = false;
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      this.keys.delete(e.key.toLowerCase());
+    };
+
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    window.addEventListener('mousemove', onMouseMove);
+    el.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('contextmenu', onContextMenu);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    this.unbindInput = () => {
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      window.removeEventListener('mousemove', onMouseMove);
+      el.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('contextmenu', onContextMenu);
+      el.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }
+
+  private switchWeapon(id: BreakoutWeaponId): void {
+    if (this.weapon === id) return;
+    this.weapon = id;
+    this.reloadTimer = 0;
+    this.fireCd = 0.24;
+    this.semiLocked = false;
+    this.viewmodel.setWeapon(id);
+    this.audio.playUiConfirm(520);
+  }
+
+  private startReload(): void {
+    const spec = BREAKOUT_WEAPONS[this.weapon];
+    if (this.reloadTimer > 0 || this.ammo[this.weapon] >= spec.magSize) return;
+    this.reloadDuration = spec.reloadSec;
+    this.reloadTimer = spec.reloadSec;
+    this.reloadMidPlayed = false;
+    this.ads = false;
+    this.audio.playReload('start');
+  }
+
+  private tryInteractLift(): void {
+    if (this.stage !== 'street_assault') return;
+    const dist = Math.hypot(this.px - TOWER_LIFT.boardGroundX, this.pz - TOWER_LIFT.boardGroundZ);
+    if (dist > 4.6) return;
+
+    this.stage = 'lift_ride';
+    this.px = TOWER_LIFT.shaftX;
+    this.pz = TOWER_LIFT.shaftZ;
+    this.py = this.opts.towerLift.getCarFloorWorldY();
+    this.pvx = 0;
+    this.pvz = 0;
+    this.pvy = 0;
+    this.opts.towerLift.requestRide('up');
+    this.opts.towerLift.setWartimeHighlight(false);
+    this.audio.playUiConfirm(880);
+    this.pushCallout('天府观光电梯启动！正以 2.2 m/s 直冲 40 米天台，警惕下方追兵与狙击手！', 'info', 4.5);
+
+    // Spawn dramatic rooftop welcome committee & street pursuit snipers
+    this.spawnEnemy('merc', 'sniper', -116, -78, false);
+    this.spawnEnemy('merc', 'assault', -126, -84, false);
+    this.spawnEnemy('merc', 'assault', -122, -112, true);
+    this.spawnEnemy('merc', 'shield', -128, -118, true);
+  }
+
+  private throwFrag(): void {
+    if (this.fragCd > 0) return;
+    this.fragCd = FRAG_COOLDOWN_SEC;
+    this.audio.playMelee();
+    const dir = this.tmpDir.set(0, 0, -1).applyQuaternion(this.opts.camera.quaternion).normalize();
+    const mesh = new THREE.Mesh(this.fragGeo, this.fragMat);
+    const sx = this.px + dir.x * 0.7;
+    const sy = this.py + this.eyeY - 0.1 + dir.y * 0.5;
+    const sz = this.pz + dir.z * 0.7;
+    mesh.position.set(sx, sy, sz);
+    this.root.add(mesh);
+    this.frags.push({
+      mesh,
+      x: sx,
+      y: sy,
+      z: sz,
+      vx: dir.x * 22 + this.pvx * 0.35,
+      vy: dir.y * 20 + 4.8,
+      vz: dir.z * 22 + this.pvz * 0.35,
+      fuse: 1.75,
+    });
+  }
+
+  private triggerMelee(): void {
+    if (this.meleeCd > 0) return;
+    this.meleeCd = 0.62;
+    this.viewmodel.triggerMelee();
+    this.audio.playMelee();
+
+    const fwdX = -Math.sin(this.yaw);
+    const fwdZ = -Math.cos(this.yaw);
+    for (const e of this.enemies) {
+      if (e.state === 'dead') continue;
+      if (Math.abs(e.y - this.py) > 2.2) continue;
+      const dx = e.x - this.px;
+      const dz = e.z - this.pz;
+      const d = Math.hypot(dx, dz);
+      if (d > 3.1 || d < 0.01) continue;
+      const dot = (dx / d) * fwdX + (dz / d) * fwdZ;
+      if (dot < 0.35) continue;
+      e.vx += (dx / d) * 11;
+      e.vz += (dz / d) * 11;
+      e.staggerTimer = 0.65;
+      this.damageEnemy(e, 55, false, new THREE.Vector3(e.x, e.y + 1.1, e.z));
+    }
+  }
+
+  // ===========================================================================
+  // MAIN FRAME TICK & RENDER (100% BROWSER RESOURCE BUDGET OWNED BY BREAKOUT)
+  // ===========================================================================
+
+  update(dt: number, elapsed: number): void {
+    const safeDt = Math.min(0.045, dt);
+    const instFps = safeDt > 0.0005 ? 1 / safeDt : 60;
+    this.smoothedFps = this.smoothedFps * 0.92 + instFps * 0.08;
+
+    // Auto-disable postprocessing smoothly on Intel UHD if sustained FPS < 42
+    if (this.postFxActive && this.phase === 'playing') {
+      if (this.smoothedFps < 42) {
+        this.lowFpsAccum += safeDt;
+        if (this.lowFpsAccum > 2.5) {
+          this.postFxActive = false;
+          this.pushCallout('已自动切至核显高帧直出管线以保障射击顺滑', 'info', 3);
+        }
+      } else {
+        this.lowFpsAccum = Math.max(0, this.lowFpsAccum - safeDt);
+      }
+    }
+
+    const nightFactor = this.resolveActiveTime() === 'night' ? 1 : this.resolveActiveTime() === 'dusk' ? 0.6 : 0.15;
+    this.opts.towerLift.update(safeDt, elapsed, nightFactor);
+    this.beacon.update(safeDt, elapsed);
+    if (this.heli.group.visible) this.heli.update(safeDt, elapsed);
+
+    if (this.phase === 'ready') {
+      this.positionCameraForReadyPreview();
+      this.csm?.update();
+      return;
+    }
+
+    if (this.phase !== 'playing') {
+      this.csm?.update();
+      return;
+    }
+
+    this.elapsedSec += safeDt;
+    this.timeRemaining = Math.max(0, this.timeRemaining - safeDt);
+    if (this.timeRemaining <= 0) {
+      this.finishMatch(false, '撤离窗口已关闭，救援直升机被迫离场！');
+      return;
+    }
+
+    this.updatePlayerMovement(safeDt);
+    this.updateWeaponsAndShooting(safeDt);
+    this.updateEncountersAndStages(safeDt, elapsed);
+    this.updateEnemies(safeDt, elapsed);
+    this.updateFrags(safeDt);
+    this.updateFx(safeDt);
+
+    // Health regeneration (COD-style: 4s out of combat -> smooth regen)
+    this.timeSinceHit += safeDt;
+    if (this.timeSinceHit > 4.0 && this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + 18 * safeDt);
+    }
+
+    // Decay HUD & screen effects
+    this.damageFlash = Math.max(0, this.damageFlash - safeDt * 2.2);
+    this.damageDirTimer = Math.max(0, this.damageDirTimer - safeDt);
+    if (this.damageDirTimer <= 0) this.damageDirDeg = null;
+    this.screenShake = Math.max(0, this.screenShake - safeDt * 4.5);
+    this.explosionCa = Math.max(0, this.explosionCa - safeDt * 2.8);
+    if (this.hitMarkerTimer > 0) {
+      this.hitMarkerTimer -= safeDt;
+      if (this.hitMarkerTimer <= 0) this.hitMarkerKind = 'none';
+    }
+    if (this.calloutTimer > 0) {
+      this.calloutTimer -= safeDt;
+      if (this.calloutTimer <= 0) this.callout = null;
+    }
+    for (let i = this.killFeed.length - 1; i >= 0; i--) {
+      this.killFeed[i].age += safeDt;
+      if (this.killFeed[i].age > 4.8) this.killFeed.splice(i, 1);
+    }
+
+    this.syncCameraAndViewmodel(safeDt);
+    this.syncSpatialAudio();
+    this.csm?.update();
+
+    this.hudEmitAccum += safeDt;
+    if (this.hudEmitAccum >= 0.05) {
+      this.hudEmitAccum = 0;
+      this.emitHud();
+    }
+  }
+
+  render(dt: number): void {
+    // 1. Update dynamic post-FX uniforms (damage red vignette + blast chromatic aberration)
+    if (this.vignetteFx) {
+      const lowHpRatio = THREE.MathUtils.clamp((45 - this.hp) / 45, 0, 1);
+      this.vignetteFx.darkness = 0.34 + lowHpRatio * 0.34 + this.damageFlash * 0.28;
+    }
+    if (this.caFx) {
+      const ca = this.explosionCa * 0.0085 + this.damageFlash * 0.003;
+      this.caFx.offset.set(ca, ca * 0.6);
+    }
+
+    // 2. Render main 3D Chengdu world (postprocessing Bloom/Vignette/CA or direct iGPU fast path)
+    if (this.postFxActive && this.composer) {
+      this.composer.render(dt);
+    } else {
+      this.opts.renderer.render(this.opts.scene, this.opts.camera);
+    }
+
+    // 3. Anti-clipping FPS Viewmodel pass on cleared depth buffer (never clips into walls/cars!)
+    if (this.phase === 'playing' || this.phase === 'paused') {
+      const prevAutoClear = this.opts.renderer.autoClear;
+      this.opts.renderer.autoClear = false;
+      this.opts.renderer.clearDepth();
+      this.opts.renderer.render(this.viewmodel.scene, this.viewmodel.camera);
+      this.opts.renderer.autoClear = prevAutoClear;
+    }
+  }
+
+  // ===========================================================================
+  // PLAYER MOVEMENT + STATIC BVH CAPSULE WALL SLIDING + HOLLOW SHOPS + LIFT
+  // ===========================================================================
+
+  private updatePlayerMovement(dt: number): void {
+    const lift = this.opts.towerLift;
+
+    // Locked cleanly inside panoramic elevator car during the 2.2 m/s ascent (free 360° aiming & shooting!)
+    if (this.stage === 'lift_ride') {
+      this.py = lift.getCarFloorWorldY();
+      this.eyeY += (STAND_EYE_Y - this.eyeY) * Math.min(1, dt * 12);
+      // Allow subtle step inside cabin (1.1m box) so player can lean near glass edges and fire down
+      const fwdX = -Math.sin(this.yaw);
+      const fwdZ = -Math.cos(this.yaw);
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+      let ix = 0;
+      let iz = 0;
+      if (this.keys.has('w')) iz += 1;
+      if (this.keys.has('s')) iz -= 1;
+      if (this.keys.has('d')) ix += 1;
+      if (this.keys.has('a')) ix -= 1;
+      if (ix !== 0 || iz !== 0) {
+        const len = Math.hypot(ix, iz);
+        this.px += ((fwdX * iz + rightX * ix) / len) * 2.4 * dt;
+        this.pz += ((fwdZ * iz + rightZ * ix) / len) * 2.4 * dt;
+      }
+      this.px = THREE.MathUtils.clamp(this.px, TOWER_LIFT.shaftX - 1.05, TOWER_LIFT.shaftX + 1.05);
+      this.pz = THREE.MathUtils.clamp(this.pz, TOWER_LIFT.shaftZ - 1.0, TOWER_LIFT.shaftZ + 1.0);
+      this.audio.setLiftHum(lift.state === 'moving_up', lift.velocity / TOWER_LIFT.speedMps);
+
+      if (lift.state === 'idle_roof') {
+        // Step out onto the top skybridge automatically & trigger 30s helicopter hold!
+        this.stage = 'helipad_hold';
+        this.px = TOWER_LIFT.boardRoofX;
+        this.pz = TOWER_LIFT.boardRoofZ - 0.6;
+        this.py = TOWER_LIFT.roofY;
+        this.audio.setLiftHum(false, 0);
+        this.heliHoldSec = HELI_HOLD_SEC;
+        this.heli.group.visible = true;
+        this.heli.group.position.set(TOWER_LIFT.helipadX + 145, TOWER_LIFT.helipadY + 72, TOWER_LIFT.helipadZ + 135);
+        this.pushCallout('已抵达 40 米天台停机坪！坚守 30 秒等待救援直升机降落！', 'gold', 5.0);
+      }
+      return;
+    }
+
+    const fwdX = -Math.sin(this.yaw);
+    const fwdZ = -Math.cos(this.yaw);
+    const rightX = Math.cos(this.yaw);
+    const rightZ = -Math.sin(this.yaw);
+
+    let inX = 0;
+    let inZ = 0;
+    if (this.keys.has('w')) inZ += 1;
+    if (this.keys.has('s')) inZ -= 1;
+    if (this.keys.has('d')) inX += 1;
+    if (this.keys.has('a')) inX -= 1;
+
+    const sprinting = this.keys.has('shift') && inZ > 0 && !this.ads && !this.crouching && this.slideTimer <= 0;
+    if (this.slideTimer > 0) {
+      this.slideTimer -= dt;
+      const slideSpd = 6.2 + (this.slideTimer / 0.56) * 5.6;
+      this.pvx = this.slideDirX * slideSpd;
+      this.pvz = this.slideDirZ * slideSpd;
+    } else {
+      const targetSpd = this.ads ? 3.2 : this.crouching ? 3.4 : sprinting ? 8.4 : 5.6;
+      let wishX = 0;
+      let wishZ = 0;
+      if (inX !== 0 || inZ !== 0) {
+        const len = Math.hypot(inX, inZ);
+        wishX = ((fwdX * inZ + rightX * inX) / len) * targetSpd;
+        wishZ = ((fwdZ * inZ + rightZ * inX) / len) * targetSpd;
+      }
+      const accel = this.grounded ? 15.0 : 4.2;
+      this.pvx += (wishX - this.pvx) * Math.min(1, dt * accel);
+      this.pvz += (wishZ - this.pvz) * Math.min(1, dt * accel);
+    }
+
+    // Gravity & vertical step
+    this.pvy -= 18.5 * dt;
+    this.px += this.pvx * dt;
+    this.pz += this.pvz * dt;
+    this.py += this.pvy * dt;
+
+    // Resolve horizontal collision cleanly: rooftop railings vs ground city BVH + hollow shops
+    const onRoof = this.stage === 'helipad_hold' || this.stage === 'boarding';
+    if (onRoof) {
+      const clamped = lift.clampRoofPosition(this.px, this.pz);
+      this.px = clamped.x;
+      this.pz = clamped.z;
+      const floorY = lift.getRoofWalkHeight(this.px, this.pz) ?? TOWER_LIFT.roofY;
+      if (this.py <= floorY) {
+        this.py = floorY;
+        this.pvy = 0;
+        this.grounded = true;
+      }
+    } else {
+      // Clamp within outer Sichuan perimeter walls (±161m)
+      this.px = THREE.MathUtils.clamp(this.px, -160.6, 160.6);
+      this.pz = THREE.MathUtils.clamp(this.pz, -160.6, 160.6);
+      this.resolveGroundCollision();
+      this.resolveBvhWallSlide();
+
+      const floorY = getDioramaGroundY(this.px, this.pz);
+      if (this.py <= floorY) {
+        this.py = floorY;
+        this.pvy = 0;
+        this.grounded = true;
+      } else if (this.py - floorY < 0.35 && this.pvy <= 0) {
+        this.py = floorY;
+        this.pvy = 0;
+        this.grounded = true;
+      }
+    }
+
+    // Smooth crouch / slide camera height
+    const targetEye = this.slideTimer > 0 ? SLIDE_EYE_Y : this.crouching ? CROUCH_EYE_Y : STAND_EYE_Y;
+    this.eyeY += (targetEye - this.eyeY) * Math.min(1, dt * 14);
+  }
+
+  /** Fast analytical 2D push-out against buildings & street props while allowing entry into 20 hollow shops. */
+  private resolveGroundCollision(): void {
+    const inDoor = isInsideDoorwayOrHollowShop(this.px, this.pz);
+    for (const b of GROUND_BLOCKERS) {
+      if (b.kind === 'building' && inDoor) continue;
+      if (b.round) {
+        const dx = this.px - b.cx;
+        const dz = this.pz - b.cz;
+        const minR = b.r + PLAYER_RADIUS;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minR * minR && dSq > 1e-6) {
+          const d = Math.sqrt(dSq);
+          const push = minR - d;
+          this.px += (dx / d) * push;
+          this.pz += (dz / d) * push;
+        }
+      } else {
+        const cx = THREE.MathUtils.clamp(this.px, b.box.minX, b.box.maxX);
+        const cz = THREE.MathUtils.clamp(this.pz, b.box.minZ, b.box.maxZ);
+        const dx = this.px - cx;
+        const dz = this.pz - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < PLAYER_RADIUS * PLAYER_RADIUS) {
+          if (dSq > 1e-6) {
+            const d = Math.sqrt(dSq);
+            const push = PLAYER_RADIUS - d;
+            this.px += (dx / d) * push;
+            this.pz += (dz / d) * push;
+          } else {
+            // Inside box center -> push out nearest face
+            const dl = Math.abs(this.px - b.box.minX);
+            const dr = Math.abs(b.box.maxX - this.px);
+            const dn = Math.abs(this.pz - b.box.minZ);
+            const ds = Math.abs(b.box.maxZ - this.pz);
+            const m = Math.min(dl, dr, dn, ds);
+            if (m === dl) this.px = b.box.minX - PLAYER_RADIUS;
+            else if (m === dr) this.px = b.box.maxX + PLAYER_RADIUS;
+            else if (m === dn) this.pz = b.box.minZ - PLAYER_RADIUS;
+            else this.pz = b.box.maxZ + PLAYER_RADIUS;
+          }
+        }
+      }
+    }
+  }
+
+  /** Fine horizontal capsule-vs-mesh sliding via three-mesh-bvh (handles shop interior walls, counters & frames). */
+  private resolveBvhWallSlide(): void {
+    const segStartY = this.py + 0.52;
+    const segEndY = this.py + 1.52;
+    const r = PLAYER_RADIUS * 0.92;
+    this.tmpSeg.start.set(this.px, segStartY, this.pz);
+    this.tmpSeg.end.set(this.px, segEndY, this.pz);
+    this.tmpBox.makeEmpty();
+    this.tmpBox.expandByPoint(this.tmpSeg.start);
+    this.tmpBox.expandByPoint(this.tmpSeg.end);
+    this.tmpBox.min.addScalar(-r);
+    this.tmpBox.max.addScalar(r);
+
+    this.bvh.shapecast({
+      intersectsBounds: (box) => box.intersectsBox(this.tmpBox),
+      intersectsTriangle: (tri) => {
+        // Only push against near-vertical walls (ignore flat ground/curb steps < 0.45m)
+        tri.getNormal(this.tmpV3);
+        if (Math.abs(this.tmpV3.y) > 0.48) return false;
+        const dist = tri.closestPointToSegment(this.tmpSeg, this.tmpPtA, this.tmpPtB);
+        if (dist < r && dist > 1e-5) {
+          const dx = this.tmpPtB.x - this.tmpPtA.x;
+          const dz = this.tmpPtB.z - this.tmpPtA.z;
+          const horiz = Math.hypot(dx, dz);
+          if (horiz > 1e-4) {
+            const push = r - dist;
+            this.px += (dx / horiz) * push;
+            this.pz += (dz / horiz) * push;
+            this.tmpSeg.start.x = this.px;
+            this.tmpSeg.start.z = this.pz;
+            this.tmpSeg.end.x = this.px;
+            this.tmpSeg.end.z = this.pz;
+          }
+        }
+        return false;
+      },
+    });
+  }
+
+  // ===========================================================================
+  // WEAPONS, RECOIL, BVH RAYCASTING, BONE HITBOXES & DECALS
+  // ===========================================================================
+
+  private updateWeaponsAndShooting(dt: number): void {
+    const spec = BREAKOUT_WEAPONS[this.weapon];
+    this.fireCd = Math.max(0, this.fireCd - dt);
+    this.fragCd = Math.max(0, this.fragCd - dt);
+    this.meleeCd = Math.max(0, this.meleeCd - dt);
+    this.spreadBloom = Math.max(0, this.spreadBloom - dt * 0.14);
+
+    // Recoil spring recovery (snappy COD kick + smooth return)
+    this.recoilPitchOff += this.recoilPitchVel * dt;
+    this.recoilPitchVel += (-this.recoilPitchOff * 88 - this.recoilPitchVel * 14) * dt;
+    this.recoilYawOff += (0 - this.recoilYawOff) * Math.min(1, dt * 12);
+
+    // Reload progress
+    if (this.reloadTimer > 0) {
+      this.reloadTimer -= dt;
+      if (!this.reloadMidPlayed && this.reloadTimer <= this.reloadDuration * 0.45) {
+        this.reloadMidPlayed = true;
+        this.audio.playReload('mid');
+      }
+      if (this.reloadTimer <= 0) {
+        this.reloadTimer = 0;
+        this.ammo[this.weapon] = spec.magSize;
+        this.audio.playReload('done');
+      }
+      return;
+    }
+
+    if (this.triggerHeld && this.fireCd <= 0 && (!this.semiLocked || spec.auto)) {
+      if (this.ammo[this.weapon] <= 0) {
+        this.startReload();
+        return;
+      }
+      this.fireWeapon();
+      if (!spec.auto) this.semiLocked = true;
+    }
+  }
+
+  private fireWeapon(): void {
+    const spec = BREAKOUT_WEAPONS[this.weapon];
+    this.ammo[this.weapon]--;
+    this.fireCd = 60 / spec.rpm;
+    this.viewmodel.triggerFire();
+    this.audio.playShot(this.weapon);
+
+    // Recoil kick + camera shake
+    const adsMul = this.ads ? 0.62 : 1.0;
+    const crouchMul = this.crouching ? 0.72 : 1.0;
+    const kickP = spec.recoilPitch * adsMul * crouchMul;
+    this.recoilPitchVel += kickP * 26;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + kickP * 0.42, -Math.PI * 0.46, Math.PI * 0.46);
+    const kickY = (Math.random() - 0.5) * 2 * spec.recoilYaw * adsMul;
+    this.yaw += kickY;
+    this.recoilYawOff += kickY * 0.4;
+    this.screenShake = Math.min(0.6, this.screenShake + (this.weapon === 'sg' ? 0.32 : this.weapon === 'dmr' ? 0.24 : 0.1));
+
+    // Alert nearby escaped zombies to gunshot noise (3-way chaos!)
+    this.alertZombiesBySound(this.px, this.pz, this.weapon === 'sg' ? 62 : 48);
+
+    const origin = this.opts.camera.position;
+    const muzzle = this.viewmodel.getMuzzleWorldPos(this.opts.camera, this.tmpV1);
+    const moveFactor = THREE.MathUtils.clamp(Math.hypot(this.pvx, this.pvz) / 8, 0, 1);
+    const baseSpread =
+      ((this.ads ? spec.adsSpread : spec.hipSpread) + this.spreadBloom + moveFactor * (this.ads ? 0.004 : 0.02)) *
+      (this.crouching ? 0.65 : 1);
+
+    let bestMarker: BreakoutHudSnapshot['hitMarkerKind'] = 'none';
+
+    for (let p = 0; p < spec.pellets; p++) {
+      const rx = (Math.random() - 0.5) * 2 * baseSpread;
+      const ry = (Math.random() - 0.5) * 2 * baseSpread;
+      const dir = new THREE.Vector3(rx, ry, -1).normalize().applyQuaternion(this.opts.camera.quaternion).normalize();
+
+      // 1. Static city BVH wall raycast (< 0.05ms)
+      this.tmpRay.set(origin, dir);
+      const wallHit = this.bvh.raycastFirst(this.tmpRay, THREE.DoubleSide, 0.15, spec.range);
+      let hitDist = wallHit ? wallHit.distance : spec.range;
+      let hitPoint = wallHit ? wallHit.point.clone() : origin.clone().addScaledVector(dir, spec.range);
+      const wallNormal = wallHit?.face?.normal ?? null;
+
+      // 2. Analytical bone-hitbox ray intersection (head sphere / shield / torso cylinder)
+      const enemyHit = this.raycastEnemies(origin, dir, hitDist);
+      if (enemyHit) {
+        hitDist = enemyHit.dist;
+        hitPoint = enemyHit.point;
+        if (enemyHit.shieldBlock) {
+          this.spawnImpactParticles(hitPoint, this.sparkMat, 6, 4.5);
+          if (bestMarker === 'none') bestMarker = 'shield';
+        } else {
+          const dmg = Math.round(spec.damage * (enemyHit.headshot ? spec.headMul : 1));
+          const killed = this.damageEnemy(enemyHit.enemy, dmg, enemyHit.headshot, hitPoint);
+          if (killed) bestMarker = 'kill';
+          else if (enemyHit.headshot && bestMarker !== 'kill') bestMarker = 'headshot';
+          else if (bestMarker === 'none') bestMarker = 'hit';
+        }
+      } else if (wallHit && wallNormal) {
+        this.placeBulletDecal(hitPoint, wallNormal);
+        this.spawnImpactParticles(hitPoint, this.dustMat, 4, 2.8);
+        this.spawnImpactParticles(hitPoint, this.sparkMat, 2, 4.2);
+      }
+
+      // 3. Glowing HDR bullet tracer (blooms brightly!)
+      if (p < 4) this.spawnTracer(muzzle, hitPoint, true);
+    }
+
+    if (bestMarker !== 'none') {
+      this.hitMarkerKind = bestMarker;
+      this.hitMarkerSeq++;
+      this.hitMarkerTimer = 0.22;
+      this.audio.playHitMarker(bestMarker === 'headshot', bestMarker === 'kill', bestMarker === 'shield');
+    }
+
+    this.spreadBloom = Math.min(0.05, this.spreadBloom + (this.weapon === 'ar' ? 0.0085 : 0.018));
+    if (this.ammo[this.weapon] <= 0) this.startReload();
+  }
+
+  private raycastEnemies(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDist: number,
+  ): { enemy: EnemyUnit; dist: number; point: THREE.Vector3; headshot: boolean; shieldBlock: boolean } | null {
+    let best: { enemy: EnemyUnit; dist: number; point: THREE.Vector3; headshot: boolean; shieldBlock: boolean } | null = null;
+    let bestD = maxDist;
+
+    for (const e of this.enemies) {
+      if (e.state === 'dead') continue;
+      // Quick distance reject
+      const ox = e.x - origin.x;
+      const oy = e.y + e.height * 0.5 - origin.y;
+      const oz = e.z - origin.z;
+      const proj = ox * dir.x + oy * dir.y + oz * dir.z;
+      if (proj < -1 || proj > bestD + 1.5) continue;
+
+      // 1) Head sphere test (generous crisp FPS headshot feel)
+      const hx = e.x - origin.x;
+      const hy = e.y + e.headY - origin.y;
+      const hz = e.z - origin.z;
+      const tHead = hx * dir.x + hy * dir.y + hz * dir.z;
+      if (tHead > 0 && tHead < bestD) {
+        const px = origin.x + dir.x * tHead - e.x;
+        const py = origin.y + dir.y * tHead - (e.y + e.headY);
+        const pz = origin.z + dir.z * tHead - e.z;
+        const r = e.headRadius;
+        if (px * px + py * py + pz * pz <= r * r) {
+          bestD = tHead;
+          best = {
+            enemy: e,
+            dist: tHead,
+            point: new THREE.Vector3(origin.x + dir.x * tHead, origin.y + dir.y * tHead, origin.z + dir.z * tHead),
+            headshot: true,
+            shieldBlock: false,
+          };
+          continue;
+        }
+      }
+
+      // 2) Torso / legs cylinder test
+      const tBody = ox * dir.x + oz * dir.z;
+      const horizDirSq = dir.x * dir.x + dir.z * dir.z;
+      const t = horizDirSq > 1e-5 ? tBody / horizDirSq : proj;
+      if (t > 0 && t < bestD) {
+        const ix = origin.x + dir.x * t;
+        const iy = origin.y + dir.y * t;
+        const iz = origin.z + dir.z * t;
+        if (iy >= e.y && iy <= e.y + e.height) {
+          const dx = ix - e.x;
+          const dz = iz - e.z;
+          if (dx * dx + dz * dz <= e.radius * e.radius) {
+            // Check ballistic riot shield front block for Shield Heavy mercs
+            let shieldBlock = false;
+            if (e.faction === 'merc' && e.mercKind === 'shield' && iy >= e.y + 0.45 && iy <= e.y + 1.52) {
+              const eFwdX = Math.sin(e.yaw);
+              const eFwdZ = Math.cos(e.yaw);
+              const fromFront = -(dir.x * eFwdX + dir.z * eFwdZ);
+              if (fromFront > 0.42) shieldBlock = true;
+            }
+            bestD = t;
+            best = {
+              enemy: e,
+              dist: t,
+              point: new THREE.Vector3(ix, iy, iz),
+              headshot: false,
+              shieldBlock,
+            };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private damageEnemy(e: EnemyUnit, dmg: number, headshot: boolean, hitPoint: THREE.Vector3): boolean {
+    if (e.state === 'dead') return false;
+    e.hp -= dmg;
+    e.hitFlash = 0.14;
+    e.state = 'combat';
+    e.alertPos.set(this.px, this.py, this.pz);
+    this.spawnImpactParticles(hitPoint, e.zombieKind === 'boomer' ? this.toxicMat : this.ichorMat, headshot ? 10 : 5, 4.0);
+
+    if (e.hp <= 0) {
+      e.state = 'dead';
+      e.deathTimer = 2.8;
+      if (e.mercRig?.laserLine) e.mercRig.laserLine.visible = false;
+      this.kills++;
+      this.streak++;
+      if (this.streak > this.maxStreak) this.maxStreak = this.streak;
+      if (headshot) this.headshots++;
+      if (e.faction === 'zombie') this.zombieKills++;
+      else this.mercKills++;
+
+      // Reward aggressive crisp gunplay with instant Tactical Armor recharge
+      this.armor = Math.min(this.maxArmor, this.armor + (headshot ? 14 : 5));
+      const basePts =
+        e.faction === 'merc'
+          ? e.mercKind === 'shield'
+            ? 240
+            : e.mercKind === 'sniper'
+              ? 220
+              : 150
+          : e.zombieKind === 'brute'
+            ? 200
+            : e.zombieKind === 'boomer'
+              ? 180
+              : 100;
+      const pts = Math.round(basePts * (headshot ? 1.5 : 1) + Math.min(120, this.streak * 15));
+      this.score += pts;
+
+      const label =
+        e.faction === 'merc'
+          ? e.mercKind === 'shield'
+            ? '暗影重盾兵'
+            : e.mercKind === 'sniper'
+              ? '暗影狙击手'
+              : '暗影突击兵'
+          : e.zombieKind === 'brute'
+            ? '青铜重甲古尸'
+            : e.zombieKind === 'boomer'
+              ? '爆裂毒尸'
+              : '破笼疾跑尸';
+      this.killFeed.unshift({
+        id: this.nextKillFeedId++,
+        text: `${headshot ? '💀 爆头击杀 ' : '击杀 '}${label} +${pts}`,
+        headshot,
+        age: 0,
+      });
+      if (this.killFeed.length > 5) this.killFeed.pop();
+
+      // Explosive toxic boomer detonation damages nearby zombies/mercs/player!
+      if (e.faction === 'zombie' && e.zombieKind === 'boomer') {
+        this.detonateBlast(e.x, e.y + 1.0, e.z, 6.2, 65, true);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // ===========================================================================
+  // ENCOUNTERS, DUAL-FACTION AI (SOUND-DRAWN ZOMBIES + COVER-USING MERCS) & HELI
+  // ===========================================================================
+
+  private updateEncountersAndStages(dt: number, elapsed: number): void {
+    const distFromStart = Math.hypot(this.px - SPAWN_X, this.pz - SPAWN_Z);
+    for (const enc of ENCOUNTERS) {
+      if (this.spawnedEncounters.has(enc.id)) continue;
+      if (distFromStart >= enc.triggerDistFromStart) {
+        this.spawnEncounter(enc);
+      }
+    }
+
+    // Stage 3: 30-second Helipad Hold & Helicopter Descent
+    if (this.stage === 'helipad_hold') {
+      this.heliHoldSec = Math.max(0, this.heliHoldSec - dt);
+      const t = 1 - this.heliHoldSec / HELI_HOLD_SEC;
+      // Helicopter circles in from SE sky and hovers down onto the H helipad
+      const angle = (1 - t) * Math.PI * 1.45 + 0.4;
+      const rad = (1 - t) * (1 - t) * 145;
+      const hx = TOWER_LIFT.helipadX + Math.cos(angle) * rad;
+      const hz = TOWER_LIFT.helipadZ + Math.sin(angle) * rad;
+      const hy = TOWER_LIFT.helipadY + (1 - t) * (1 - t) * 64 + Math.sin(elapsed * 2.2) * 0.35 * (1 - t);
+      this.heli.group.position.set(hx, hy, hz);
+      this.heli.group.rotation.y = Math.atan2(TOWER_LIFT.helipadX - hx, TOWER_LIFT.helipadZ - hz) + t * 0.8;
+
+      const distToHeli = Math.hypot(hx - this.px, hy - this.py, hz - this.pz);
+      this.audio.setHeliRotor(true, distToHeli);
+
+      // Final rooftop pressure waves rushing from the skybridge entrance!
+      this.roofWaveTimer -= dt;
+      if (this.roofWaveTimer <= 0 && this.heliHoldSec > 4) {
+        this.roofWaveTimer = 7.2;
+        this.spawnEnemy('zombie', 'runner', TOWER_LIFT.shaftX + (Math.random() - 0.5) * 2, TOWER_LIFT.boardRoofZ - 1.5, true);
+        this.spawnEnemy('merc', Math.random() < 0.35 ? 'shield' : 'assault', TOWER_LIFT.shaftX, TOWER_LIFT.boardRoofZ - 2.5, true);
+      }
+
+      if (this.heliHoldSec <= 0) {
+        this.stage = 'boarding';
+        this.heli.group.position.set(TOWER_LIFT.helipadX, TOWER_LIFT.helipadY + 0.05, TOWER_LIFT.helipadZ);
+        this.pushCallout('救援直升机已着陆！立刻冲向停机坪登机撤离！', 'gold', 6.0);
+        this.audio.playUiConfirm(1040);
+      }
+    } else if (this.stage === 'boarding') {
+      this.audio.setHeliRotor(true, 10);
+      const distPad = Math.hypot(this.px - TOWER_LIFT.helipadX, this.pz - TOWER_LIFT.helipadZ);
+      if (distPad <= 6.8) {
+        const timeBonus = Math.round(this.timeRemaining * 16);
+        this.score += 1200 + timeBonus;
+        this.finishMatch(true, null);
+      }
+    }
+  }
+
+  private spawnEncounter(enc: EncounterDef): void {
+    this.spawnedEncounters.add(enc.id);
+    if (enc.id > 1) this.pushCallout(enc.label, enc.id === 4 ? 'danger' : 'info', 4.2);
+    for (const u of enc.units) {
+      this.spawnEnemy(u.faction, u.kind, enc.cx + u.dx, enc.cz + u.dz, false);
+    }
+  }
+
+  private spawnEnemy(
+    faction: 'zombie' | 'merc',
+    kind: string,
+    rawX: number,
+    rawZ: number,
+    onRoof: boolean,
+  ): void {
+    if (this.enemies.filter((e) => e.state !== 'dead').length >= MAX_ACTIVE_ENEMIES) return;
+    let x = rawX;
+    let z = rawZ;
+    let y = onRoof ? TOWER_LIFT.roofY : getDioramaGroundY(x, z);
+
+    // Ensure spawned unit is not stuck inside a building footprint
+    if (!onRoof) {
+      for (const b of GROUND_BLOCKERS) {
+        if (b.kind === 'building' && x > b.box.minX - 0.8 && x < b.box.maxX + 0.8 && z > b.box.minZ - 0.8 && z < b.box.maxZ + 0.8) {
+          x = b.box.maxX + 1.8;
+          y = getDioramaGroundY(x, z);
+        }
+      }
+    }
+
+    let zombieRig: AncientZombieRig | undefined;
+    let mercRig: MercRig | undefined;
+    let hp = 100;
+    let speed = 4.2;
+    let radius = 0.45;
+    let height = 1.75;
+    let headY = 1.56;
+    let headRadius = 0.24;
+
+    if (faction === 'zombie') {
+      const zKind = kind as 'runner' | 'brute' | 'boomer';
+      const arch = zKind === 'brute' ? 'general' : zKind === 'boomer' ? 'priest' : 'ghoul';
+      zombieRig = this.zombieAssets.createRig(arch, this.nextEnemyId * 37);
+      zombieRig.root.position.set(x, y, z);
+      if (zKind === 'boomer') {
+        zombieRig.eyeMat.color.set('#84cc16');
+        zombieRig.eyeMat.emissive.set('#84cc16');
+        zombieRig.eyeMat.emissiveIntensity = 3.2;
+      }
+      this.root.add(zombieRig.root);
+      hp = zKind === 'brute' ? 210 : zKind === 'boomer' ? 115 : 85;
+      speed = zKind === 'runner' ? 5.9 : zKind === 'boomer' ? 4.3 : 3.6;
+      radius = zKind === 'brute' ? 0.58 : 0.44;
+      height = zombieRig.headHeight + 0.28;
+      headY = zombieRig.headHeight;
+      headRadius = zKind === 'brute' ? 0.30 : 0.25;
+    } else {
+      const mKind = kind as MercArchetype;
+      mercRig = this.mercAssets.createMercRig(mKind);
+      mercRig.root.position.set(x, y, z);
+      this.root.add(mercRig.root);
+      if (mercRig.laserLine) this.root.add(mercRig.laserLine);
+      hp = mKind === 'shield' ? 185 : mKind === 'sniper' ? 95 : 120;
+      speed = mKind === 'shield' ? 2.8 : mKind === 'sniper' ? 3.2 : 4.2;
+      radius = mKind === 'shield' ? 0.56 : 0.44;
+      height = 1.82;
+      headY = 1.64;
+      headRadius = 0.23;
+    }
+
+    // Pick nearest street cover for Tactical Mercs
+    let coverX: number | null = null;
+    let coverZ: number | null = null;
+    if (faction === 'merc' && !onRoof) {
+      let bestD = 26;
+      for (const c of STREET_COVERS) {
+        const d = Math.hypot(c.x - x, c.z - z);
+        if (d < bestD) {
+          bestD = d;
+          coverX = c.x;
+          coverZ = c.z;
+        }
+      }
+    }
+
+    this.enemies.push({
+      id: this.nextEnemyId++,
+      faction,
+      zombieKind: faction === 'zombie' ? (kind as 'runner' | 'brute' | 'boomer') : undefined,
+      mercKind: faction === 'merc' ? (kind as MercArchetype) : undefined,
+      zombieRig,
+      mercRig,
+      x,
+      y,
+      z,
+      vx: 0,
+      vz: 0,
+      yaw: Math.atan2(this.px - x, this.pz - z),
+      hp,
+      maxHp: hp,
+      speed,
+      radius,
+      height,
+      headY,
+      headRadius,
+      state: onRoof ? 'combat' : 'patrol',
+      alertPos: new THREE.Vector3(this.px, this.py, this.pz),
+      attackCd: 0.7 + Math.random() * 0.8,
+      burstLeft: 0,
+      burstTimer: 0,
+      strafeDir: Math.random() < 0.5 ? -1 : 1,
+      strafeTimer: 1.5 + Math.random() * 2,
+      hitFlash: 0,
+      staggerTimer: 0,
+      muzzleTimer: 0,
+      deathTimer: 0,
+      animPhase: Math.random() * Math.PI * 2,
+      onRoof,
+      coverX,
+      coverZ,
+    });
+  }
+
+  private alertZombiesBySound(sx: number, sz: number, radiusM: number): void {
+    let playedGroan = false;
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.faction !== 'zombie') continue;
+      const d = Math.hypot(e.x - sx, e.z - sz);
+      if (d <= radiusM) {
+        e.state = 'combat';
+        e.alertPos.set(sx, this.py, sz);
+        if (!playedGroan && d < 42) {
+          playedGroan = true;
+          this.audio.playZombieAlert(new THREE.Vector3(e.x, e.y + 1.4, e.z), e.zombieKind === 'brute');
+        }
+      }
+    }
+  }
+
+  private hasLineOfSight(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 0.5) return true;
+    this.tmpV1.set(ax, ay, az);
+    this.tmpDir.set(dx / dist, dy / dist, dz / dist);
+    this.tmpRay.set(this.tmpV1, this.tmpDir);
+    const hit = this.bvh.raycastFirst(this.tmpRay, THREE.DoubleSide, 0.25, dist - 0.35);
+    return hit === null;
+  }
+
+  private updateEnemies(dt: number, elapsed: number): void {
+    const playerEyeY = this.py + this.eyeY;
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+
+      // Death tumble & cleanup
+      if (e.state === 'dead') {
+        e.deathTimer -= dt;
+        const rigRoot = e.zombieRig?.root ?? e.mercRig?.root;
+        if (rigRoot) {
+          const fall = THREE.MathUtils.clamp((2.8 - e.deathTimer) * 3.4, 0, 1);
+          rigRoot.rotation.x = -fall * Math.PI * 0.48;
+          rigRoot.position.y = e.y + (1 - fall) * 0.08;
+        }
+        if (e.deathTimer <= 0) {
+          if (e.zombieRig) this.root.remove(e.zombieRig.root);
+          if (e.mercRig) {
+            this.root.remove(e.mercRig.root);
+            if (e.mercRig.laserLine) this.root.remove(e.mercRig.laserLine);
+          }
+          this.enemies.splice(i, 1);
+        }
+        continue;
+      }
+
+      // Hit flash decay
+      if (e.hitFlash > 0) {
+        e.hitFlash = Math.max(0, e.hitFlash - dt);
+        const mats = e.zombieRig?.hitMats ?? e.mercRig?.hitMats ?? [];
+        const bases = e.zombieRig?.baseEmissiveColors ?? e.mercRig?.baseEmissive ?? [];
+        for (let m = 0; m < mats.length; m++) {
+          if (e.hitFlash > 0) mats[m].emissive.setHex(0xffffff);
+          else mats[m].emissive.setHex(bases[m] ?? 0);
+        }
+      }
+
+      if (e.staggerTimer > 0) {
+        e.staggerTimer -= dt;
+        e.vx *= Math.max(0, 1 - dt * 6);
+        e.vz *= Math.max(0, 1 - dt * 6);
+        e.x += e.vx * dt;
+        e.z += e.vz * dt;
+        this.syncEnemyVisual(e, dt, 0);
+        continue;
+      }
+
+      const dPlayer = Math.hypot(this.px - e.x, this.pz - e.z);
+      const sameHeightBand = Math.abs(this.py - e.y) < 10 || (this.stage === 'lift_ride' && e.faction === 'merc');
+      const playerVisible =
+        dPlayer < (e.mercKind === 'sniper' ? 110 : 72) &&
+        sameHeightBand &&
+        this.hasLineOfSight(e.x, e.y + 1.5, e.z, this.px, playerEyeY, this.pz);
+
+      if (playerVisible) {
+        e.state = 'combat';
+        e.alertPos.set(this.px, this.py, this.pz);
+      }
+
+      // Three-way chaos: zombies also target nearby firing Shadow Mercs if closer than player!
+      let targetX = this.px;
+      let targetY = this.py;
+      let targetZ = this.pz;
+      let targetEnemy: EnemyUnit | null = null;
+      if (e.faction === 'zombie' && !e.onRoof) {
+        let bestD = dPlayer * 0.72;
+        for (const other of this.enemies) {
+          if (other.state === 'dead' || other.faction !== 'merc' || other.onRoof) continue;
+          const dm = Math.hypot(other.x - e.x, other.z - e.z);
+          if (dm < bestD && dm < 24) {
+            bestD = dm;
+            targetEnemy = other;
+            targetX = other.x;
+            targetY = other.y;
+            targetZ = other.z;
+          }
+        }
+      }
+
+      if (e.state === 'patrol') {
+        e.animPhase += dt * 2.2;
+        this.syncEnemyVisual(e, dt, 0);
+        continue;
+      }
+
+      const dx = targetX - e.x;
+      const dz = targetZ - e.z;
+      const dist = Math.max(0.01, Math.hypot(dx, dz));
+      e.yaw = Math.atan2(dx, dz);
+
+      let moveSpeed = 0;
+      if (e.faction === 'zombie') {
+        // Sprinting melee pursuit
+        if (dist > 1.45) {
+          e.x += (dx / dist) * e.speed * dt;
+          e.z += (dz / dist) * e.speed * dt;
+          moveSpeed = e.speed;
+        }
+        e.attackCd -= dt;
+        if (dist <= 1.95 && Math.abs(targetY - e.y) < 2.2 && e.attackCd <= 0) {
+          e.attackCd = e.zombieKind === 'brute' ? 1.35 : 0.95;
+          if (targetEnemy) {
+            this.damageEnemy(targetEnemy, 28, false, new THREE.Vector3(targetEnemy.x, targetEnemy.y + 1.1, targetEnemy.z));
+          } else {
+            this.damagePlayer(e.zombieKind === 'brute' ? 22 : 12, e.x, e.z);
+          }
+        }
+      } else {
+        // Tactical Shadow Mercenary (cover peeking + strafing + sniper laser warning + gunfire)
+        const desiredDist = e.mercKind === 'sniper' ? 42 : e.mercKind === 'shield' ? 12 : 24;
+        e.strafeTimer -= dt;
+        if (e.strafeTimer <= 0) {
+          e.strafeDir *= -1;
+          e.strafeTimer = 1.6 + Math.random() * 1.8;
+        }
+        let mx = 0;
+        let mz = 0;
+        if (!playerVisible && e.coverX !== null && e.coverZ !== null && Math.hypot(e.coverX - e.x, e.coverZ - e.z) > 2.2) {
+          const cdx = e.coverX - e.x;
+          const cdz = e.coverZ - e.z;
+          const cd = Math.hypot(cdx, cdz);
+          mx = (cdx / cd) * e.speed;
+          mz = (cdz / cd) * e.speed;
+        } else if (dist > desiredDist + 4) {
+          mx = (dx / dist) * e.speed;
+          mz = (dz / dist) * e.speed;
+        } else if (dist < desiredDist - 5 && e.mercKind !== 'shield') {
+          mx = -(dx / dist) * e.speed * 0.7;
+          mz = -(dz / dist) * e.speed * 0.7;
+        } else {
+          // Tactical lateral strafe
+          mx = -(dz / dist) * e.strafeDir * e.speed * 0.55;
+          mz = (dx / dist) * e.strafeDir * e.speed * 0.55;
+        }
+        e.x += mx * dt;
+        e.z += mz * dt;
+        moveSpeed = Math.hypot(mx, mz);
+
+        // Sniper crimson laser warning beam
+        if (e.mercRig?.laserLine) {
+          if (playerVisible && e.mercKind === 'sniper') {
+            e.mercRig.laserLine.visible = true;
+            const posAttr = e.mercRig.laserLine.geometry.attributes.position as THREE.BufferAttribute;
+            posAttr.setXYZ(0, e.x, e.y + 1.42, e.z);
+            posAttr.setXYZ(1, this.px, playerEyeY - 0.14, this.pz);
+            posAttr.needsUpdate = true;
+          } else {
+            e.mercRig.laserLine.visible = false;
+          }
+        }
+
+        // Enemy ranged fire
+        if (e.muzzleTimer > 0) {
+          e.muzzleTimer -= dt;
+          if (e.mercRig && e.muzzleTimer <= 0) e.mercRig.muzzleFlash.visible = false;
+        }
+        e.attackCd -= dt;
+        if (playerVisible && e.attackCd <= 0) {
+          if (e.mercKind === 'sniper') {
+            e.attackCd = 2.6 + Math.random() * 0.8;
+            this.fireEnemyShot(e, true);
+          } else {
+            e.burstLeft = e.mercKind === 'shield' ? 2 : 3;
+            e.burstTimer = 0;
+            e.attackCd = 1.6 + Math.random() * 0.9;
+          }
+        }
+        if (e.burstLeft > 0) {
+          e.burstTimer -= dt;
+          if (e.burstTimer <= 0) {
+            e.burstLeft--;
+            e.burstTimer = 0.15;
+            if (playerVisible) this.fireEnemyShot(e, false);
+          }
+        }
+      }
+
+      // Keep enemy out of solid buildings & update ground height
+      if (e.onRoof) {
+        const clamped = this.opts.towerLift.clampRoofPosition(e.x, e.z);
+        e.x = clamped.x;
+        e.z = clamped.z;
+        e.y = this.opts.towerLift.getRoofWalkHeight(e.x, e.z) ?? TOWER_LIFT.roofY;
+      } else {
+        for (const b of GROUND_BLOCKERS) {
+          if (b.kind !== 'building') continue;
+          const cx = THREE.MathUtils.clamp(e.x, b.box.minX, b.box.maxX);
+          const cz = THREE.MathUtils.clamp(e.z, b.box.minZ, b.box.maxZ);
+          const bx = e.x - cx;
+          const bz = e.z - cz;
+          const d2 = bx * bx + bz * bz;
+          if (d2 < e.radius * e.radius && d2 > 1e-6) {
+            const d = Math.sqrt(d2);
+            e.x += (bx / d) * (e.radius - d);
+            e.z += (bz / d) * (e.radius - d);
+          }
+        }
+        e.y = getDioramaGroundY(e.x, e.z);
+      }
+
+      void elapsed;
+      this.syncEnemyVisual(e, dt, moveSpeed);
+    }
+  }
+
+  private fireEnemyShot(e: EnemyUnit, isSniper: boolean): void {
+    const start = new THREE.Vector3(e.x, e.y + 1.42, e.z);
+    if (e.mercRig) {
+      e.mercRig.muzzleFlash.visible = true;
+      e.muzzleTimer = 0.06;
+    }
+    this.audio.playEnemyShot(start, isSniper);
+    // Merc gunfire ALSO draws nearby zombies -> real 3-way chaos!
+    this.alertZombiesBySound(e.x, e.z, 34);
+
+    // Fair tactical accuracy: moving/sliding/crouching player is harder to hit
+    const playerMove = Math.hypot(this.pvx, this.pvz);
+    const missRadius = (isSniper ? 0.55 : 1.15) + playerMove * 0.14 + (this.slideTimer > 0 ? 1.4 : 0);
+    const aimPt = new THREE.Vector3(
+      this.px + (Math.random() - 0.5) * missRadius * 2,
+      this.py + this.eyeY - 0.25 + (Math.random() - 0.5) * missRadius,
+      this.pz + (Math.random() - 0.5) * missRadius * 2,
+    );
+    this.spawnTracer(start, aimPt, false);
+
+    const hitChance = isSniper
+      ? THREE.MathUtils.clamp(0.55 - playerMove * 0.04, 0.18, 0.55)
+      : THREE.MathUtils.clamp(0.32 - playerMove * 0.025, 0.08, 0.32);
+    if (Math.random() < hitChance && this.stage !== 'boarding') {
+      this.damagePlayer(isSniper ? 26 : 8, e.x, e.z);
+    }
+  }
+
+  private damagePlayer(rawDmg: number, srcX: number, srcZ: number): void {
+    if (this.phase !== 'playing') return;
+    this.timeSinceHit = 0;
+    this.damageFlash = Math.min(1, this.damageFlash + 0.55);
+    this.screenShake = Math.min(0.65, this.screenShake + 0.28);
+    this.audio.playHurt();
+
+    // Directional damage indicator angle relative to player camera forward (0°=front, +90°=right, -90°=left)
+    const dtx = srcX - this.px;
+    const dtz = srcZ - this.pz;
+    const fwdDot = dtx * -Math.sin(this.yaw) + dtz * -Math.cos(this.yaw);
+    const rightDot = dtx * Math.cos(this.yaw) + dtz * -Math.sin(this.yaw);
+    this.damageDirDeg = (Math.atan2(rightDot, fwdDot) * 180) / Math.PI;
+    this.damageDirTimer = 1.15;
+
+    let remaining = rawDmg;
+    if (this.armor > 0) {
+      const absorbed = Math.min(this.armor, remaining * 0.65);
+      this.armor -= absorbed;
+      remaining -= absorbed;
+    }
+    this.hp = Math.max(0, this.hp - remaining);
+    if (this.hp <= 0) {
+      this.finishMatch(false, '你在街头交火中倒下了，未能赶上顶楼撤离直升机。');
+    }
+  }
+
+  private syncEnemyVisual(e: EnemyUnit, dt: number, moveSpeed: number): void {
+    e.animPhase += dt * (moveSpeed > 0.3 ? moveSpeed * 2.2 : 1.8);
+    const stride = moveSpeed > 0.3 ? Math.sin(e.animPhase) : 0;
+
+    if (e.zombieRig) {
+      const r = e.zombieRig;
+      r.root.position.set(e.x, e.y, e.z);
+      r.root.rotation.y = e.yaw;
+      r.leftLegPivot.rotation.x = stride * 0.72;
+      r.rightLegPivot.rotation.x = -stride * 0.72;
+      r.leftArmPivot.rotation.x = -1.15 + stride * 0.28;
+      r.rightArmPivot.rotation.x = -1.15 - stride * 0.28;
+      r.bodyPivot.rotation.x = moveSpeed > 0.3 ? 0.22 : 0.08;
+    } else if (e.mercRig) {
+      const r = e.mercRig;
+      r.root.position.set(e.x, e.y, e.z);
+      r.root.rotation.y = e.yaw;
+      r.leftLeg.rotation.x = stride * 0.62;
+      r.rightLeg.rotation.x = -stride * 0.62;
+      r.bodyPivot.position.y = 0.86 + Math.abs(stride) * 0.04;
+    }
+  }
+
+  // ===========================================================================
+  // FRAG GRENADES, EXPLOSIONS, DECALS, TRACERS & PARTICLES
+  // ===========================================================================
+
+  private updateFrags(dt: number): void {
+    for (let i = this.frags.length - 1; i >= 0; i--) {
+      const f = this.frags[i];
+      f.fuse -= dt;
+      f.vy -= 18.0 * dt;
+      const nx = f.x + f.vx * dt;
+      const ny = f.y + f.vy * dt;
+      const nz = f.z + f.vz * dt;
+
+      // Swept BVH bounce
+      const stepDx = nx - f.x;
+      const stepDy = ny - f.y;
+      const stepDz = nz - f.z;
+      const stepLen = Math.hypot(stepDx, stepDy, stepDz);
+      if (stepLen > 1e-4) {
+        this.tmpV1.set(f.x, f.y, f.z);
+        this.tmpDir.set(stepDx / stepLen, stepDy / stepLen, stepDz / stepLen);
+        this.tmpRay.set(this.tmpV1, this.tmpDir);
+        const hit = this.bvh.raycastFirst(this.tmpRay, THREE.DoubleSide, 0, stepLen + 0.14);
+        if (hit && hit.face) {
+          const n = hit.face.normal;
+          const dot = f.vx * n.x + f.vy * n.y + f.vz * n.z;
+          f.vx = (f.vx - 2 * dot * n.x) * 0.45;
+          f.vy = (f.vy - 2 * dot * n.y) * 0.45;
+          f.vz = (f.vz - 2 * dot * n.z) * 0.45;
+          f.x = hit.point.x + n.x * 0.12;
+          f.y = hit.point.y + n.y * 0.12;
+          f.z = hit.point.z + n.z * 0.12;
+        } else {
+          f.x = nx;
+          f.y = ny;
+          f.z = nz;
+        }
+      }
+      const floorY = f.y > 30 ? TOWER_LIFT.roofY + 0.1 : getDioramaGroundY(f.x, f.z) + 0.1;
+      if (f.y < floorY) {
+        f.y = floorY;
+        f.vy = Math.abs(f.vy) * 0.36;
+        f.vx *= 0.65;
+        f.vz *= 0.65;
+      }
+      f.mesh.position.set(f.x, f.y, f.z);
+      f.mesh.rotation.x += dt * 8;
+      f.mesh.rotation.z += dt * 6;
+
+      if (f.fuse <= 0) {
+        this.root.remove(f.mesh);
+        this.frags.splice(i, 1);
+        this.detonateBlast(f.x, f.y + 0.25, f.z, 9.5, 220, false);
+      }
+    }
+  }
+
+  private detonateBlast(x: number, y: number, z: number, radius: number, maxDmg: number, toxic: boolean): void {
+    const pos = new THREE.Vector3(x, y, z);
+    this.audio.playExplosion(pos);
+    this.alertZombiesBySound(x, z, 75);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: toxic ? new THREE.Color(1.0, 3.2, 0.5) : new THREE.Color(3.6, 1.5, 0.3),
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 1.0, 24), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, y + 0.15, z);
+    this.root.add(ring);
+    this.rings.push({ mesh: ring, mat: ringMat, life: 0.45, maxLife: 0.45, maxR: radius });
+
+    this.spawnImpactParticles(pos, toxic ? this.toxicMat : this.sparkMat, 18, 9.5);
+    this.spawnImpactParticles(pos, this.dustMat, 12, 6.0);
+
+    // Camera shake & Chromatic Aberration spike if player is close
+    const dPlayer = Math.hypot(this.px - x, this.py - y, this.pz - z);
+    if (dPlayer < 26) {
+      const k = 1 - dPlayer / 26;
+      this.screenShake = Math.min(0.85, this.screenShake + k * 0.65);
+      this.explosionCa = Math.min(1, this.explosionCa + k * 0.95);
+    }
+    if (dPlayer < radius) {
+      const selfDmg = Math.round((1 - dPlayer / radius) * (toxic ? 34 : 42));
+      if (selfDmg > 2) this.damagePlayer(selfDmg, x, z);
+    }
+
+    // Blast all enemies in radius
+    for (const e of this.enemies) {
+      if (e.state === 'dead') continue;
+      const d = Math.hypot(e.x - x, e.y + 0.9 - y, e.z - z);
+      if (d < radius) {
+        const dmg = Math.round((1 - d / radius) * maxDmg);
+        this.damageEnemy(e, dmg, false, new THREE.Vector3(e.x, e.y + 1.0, e.z));
+      }
+    }
+  }
+
+  private spawnTracer(start: THREE.Vector3, end: THREE.Vector3, isPlayer: boolean): void {
+    const dist = start.distanceTo(end);
+    if (dist < 0.4) return;
+    const segLen = Math.min(dist, isPlayer ? 14 : 9);
+    const mesh = new THREE.Mesh(this.tracerGeo, isPlayer ? this.tracerMatPlayer : this.tracerMatEnemy);
+    const mid = start.clone().lerp(end, Math.min(0.5, segLen / dist));
+    mesh.position.copy(mid);
+    mesh.scale.set(1, 1, segLen);
+    mesh.lookAt(end);
+    this.root.add(mesh);
+    this.tracers.push({ mesh, life: 0.055, maxLife: 0.055 });
+  }
+
+  private placeBulletDecal(point: THREE.Vector3, normal: THREE.Vector3): void {
+    const m = this.decals[this.decalCursor];
+    this.decalCursor = (this.decalCursor + 1) % this.decals.length;
+    m.visible = true;
+    m.position.copy(point).addScaledVector(normal, 0.018);
+    m.lookAt(point.x + normal.x, point.y + normal.y, point.z + normal.z);
+  }
+
+  private spawnImpactParticles(pos: THREE.Vector3, mat: THREE.Material, count: number, speed: number): void {
+    if (this.particles.length > 90) return;
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(this.particleGeo, mat);
+      m.position.copy(pos);
+      this.root.add(m);
+      this.particles.push({
+        mesh: m,
+        vx: (Math.random() - 0.5) * speed * 2,
+        vy: 1.4 + Math.random() * speed,
+        vz: (Math.random() - 0.5) * speed * 2,
+        gravity: 14,
+        life: 0.35 + Math.random() * 0.25,
+        maxLife: 0.55,
+        s0: 0.8 + Math.random() * 0.7,
+        s1: 0.05,
+      });
+    }
+  }
+
+  private updateFx(dt: number): void {
+    for (let i = this.tracers.length - 1; i >= 0; i--) {
+      const tr = this.tracers[i];
+      tr.life -= dt;
+      if (tr.life <= 0) {
+        this.root.remove(tr.mesh);
+        this.tracers.splice(i, 1);
+      }
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.root.remove(p.mesh);
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.vy -= p.gravity * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      const t = 1 - p.life / p.maxLife;
+      p.mesh.scale.setScalar(THREE.MathUtils.lerp(p.s0, p.s1, t));
+    }
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.life -= dt;
+      if (r.life <= 0) {
+        this.root.remove(r.mesh);
+        r.mesh.geometry.dispose();
+        r.mat.dispose();
+        this.rings.splice(i, 1);
+        continue;
+      }
+      const t = 1 - r.life / r.maxLife;
+      r.mesh.scale.setScalar(0.5 + t * r.maxR);
+      r.mat.opacity = (1 - t) * 0.85;
+    }
+  }
+
+  private syncCameraAndViewmodel(dt: number): void {
+    const spec = BREAKOUT_WEAPONS[this.weapon];
+    const targetFov = this.ads && this.reloadTimer <= 0 ? spec.adsFov : this.slideTimer > 0 ? 82 : BASE_FOV;
+    if (Math.abs(this.opts.camera.fov - targetFov) > 0.08) {
+      this.opts.camera.fov += (targetFov - this.opts.camera.fov) * Math.min(1, dt * 15);
+      this.opts.camera.updateProjectionMatrix();
+      this.csm?.updateFrustums();
+    }
+
+    const shakeX = (Math.random() - 0.5) * this.screenShake * 0.12;
+    const shakeY = (Math.random() - 0.5) * this.screenShake * 0.12;
+    this.opts.camera.position.set(this.px + shakeX, this.py + this.eyeY + shakeY, this.pz);
+    this.opts.camera.rotation.order = 'YXZ';
+    this.opts.camera.rotation.set(
+      THREE.MathUtils.clamp(this.pitch + this.recoilPitchOff, -Math.PI * 0.48, Math.PI * 0.48),
+      this.yaw + this.recoilYawOff,
+      this.slideTimer > 0 ? -0.065 : 0,
+    );
+
+    const dmrScoped = this.weapon === 'dmr' && this.ads && this.reloadTimer <= 0 && this.opts.camera.fov < 36;
+    this.viewmodel.setScopeHidden(dmrScoped);
+
+    const speed = Math.hypot(this.pvx, this.pvz);
+    const sprinting = this.keys.has('shift') && speed > 6.2 && !this.ads && this.slideTimer <= 0;
+    const reloadProgress = this.reloadTimer > 0 ? 1 - this.reloadTimer / Math.max(0.01, this.reloadDuration) : 0;
+    this.viewmodel.update(dt, {
+      ads: this.ads,
+      sprinting,
+      sliding: this.slideTimer > 0,
+      moveSpeed: speed,
+      reloadProgress,
+    });
+  }
+
+  private syncSpatialAudio(): void {
+    this.tmpFwd.set(0, 0, -1).applyQuaternion(this.opts.camera.quaternion);
+    this.audio.updateListener(this.opts.camera.position, this.tmpFwd, this.tmpUp);
+  }
+
+  private pushCallout(text: string, tone: 'danger' | 'gold' | 'info', duration = 3.6): void {
+    this.callout = { text, tone };
+    this.calloutTimer = duration;
+  }
+
+  private finishMatch(victory: boolean, failReason: string | null): void {
+    this.phase = victory ? 'victory' : 'failed';
+    this.failReason = failReason;
+    this.triggerHeld = false;
+    this.ads = false;
+    this.audio.setLiftHum(false, 0);
+    this.audio.setHeliRotor(false, 200);
+    this.releasePointerLock();
+    this.emitHud();
+  }
+
+  private clearMatchEntities(): void {
+    for (const e of this.enemies) {
+      if (e.zombieRig) this.root.remove(e.zombieRig.root);
+      if (e.mercRig) {
+        this.root.remove(e.mercRig.root);
+        if (e.mercRig.laserLine) this.root.remove(e.mercRig.laserLine);
+      }
+    }
+    this.enemies = [];
+    for (const tr of this.tracers) this.root.remove(tr.mesh);
+    this.tracers = [];
+    for (const p of this.particles) this.root.remove(p.mesh);
+    this.particles = [];
+    for (const f of this.frags) this.root.remove(f.mesh);
+    this.frags = [];
+    for (const r of this.rings) {
+      this.root.remove(r.mesh);
+      r.mesh.geometry.dispose();
+      r.mat.dispose();
+    }
+    this.rings = [];
+    for (const d of this.decals) d.visible = false;
+  }
+
+  private emitHud(): void {
+    const spec = BREAKOUT_WEAPONS[this.weapon];
+    const objX = this.stage === 'street_assault' ? TOWER_LIFT.boardGroundX : TOWER_LIFT.helipadX;
+    const objZ = this.stage === 'street_assault' ? TOWER_LIFT.boardGroundZ : TOWER_LIFT.helipadZ;
+    const objDist = Math.round(Math.hypot(objX - this.px, objZ - this.pz));
+    const otx = objX - this.px;
+    const otz = objZ - this.pz;
+    const fwdDot = otx * -Math.sin(this.yaw) + otz * -Math.cos(this.yaw);
+    const rightDot = otx * Math.cos(this.yaw) + otz * -Math.sin(this.yaw);
+    const relDeg = (Math.atan2(rightDot, fwdDot) * 180) / Math.PI;
+
+    let interactPrompt: string | null = null;
+    if (this.stage === 'street_assault' && objDist <= 4.6) {
+      interactPrompt = '按 [E] 启动天府观光电梯 · 直冲 40m 楼顶停机坪';
+    } else if (this.stage === 'boarding') {
+      interactPrompt = '冲向停机坪直升机登机撤离！';
+    }
+
+    const objectiveLabel =
+      this.stage === 'street_assault'
+        ? '前往 B1 天府观光电梯入口'
+        : this.stage === 'lift_ride'
+          ? '乘观光电梯升顶中 · 警惕追兵'
+          : this.stage === 'helipad_hold'
+            ? `坚守停机坪 · 直升机抵达倒计时 ${Math.ceil(this.heliHoldSec)}s`
+            : '救援直升机已着陆 · 立即登机！';
+
+    const liftPct = Math.round(
+      THREE.MathUtils.clamp((this.opts.towerLift.carY - TOWER_LIFT.groundY) / (TOWER_LIFT.roofY - TOWER_LIFT.groundY), 0, 1) * 100,
+    );
+    const moveSpd = Math.hypot(this.pvx, this.pvz);
+    const spreadPx = Math.round(
+      THREE.MathUtils.clamp(
+        (this.ads ? 4 : 10) + this.spreadBloom * 420 + (this.ads ? 0 : moveSpd * 1.4) + (this.weapon === 'sg' ? 14 : 0),
+        4,
+        42,
+      ),
+    );
+
+    this.opts.onHudUpdate({
+      phase: this.phase,
+      stage: this.stage,
+      skyMode: this.skyMode,
+      pointerLocked: this.pointerLocked,
+      hp: Math.ceil(this.hp),
+      maxHp: this.maxHp,
+      armor: Math.ceil(this.armor),
+      maxArmor: this.maxArmor,
+      weapon: this.weapon,
+      weaponName: spec.shortName,
+      magAmmo: this.ammo[this.weapon],
+      magSize: spec.magSize,
+      reloading: this.reloadTimer > 0,
+      reloadRatio: this.reloadTimer > 0 ? 1 - this.reloadTimer / Math.max(0.01, this.reloadDuration) : 0,
+      ads: this.ads,
+      dmrScoped: this.weapon === 'dmr' && this.ads && this.reloadTimer <= 0 && this.opts.camera.fov < 36,
+      crosshairSpreadPx: spreadPx,
+      fragCooldown: this.fragCd,
+      fragMaxCooldown: FRAG_COOLDOWN_SEC,
+      timeRemainingSec: this.timeRemaining,
+      elapsedSec: this.elapsedSec,
+      heliHoldSec: this.heliHoldSec,
+      liftProgressPct: liftPct,
+      score: this.score,
+      kills: this.kills,
+      headshots: this.headshots,
+      zombieKills: this.zombieKills,
+      mercKills: this.mercKills,
+      streak: this.streak,
+      maxStreak: this.maxStreak,
+      yawDeg: (((-this.yaw * 180) / Math.PI) % 360 + 360) % 360,
+      objectiveLabel,
+      objectiveBearingDeg: relDeg,
+      objectiveDistM: objDist,
+      interactPrompt,
+      hitMarkerKind: this.hitMarkerKind,
+      hitMarkerSeq: this.hitMarkerSeq,
+      damageDirDeg: this.damageDirDeg,
+      damageFlash: this.damageFlash,
+      callout: this.callout,
+      killFeed: [...this.killFeed],
+      postFxActive: this.postFxActive,
+      fps: Math.round(this.smoothedFps),
+      muted: this.audio.isMuted(),
+      failReason: this.failReason,
+    });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.releasePointerLock();
+    this.unbindInput();
+    this.clearMatchEntities();
+    this.disposeCsm();
+    this.composer?.dispose();
+    this.composer = null;
+    this.viewmodel.dispose();
+    this.audio.dispose();
+    this.zombieAssets.dispose();
+    this.mercAssets.dispose();
+    this.heli.dispose();
+    this.beacon.dispose();
+    this.tracerGeo.dispose();
+    this.tracerMatPlayer.dispose();
+    this.tracerMatEnemy.dispose();
+    this.decalGeo.dispose();
+    this.decalMat.dispose();
+    this.particleGeo.dispose();
+    this.fragGeo.dispose();
+    this.fragMat.dispose();
+    this.sparkMat.dispose();
+    this.dustMat.dispose();
+    this.ichorMat.dispose();
+    this.toxicMat.dispose();
+    this.opts.towerLift.setWartimeHighlight(false);
+    this.opts.towerLift.resetToGround();
+    this.opts.scene.remove(this.root);
+    // Restore default community renderer state
+    this.opts.renderer.autoClear = true;
+    void this.tmpRight;
+  }
+}

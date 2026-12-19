@@ -44,7 +44,12 @@ export const arcadeMethods = {
               `妈呀，${playerName}爬上丧尸园瞭望台了，里头那群老古董又在撞铁门！`,
               `${playerName}守稳咯，莫让那几个青铜面具家伙冲出大门！`,
             ]
-          : [
+          : venueId === 'breakout'
+            ? [
+                `${playerName}全副武装出发了，祝早日冲上科创中心天台下班撤离！`,
+                `快看，${playerName}在东南角开启社畜突围了，这阵仗霸气！`,
+              ]
+            : [
               `哇，${playerName}在${venue.shortName}开整了，过去看个热闹！`,
               `${playerName}加油哦，整巴适点！`,
             ];
@@ -95,7 +100,11 @@ export const arcadeMethods = {
     const clockLabel = formatTownClock(this.getClockState(now));
     const memKey = `${params.playerName}:${venue.id}`;
     const prevMemAt = this.lastArcadeMemoryAt.get(memKey) ?? 0;
-    const isTownWide = venue.gameId === 'parkour' || venue.gameId === 'drone' || venue.gameId === 'kart';
+    const isTownWide =
+      venue.gameId === 'parkour' ||
+      venue.gameId === 'drone' ||
+      venue.gameId === 'kart' ||
+      venue.gameId === 'breakout';
 
     const pos = getArcadeVenueMapPos(venue);
     const sorted = [...this.residents.values()].sort(

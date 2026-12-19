@@ -17,6 +17,7 @@ export type NearAction =
   | { kind: 'slot'; slot: InteractionSlot; label: string }
   | { kind: 'resident'; resident: ResidentSnapshot; label: string }
   | { kind: 'arcade'; venueId: ArcadeVenueId; label: string }
+  | { kind: 'lift'; direction: 'up' | 'down'; label: string }
   | { kind: 'honor'; label: string }
   | { kind: 'bulletin'; label: string }
   | { kind: 'stand'; label: string }

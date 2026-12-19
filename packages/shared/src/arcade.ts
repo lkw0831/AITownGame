@@ -9,8 +9,18 @@ export type ArcadeVenueId =
   | 'parkour'
   | 'drone'
   | 'kart'
-  | 'zombie';
-export type ArcadeGameId = 'basketball' | 'fishing' | 'rhythm' | 'cinema' | 'parkour' | 'drone' | 'kart' | 'zombie';
+  | 'zombie'
+  | 'breakout';
+export type ArcadeGameId =
+  | 'basketball'
+  | 'fishing'
+  | 'rhythm'
+  | 'cinema'
+  | 'parkour'
+  | 'drone'
+  | 'kart'
+  | 'zombie'
+  | 'breakout';
 
 /** 10-minute baseline for inverted-time Kart leaderboard scores: score = max(100, BASE - finishTimeMs). */
 export const KART_SCORE_BASE_MS = 600_000;
@@ -180,6 +190,22 @@ export const ARCADE_VENUES: readonly ArcadeVenueSpec[] = [
     landmarkId: 'lm_zombie_park',
     available: true,
     npcBrief: '位于 B2 太平洋 IMAX 影城正南、甜心法式蛋糕坊正东的封闭古墓园，高墙铁网内关着 30 只跑不出来的远古丧尸；路过可隔栏敲铁门/扔生肉/火锅底料/鞭炮逗尸，也可登上西侧广场木质瞭望台用弹弓、朝天椒迫击炮、糯米符连弩、火油罐守门打丧尸。',
+  },
+  {
+    id: 'breakout',
+    gameId: 'breakout',
+    name: 'B9 东南角 · 社畜突围应急点',
+    shortName: '社畜突围',
+    icon: '🎯',
+    accentHex: '#ef4444',
+    actionLabel: '社畜突围 · 第一人称实景枪战撤离',
+    statusText: '正在玉林街区全城突围撤离',
+    wx: 145.0,
+    wz: 145.0,
+    triggerRadiusM: 10.5,
+    landmarkId: 'lm_breakout_start',
+    available: true,
+    npcBrief: '位于 B9 滨水公园东南角外环路口的战术应急集合点，可开启纯第一人称实景枪战「社畜突围」，限时孤身杀穿街区并乘天府观光电梯登顶写字楼停机坪撤离。',
   },
 ] as const;
 
@@ -369,7 +395,8 @@ export type HonorSlotId =
   | 'drone_dogfight'
   | 'kart_pinwheel'
   | 'kart_coaster'
-  | 'zombie_siege';
+  | 'zombie_siege'
+  | 'breakout_extract';
 
 export interface HonorBoardSlotSpec {
   id: HonorSlotId;
@@ -519,6 +546,18 @@ export const HONOR_BOARD_SLOTS: readonly HonorBoardSlotSpec[] = [
     venueName: 'B2 远古丧尸园',
     icon: '🧟',
     accentHex: '#84cc16',
+    minRecordScore: 1500,
+  },
+  {
+    id: 'breakout_extract',
+    venueId: 'breakout',
+    gameId: 'breakout',
+    modeKeys: ['helipad_extract'],
+    title: '社畜突围 · 极限撤离王',
+    shortTitle: '社畜突围王',
+    venueName: 'B9 东南角应急点',
+    icon: '🎯',
+    accentHex: '#ef4444',
     minRecordScore: 1500,
   },
 ] as const;

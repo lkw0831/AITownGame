@@ -891,19 +891,31 @@ export class ThreeResourcePool {
 
 export function disposeThreeGroup(
   root: THREE.Object3D,
-  materials: Iterable<THREE.Material>,
+  materials?: Iterable<THREE.Material>,
   textures?: Iterable<THREE.Texture>,
   geometries?: Iterable<THREE.BufferGeometry>,
 ): void {
+  const autoMats = materials ? null : new Set<THREE.Material>();
   root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments || obj instanceof THREE.Line) {
       obj.geometry.dispose();
+      if (autoMats) {
+        const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of ms) if (m) autoMats.add(m);
+      }
     }
     if (obj instanceof THREE.InstancedMesh) {
       obj.dispose();
     }
   });
   if (geometries) for (const g of geometries) g.dispose();
-  for (const m of materials) m.dispose();
+  if (materials) {
+    for (const m of materials) m.dispose();
+  } else if (autoMats) {
+    for (const m of autoMats) {
+      if ('map' in m && m.map instanceof THREE.Texture) m.map.dispose();
+      m.dispose();
+    }
+  }
   if (textures) for (const t of textures) t.dispose();
 }

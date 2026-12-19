@@ -88,6 +88,9 @@ import {
   type ZombieTeaseKind,
   type ZombieWeaponId,
 } from './ZombieParkController';
+import { TOWER_LIFT, TowerSightseeingLift } from './towerLift';
+import { createBreakoutStagingVehicle, type StagingVehicleLandmark } from './breakoutAssets';
+import { BreakoutController, type BreakoutHudSnapshot } from './BreakoutController';
 
 const DEFAULT_YAW = Math.PI * 0.25;
 const DEFAULT_PITCH = 0.62;
@@ -238,6 +241,13 @@ export class BoutiqueDioramaStage {
   private readonly kartShadowPos = new THREE.Vector3();
   private zombiePark: ZombieParkController;
   private zombieSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
+  private readonly towerLift: TowerSightseeingLift;
+  private readonly stagingVehicle: StagingVehicleLandmark;
+  private breakout: BreakoutController | null = null;
+  private breakoutSavedAtmo: { time: DioramaTimeOfDay; weather: DioramaWeather } | null = null;
+  private dailyLiftMode: 'ground' | 'riding_up' | 'roof' | 'riding_down' = 'ground';
+  private roofPosX: number = TOWER_LIFT.boardRoofX;
+  private roofPosZ: number = TOWER_LIFT.boardRoofZ - 1.2;
   private readonly zombieSpectatorBuf: Array<{ x: number; z: number }> = [];
   private arcadeBeacons: Array<{ ring: THREE.Mesh; sprite: THREE.Sprite; baseY: number }> = [];
   private colliderDebug: THREE.LineSegments | null = null;
@@ -346,6 +356,10 @@ export class BoutiqueDioramaStage {
     this.scene.add(this.honor.group);
     this.skyCoaster = createSkyCoasterLandmark();
     this.scene.add(this.skyCoaster.group);
+    this.towerLift = new TowerSightseeingLift();
+    this.scene.add(this.towerLift.group);
+    this.stagingVehicle = createBreakoutStagingVehicle();
+    this.scene.add(this.stagingVehicle.group);
     this.zombiePark = new ZombieParkController({
       scene: this.scene,
       camera: this.camera,
@@ -750,6 +764,7 @@ export class BoutiqueDioramaStage {
   }
 
   jumpTo(x: number, y: number, _floor = 1, emitMove = true): void {
+    this.resetDailyLiftToGround();
     const safe = this.isWalkablePx(x, y) ? { x, y } : this.snapWalkablePx(x, y, 600);
     this.playerX = safe.x;
     this.playerY = safe.y;
@@ -847,15 +862,18 @@ export class BoutiqueDioramaStage {
     const wasDrone = this.selfArcadeVenue === 'drone';
     const wasKart = this.selfArcadeVenue === 'kart';
     const wasZombie = this.selfArcadeVenue === 'zombie';
+    const wasBreakout = this.selfArcadeVenue === 'breakout';
     this.selfArcadeVenue = venueId;
     const isLiveStage =
       venueId === 'basketball' ||
       venueId === 'parkour' ||
       venueId === 'drone' ||
       venueId === 'kart' ||
-      venueId === 'zombie';
+      venueId === 'zombie' ||
+      venueId === 'breakout';
     this.honor.setSoundEnabled(!this.audioMuted && venueId === null);
     if (venueId) {
+      this.resetDailyLiftToGround();
       this.keys.clear();
       this.route = [];
       this.waypoints = [];
@@ -871,6 +889,7 @@ export class BoutiqueDioramaStage {
         else if (venueId === 'parkour') this.setParkourWorldIsolation(true);
         else if (venueId === 'kart') this.setKartWorldIsolation(true);
         else if (venueId === 'zombie') this.setZombieWorldIsolation(true);
+        else if (venueId === 'breakout') this.setBreakoutWorldIsolation(true);
         else this.setDroneWorldIsolation(true);
         this.clock.getDelta();
         if (!this.rafId && !this.destroyed) {
@@ -905,6 +924,10 @@ export class BoutiqueDioramaStage {
       if (wasZombie || this.zombiePark.isDefenseActive()) {
         this.stopZombieDefenseMode();
         this.setZombieWorldIsolation(false);
+      }
+      if (wasBreakout || this.breakout) {
+        this.stopBreakoutMode();
+        this.setBreakoutWorldIsolation(false);
       }
       this.renderer.domElement.style.visibility = 'visible';
       if (this.fpsEl) this.fpsEl.style.display = '';
@@ -1375,6 +1398,134 @@ export class BoutiqueDioramaStage {
     this.kart?.applyRemoteTelemetry(frames);
   }
 
+  private setBreakoutWorldIsolation(active: boolean): void {
+    // Full community pause & hide so 100% browser CPU/GPU budget goes to 3A FPS Breakout!
+    this.residentRoot.visible = !active;
+    this.remoteRoot.visible = !active;
+    this.life.group.visible = !active;
+    this.selfAvatar.root.visible = !active;
+    this.selfAvatar.setNameplateVisible(!active);
+    this.selfRing.visible = !active;
+    this.hoverRing.visible = false;
+    this.destMarker.visible = false;
+    this.renderer.domElement.style.cursor = active ? 'crosshair' : 'grab';
+    for (const b of this.arcadeBeacons) {
+      b.ring.visible = !active;
+      b.sprite.visible = !active;
+    }
+    if (!active) {
+      this.camera.fov = 34;
+      this.camera.near = 1.5;
+      this.camera.far = CAMERA_FAR;
+      this.camera.rotation.order = 'XYZ';
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      const wp = this.mapToWorld(this.playerX, this.playerY);
+      this.selfAvatar.root.position.set(wp.x, getDioramaGroundY(wp.x, wp.z), wp.z);
+      this.desiredTarget.set(wp.x, 0.5, wp.z);
+      this.syncCamera(1);
+      this.shadowDirty = true;
+    }
+  }
+
+  startBreakoutMode(onHudUpdate: (hud: BreakoutHudSnapshot) => void): void {
+    this.stopBreakoutMode();
+    this.resetDailyLiftToGround();
+    this.breakoutSavedAtmo = { time: this.activeTime, weather: this.activeWeather };
+    this.setBreakoutWorldIsolation(true);
+    this.breakout = new BreakoutController({
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      sunLight: this.sunLight,
+      domElement: this.renderer.domElement,
+      staticWorldRoots: [this.infra.group, this.blocks.group, this.furniture.group, this.stagingVehicle.group],
+      towerLift: this.towerLift,
+      onHudUpdate,
+      onApplyAtmosphere: (time, weather) => {
+        if (time !== this.activeTime || weather !== this.activeWeather) {
+          this.applyAtmosphere(time, weather);
+        }
+      },
+      getCommunityAtmosphere: () =>
+        this.breakoutSavedAtmo ?? { time: this.activeTime, weather: this.activeWeather },
+    });
+  }
+
+  stopBreakoutMode(): void {
+    if (this.breakout) {
+      this.breakout.dispose();
+      this.breakout = null;
+    }
+    if (this.breakoutSavedAtmo) {
+      const saved = this.breakoutSavedAtmo;
+      this.breakoutSavedAtmo = null;
+      if (saved.time !== this.activeTime || saved.weather !== this.activeWeather) {
+        this.applyAtmosphere(saved.time, saved.weather);
+      }
+    }
+  }
+
+  startBreakoutRun(): void {
+    this.breakout?.startRun();
+  }
+
+  toggleBreakoutPause(): void {
+    this.breakout?.togglePause();
+  }
+
+  setBreakoutSkyMode(mode: ArcadeTimeMode): void {
+    this.breakout?.setSkyMode(mode);
+  }
+
+  setBreakoutMuted(muted: boolean): void {
+    this.breakout?.setMuted(muted);
+  }
+
+  requestBreakoutPointerLock(): void {
+    this.breakout?.requestPointerLock();
+  }
+
+  private resetDailyLiftToGround(): void {
+    if (this.dailyLiftMode === 'ground') return;
+    this.dailyLiftMode = 'ground';
+    this.towerLift.resetToGround();
+    const mp = this.worldToMap(TOWER_LIFT.boardGroundX, TOWER_LIFT.boardGroundZ);
+    this.playerX = mp.x;
+    this.playerY = mp.y;
+  }
+
+  private findNearbyDailyLift(): 'up' | 'down' | null {
+    if (this.dailyLiftMode === 'ground') {
+      const wp = this.mapToWorld(this.playerX, this.playerY);
+      if (Math.hypot(wp.x - TOWER_LIFT.boardGroundX, wp.z - TOWER_LIFT.boardGroundZ) <= 5.4) {
+        return 'up';
+      }
+    } else if (this.dailyLiftMode === 'roof') {
+      if (Math.hypot(this.roofPosX - TOWER_LIFT.boardRoofX, this.roofPosZ - TOWER_LIFT.boardRoofZ) <= 4.6) {
+        return 'down';
+      }
+    }
+    return null;
+  }
+
+  private startDailyLiftRide(direction: 'up' | 'down'): void {
+    this.route = [];
+    this.waypoints = [];
+    this.onRouteArrive = null;
+    this.followPlayer = true;
+    this.dailyLiftMode = direction === 'up' ? 'riding_up' : 'riding_down';
+    this.towerLift.requestRide(direction);
+    this.desiredDist = Math.min(this.desiredDist, 24);
+    this.desiredPitch = THREE.MathUtils.clamp(this.desiredPitch, 0.28, 0.56);
+    this.callbacks.onToast(
+      direction === 'up'
+        ? '天府观光电梯启动（2.2 m/s 真实梯速），可按住 Shift + 左键 360° 俯瞰全城风光'
+        : '天府观光电梯下行中，即将返回一楼科创广场',
+    );
+    this.emitAvatarState();
+  }
+
   getActiveAtmosphere(): { time: DioramaTimeOfDay; weather: DioramaWeather } {
     return { time: this.activeTime, weather: this.activeWeather };
   }
@@ -1455,6 +1606,11 @@ export class BoutiqueDioramaStage {
       this.emitAvatarState();
       return;
     }
+    const nearLift = this.findNearbyDailyLift();
+    if (nearLift) {
+      this.startDailyLiftRide(nearLift);
+      return;
+    }
     const nearVenue = this.findNearbyArcadeVenue();
     if (nearVenue) {
       this.callbacks.onOpenArcade?.(nearVenue.id);
@@ -1525,27 +1681,41 @@ export class BoutiqueDioramaStage {
     let nextAction: NearAction = null;
     if (this.seatedSlotId) {
       nextAction = { kind: 'stand', label: `离开 ${this.seatedSlotLabel ?? '座位'}` };
+    } else if (this.dailyLiftMode === 'riding_up' || this.dailyLiftMode === 'riding_down') {
+      nextAction = null;
     } else {
-      const nearVenue = this.findNearbyArcadeVenue();
-      if (nearVenue) {
+      const nearLift = this.findNearbyDailyLift();
+      if (nearLift) {
         nextAction = {
-          kind: 'arcade',
-          venueId: nearVenue.id,
-          label: `${nearVenue.icon} ${nearVenue.actionLabel}`,
-        };
-      } else if (this.isNearHonorPlaza()) {
-        nextAction = {
-          kind: 'honor',
-          label: '🏆 查看蓉城荣誉总榜',
+          kind: 'lift',
+          direction: nearLift,
+          label:
+            nearLift === 'up'
+              ? '🛗 乘坐天府观光电梯 · 登顶 40m 停机坪观景'
+              : '🛗 乘坐天府观光电梯 · 返回一楼地面',
         };
       } else {
-        const nearRes = this.findNearbyResident();
-        if (nearRes) {
-          nextAction = { kind: 'resident', resident: nearRes, label: `和 ${nearRes.nickname} 聊两句` };
+        const nearVenue = this.findNearbyArcadeVenue();
+        if (nearVenue) {
+          nextAction = {
+            kind: 'arcade',
+            venueId: nearVenue.id,
+            label: `${nearVenue.icon} ${nearVenue.actionLabel}`,
+          };
+        } else if (this.isNearHonorPlaza()) {
+          nextAction = {
+            kind: 'honor',
+            label: '🏆 查看蓉城荣誉总榜',
+          };
         } else {
-          const nearSlot = this.findNearbyFreeSlot();
-          if (nearSlot) {
-            nextAction = { kind: 'slot', slot: nearSlot, label: `坐下歇脚（${nearSlot.label}）` };
+          const nearRes = this.findNearbyResident();
+          if (nearRes) {
+            nextAction = { kind: 'resident', resident: nearRes, label: `和 ${nearRes.nickname} 聊两句` };
+          } else {
+            const nearSlot = this.findNearbyFreeSlot();
+            if (nearSlot) {
+              nextAction = { kind: 'slot', slot: nearSlot, label: `坐下歇脚（${nearSlot.label}）` };
+            }
           }
         }
       }
@@ -1615,7 +1785,7 @@ export class BoutiqueDioramaStage {
     const el = this.renderer.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (this.basketball || this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
+      if (this.basketball || this.parkour || this.drone || this.kart || this.breakout || this.zombiePark.isDefenseActive()) return;
       if (e.button !== 0) return;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.lastPointer = { x: e.clientX, y: e.clientY };
@@ -1625,7 +1795,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (this.basketball || this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
+      if (this.basketball || this.parkour || this.drone || this.kart || this.breakout || this.zombiePark.isDefenseActive()) return;
       if (this.draggingMode === 'none') {
         const beacon = this.pickArcadeBeaconAtClient(e.clientX, e.clientY);
         if (beacon) {
@@ -1666,7 +1836,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (this.basketball || this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
+      if (this.basketball || this.parkour || this.drone || this.kart || this.breakout || this.zombiePark.isDefenseActive()) return;
       if (e.button !== 0) return;
       const wasClick = !this.pointerMoved;
       this.draggingMode = 'none';
@@ -1711,7 +1881,8 @@ export class BoutiqueDioramaStage {
         return;
       }
 
-      // 2. Click ground -> A* walk along sidewalks & crosswalks!
+      // 2. Click ground -> A* walk along sidewalks & crosswalks! (ignore ground clicks while on rooftop/lift)
+      if (this.dailyLiftMode !== 'ground') return;
       const ground = this.pickGroundWorld(e.clientX, e.clientY);
       if (ground && Math.abs(ground.x) <= 148 && Math.abs(ground.z) <= 148) {
         const mp = this.worldToMap(ground.x, ground.z);
@@ -1721,7 +1892,7 @@ export class BoutiqueDioramaStage {
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (this.basketball || this.parkour || this.drone || this.kart || this.zombiePark.isDefenseActive()) return;
+      if (this.basketball || this.parkour || this.drone || this.kart || this.breakout || this.zombiePark.isDefenseActive()) return;
       e.preventDefault();
       this.markInteracting();
       this.desiredDist = THREE.MathUtils.clamp(this.desiredDist * (1 + e.deltaY * 0.0011), MIN_DIST, MAX_DIST);
@@ -1753,6 +1924,7 @@ export class BoutiqueDioramaStage {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      this.breakout?.onResize(w, h);
     };
 
     el.addEventListener('pointerdown', onPointerDown);
@@ -1830,6 +2002,72 @@ export class BoutiqueDioramaStage {
   }
 
   private updatePlayer(dt: number, nowMs: number): void {
+    // Handle daily panoramic sightseeing ride & 40m rooftop helipad strolling
+    if (this.dailyLiftMode === 'riding_up' || this.dailyLiftMode === 'riding_down') {
+      const carFloorY = this.towerLift.getCarFloorWorldY();
+      this.selfAvatar.root.position.set(TOWER_LIFT.shaftX, carFloorY, TOWER_LIFT.shaftZ);
+      this.selfRing.position.set(TOWER_LIFT.shaftX, carFloorY + 0.04, TOWER_LIFT.shaftZ);
+      this.selfAvatar.setMoveDirection(0.45, 0.89); // Face SE overlooking the 300m city!
+      this.selfAvatar.update(dt, false, false);
+      if (this.followPlayer) {
+        this.desiredTarget.set(TOWER_LIFT.shaftX, carFloorY + 1.5, TOWER_LIFT.shaftZ);
+      }
+      if (this.dailyLiftMode === 'riding_up' && this.towerLift.state === 'idle_roof') {
+        this.dailyLiftMode = 'roof';
+        this.roofPosX = TOWER_LIFT.boardRoofX;
+        this.roofPosZ = TOWER_LIFT.boardRoofZ - 1.2;
+        this.callbacks.onToast('已抵达 40m 天府科创中心停机坪！可用 WASD 在护栏内自由观景，回电梯口按 E 下楼');
+        this.emitAvatarState();
+      } else if (this.dailyLiftMode === 'riding_down' && this.towerLift.state === 'idle_ground') {
+        this.dailyLiftMode = 'ground';
+        const mp = this.worldToMap(TOWER_LIFT.boardGroundX, TOWER_LIFT.boardGroundZ);
+        this.playerX = mp.x;
+        this.playerY = mp.y;
+        this.emitAvatarState();
+      }
+      return;
+    }
+
+    if (this.dailyLiftMode === 'roof') {
+      let inX = 0;
+      let inZ = 0;
+      if (this.keys.has('w') || this.keys.has('arrowup')) inZ += 1;
+      if (this.keys.has('s') || this.keys.has('arrowdown')) inZ -= 1;
+      if (this.keys.has('a') || this.keys.has('arrowleft')) inX -= 1;
+      if (this.keys.has('d') || this.keys.has('arrowright')) inX += 1;
+      let movedRoof = false;
+      if (inX !== 0 || inZ !== 0) {
+        const len = Math.hypot(inX, inZ);
+        inX /= len;
+        inZ /= len;
+        const fwdX = -Math.sin(this.yaw);
+        const fwdZ = -Math.cos(this.yaw);
+        const rightX = Math.cos(this.yaw);
+        const rightZ = -Math.sin(this.yaw);
+        const wx = fwdX * inZ + rightX * inX;
+        const wz = fwdZ * inZ + rightZ * inX;
+        const spd = this.running ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS * 1.45;
+        const next = this.towerLift.clampRoofPosition(this.roofPosX + wx * spd * dt, this.roofPosZ + wz * spd * dt);
+        this.roofPosX = next.x;
+        this.roofPosZ = next.z;
+        this.playerYaw = Math.atan2(wx, wz);
+        movedRoof = true;
+      }
+      const roofY = this.towerLift.getRoofWalkHeight(this.roofPosX, this.roofPosZ) ?? TOWER_LIFT.roofY;
+      this.selfAvatar.root.position.set(this.roofPosX, roofY, this.roofPosZ);
+      this.selfRing.position.set(this.roofPosX, roofY + 0.04, this.roofPosZ);
+      this.selfAvatar.setMoveDirection(Math.sin(this.playerYaw), Math.cos(this.playerYaw));
+      this.selfAvatar.update(dt, movedRoof, this.running);
+      if (this.followPlayer) {
+        this.desiredTarget.set(this.roofPosX, roofY + 1.1, this.roofPosZ);
+      }
+      if (movedRoof && nowMs - this.lastSyncAt >= MOVE_SYNC_INTERVAL_MS) {
+        this.lastSyncAt = nowMs;
+        this.emitAvatarState();
+      }
+      return;
+    }
+
     const pxPerM = this.getPxPerMeter();
     const speedPx = (this.running ? PLAYER_RUN_SPEED_MPS : ADULT_WALK_SPEED_MPS * 1.45) * pxPerM;
     let moved = false;
@@ -1977,6 +2215,13 @@ export class BoutiqueDioramaStage {
     }
 
     const nightFactor = this.activeTime === 'night' ? 1 : this.activeTime === 'dusk' ? 0.6 : this.activeTime === 'dawn' ? 0.25 : 0;
+
+    if (this.breakout) {
+      // Complete community pause: 100% browser CPU & GPU budget dedicated to 3A FPS Breakout!
+      this.breakout.update(dt, elapsed);
+      this.breakout.render(dt);
+      return;
+    }
 
     if (this.basketball) {
       this.basketball.update(dt, elapsed, nightFactor);
@@ -2210,6 +2455,8 @@ export class BoutiqueDioramaStage {
       [...this.remotePlayers.values()].some((p) => p.snapshot.arcade?.venueId === 'basketball');
 
     // Update animated world (barber pole, traffic lights, vehicles, tidal passersby, basketball game, joggers & 30 ancient zombies!)
+    this.towerLift.update(dt, elapsed, nightFactor);
+    this.stagingVehicle.update(elapsed);
     this.blocks.update(elapsed);
     this.honor.update(dt, elapsed);
     this.life.update({
@@ -2278,6 +2525,7 @@ export class BoutiqueDioramaStage {
     this.stopParkourMode();
     this.stopDroneMode();
     this.stopKartMode();
+    this.stopBreakoutMode();
     cancelAnimationFrame(this.rafId);
     this.unbindEvents();
     this.selfAvatar.dispose();
@@ -2301,6 +2549,8 @@ export class BoutiqueDioramaStage {
     this.life.dispose();
     this.honor.dispose();
     this.skyCoaster.dispose();
+    this.towerLift.dispose();
+    this.stagingVehicle.dispose();
     this.zombiePark.dispose();
     this.textures.dispose();
     this.sunLight.dispose();

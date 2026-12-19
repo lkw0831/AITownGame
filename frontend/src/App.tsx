@@ -55,6 +55,7 @@ import {
 } from './api.js';
 import { AuthGate } from './components/AuthGate.js';
 import { BasketballArcadeOverlay } from './components/arcade/BasketballArcadeOverlay.js';
+import { BreakoutOverlay } from './components/arcade/BreakoutOverlay.js';
 import { CinemaArcadeModal } from './components/arcade/CinemaArcadeModal.js';
 import { DroneArcadeOverlay } from './components/arcade/DroneArcadeOverlay.js';
 import { FishingArcadeModal } from './components/arcade/FishingArcadeModal.js';
@@ -1452,7 +1453,9 @@ export function App() {
           className={`absolute bottom-14 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full border text-white text-xs font-semibold shadow-2xl z-30 transition ${
             nearAction.kind === 'stand'
               ? 'bg-amber-600/95 hover:bg-amber-500 border-amber-300'
-              : nearAction.kind === 'arcade'
+              : nearAction.kind === 'lift'
+                ? 'bg-gradient-to-r from-cyan-600 to-sky-500 hover:from-cyan-500 hover:to-sky-400 border-cyan-200'
+                : nearAction.kind === 'arcade'
                 ? 'bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 border-amber-200'
                 : nearAction.kind === 'honor'
                   ? 'bg-gradient-to-r from-amber-600 to-yellow-500 hover:from-amber-500 hover:to-yellow-400 border-yellow-200 text-slate-950'
@@ -1632,6 +1635,18 @@ export function App() {
         if (activeArcadeVenue === 'zombie') {
           return (
             <ZombieDefenseOverlay
+              token={token}
+              stage={stageRef.current}
+              onPocketCashChange={commonProps.onPocketCashChange}
+              onActivityUpdate={commonProps.onActivityUpdate}
+              onToast={showToast}
+              onClose={commonProps.onClose}
+            />
+          );
+        }
+        if (activeArcadeVenue === 'breakout') {
+          return (
+            <BreakoutOverlay
               token={token}
               stage={stageRef.current}
               onPocketCashChange={commonProps.onPocketCashChange}
